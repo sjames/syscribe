@@ -9,6 +9,7 @@ verifies:
 sourceFile: repo:crates/syscribe/tests/view_table.rs
 testFunctions:
   - parameter_rows_of_a_feature_model_tree
+  - parameter_rows_of_a_directory_feature_model_without_duplicates
   - rows_naming_a_schema_list_no_exposed_element_has_is_w504
 ---
 

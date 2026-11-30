@@ -269,6 +269,20 @@ fn parameter_rows_of_a_feature_model_tree() {
 }
 
 #[test]
+fn parameter_rows_of_a_directory_feature_model_without_duplicates() {
+    let m = M::new();
+    m.w("Product/_index.md", "---\ntype: FeatureModel\nname: Product\n---\n");
+    m.w("Product/Heater/_index.md", "---\ntype: FeatureDef\nid: FEAT-HEATER\nname: Heater\nmandatory: true\nparameters:\n  - { name: maxTemp, type: ScalarValues::Real, unit: degC, default: 120 }\n---\n");
+    m.w("Product/Heater/Fan.md", "---\ntype: FeatureDef\nid: FEAT-FAN\nname: Fan\nparameters:\n  - { name: rpm, type: ScalarValues::Integer, default: 900 }\n---\n");
+    let want = "Key,Feature,Quantity\r\nProduct::Heater.maxTemp,Heater,120 degC\r\nProduct::Heater::Fan.rpm,Heater.Fan,900\r\n";
+    m.view("DirModel", "expose: [\"Product\"]\nrows: parameters\ncolumns: [key, feature, quantity]\n");
+    assert_eq!(m.render("DirModel", "csv"), want);
+    // A feature exposed beside its FeatureModel is listed once.
+    m.view("Both", "expose: [\"Product\", \"Product::Heater\"]\nrows: parameters\ncolumns: [key, feature, quantity]\n");
+    assert_eq!(m.render("Both", "csv"), want);
+}
+
+#[test]
 fn rows_naming_a_schema_list_no_exposed_element_has_is_w504() {
     let m = M::new();
     m.view("NoParams", "expose: [\"Planning::*\"]\nrows: parameters\ncolumns: [key]\n");
