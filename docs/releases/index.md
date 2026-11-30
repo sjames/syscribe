@@ -2,6 +2,15 @@
 
 `RELEASES`
 
+## 0.63.1 — 2026-11-30
+
+**Fixes to table views and `set`**
+
+- **Fix:** a view named after a package no longer captures that name for the other views in its package (#534, REQ-TRS-VIEWTAB-004). An `expose:` target found as a sibling `View` gives way to the element of the same name at the model root, so `Views::Requirements` with `expose: ["Requirements::*"]` lists the package `Requirements`. A leading `::` (`::Requirements::*`) or the root package's name (`Demo::Requirements::*`) names a target from the root; a wildcard over a view is `W502`.
+- **Fix:** `rows: parameters` over a `FeatureModel` lists the parameters of every feature under it, declared in `featureTree:` or as files of its directory, with a new `feature` field (`Heater.Fan`) and the `--config` values (#535, REQ-TRS-VIEWTAB-005). A `rows:` list that none of the exposed elements carries is now `W504` for `parameters` and `questions` too.
+- **Fix:** in LaTeX, a `width:` column is ragged-right (`>{\raggedright\arraybackslash}p{…}`; `\raggedleft`/`\centering` for `align: right`/`center`), and a long mark note wraps instead of running off the page (#536, REQ-TRS-VIEWTAB-006). Documents now load the `array` package.
+- **Fix:** `set` adds to and removes from a TestPlan's `configurations`, `testCases` and `runsOn` (`set TP-X configurations.add CONF-Y --by agent-x --commit`); `.add` refuses an id of the wrong type, and `<list>.remove` works on every list field of `set` (#537, REQ-TRS-SETGEN-002).
+
 ## 0.63.0 — 2026-11-25
 
 **Documents from the model**
