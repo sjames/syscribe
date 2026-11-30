@@ -58,7 +58,9 @@ them (`fail`, then `incomplete`, then `pass`). A result recorded for a Configura
 changes it, and a member is judged only in the Configurations it is active in. When a listed Configuration has
 results of its own, gaps read `<test> @ <rig> [axis=point] in <config> (…)`, and with several Configurations the
 detail lists each verdict (`verdictByConfiguration` in `--json`). A plan without `configurations:` is judged on
-the worst over everything recorded.
+the worst over everything recorded. Add a Configuration when its confirmation starts with
+`set <TP> configurations.add <CONF> --by <you> --commit` (`.remove` takes it out); `testCases` and `runsOn`
+take `.add`/`.remove` the same way.
 
 ## REQUIRED COVERAGE
 A plan may declare what it requires (ADR-SYS-COVERAGE-001): `conditions:` (axes of named points), `minUnits:`

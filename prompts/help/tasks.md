@@ -58,6 +58,7 @@ or `syscribe help --search <keyword>` to find a command by what it does.
     Requirement verdicts             syscribe -m model/ requirement-coverage --config <CONF>
     Compare two variants             syscribe -m model/ diff --config <A> --config <B>
     Validate every variant (CI)      syscribe -m model/ validate --all-configs
+    Add a Configuration to a TestPlan  syscribe -m model/ set <TP> configurations.add <CONF> --by <you> --commit   (also testCases, runsOn; .remove)
     A table for a document           declare `columns:` (and `rows:`, `where:`, `sort:`) on a View, then: syscribe -m model/ view render <View> --format latex|markdown|csv|html   (syscribe help view)
     Build a document from a template  add a `type: Document` (syscribe template Document), then: syscribe -m model/ doc build <Document>   (helpers: syscribe help doc)
     Is a built document out of date  syscribe -m model/ doc build --all --check   (exit 2 names what changed)

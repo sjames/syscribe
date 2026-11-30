@@ -1,6 +1,8 @@
 //! GH #531 — table views for documents: `REQ-TRS-VIEWTAB-001` (the declaration: columns, rows, where,
 //! sort, nest, marks), `-002` (`view render --format latex|markdown|csv|html`), `-003` (`validate`:
-//! `E507` malformed, `W504` unknown field).
+//! `E507` malformed, `W504` unknown field); `-004` (an `expose:` target names a package before a
+//! sibling view, GH #534), `-005` (parameter rows of a FeatureModel's `featureTree:`, GH #535),
+//! `-006` (LaTeX layout of width columns and mark notes, GH #536).
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -122,7 +124,7 @@ fn element_fields_computed_fields_and_element_prefix_resolve() {
 fn latex_is_a_longtable_with_caption_label_and_escaping() {
     let m = M::new();
     let out = m.render("OpenQuestions", "latex");
-    assert!(out.starts_with("\\begin{longtable}{lp{6cm}lr}\n\\caption{Open questions}\\label{tab:open-questions}\\\\\n\\toprule\nQuestion & Text & Recommendation & Phase \\\\\n\\midrule\n\\endfirsthead\n"), "{out}");
+    assert!(out.starts_with("\\begin{longtable}{l>{\\raggedright\\arraybackslash}p{6cm}lr}\n\\caption{Open questions}\\label{tab:open-questions}\\\\\n\\toprule\nQuestion & Text & Recommendation & Phase \\\\\n\\midrule\n\\endfirsthead\n"), "{out}");
     assert!(out.contains("\\endhead\n") && out.contains("\\bottomrule\n\\endlastfoot\n"), "{out}");
     assert!(out.contains("PI-HTR-001\\#Q1 & Which sensor? & PT100 & 2 \\\\\n"), "{out}");
     assert!(out.ends_with("\\end{longtable}\n"));
@@ -216,4 +218,75 @@ fn a_malformed_declaration_is_e507_and_render_refuses_it() {
     assert!(code == 1 && err.contains("E507"), "{err}");
     let (explain, _, code) = m.run(&["explain", "E507"]);
     assert!(code == 0 && explain.contains("E507"), "{explain}");
+}
+
+// ── REQ-TRS-VIEWTAB-004: expose target resolution (GH #534) ──────────────────
+
+#[test]
+fn a_view_named_after_a_package_exposes_the_package_not_itself() {
+    let m = M::new();
+    let body = "expose: [{target: \"Planning::*\", filter: \"type == PlanningItem\"}]\ncolumns: [ref]\n";
+    m.view("Planning", body);
+    m.view("ItemList", body);
+    let want = "Ref\r\nPI-HTR-001\r\nPI-HTR-002\r\nPI-HTR-003\r\n";
+    assert_eq!(m.render("ItemList", "csv"), want);
+    assert_eq!(m.render("Planning", "csv"), want);
+    // An absolute name: a leading `::`, or the root package's name.
+    m.view("Abs", "expose: [\"::Planning::*\"]\ncolumns: [ref]\n");
+    assert_eq!(m.render("Abs", "csv"), want);
+    m.view("RootNamed", "expose: [\"Root::Planning::*\"]\ncolumns: [ref]\n");
+    assert_eq!(m.render("RootNamed", "csv"), want);
+    let (out, _, _) = m.run(&["validate"]);
+    assert!(!out.lines().any(|l| l.contains("W502")), "{out}");
+}
+
+#[test]
+fn a_wildcard_over_a_view_is_w502() {
+    let m = M::new();
+    m.view("OverView", "expose: [\"Views::Items::*\"]\ncolumns: [ref]\n");
+    let (out, _, _) = m.run(&["validate"]);
+    assert!(out.lines().any(|l| l.contains("W502") && l.contains("OverView.md") && l.contains("resolves to a view")), "{out}");
+}
+
+// ── REQ-TRS-VIEWTAB-005: parameters of a FeatureModel's featureTree (GH #535) ─
+
+#[test]
+fn parameter_rows_of_a_feature_model_tree() {
+    let m = M::new();
+    m.w("Tree/_index.md", "---\ntype: Package\nname: Tree\n---\n");
+    m.w("Tree/Features.md", "---\ntype: FeatureModel\nname: Features\nfeatureTree:\n  - name: Heater\n    mandatory: true\n    parameters:\n      - { name: maxTemp, type: ScalarValues::Real, unit: degC, range: \"0..=150\", bindingTime: load }\n      - { name: onTimeMs, type: ScalarValues::Real, unit: ms, bindingTime: load }\n  - name: Heater.Fan\n    parameters:\n      - { name: rpm, type: ScalarValues::Integer, default: 900 }\n---\n");
+    m.w("Configs/CONF-TREE-001.md", "---\ntype: Configuration\nid: CONF-TREE-001\nname: Tree\nstatus: approved\nfeatureModel: Tree::Features\nfeatures:\n  Tree::Features::Heater: true\nparameterBindings:\n  Tree::Features::Heater.maxTemp: 130\n  Tree::Features::Heater.onTimeMs: 50\n---\n");
+    m.view("TreeParams", "expose: [\"Tree::Features\"]\nrows: parameters\ncolumns: [key, feature, name, quantity, range]\n");
+    assert_eq!(
+        m.render("TreeParams", "csv"),
+        "Key,Feature,Name,Quantity,Range\r\nTree::Features::Heater.maxTemp,Heater,maxTemp,,0..=150\r\nTree::Features::Heater.onTimeMs,Heater,onTimeMs,,\r\nTree::Features::Heater::Fan.rpm,Heater.Fan,rpm,900,\r\n"
+    );
+    let (out, err, code) = m.run(&["view", "render", "Views::TreeParams", "--format", "csv", "--config", "CONF-TREE-001"]);
+    assert_eq!(code, 0, "{err}");
+    assert!(out.contains("Tree::Features::Heater.maxTemp,Heater,maxTemp,130 degC,0..=150") && out.contains("Tree::Features::Heater.onTimeMs,Heater,onTimeMs,50 ms,"), "{out}");
+    let (out, _, _) = m.run(&["validate"]);
+    assert!(!out.lines().any(|l| l.contains("W504") && l.contains("TreeParams")), "{out}");
+}
+
+#[test]
+fn rows_naming_a_schema_list_no_exposed_element_has_is_w504() {
+    let m = M::new();
+    m.view("NoParams", "expose: [\"Planning::*\"]\nrows: parameters\ncolumns: [key]\n");
+    let (out, _, _) = m.run(&["validate"]);
+    assert!(out.lines().any(|l| l.contains("W504") && l.contains("NoParams.md") && l.contains("`rows: parameters` names a list that none")), "{out}");
+}
+
+// ── REQ-TRS-VIEWTAB-006: LaTeX layout (GH #536) ──────────────────────────────
+
+#[test]
+fn latex_width_columns_are_ragged_and_a_long_note_wraps() {
+    let m = M::new();
+    const NOTE: &str = "Draft: the text can change before a person approves it, and the values in this row are examples only.";
+    m.view("Wide", &format!("expose: [\"Planning::*\"]\ncolumns: [ref, {{field: name, width: 3cm}}, {{field: status, width: 2cm, align: right}}]\nmarks: [{{when: \"status == todo\", symbol: \"*\", note: \"{NOTE}\"}}]\n"));
+    let out = m.render("Wide", "latex");
+    assert!(out.starts_with("\\begin{longtable}{l>{\\raggedright\\arraybackslash}p{3cm}>{\\raggedleft\\arraybackslash}p{2cm}}\n"), "{out}");
+    assert!(out.contains(&format!("\\multicolumn{{3}}{{>{{\\raggedright\\arraybackslash}}p{{\\dimexpr\\linewidth-2\\tabcolsep\\relax}}}}{{\\footnotesize \\textsuperscript{{*}} {NOTE}}} \\\\\n")), "{out}");
+    // Every column has a width: the note spans exactly the table.
+    m.view("AllWide", &format!("expose: [\"Planning::*\"]\ncolumns: [{{field: ref, width: 2cm}}, {{field: name, width: 3cm}}]\nmarks: [{{when: \"status == todo\", symbol: \"*\", note: \"{NOTE}\"}}]\n"));
+    assert!(m.render("AllWide", "latex").contains("\\multicolumn{2}{>{\\raggedright\\arraybackslash}p{\\dimexpr 2cm+3cm+2\\tabcolsep\\relax}}"));
 }
