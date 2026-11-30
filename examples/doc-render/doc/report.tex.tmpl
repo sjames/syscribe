@@ -2,7 +2,7 @@
    this file says where they go. Delimiters are << >> and <% %>, since braces and
    percent signs belong to LaTeX. #>
 \documentclass{article}
-\usepackage{longtable,booktabs,textcomp,hyperref}
+\usepackage{longtable,booktabs,array,textcomp,hyperref}
 \title{<< document.name >> \\ \large Version << document.version >>}
 \date{Commit << meta.commit[:8] if meta.commit else "uncommitted" >><% if meta.config %>, variant << meta.config >><% endif %>}
 \begin{document}

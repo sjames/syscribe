@@ -3374,7 +3374,7 @@ Each entry in `expose:`:
 
 | Sub-field | YAML type | Required | Description |
 |---|---|---|---|
-| `target` | string | **Required** | Qualified name or import pattern of exposed element(s): `Pkg` (the element), `Pkg::*` (its direct members), `Pkg::**` (its whole subtree); resolved from the view's own scope. `syscribe view render <View>` materialises the selection. An entry may also be a bare string |
+| `target` | string | **Required** | Qualified name or import pattern of exposed element(s): `Pkg` (the element), `Pkg::*` (its direct members), `Pkg::**` (its whole subtree); resolved from the view's own scope outwards, except that a `View`/`ViewDef` found that way gives way to a non-view element of the same qualified name at the model root (REQ-TRS-VIEWTAB-004). A leading `::` (`::Pkg::*`), or the root package's name as the first segment, names the target from the model root. A wildcard over a view selects nothing (`W502`). `syscribe view render <View>` materialises the selection. An entry may also be a bare string |
 | `isRecursive` | bool | optional | Whether sub-elements are recursively exposed |
 | `filter` | string | optional | Filter expression (opaque) |
 
@@ -3414,8 +3414,10 @@ and `ref` (stable id, else qualified name), `id`, `qname`, `type`, `tag`, `file`
 the body), `body` (value references rendered), `verifiedBy`, `satisfiedBy`, `derivedChildren`,
 `openQuestions`. A list row answers to the keys of its entry first, then to the element's fields;
 `element.<field>` names the element's outright. A `questions` row adds `ref` (`PI-X#Q1`); a `parameters`
-row adds `key` (`<feature>.<name>`), `effectiveValue` and `quantity` (the value in the `--config`
-Configuration, else the fixed, derived or default value; `quantity` with its unit); an entry with
+row adds `key` (`<feature>.<name>`), `feature` (the feature's dotted path under its `FeatureModel`, else its
+name), `effectiveValue` and `quantity` (the value in the `--config`
+Configuration, else the fixed, derived or default value; `quantity` with its unit); an exposed single-file
+`FeatureModel` gives the parameters of every feature its `featureTree:` declares (REQ-TRS-VIEWTAB-005); an entry with
 `value:`/`default:` and `unit:` answers `quantity`. A list value prints comma-separated. A
 `tagPrefix: phase-` column shows the rest of the element's first tag with that prefix.
 
@@ -3441,7 +3443,8 @@ caption: "Open questions"
 
 `syscribe view render <View> --format latex|markdown|csv|html [--config <C>] [--out <file>]` writes it: a
 LaTeX `longtable` with `booktabs` rules (it breaks over pages and repeats its header, with `\caption` and
-`\label`), a Markdown pipe table, RFC 4180 CSV, or an HTML `<table>`; each escapes cell text for its
+`\label`; a `width:` column is `>{\raggedright\arraybackslash}p{<width>}`, and a mark note longer than 60
+characters, or under a table whose columns all have widths, wraps — REQ-TRS-VIEWTAB-006; load `array`), a Markdown pipe table, RFC 4180 CSV, or an HTML `<table>`; each escapes cell text for its
 target and sets a quantity the target's way. `table` prints the same columns for a terminal and `json` the
 table as data. A document format on a view with no `columns:` prints the element, type and name.
 A malformed declaration is `E507`; a column, sort key, `nest:` or condition naming a field no row can
@@ -7077,7 +7080,7 @@ The remaining subsections tabulate the core codes; a few families (`W060`, `E865
 | `W047` | A top-level frontmatter key is not a recognised schema field and is not `custom_fields:` (one finding per key; §3.17) |
 | `W500` | A `View`'s `viewpoint:` does not resolve to a `ViewpointDef` |
 | `W501` | An `exhibitsStates:` entry does not resolve to any known element |
-| `W502` | A `View`'s `expose:` entry does not resolve to any known element |
+| `W502` | A `View`'s `expose:` entry does not resolve to any known element, or is a wildcard (`X::*`) over a view, which has no members (REQ-TRS-VIEWTAB-004) |
 | `W504` | A `View`/`ViewDef` table declaration names a field no row can have (GH #531, REQ-TRS-VIEWTAB-003): a column, a `sort:` key, `nest:`, or a field of a `where:`/`marks:` condition that is not a frontmatter field, `custom.<key>`, a computed field (`ref`, `qname`, `summary`, `body`, `verifiedBy`, `satisfiedBy`, `derivedChildren`, `openQuestions`) or, with `rows:`, a key of the list's entries; also a `rows:` list that none of the exposed elements carries |
 | `W505` | A non-draft `Document` names a `template:` that does not exist on disk (GH #532, REQ-TRS-DOCGEN-002); paths resolve like a TestCase's `sourceFile` (`repo:`, `model:`, bare = model root) |
 | `W600` | A `PartDef`/`Part` has an empty documentation body |

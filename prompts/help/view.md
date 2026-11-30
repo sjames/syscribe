@@ -16,6 +16,13 @@ a field comparison (`type == PlanningItem`, `tag == external-input`, `status != 
 `not`, `and`, `or`; any other clause is reported on stderr and treated as true.
 Unresolved expose targets are reported on stderr (and as `W502` by `validate`).
 
+A relative target is looked up from the view's package outwards, but a sibling view of
+the same name gives way to the element at the model root: a view `Views::Requirements`
+with `expose: ["Requirements::*"]` lists the package `Requirements`. A leading `::` names a
+target from the model root only (`::Requirements::*`), and so does the root package's
+name (`Demo::Requirements::*`). A wildcard over a view (`Views::X::*`) selects nothing and
+is `W502` (GH #534).
+
 The default format follows the view's `rendering:` — `asTreeDiagram` → tree,
 `asTableView`/`asElementTable` → table, `asInterconnectionDiagram` → mermaid;
 otherwise tree; a view that declares `columns:` defaults to table. Read-only.
@@ -54,19 +61,24 @@ Fields. An element row: any frontmatter field (dotted for a nested map), `custom
 and `ref` (id, else qualified name), `id`, `qname`, `type`, `tag`, `summary` (first line of
 the body), `body`, `verifiedBy`, `satisfiedBy`, `derivedChildren`, `openQuestions`. A list
 row: the keys of its entry, then the element's fields (`element.<field>` names them
-outright). A `questions` row adds `ref`; a `parameters` row adds `key`, `effectiveValue`
-and `quantity` (the value under `--config`, else fixed, derived or default; `quantity`
-with its unit).
+outright). A `questions` row adds `ref`; a `parameters` row adds `key`, `feature`,
+`effectiveValue` and `quantity` (the value under `--config`, else fixed, derived or default;
+`quantity` with its unit). `rows: parameters` over a FeatureModel lists the parameters of
+every feature its `featureTree:` declares, `feature` being the dotted path (`Heater.Fan`)
+(GH #535).
 
 Formats: `latex` is a `longtable` with `booktabs` rules, `\caption` and `\label` (it
-breaks over pages; load both packages); `markdown` a pipe table; `csv` RFC 4180; `html` a
+breaks over pages; load `longtable`, `booktabs` and `array`); a `width:` column is set
+ragged-right (`>{\raggedright\arraybackslash}p{2cm}`; `\raggedleft`/`\centering` for
+`align: right`/`center`) and a long mark note wraps (GH #536); `markdown` a pipe table; `csv` RFC 4180; `html` a
 `<table>`. Each escapes cell text for its target and sets a quantity the target's way
 (`120\,\textdegree{}C`). `table` prints the declared columns for a terminal; `json` the
 table as data (`columns`, `rows[].cells`). A document format on a view with no
 `columns:` prints element, type and name.
 
 `validate` reports a malformed declaration as `E507` and a column, sort key, `nest:` or
-condition naming a field no row can have as `W504`.
+condition naming a field no row can have as `W504`, as well as a `rows:` list that none of
+the exposed elements carries.
 
 ## OPTIONS
     --format <f>     tree | table | json | mermaid | latex | markdown | csv | html

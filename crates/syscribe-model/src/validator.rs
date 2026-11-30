@@ -4932,6 +4932,16 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
                         &file,
                         &format!("`expose` entry '{}' does not resolve to any known element", entry.target),
                     ));
+                } else if crate::view_exposure::targets_view_members(elements, &resolver, elem, &entry.target) {
+                    // GH #534: `X::*` that lands on a view selects nothing.
+                    findings.push(warning(
+                        "W502",
+                        &file,
+                        &format!(
+                            "`expose` entry '{}' resolves to a view, which has no members, so it selects nothing (a leading `::` names a target from the model root)",
+                            entry.target
+                        ),
+                    ));
                 }
             }
         }

@@ -12,6 +12,7 @@
     syscribe -m <root> set <ADR|REQ> amendment.add kind=clarification|scope-change reason=<text> [ref=<ref>] [by=<who>] [date=<YYYY-MM-DD>] [--dry-run]
     syscribe -m <root> set <qname|id> <scalar>=<value> [--dry-run]
     syscribe -m <root> set <qname|id> <list>.add <value> [--dry-run]
+    syscribe -m <root> set <qname|id> <list>.remove <value> [--dry-run]
 
 ## DESCRIPTION
 Mutates one field on an existing element without hand-editing YAML frontmatter.
@@ -79,7 +80,12 @@ Prose that quotes the old name by hand is not rewritten; the command lists where
 breakdownAdr, asilLevel, reqDomain, reqClass, requirementKind,
 verificationMethod, testLevel, itemType (replaced in place, or appended when
 absent). `<list>.add <value>` appends to one of: tags, blockedBy, derivedFrom,
-verifies, satisfies, confirms, hazardousEvents (an existing item is a no-op).
+verifies, satisfies, confirms, hazardousEvents, and on a TestPlan configurations,
+testCases and runsOn (runsOn also on a TestCase) (an existing item is a no-op).
+`<list>.remove <value>` takes the entry out of any of these lists (an emptied list
+becomes `[]`; an entry that is not there is a no-op). For `configurations`,
+`testCases` and `runsOn`, `.add` first checks the value names a Configuration, a
+TestCase or a TestEnvironment, and that the element has the field (GH #537).
 The edit is first applied to a candidate copy of the model and validated; if it
 would introduce a new error on the edited file (e.g. `E302` for an out-of-enum
 `reqDomain`, `E720` for a dangling `blockedBy`) it is refused and nothing is
@@ -116,6 +122,9 @@ Also accepts the global write options (see `syscribe help`): `--by <actor>`, `--
     syscribe -m examples/planning-item/model/ set PI-RTH-DOCS-001 evidence.add path=docs/rth-design.txt
     syscribe -m <root> set PI-X-001 evidence.add commit=3f9c2a1   # a commit of your repository
     syscribe -m examples/planning-item/model/ set PI-RTH-DOCS-001 achieves.add REQ-RTH-002
+    # put a Configuration under confirmation in a plan; take a TestCase out
+    syscribe -m <root> set TP-HTR-001 configurations.add CONF-HTR-001 --by agent-x --commit
+    syscribe -m <root> set TP-HTR-001 testCases.remove TC-HTR-007
     # amend an accepted decision: edit its text, then record why (date = today, by = --by)
     syscribe -m <root> set ADR-X-001 amendment.add kind=scope-change reason="Patch also covers message B" ref=PI-X-001#Q2 --by alice
     syscribe -m <root> set ADR-X-001 amendment.add kind=clarification reason="Name the timeout unit" --by alice

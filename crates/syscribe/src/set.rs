@@ -571,9 +571,111 @@ const SCALAR_FIELDS: &[&str] = &[
     "itemType",
 ];
 
-/// List fields `set <id> <field>.add <value>` may extend (GH #242).
-const LIST_FIELDS: &[&str] =
-    &["tags", "blockedBy", "derivedFrom", "verifies", "satisfies", "confirms", "hazardousEvents"];
+/// List fields `set <id> <field>.add|.remove <value>` may change (GH #242; TestPlan lists GH #537).
+const LIST_FIELDS: &[&str] = &[
+    "tags",
+    "blockedBy",
+    "derivedFrom",
+    "verifies",
+    "satisfies",
+    "confirms",
+    "hazardousEvents",
+    "configurations",
+    "testCases",
+    "runsOn",
+];
+
+/// The element types a list field belongs to and the type its entries must name (GH #537):
+/// `(field, holder types, entry type)`. `.add` checks both before anything is written.
+const TYPED_LIST_FIELDS: &[(&str, &[ElementType], ElementType)] = &[
+    ("configurations", &[ElementType::TestPlan], ElementType::Configuration),
+    ("testCases", &[ElementType::TestPlan], ElementType::TestCase),
+    ("runsOn", &[ElementType::TestPlan, ElementType::TestCase], ElementType::TestEnvironment),
+];
+
+/// Refuse `<field>.add <value>` when `elem` cannot hold `field`, or `value` does not name an
+/// element of the type the field lists (GH #537).
+fn check_typed_list_entry(elements: &[RawElement], elem: &RawElement, field: &str, value: &str) -> Result<(), String> {
+    let Some((_, holders, entry_ty)) = TYPED_LIST_FIELDS.iter().find(|(f, _, _)| *f == field) else {
+        return Ok(());
+    };
+    let name = |t: &ElementType| syscribe_model::baseline::element_type_name(t);
+    let ty = elem.frontmatter.element_type.as_ref();
+    if !ty.is_some_and(|t| holders.contains(t)) {
+        return Err(format!(
+            "`{field}` is a field of {}, not of {} {}",
+            holders.iter().map(name).collect::<Vec<_>>().join(" and "),
+            ty.map(name).unwrap_or_else(|| "this element".into()),
+            elem.frontmatter.id.as_deref().unwrap_or(&elem.qualified_name)
+        ));
+    }
+    let resolver = Resolver::new(elements);
+    match resolver.resolve_ref(elements, value) {
+        Some(t) if t.frontmatter.element_type.as_ref() == Some(entry_ty) => Ok(()),
+        Some(t) => Err(format!(
+            "'{value}' is a {}, not a {} — `{field}` lists {}s",
+            t.frontmatter.element_type.as_ref().map(name).unwrap_or_else(|| "element".into()),
+            name(entry_ty),
+            name(entry_ty)
+        )),
+        None => Err(format!("'{value}' does not resolve to any element — `{field}` lists {}s", name(entry_ty))),
+    }
+}
+
+/// Remove the entry `value` from list `key:` line-wise: an item of a block list, or an entry of
+/// a one-line inline value (rewritten as a block list, or `[]` when it empties). `None` when the
+/// layout is one it cannot edit line-wise or the entry is not there.
+fn remove_list_item(yaml: &str, key: &str, value: &str) -> Option<String> {
+    let lines: Vec<&str> = yaml.lines().collect();
+    let key_prefix = format!("{key}:");
+    let i = lines
+        .iter()
+        .position(|l| l.strip_prefix(&key_prefix).is_some_and(|rest| rest.is_empty() || rest.starts_with([' ', '\t'])))?;
+    let is_value = |v: &serde_yaml::Value| v.as_str() == Some(value);
+    let mut out: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
+    let inline = lines[i][key_prefix.len()..].trim();
+    if inline.is_empty() || inline.starts_with('#') {
+        let mut j = i + 1;
+        while j < lines.len() && (lines[j].trim().is_empty() || lines[j].starts_with([' ', '\t', '-', '#'])) {
+            let t = lines[j].trim_start();
+            if let Some(item) = t.strip_prefix("- ") {
+                let item = item.split(" #").next().unwrap_or(item).trim();
+                if serde_yaml::from_str::<serde_yaml::Value>(item).ok().is_some_and(|v| is_value(&v)) {
+                    out.remove(j);
+                    // An emptied block list becomes `key: []`.
+                    let rest_has_item = out[i + 1..].iter().take_while(|l| l.trim().is_empty() || l.starts_with([' ', '\t', '-', '#'])).any(|l| l.trim_start().starts_with('-'));
+                    if !rest_has_item {
+                        out[i] = format!("{key_prefix} []");
+                    }
+                    return Some(out.join("\n"));
+                }
+            }
+            j += 1;
+        }
+        return None;
+    }
+    let existing: Vec<serde_yaml::Value> = match serde_yaml::from_str::<serde_yaml::Value>(inline).ok()? {
+        serde_yaml::Value::Sequence(s) => s,
+        serde_yaml::Value::Null => Vec::new(),
+        other => vec![other],
+    };
+    if !existing.iter().any(is_value) {
+        return None;
+    }
+    let mut items: Vec<Vec<String>> = Vec::new();
+    for v in existing.iter().filter(|v| !is_value(v)) {
+        items.push(value_item_lines(v)?);
+    }
+    let replacement = if items.is_empty() {
+        vec![format!("{key_prefix} []")]
+    } else {
+        let mut r = vec![key_prefix];
+        r.extend(render_items(&items, "  "));
+        r
+    };
+    out.splice(i..=i, replacement);
+    Some(out.join("\n"))
+}
 
 /// Error findings on `rel` (a model-root-relative file) in `elements`, as `(code, message)`.
 fn file_errors(elements: &[RawElement], vcfg: &ValidateConfig, rel: &str) -> std::collections::BTreeSet<(String, String)> {
@@ -641,7 +743,7 @@ fn cmd_set_generic(
     elem: &RawElement,
     field: &str,
     value: &str,
-    list_add: bool,
+    list_op: ListOp,
     dry_run: bool,
 ) {
     let content = std::fs::read_to_string(&elem.file_path).unwrap_or_default();
@@ -650,7 +752,32 @@ fn cmd_set_generic(
         eprintln!("{} has no YAML frontmatter to edit.", elem.file_path);
         std::process::exit(1);
     };
-    let new_content = if list_add {
+    let new_content = if list_op == ListOp::Remove {
+        let existing = elem_list_value(elem, field);
+        if !existing.iter().any(|v| v == value) {
+            crate::say!("{} has no {field} '{value}' — nothing to do.", elem.qualified_name);
+            return;
+        }
+        match remove_list_item(yaml, field, value) {
+            Some(fm) => splice_frontmatter(&content, yaml, &fm),
+            None => {
+                let rest: Vec<Value> = existing.iter().filter(|v| *v != value).map(|s| Value::String(s.clone())).collect();
+                let mut fields = serde_json::Map::new();
+                fields.insert(field.to_string(), Value::Array(rest));
+                match apply_update_fields(&content, Some(&Value::Object(fields)), None) {
+                    Ok(c) => c,
+                    Err(e) => {
+                        eprintln!("Cannot patch {}: {e}", elem.file_path);
+                        std::process::exit(1);
+                    }
+                }
+            }
+        }
+    } else if list_op == ListOp::Add {
+        if let Err(m) = check_typed_list_entry(elements, elem, field, value) {
+            eprintln!("Refusing to add to {field} on {}: {m}.", elem.qualified_name);
+            std::process::exit(1);
+        }
         let existing = elem_list_value(elem, field);
         if existing.iter().any(|v| v == value) {
             crate::say!("{} already has {field} '{value}' — nothing to do.", elem.qualified_name);
@@ -693,8 +820,20 @@ fn cmd_set_generic(
     }
     let committed = preview_or_write(model_root, elem, &new_content, dry_run);
     if committed {
-        crate::say!("Set {field} on {}", elem.qualified_name);
+        match list_op {
+            ListOp::Add => crate::say!("Added '{value}' to {field} on {}", elem.qualified_name),
+            ListOp::Remove => crate::say!("Removed '{value}' from {field} on {}", elem.qualified_name),
+            ListOp::None => crate::say!("Set {field} on {}", elem.qualified_name),
+        }
     }
+}
+
+/// Which list edit `cmd_set_generic` makes, if any.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ListOp {
+    None,
+    Add,
+    Remove,
 }
 
 /// `set <id> name=<text>` (GH #502): change the human-readable label of an id-identified element. For a
@@ -734,7 +873,7 @@ fn cmd_set_name(model_root: &Path, elements: &[RawElement], elem: &RawElement, v
             eprintln!("note: the old name \"{old}\" is quoted in the text of {shown}{more}; `syscribe refs`/`find` will not rewrite prose.");
         }
     }
-    cmd_set_generic(model_root, elements, elem, "name", value, false, dry_run);
+    cmd_set_generic(model_root, elements, elem, "name", value, ListOp::None, dry_run);
 }
 
 /// The current string items of a list field (scalar or list), read from the serialised frontmatter.
@@ -812,31 +951,37 @@ pub fn cmd_set(
             return;
         }
         if SCALAR_FIELDS.contains(&field) {
-            cmd_set_generic(model_root, elements, elem, field, value, false, dry_run);
+            cmd_set_generic(model_root, elements, elem, field, value, ListOp::None, dry_run);
             return;
         }
         let hint = crate::suggest::did_you_mean(field, std::iter::once("status").chain(SCALAR_FIELDS.iter().copied()));
         eprintln!(
-            "Unsupported field '{field}' for `set`.{hint} Scalar fields: status, {}. List fields (`<field>.add <value>`): evidence, achieves, {}.",
+            "Unsupported field '{field}' for `set`.{hint} Scalar fields: status, {}. List fields (`<field>.add <value>`, `<field>.remove <value>`): evidence, achieves, {}.",
             SCALAR_FIELDS.join(", "),
             LIST_FIELDS.join(", ")
         );
-    } else if let Some(field) = op.strip_suffix(".add").filter(|f| LIST_FIELDS.contains(f)) {
+    } else if let Some((field, list_op)) = op
+        .strip_suffix(".add")
+        .map(|f| (f, ListOp::Add))
+        .or_else(|| op.strip_suffix(".remove").map(|f| (f, ListOp::Remove)))
+        .filter(|(f, _)| LIST_FIELDS.contains(f))
+    {
         let Some(&value) = op_args.get(1) else {
-            eprintln!("Usage: syscribe set <qname|id> {field}.add <value>");
+            let verb = if list_op == ListOp::Add { "add" } else { "remove" };
+            eprintln!("Usage: syscribe set <qname|id> {field}.{verb} <value>");
             std::process::exit(1);
         };
-        cmd_set_generic(model_root, elements, elem, field, value, true, dry_run);
+        cmd_set_generic(model_root, elements, elem, field, value, list_op, dry_run);
         return;
     } else {
-        let stem = op.strip_suffix(".add").unwrap_or(op);
+        let stem = op.strip_suffix(".add").or_else(|| op.strip_suffix(".remove")).unwrap_or(op);
         let hint = crate::suggest::did_you_mean(
             stem,
             ["evidence", "achieves", "amendment"].into_iter().chain(LIST_FIELDS.iter().copied()),
         );
         let hint = if hint.is_empty() || !op.ends_with(".add") { hint } else { format!("{hint} (as '<field>.add')") };
         eprintln!(
-            "Unrecognized `set` operation '{op}'{hint} — expected status=<value>, <scalar>=<value>, evidence.add, achieves.add, amendment.add or <list>.add <value>. Scalar fields: {}. List fields: {}.",
+            "Unrecognized `set` operation '{op}'{hint} — expected status=<value>, <scalar>=<value>, evidence.add, achieves.add, amendment.add or <list>.add|<list>.remove <value>. Scalar fields: {}. List fields: {}.",
             SCALAR_FIELDS.join(", "),
             LIST_FIELDS.join(", ")
         );

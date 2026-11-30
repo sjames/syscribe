@@ -422,6 +422,7 @@ impl Lookup<'_> {
         match (self.rows_key.as_deref(), f) {
             (Some("questions"), "ref") => Some(J::String(format!("{}#{}", label(r.elem), entry.get("id").map(scalar_text)?))),
             (Some("parameters"), "key") => Some(J::String(format!("{}.{}", r.elem.qualified_name, name?))),
+            (Some("parameters"), "feature") => Some(J::String(feature_path(self.ctx.elements, r.elem))),
             (Some("parameters"), "effectiveValue" | "quantity") => {
                 let text = crate::placeholders::param_text(self.ctx.full, &self.full_resolver, self.ctx.config, &r.elem.qualified_name, name?)?;
                 Some(match f {
@@ -546,6 +547,41 @@ fn natural(a: &str, b: &str) -> std::cmp::Ordering {
     pa.len().cmp(&pb.len())
 }
 
+/// The feature a parameter row belongs to: its dotted path under the FeatureModel that declares
+/// it in `featureTree:` (`Platform.CortexM`), or the feature's own name.
+fn feature_path(elements: &[RawElement], f: &RawElement) -> String {
+    let q = f.qualified_name.as_str();
+    let mut scope = q;
+    while let Some(i) = scope.rfind("::") {
+        scope = &scope[..i];
+        if elements.iter().any(|e| e.qualified_name == scope && e.frontmatter.element_type == Some(ElementType::FeatureModel)) {
+            return q[scope.len() + 2..].replace("::", ".");
+        }
+    }
+    f.frontmatter.name.clone().unwrap_or_else(|| q.rsplit("::").next().unwrap_or(q).to_string())
+}
+
+/// The elements whose `rows:` lists give the rows. GH #535: with `rows: parameters`, an exposed
+/// FeatureModel stands for the features its `featureTree:` declares, so their parameters are rows.
+pub fn row_elements<'a>(elements: &'a [RawElement], items: &[&'a RawElement], rows: Option<&str>) -> Vec<&'a RawElement> {
+    let mut out: Vec<&'a RawElement> = items.to_vec();
+    if rows != Some("parameters") {
+        return out;
+    }
+    let mut seen: BTreeSet<&str> = items.iter().map(|e| e.qualified_name.as_str()).collect();
+    for m in items.iter().filter(|e| e.frontmatter.element_type == Some(ElementType::FeatureModel)) {
+        let prefix = format!("{}::", m.qualified_name);
+        let mut feats: Vec<&'a RawElement> = elements
+            .iter()
+            .filter(|e| e.frontmatter.element_type == Some(ElementType::FeatureDef) && e.qualified_name.starts_with(&prefix))
+            .filter(|e| seen.insert(e.qualified_name.as_str()))
+            .collect();
+        feats.sort_by(|a, b| a.qualified_name.cmp(&b.qualified_name));
+        out.extend(feats);
+    }
+    out
+}
+
 /// Build `table` over the elements a view exposes (`items`, in qualified-name order).
 pub fn build(ctx: &Ctx<'_>, view: &RawElement, items: &[&RawElement], table: &Table) -> Built {
     let lookup = Lookup {
@@ -556,7 +592,7 @@ pub fn build(ctx: &Ctx<'_>, view: &RawElement, items: &[&RawElement], table: &Ta
         rows_key: table.rows.clone(),
     };
     let mut rows: Vec<Row<'_>> = Vec::new();
-    for e in items {
+    for e in row_elements(ctx.elements, items, table.rows.as_deref()) {
         let fm = serde_json::to_value(&e.frontmatter).unwrap_or(J::Null);
         match &table.rows {
             None => rows.push(Row { elem: e, fm, entry: None }),
@@ -718,7 +754,11 @@ impl Built {
             .columns
             .iter()
             .map(|c| match (&c.width, c.align) {
-                (Some(w), _) => format!("p{{{w}}}"),
+                // GH #536: a narrow `p` column justifies and hyphenates; set it ragged-right
+                // (`array` package), or right/centred when the column asks for that.
+                (Some(w), Align::Left) => format!(">{{\\raggedright\\arraybackslash}}p{{{w}}}"),
+                (Some(w), Align::Right) => format!(">{{\\raggedleft\\arraybackslash}}p{{{w}}}"),
+                (Some(w), Align::Center) => format!(">{{\\centering\\arraybackslash}}p{{{w}}}"),
                 (None, Align::Right) => "r".into(),
                 (None, Align::Center) => "c".into(),
                 (None, Align::Left) => "l".into(),
@@ -732,8 +772,23 @@ impl Built {
         }
         out.push_str(&format!("\\toprule\n{head}\\midrule\n\\endfirsthead\n\\toprule\n{head}\\midrule\n\\endhead\n"));
         out.push_str(&format!("\\midrule\n\\multicolumn{{{n}}}{{r}}{{\\footnotesize\\itshape continued}} \\\\\n\\endfoot\n\\bottomrule\n"));
+        // GH #536: a note wraps rather than running off the page. When every column has a width
+        // the note spans exactly the table; otherwise a long note takes the line width and a
+        // short one stays on one line (so a narrow table is not widened for `* draft`).
+        let widths: Option<Vec<&str>> = self.columns.iter().map(|c| c.width.as_deref()).collect();
         for (sym, note) in &self.notes {
-            out.push_str(&format!("\\multicolumn{{{n}}}{{l}}{{\\footnotesize \\textsuperscript{{{}}} {}}} \\\\\n", e.text(sym), e.text(note)));
+            let cell = match &widths {
+                Some(ws) => format!(
+                    ">{{\\raggedright\\arraybackslash}}p{{\\dimexpr {}+{}\\tabcolsep\\relax}}",
+                    ws.join("+"),
+                    2 * n.saturating_sub(1)
+                ),
+                None if note.chars().count() + sym.chars().count() > 60 => {
+                    ">{\\raggedright\\arraybackslash}p{\\dimexpr\\linewidth-2\\tabcolsep\\relax}".to_string()
+                }
+                None => "l".to_string(),
+            };
+            out.push_str(&format!("\\multicolumn{{{n}}}{{{cell}}}{{\\footnotesize \\textsuperscript{{{}}} {}}} \\\\\n", e.text(sym), e.text(note)));
         }
         out.push_str("\\endlastfoot\n");
         for r in &self.rows {
@@ -849,7 +904,7 @@ impl Built {
 fn row_fields(rows: &str) -> &'static [&'static str] {
     match rows {
         "questions" => &["ref", "id", "text", "status", "recommended", "answer", "answeredBy", "answeredAt", "answerBy"],
-        "parameters" => &["key", "name", "type", "unit", "default", "value", "range", "bindingTime", "latestBindingTime", "derivedFrom", "bindTo", "description", "buildVar", "effectiveValue", "quantity"],
+        "parameters" => &["key", "name", "type", "unit", "default", "value", "range", "bindingTime", "latestBindingTime", "derivedFrom", "bindTo", "description", "buildVar", "effectiveValue", "quantity", "feature"],
         _ => &["quantity", "value"],
     }
 }
@@ -863,7 +918,7 @@ pub fn findings(elements: &[RawElement], view: &RawElement, items: &[&RawElement
         Ok(Some(t)) => t,
         Err(errs) => return errs.into_iter().map(|m| (true, m)).collect(),
     };
-    let _ = elements;
+    let items = &row_elements(elements, items, table.rows.as_deref());
     // Every key a frontmatter can carry, and the keys the exposed elements do carry.
     let schema: BTreeSet<String> = serde_json::to_value(crate::element::RawFrontmatter::default()).ok().and_then(|v| v.as_object().map(|o| o.keys().cloned().collect())).unwrap_or_default();
     let fms: Vec<J> = items.iter().map(|e| serde_json::to_value(&e.frontmatter).unwrap_or(J::Null)).collect();
@@ -878,7 +933,8 @@ pub fn findings(elements: &[RawElement], view: &RawElement, items: &[&RawElement
     };
     if let Some(key) = &table.rows {
         let is_list_somewhere = fms.iter().any(|fm| fm.get(key).is_some_and(|v| v.is_array()));
-        if !is_list_somewhere && !schema.contains(key) && !items.is_empty() {
+        // GH #535: also a list the schema knows (`parameters`) that no exposed element carries.
+        if !is_list_somewhere && !items.is_empty() {
             out.push((false, format!("`rows: {key}` names a list that none of the {} exposed element(s) carries", items.len())));
         }
     }

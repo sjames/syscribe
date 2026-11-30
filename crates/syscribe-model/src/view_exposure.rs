@@ -66,6 +66,12 @@ fn split_pattern(t: &str) -> (&str, bool, bool) {
 }
 
 /// Resolve the package/element an expose target names, relative to `view`.
+///
+/// GH #534: a leading `::` names the target from the model root (`::Requirements::*`), and so
+/// does a first segment equal to the root package's name (`Demo::Requirements::*`). A relative
+/// name is looked up from the view's namespace outwards, but a View/ViewDef found that way (a
+/// sibling view named after a package, or the view itself) gives way to a non-view element of
+/// the same name at the root: a view has no members, so exposing it is rarely what a table means.
 pub fn resolve_target<'a>(
     elements: &'a [RawElement],
     resolver: &Resolver,
@@ -73,12 +79,34 @@ pub fn resolve_target<'a>(
     target: &str,
 ) -> Option<&'a RawElement> {
     let (base, _, _) = split_pattern(target);
-    if base.is_empty() {
+    if base.is_empty() || base == "::" {
         return resolver.get(elements, "");
     }
-    resolver
-        .resolve_scoped_ref(elements, &view.qualified_name, base)
-        .or_else(|| resolver.resolve_ref(elements, base))
+    if let Some(abs) = base.strip_prefix("::") {
+        return resolver.get(elements, abs).or_else(|| resolver.resolve_ref(elements, abs));
+    }
+    let from_root = || resolver.get(elements, base).filter(|e| !crate::view_table::is_view(e));
+    let found = resolver.resolve_scoped_ref(elements, &view.qualified_name, base).or_else(|| resolver.resolve_ref(elements, base));
+    match found {
+        Some(e) if crate::view_table::is_view(e) => from_root().or(Some(e)),
+        Some(e) => Some(e),
+        None => {
+            // `<root package name>::Rest` — the root package's qualified name is empty.
+            let root_name = resolver.get(elements, "").and_then(|r| r.frontmatter.name.as_deref());
+            match (root_name, base.split_once("::")) {
+                (Some(n), Some((first, rest))) if n == first => resolver.get(elements, rest),
+                (Some(n), None) if n == base => resolver.get(elements, ""),
+                _ => None,
+            }
+        }
+    }
+}
+
+/// True when an expose target resolves to a View/ViewDef through a wildcard (`V::*`): a view
+/// has no members, so the entry selects nothing (`W502`, GH #534).
+pub fn targets_view_members(elements: &[RawElement], resolver: &Resolver, view: &RawElement, target: &str) -> bool {
+    let (_, wildcard, _) = split_pattern(target);
+    wildcard && resolve_target(elements, resolver, view, target).is_some_and(crate::view_table::is_view)
 }
 
 fn has_metadata(e: &RawElement, name: &str) -> bool {
