@@ -89,8 +89,12 @@ fn commit_records_the_actor_and_reason() {
     let r = model();
     let git = |args: &[&str]| Command::new("git").current_dir(&r).args(args).output().unwrap();
     git(&["init", "-q"]);
+    // CI has no global identity: the commit `set --commit` makes needs a committer.
+    git(&["config", "user.email", "t@example.com"]);
+    git(&["config", "user.name", "t"]);
+    git(&["config", "commit.gpgsign", "false"]);
     git(&["add", "-A"]);
-    git(&["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "init"]);
+    git(&["commit", "-qm", "init"]);
     let (o, c) = run(&r, &["set", "TP-HTR-001", "configurations.add", "CONF-HTR-001", "--by", "agent-x", "--reason", "start confirmation", "--commit"]);
     assert_eq!(c, 0, "{o}");
     let log = String::from_utf8_lossy(&git(&["log", "-1", "--format=%an%n%B"]).stdout).into_owned();
