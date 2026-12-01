@@ -12,7 +12,9 @@ line). For an element-rooted subgraph with connections, use `connectivity`.
 from the files: each element's Markdown `body` (raw, and with value references
 rendered), `computed.satisfiedBy` and `computed.citedBy`, a PlanningItem's
 `questions` and `openQuestions`, a Configuration's `effectiveParameters` (value,
-unit, range, binding time, source, and the expression of a derived one), and a
+unit, range, binding time, source, and the expression of a derived one), a
+FeatureModel's `parameters` (every parameter of every feature under it, bound or
+not, with its feature `path`; `value` from `--config` when given), and a
 top-level `meta` (commit, dirty, syscribe version, time, config). With
 `--config <C>` the bodies hold that Configuration's values and the top level
 carries its `effectiveParameters`. The schema is `syscribe spec export`.

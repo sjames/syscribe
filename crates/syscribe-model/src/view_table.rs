@@ -549,7 +549,7 @@ fn natural(a: &str, b: &str) -> std::cmp::Ordering {
 
 /// The feature a parameter row belongs to: its dotted path under the FeatureModel that declares
 /// it in `featureTree:` (`Platform.CortexM`), or the feature's own name.
-fn feature_path(elements: &[RawElement], f: &RawElement) -> String {
+pub fn feature_path(elements: &[RawElement], f: &RawElement) -> String {
     let q = f.qualified_name.as_str();
     let mut scope = q;
     while let Some(i) = scope.rfind("::") {
@@ -570,16 +570,21 @@ pub fn row_elements<'a>(elements: &'a [RawElement], items: &[&'a RawElement], ro
     }
     let mut seen: BTreeSet<&str> = items.iter().map(|e| e.qualified_name.as_str()).collect();
     for m in items.iter().filter(|e| e.frontmatter.element_type == Some(ElementType::FeatureModel)) {
-        let prefix = format!("{}::", m.qualified_name);
-        let mut feats: Vec<&'a RawElement> = elements
-            .iter()
-            .filter(|e| e.frontmatter.element_type == Some(ElementType::FeatureDef) && e.qualified_name.starts_with(&prefix))
-            .filter(|e| seen.insert(e.qualified_name.as_str()))
-            .collect();
-        feats.sort_by(|a, b| a.qualified_name.cmp(&b.qualified_name));
-        out.extend(feats);
+        out.extend(model_features(elements, m).into_iter().filter(|e| seen.insert(e.qualified_name.as_str())));
     }
     out
+}
+
+/// The features under a FeatureModel — exploded from its `featureTree:` or files of its
+/// directory — in qualified-name order (GH #535).
+pub fn model_features<'a>(elements: &'a [RawElement], model: &RawElement) -> Vec<&'a RawElement> {
+    let prefix = format!("{}::", model.qualified_name);
+    let mut feats: Vec<&'a RawElement> = elements
+        .iter()
+        .filter(|e| e.frontmatter.element_type == Some(ElementType::FeatureDef) && e.qualified_name.starts_with(&prefix))
+        .collect();
+    feats.sort_by(|a, b| a.qualified_name.cmp(&b.qualified_name));
+    feats
 }
 
 /// Build `table` over the elements a view exposes (`items`, in qualified-name order).

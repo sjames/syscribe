@@ -436,6 +436,7 @@ syscribe -m model/ export --resolved --config CONF-X   # input for a document ge
 - `computed.satisfiedBy` on a requirement and `computed.citedBy` (`[{by, ref}]`) on any element another body cites, by item (`REQ-X#slug`) or question (`PI-X#Q1`).
 - `questions` and `openQuestions` on a `PlanningItem`.
 - `effectiveParameters` on each `Configuration`: one row per parameter with `value`, `unit`, `range`, binding time, `source`, and the `expression` of a derived parameter beside its computed value.
+- `parameters` on each `FeatureModel`: every parameter of every feature under it (from `featureTree:` or its directory), bound or not, with the feature's dotted `path` (`Heater.Fan`), `default`, `unit`, `range` and `expression`; `value` is the `--config` value, else the fixed, derived or default value (GH #535). A document that tables every parameter of the product line loops over it.
 - A top-level `meta`: `commit`, `dirty`, `syscribeVersion`, `generatedAt`, `config`.
 
 With `--config <C>` the bodies hold that Configuration's parameter values and the top level carries its `effectiveParameters`. The plain export is unchanged. `syscribe spec export` documents every member; `schemaVersion` changes when a member changes meaning.

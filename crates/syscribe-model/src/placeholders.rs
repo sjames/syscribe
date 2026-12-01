@@ -813,7 +813,7 @@ pub fn consumers(elements: &[RawElement], resolver: &Resolver, feature_qname: &s
 }
 
 /// The effective text of `feature.param` in `cfg` (binding, fixed value, derived value, default), with no unit.
-pub(crate) fn param_text(elements: &[RawElement], resolver: &Resolver, cfg: Option<&RawElement>, feature: &str, param: &str) -> Option<String> {
+pub fn param_text(elements: &[RawElement], resolver: &Resolver, cfg: Option<&RawElement>, feature: &str, param: &str) -> Option<String> {
     let ph = Placeholder { raw: String::new(), feature: feature.to_string(), param: param.to_string(), unit: false };
     value_for(elements, resolver, cfg, &ph)
 }

@@ -199,3 +199,49 @@ fn the_schema_is_documented_under_spec_and_help() {
     let (help, _) = run(&m, &["help", "export"]);
     assert!(help.contains("--resolved"), "{help}");
 }
+
+// ── REQ-TRS-EXPRES-002: every parameter of a FeatureModel (GH #535) ──────────
+
+fn tree_model() -> PathBuf {
+    let root = model();
+    let w = |rel: &str, c: &str| {
+        let p = root.join(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, c).unwrap();
+    };
+    // A single-file model, and a directory model whose features are files.
+    w("Tree.md", "---\ntype: FeatureModel\nname: Tree\nfeatureTree:\n  - name: Heater\n    mandatory: true\n    parameters:\n      - { name: maxTemp, type: ScalarValues::Real, unit: degC, range: \"0..=150\", bindingTime: load }\n      - { name: onTimeMs, type: ScalarValues::Real, unit: ms, derivedFrom: \"Tree::Heater.maxTemp * 2\" }\n  - name: Heater.Fan\n    parameters:\n      - { name: rpm, type: ScalarValues::Integer, default: 900 }\n---\n");
+    w("Configs/CONF-TREE-001.md", "---\ntype: Configuration\nid: CONF-TREE-001\nname: Tree\nstatus: approved\nfeatureModel: Tree\nfeatures:\n  Tree::Heater: true\nparameterBindings:\n  Tree::Heater.maxTemp: 130\n---\n");
+    w("Product/_index.md", "---\ntype: FeatureModel\nname: Product\n---\n");
+    w("Product/Lamp.md", "---\ntype: FeatureDef\nid: FEAT-LAMP\nname: Lamp\nparameters:\n  - { name: watts, type: ScalarValues::Integer, default: 5, unit: W }\n---\n");
+    root
+}
+
+#[test]
+fn a_feature_model_lists_every_parameter_of_its_features() {
+    let m = tree_model();
+    let d = export(&m, &["--resolved"]);
+    let rows = &elem(&d, "Tree")["parameters"];
+    assert_eq!(rows.as_array().unwrap().len(), 3, "{rows}");
+    let max = param(rows, "Tree::Heater.maxTemp");
+    assert_eq!((&max["feature"], &max["path"], &max["name"], &max["unit"], &max["bindingTime"]), (&"Tree::Heater".into(), &"Heater".into(), &"maxTemp".into(), &"degC".into(), &"load".into()));
+    assert_eq!(max["range"], serde_json::json!({"min": 0.0, "max": 150.0}));
+    assert!(max["value"].is_null(), "unbound without a Configuration: {max}");
+    assert_eq!(param(rows, "Tree::Heater.onTimeMs")["expression"], "Tree::Heater.maxTemp * 2");
+    let rpm = param(rows, "Tree::Heater::Fan.rpm");
+    assert_eq!((&rpm["path"], &rpm["default"], &rpm["value"]), (&"Heater.Fan".into(), &900.into(), &900.into()));
+    // A directory model: its features are its files.
+    let lamp = param(&elem(&d, "Product")["parameters"], "Product::Lamp.watts");
+    assert_eq!((&lamp["featureId"], &lamp["path"], &lamp["value"]), (&"FEAT-LAMP".into(), &"Lamp".into(), &5.into()));
+    // The plain export has no such list.
+    assert!(elem(&export(&m, &[]), "Tree").get("parameters").is_none());
+}
+
+#[test]
+fn with_config_a_feature_model_row_holds_that_configurations_value() {
+    let m = tree_model();
+    let d = export(&m, &["--resolved", "--config", "CONF-TREE-001"]);
+    let rows = &elem(&d, "Tree")["parameters"];
+    assert_eq!(param(rows, "Tree::Heater.maxTemp")["value"], 130);
+    assert_eq!(param(rows, "Tree::Heater.onTimeMs")["value"], 260);
+}

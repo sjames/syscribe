@@ -89,7 +89,7 @@ latexmk -pdf -outdir=doc/build doc/main.tex        # the PDF is LaTeX's job
 | | |
 |---|---|
 | `value("Elem.attr")` | The value and unit, set for the target (`120\,\textdegree{}C`); `bare=true` for the number alone. An element attribute or a feature parameter |
-| `element("REQ-X-001")` | One element: `id`, `name`, `type`, `qname`, `frontmatter.<field>`, `body.raw`, `body.rendered`, `computed.verifiedBy`, `computed.satisfiedBy`, `computed.citedBy`, `questions`, `effectiveParameters` |
+| `element("REQ-X-001")` | One element: `id`, `name`, `type`, `qname`, `frontmatter.<field>`, `body.raw`, `body.rendered`, `computed.verifiedBy`, `computed.satisfiedBy`, `computed.citedBy`, `questions`, `effectiveParameters`, a FeatureModel's `parameters` |
 | `elements(type=…, where=…)` | The matching elements in qualified-name order; `where` is a condition as in a table view |
 | `view("Views::X")` | The table view as a table of the target; `format="latex\|markdown\|csv\|html"`, or `format="data"` for `{columns, rows}` |
 | `diagram("X")` | Exports the diagram beside the rendered file and gives its file name; `format="svg\|mermaid\|plantuml\|dot"` |
