@@ -2,6 +2,12 @@
 
 `RELEASES`
 
+## 0.64.0 — 2026-12-01
+
+**Every parameter of a product line in the resolved export**
+
+- **New:** in `export --resolved`, a `FeatureModel` carries `parameters`: one row per parameter of every feature under it, declared in `featureTree:` or as files of its directory, bound or not (#535, REQ-TRS-EXPRES-002). A row has the feature's dotted `path` (`Heater.Fan`), `featureId`, `unit`, `type`, `range`, `bindingTime`, `default` and the `expression` of a derived parameter; `value` is the `--config` value, else the fixed, derived or default value, else `null`. A document that tables every parameter of the product line reads it through `element("<FeatureModel>").parameters` instead of looping over `featureTree:`. The plain export is unchanged.
+
 ## 0.63.1 — 2026-11-30
 
 **Fixes to table views and `set`**
