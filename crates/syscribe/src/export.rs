@@ -130,6 +130,67 @@ fn label(e: &RawElement) -> String {
     e.frontmatter.id.clone().unwrap_or_else(|| e.qualified_name.clone())
 }
 
+/// A declared `range:` as `{min, max}` when both bounds are numbers, else the text.
+fn range_json(r: &str) -> serde_json::Value {
+    let bounds = r.split_once("..").and_then(|(lo, hi)| {
+        let hi = hi.trim().strip_prefix('=').unwrap_or(hi.trim()).trim();
+        Some((lo.trim().parse::<f64>().ok()?, hi.parse::<f64>().ok()?))
+    });
+    match bounds {
+        Some((lo, hi)) => serde_json::json!({ "min": lo, "max": hi }),
+        None => r.into(),
+    }
+}
+
+/// A value's text as JSON: an integer or a number when it reads as one, else the text.
+fn scalar_json(s: &str) -> serde_json::Value {
+    let t = s.trim();
+    if let Ok(i) = t.parse::<i64>() {
+        return i.into();
+    }
+    t.parse::<f64>().ok().and_then(|f| serde_json::Number::from_f64(f)).map(serde_json::Value::Number).unwrap_or_else(|| s.into())
+}
+
+/// Every parameter a FeatureModel declares (GH #535): one row per parameter of each feature under it,
+/// from its `featureTree:` or its directory, whether or not a Configuration binds it. `value` is the value
+/// in `cfg` (the `--config` Configuration), else the fixed, derived or default value, `null` when unbound.
+fn model_parameters(full: &[RawElement], resolver: &syscribe_model::resolver::Resolver, model: &RawElement, cfg: Option<&RawElement>) -> Vec<serde_json::Value> {
+    let mut rows = Vec::new();
+    for fd in syscribe_model::view_table::model_features(full, model) {
+        for p in fd.frontmatter.parameters.iter().flatten() {
+            let serde_yaml::Value::Mapping(m) = p else { continue };
+            let get = |k: &str| m.get(serde_yaml::Value::String(k.into()));
+            let Some(name) = get("name").and_then(|v| v.as_str()) else { continue };
+            let mut row = serde_json::Map::new();
+            row.insert("key".into(), format!("{}.{name}", fd.qualified_name).into());
+            row.insert("feature".into(), fd.qualified_name.clone().into());
+            row.insert("path".into(), syscribe_model::view_table::feature_path(full, fd).into());
+            if let Some(id) = &fd.frontmatter.id {
+                row.insert("featureId".into(), id.clone().into());
+            }
+            row.insert("name".into(), name.into());
+            let value = syscribe_model::placeholders::param_text(full, resolver, cfg, &fd.qualified_name, name);
+            row.insert("value".into(), value.map(|v| scalar_json(&v)).unwrap_or(serde_json::Value::Null));
+            for k in ["unit", "type", "bindingTime", "latestBindingTime", "description"] {
+                if let Some(v) = get(k).and_then(|v| v.as_str()) {
+                    row.insert(k.into(), v.into());
+                }
+            }
+            if let Some(d) = get("default").filter(|v| !v.is_null()) {
+                row.insert("default".into(), serde_json::to_value(d).unwrap_or_default());
+            }
+            if let Some(r) = get("range").and_then(|v| v.as_str()) {
+                row.insert("range".into(), range_json(r));
+            }
+            if let Some(e) = get("derivedFrom").and_then(|v| v.as_str()) {
+                row.insert("expression".into(), e.into());
+            }
+            rows.push(serde_json::Value::Object(row));
+        }
+    }
+    rows
+}
+
 /// The effective parameters of Configuration `full[idx]`: one row per parameter with its value and where it
 /// came from (`provenance`), joined with the parameter's declaration (unit, range, type, binding time).
 fn effective_parameters(full: &[RawElement], idx: usize) -> Vec<serde_json::Value> {
@@ -165,17 +226,7 @@ fn effective_parameters(full: &[RawElement], idx: usize) -> Vec<serde_json::Valu
                 }
             }
             if let Some(r) = get("range").and_then(|v| v.as_str()) {
-                let bounds = r.split_once("..").and_then(|(lo, hi)| {
-                    let hi = hi.trim().strip_prefix('=').unwrap_or(hi.trim()).trim();
-                    Some((lo.trim().parse::<f64>().ok()?, hi.parse::<f64>().ok()?))
-                });
-                row.insert(
-                    "range".into(),
-                    match bounds {
-                        Some((lo, hi)) => serde_json::json!({ "min": lo, "max": hi }),
-                        None => r.into(),
-                    },
-                );
+                row.insert("range".into(), range_json(r));
             }
         }
         row.insert("source".into(), q["source"]["kind"].clone());
@@ -268,6 +319,14 @@ impl<'a> ResolvedIndex<'a> {
                         .collect();
                     obj.insert("questions".into(), serde_json::Value::Array(rows));
                     obj.insert("openQuestions".into(), open.into());
+                }
+            }
+            Some(ElementType::FeatureModel) => {
+                let full_resolver = syscribe_model::resolver::Resolver::new(self.opts.full);
+                let cfg = self.opts.config.and_then(|c| crate::residual::find_configuration(self.opts.full, c)).map(|i| &self.opts.full[i]);
+                let rows = model_parameters(self.opts.full, &full_resolver, elem, cfg);
+                if !rows.is_empty() {
+                    obj.insert("parameters".into(), serde_json::Value::Array(rows));
                 }
             }
             Some(ElementType::Configuration) => {

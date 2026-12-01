@@ -43,6 +43,7 @@ With `--ndjson` the first line is a header (`kind: "header"`, and every document
 | `questions` | PlanningItem | Its questions: `ref` (`PI-X#Q1`), `id`, `text`, `status`, `recommended`, `answer`, `answeredBy`, `answeredAt`, `answerBy` (`human` or `any`). Absent when it has none |
 | `openQuestions` | PlanningItem | How many of them have `status: open` |
 | `effectiveParameters` | Configuration | Its parameter rows (below) |
+| `parameters` | FeatureModel | Every parameter of every feature under it — declared in its `featureTree:` or as files of its directory — bound or not (GH #535). A row has the members of a parameter row below except `source`, `from` and `stage`, plus `path` (the feature's dotted path under the model, `Heater.Fan`) and `default`. `value` is the `--config` Configuration's value, else the fixed, derived or default value, `null` when unbound. Absent when it declares none |
 
 ## Parameter row
 

@@ -53,7 +53,8 @@ for the result's language (by its file extension) unless a helper or filter made
                                          feature parameter, as in `syscribe help render`
     element("REQ-X-001")                 one element: id, name, type, qname, frontmatter.<field>,
                                          body.raw / body.rendered, computed.verifiedBy / satisfiedBy /
-                                         citedBy / derivedChildren, questions, effectiveParameters
+                                         citedBy / derivedChildren, questions, effectiveParameters,
+                                         parameters (a FeatureModel's, every feature's)
                                          (`syscribe spec export`)
     elements(type="Requirement", where="status != draft")
                                          the matching elements in qualified-name order; `where` is
