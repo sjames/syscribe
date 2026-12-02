@@ -65,6 +65,25 @@ are **global** across the composition.
 | `W511` | A pinned repo's `HEAD` has drifted from its `ref:` (gate with `--deny W511`) |
 | `W512` | A submodule peer's `ref:` disagrees with the parent's `.gitmodules` gitlink (gate with `--deny W512`) |
 
+## What the composing model sees of a peer
+
+A cross-repo reference names a real, read-only peer element (ADR-SYS-REPO-001), so the
+checks and commands treat it like a local one:
+
+- `connections:` endpoints are walked into the peer type: a missing peer port is `W056`, a
+  missing local part `E127`.
+- Rules that inspect the target apply to a peer target, with the finding on your file:
+  `E104`, `E105`, `E129`, `E311`/`W303`, `E312`, `E313`, `E315`, `E316`, `E634`; a peer
+  `domain: hardware` part satisfies `E314`.
+- `check-ref`, `show`, `links`, `find`, `who-verifies`, `trace`, `impact`, `n2` and
+  `connectivity` show peer elements, tagged `[repo <alias>]`; `list` adds them on request
+  (see `syscribe help list`).
+- Findings never name a peer file, and a local TestCase does not make a peer requirement
+  count as verified in coverage.
+- A trailing-segment reference (`verifies: [Item]`) names a peer element only when exactly
+  one ends with it; otherwise it is accepted unchecked. Prefer a mount path, the peer qname,
+  or a stable id.
+
 ## Reproducibility gate
 
 When a repo declares a `ref:`, validation compares the peer work tree's `HEAD` with the

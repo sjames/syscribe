@@ -72,7 +72,7 @@
 | `E124` | A value `Enum::literal` names a literal the `EnumerationDef` does not declare |
 | `E125` | An `InterfaceDef` or `ConnectionDef` declares `ends:` with fewer than two entries |
 | `E126` | An `imports:` target, `aliases:` `for:` target or `dependsOn:` entry does not resolve (a library package or a name in a loaded peer repo is accepted) |
-| `E127` | A `connections:` endpoint feature chain whose first segment is not a member of the element it is looked up in (the chain is followed through `typedBy:`/`supertype:`; an untyped, library or unresolved type ends the walk) |
+| `E127` | A `connections:` endpoint feature chain whose first segment is not a member of the element it is looked up in (the chain is followed through `typedBy:`/`supertype:`, into a `[repos]` peer element's members when the type resolves only in a peer — REQ-TRS-REPO-002; an untyped, library or unresolved type ends the walk). Never `E512`, even with `[repos]` configured |
 | `E128` | A send/accept `via:`/`to:` chain (a `SendAction`/`AcceptAction` sub-action, or a state transition's `accept: {via:}`) whose first segment names no port, part, element or inline feature anywhere in the model; `flowConnections:` `from`/`to` and `successionConnections:` `after`/`before` endpoints on a structural element are walked like `connections:` endpoints (`E127`/`W056`) |
 | `E129` | A `TestCase`'s `verifiesElement:` entry resolves to something other than a `PartDef`, `InterfaceDef`, `ActionDef` or `StateDef` (an unresolved entry is `E102`; REQ-TRS-TCELEM-001) |
 | `E310` | `Requirement` has `derivedFrom:` but no `breakdownAdr:` |

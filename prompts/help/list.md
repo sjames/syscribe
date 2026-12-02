@@ -4,7 +4,7 @@
     syscribe -m <root> list <Type> [scope]
         [--tag <t>] [--feature <F>] [--metadata <D>] [--config <C>]
         [--status <s>] [--sil <v>] [--has-wcet] [--open-questions] [--rate-status <s>]
-        [--where custom.<key>[<op><value>]]... [--json]
+        [--where custom.<key>[<op><value>]]... [--repos] [--json]
 
 ## DESCRIPTION
 Lists elements of a given type, optionally scoped to a namespace, with filters
@@ -44,6 +44,13 @@ unknown type prints the full list).
                      `meta.<Def>.<key>` tests that a value is present and `meta.<Def>` that the
                      stereotype is applied. An element without the stereotype or value never
                      matches (`!=` included). Also accepted by `ls`, `find`, `digest`, `stats`.
+    --repos          Also list the elements of the type in the `[repos]` peer models
+                     (ADR-SYS-REPO-001), each under its mount path (or its peer-native
+                     qualified name) tagged `[repo <alias>]`; in --json each carries
+                     `"repo"`, `peerQualifiedName` and `file`. Peer elements are read-only.
+                     `--feature`, `--metadata`, `--where` and `--open-questions` need the local
+                     model, so with any of them no peer element is listed.
+                     Without --repos, list stays local.
     --json           Emit a JSON array (qualifiedName,type,name,id,status,silLevel,asilLevel,wcet);
                      an element that applies stereotypes also carries `metadata`:
                      [{def, values, defaulted}] with declared defaults filled in.
@@ -53,6 +60,7 @@ unknown type prints the full list).
     syscribe -m model/ list PartDef --where 'meta.DALAnnotation.level<=2'
     syscribe -m model/ list PartDef --metadata DALAnnotation --metadata '!ModelStatus'
     syscribe -m model/ list PartDef UAV::Avionics
+    syscribe -m <root> list PartDef --repos         # with [repos] peers in .syscribe.toml
     syscribe -m model_sil/ list Requirement --status approved --sil 4
     syscribe -m <root> list Requirement --has-wcet --json   # [] unless the model sets wcet: (no bundled model does)
     syscribe -m model/ list Requirement --tag config --tag plantuml --json

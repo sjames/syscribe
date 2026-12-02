@@ -59,6 +59,7 @@ mod impact;
 mod impactfiles;
 mod tracecode;
 mod n2;
+mod peerview;
 mod plantuml;
 mod query;
 mod render;
@@ -1002,6 +1003,12 @@ fn main() {
     // Validation config rooted at the model directory so on-disk references
     // (e.g. `sourceFile:`) resolve correctly per spec §11.12.
     let mut vcfg = ValidateConfig::with_model_root(model_root);
+    // ADR-SYS-REPO-001: the `repoImports:` mounts, so the read queries resolve a mount path
+    // (`<package>::<as>::X`) and show a peer element under it. Empty without `[repos]`; the
+    // validator recomputes them from whatever element set it validates.
+    if vcfg.has_repos() {
+        vcfg.repo_mounts = syscribe_model::config::repo_mounts(&elems, &vcfg.repos);
+    }
     // `--results-as-of <run>` (GH #258): evaluate evidence against a retained run, not the latest sidecar.
     if let Some(run) = &results_as_of {
         if let Err(e) = runhist::set_as_of(model_root, run) {
@@ -1038,6 +1045,11 @@ fn main() {
         let key = subcommand_args.get(1).map(|s| s.as_str()).unwrap_or("");
         match subcmd {
             "show" => {
+                // ADR-SYS-REPO-001 §6: a reference that resolves only in a peer shows that element.
+                if let Some(pe) = peerview::peer_lookup(&elems, &resolver, &vcfg, key) {
+                    peerview::show(&elems, &resolver, &vcfg, &pe);
+                    return;
+                }
                 // Build a validation result with the MagicGrid index active so the
                 // `actorIn` reverse index is available to surface (REQ-TRS-MG-002).
                 let mut show_cfg = vcfg.clone();
@@ -1064,7 +1076,7 @@ fn main() {
                     eprintln!("Usage: syscribe --model <root> find <pattern> [--where custom.<key>[op<val>]]");
                     std::process::exit(1);
                 }
-                query::cmd_find(&elems, key, &wheres);
+                query::cmd_find(&elems, &vcfg, key, &wheres);
             }
             "extref" => {
                 if key.is_empty() {
@@ -1080,7 +1092,11 @@ fn main() {
                 // --config lens (REQ-TRS-PROJ-001, GH #139).
                 let config = subcommand_args.windows(2).find(|w| w[0] == "--config").map(|w| w[1].as_str());
                 let view = lensed_for_key(&elems, config, key);
-                query::cmd_links(&view, &Resolver::new(&view), key);
+                let view_resolver = Resolver::new(&view);
+                match peerview::peer_lookup(&view, &view_resolver, &vcfg, key) {
+                    Some(pe) => peerview::links(&view, &view_resolver, &vcfg, &pe),
+                    None => query::cmd_links(&view, &view_resolver, &vcfg, key),
+                }
             }
             "follow" => {
                 // REQ-TRS-LINKTYPE-007 — traverse one named link. Read-only.
@@ -1167,7 +1183,7 @@ fn main() {
             }
             "connectivity" => {
                 let rest = subcommand_args.get(1..).unwrap_or(&[]);
-                let code = connectivity::cmd_connectivity(&elems, &resolver, rest);
+                let code = connectivity::cmd_connectivity(&elems, &resolver, &vcfg, rest);
                 if code != 0 {
                     std::process::exit(code);
                 }
@@ -1829,6 +1845,8 @@ fn main() {
                 let has_wcet = rest.iter().any(|a| a == "--has-wcet");
                 let open_questions = rest.iter().any(|a| a == "--open-questions");
                 let json = rest.iter().any(|a| a == "--json");
+                // `--repos` (REQ-TRS-REPO-004): add the peer elements of the type, tagged with their repo.
+                let peers = rest.iter().any(|a| a == "--repos").then_some(&vcfg);
                 let wheres = parse_where_options(rest);
                 // `--rate-status <s>` (GH #343): fault-tree events and FMEA rows whose `rateStatus` is s
                 let rate_status = rest.windows(2).find(|w| w[0] == "--rate-status").map(|w| w[1].clone());
@@ -1869,14 +1887,14 @@ fn main() {
                     break;
                 }
                 match config {
-                    None => query::cmd_list(&elems, key, scope, &tags, feature, &metadata, status, sil, has_wcet, open_questions, &wheres, json),
+                    None => query::cmd_list(&elems, key, scope, &tags, feature, &metadata, status, sil, has_wcet, open_questions, &wheres, json, peers),
                     Some(c) => match syscribe_model::projection::resolve_config_flag(&elems, c) {
                         syscribe_model::projection::SelectionOutcome::Dormant => {
-                            query::cmd_list(&elems, key, scope, &tags, feature, &metadata, status, sil, has_wcet, open_questions, &wheres, json)
+                            query::cmd_list(&elems, key, scope, &tags, feature, &metadata, status, sil, has_wcet, open_questions, &wheres, json, peers)
                         }
                         syscribe_model::projection::SelectionOutcome::Resolved(sel) => {
                             let view = syscribe_model::projection::project(&elems, &sel);
-                            query::cmd_list(&view, key, scope, &tags, feature, &metadata, status, sil, has_wcet, open_questions, &wheres, json);
+                            query::cmd_list(&view, key, scope, &tags, feature, &metadata, status, sil, has_wcet, open_questions, &wheres, json, peers);
                         }
                         syscribe_model::projection::SelectionOutcome::Error(m) => {
                             eprintln!("{m}");
@@ -2345,7 +2363,7 @@ fn main() {
                     .find(|w| w[0] == "--kinds")
                     .map(|w| w[1].split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect::<Vec<_>>());
                 let opts = impact::ImpactOptions { root, direction, depth, format, kinds };
-                impact::cmd_impact(&elems, &opts);
+                impact::cmd_impact(&elems, &vcfg, &opts);
             }
             "n2" => {
                 // N² interface matrix (§16, GH #64). Read-only.
@@ -2360,7 +2378,7 @@ fn main() {
                     interfaces_only: rest.iter().any(|a| a == "--interfaces-only"),
                     allocations: rest.iter().any(|a| a == "--allocations"),
                 };
-                n2::cmd_n2(&elems, &opts);
+                n2::cmd_n2(&elems, &vcfg, &opts);
             }
             "reviews" => {
                 // ReviewRecord surface (§19, GH #71). Read-only.
@@ -2483,7 +2501,10 @@ fn main() {
                     eprintln!("Usage: syscribe --model <root> check-ref <qname|id>");
                     std::process::exit(1);
                 }
-                query::cmd_check_ref(&elems, &resolver, key);
+                match peerview::peer_lookup(&elems, &resolver, &vcfg, key) {
+                    Some(pe) => peerview::check_ref(&vcfg, &pe),
+                    None => query::cmd_check_ref(&elems, &resolver, key),
+                }
             }
             "next-id" => {
                 if key.is_empty() {
@@ -2672,6 +2693,17 @@ fn main() {
                 let config = subcommand_args.windows(2).find(|w| w[0] == "--config").map(|w| w[1].as_str());
                 let elems = lensed_for_key(&elems, config, key);
                 let resolver = Resolver::new(&elems);
+                // ADR-SYS-REPO-001 §6: a peer element as the root reports the local
+                // elements linking to it; links inside the peer are not followed.
+                if let Some(pe) = peerview::peer_lookup(&elems, &resolver, &vcfg, key) {
+                    match subcmd {
+                        "trace" => peerview::trace(&elems, &resolver, &vcfg, &pe),
+                        "who-verifies" => peerview::who_verifies(&elems, &resolver, &vcfg, &pe),
+                        // `why` explains upstream links, which a peer element keeps inside its own repo.
+                        _ => peerview::trace(&elems, &resolver, &vcfg, &pe),
+                    }
+                    return;
+                }
                 let result = validator::validate_with_config(&elems, &vcfg);
                 match subcmd {
                     "trace" => {

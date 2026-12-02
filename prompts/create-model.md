@@ -1186,6 +1186,8 @@ repoImports:
 
 Cross-repo `verifies:`/`derivedFrom:`/`satisfies:`/`allocatedTo:` references resolve against the local model first, then each repo in declaration order — by **global stable ID** (`REQ-*`, `TC-*`, …, unique across the whole composition) or qualified name — peer-native, or through the mount point (`Integration::Brakes::REQ-BRK-001` reaches the peer's `BrakeSystem::REQ-BRK-001`). Rules: `E510` circular import, `E511` missing path (no ref), `E512` dangling cross-repo ref, `E513` unknown alias, `E514` unresolved import qname, `E515` duplicate stable ID (local vs peer or peer vs peer), `W510` unpinned repo, `W511` peer `HEAD` drifted from its pinned `ref:`, `W512` submodule peer whose `ref:` disagrees with the parent's `.gitmodules` gitlink (gate a reproducible composition with `validate --deny W511 --deny W512`). Git submodules and `[repos]` are complementary — the submodule pins the checkout, `[repos]` adds cross-ref resolution and the drift/gitlink gates. CLI: `repos list|status|sync`.
 
+
+A cross-repo reference names a real, **read-only** peer element: `connections:` endpoints are checked against the peer type's ports (`W056`/`E127`), and target checks (`E104`, `E105`, `E312`, `E313`, `E315`, `E316`, …) apply to peer targets with the finding on your file. Never edit a peer file from the composing model. Look a peer element up with `check-ref`/`show` (tagged `[repo <alias>]`), and prefer a mount path, the peer qname or a stable id over bare trailing segments, which name a peer element only when unambiguous.
 ---
 
 ## Part 9e — Executable Behaviour, Evidence and Context (opt-in)

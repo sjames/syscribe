@@ -438,7 +438,7 @@ fn doc_excerpt(doc: &str, max: usize) -> String {
     }
 }
 
-fn gherkin_count(doc: &str) -> usize {
+pub(crate) fn gherkin_count(doc: &str) -> usize {
     doc.lines()
         .filter(|l| {
             let t = l.trim();
@@ -1680,6 +1680,7 @@ pub fn cmd_list(
     open_questions: bool,
     wheres: &[CustomWhere],
     json: bool,
+    peers: Option<&syscribe_model::config::ValidateConfig>,
 ) {
     // `--feature <F>`: keep only elements whose `appliesWhen:` names F as an
     // operand. The feature must resolve to a known FeatureDef.
@@ -1748,6 +1749,37 @@ pub fn cmd_list(
         .collect();
 
     matches.sort_by_key(|e| e.qualified_name.as_str());
+
+    // `--repos` (ADR-SYS-REPO-001 §6, REQ-TRS-REPO-004): peer elements of the type,
+    // shown under their display name and tagged with their repo. Filters that need
+    // the local model (`--feature`, `--metadata`, `--where`, `--open-questions`)
+    // keep peer elements out; the others apply as they do locally.
+    let mut peer_rows: Vec<(&RawElement, String, &str)> = Vec::new();
+    if let Some(vcfg) = peers {
+        let local_only = feature.is_some() || !metadata.is_empty() || !wheres.is_empty() || open_questions;
+        for repo in vcfg.repos.iter().filter(|_| !local_only) {
+            for e in &repo.model.elements {
+                if !type_matches(e.frontmatter.element_type.as_ref(), type_filter) {
+                    continue;
+                }
+                let shown = vcfg.peer_display_name(&syscribe_model::config::PeerElement { repo, elem: e });
+                let keep = (scope.is_empty() || shown.starts_with(scope))
+                    && (tags.is_empty() || {
+                        let elem_tags = e.frontmatter.tags.as_deref().unwrap_or(&[]);
+                        tags.iter().all(|t| elem_tags.iter().any(|x| x == t))
+                    })
+                    && status.is_none_or(|s| e.frontmatter.status.as_deref() == Some(s))
+                    && sil.is_none_or(|v| {
+                        e.frontmatter.sil_level.is_some_and(|n| n.to_string() == v) || e.frontmatter.asil_level.as_deref() == Some(v)
+                    })
+                    && (!has_wcet || e.frontmatter.wcet.as_deref().is_some_and(|w| !w.trim().is_empty()));
+                if keep {
+                    peer_rows.push((e, shown, repo.alias.as_str()));
+                }
+            }
+        }
+        peer_rows.sort_by(|a, b| a.1.cmp(&b.1).then(a.2.cmp(b.2)));
+    }
 
     let is_testcase = type_filter_lc == "testcase";
     let is_aou = type_filter_lc == "assumptionofuse";
@@ -1821,18 +1853,34 @@ pub fn cmd_list(
                 obj
             })
             .collect();
+        let mut items = items;
+        for (e, shown, alias) in &peer_rows {
+            items.push(serde_json::json!({
+                "qualifiedName": shown,
+                "type": tl(e.frontmatter.element_type.as_ref()),
+                "name": e.frontmatter.name,
+                "id": e.frontmatter.id,
+                "status": e.frontmatter.status,
+                "silLevel": e.frontmatter.sil_level,
+                "asilLevel": e.frontmatter.asil_level,
+                "wcet": e.frontmatter.wcet,
+                "repo": alias,
+                "peerQualifiedName": e.qualified_name,
+                "file": e.file_path,
+            }));
+        }
         println!("{}", serde_json::to_string_pretty(&items).unwrap());
         return;
     }
 
-    if matches.is_empty() {
+    if matches.is_empty() && peer_rows.is_empty() {
         let scope_note = if scope.is_empty() { String::new() } else { format!(" in `{scope}`") };
         println!("No `{type_filter}` elements found{scope_note}.");
         return;
     }
 
     let scope_note = if scope.is_empty() { String::new() } else { format!(" in `{scope}`") };
-    println!("# {} elements{} ({})", type_filter, scope_note, matches.len());
+    println!("# {} elements{} ({})", type_filter, scope_note, matches.len() + peer_rows.len());
     println!();
 
     if is_testcase {
@@ -1860,6 +1908,19 @@ pub fn cmd_list(
             println!("| {} | {} | {} | {} | {} | {} |",
                 id, name, level, status, verifies, tags_col);
         }
+        for (e, shown, alias) in &peer_rows {
+            let fm = &e.frontmatter;
+            println!(
+                "| {} [repo {}] | {} | {} | {} | {} | {} |",
+                fm.id.as_deref().unwrap_or(shown),
+                alias,
+                fm.name.as_deref().unwrap_or("—"),
+                fm.test_level.as_deref().unwrap_or("—"),
+                fm.status.as_deref().unwrap_or("—"),
+                fm.verifies.as_deref().filter(|v| !v.is_empty()).map(|v| v.join(", ")).unwrap_or_else(|| "—".into()),
+                fm.tags.as_deref().filter(|v| !v.is_empty()).map(|v| v.join(", ")).unwrap_or_else(|| "—".into()),
+            );
+        }
     } else if is_aou {
         // AssumptionOfUse SRAC-oriented table (REQ-TRS-OUT-015).
         println!("| ID | Name | Applies To | Status |");
@@ -1876,6 +1937,17 @@ pub fn cmd_list(
             };
             println!("| {} | {} | {} | {} |", id, name, applies, status);
         }
+        for (e, shown, alias) in &peer_rows {
+            let fm = &e.frontmatter;
+            println!(
+                "| {} [repo {}] | {} | {} | {} |",
+                fm.id.as_deref().unwrap_or(shown),
+                alias,
+                fm.name.as_deref().unwrap_or("—"),
+                fm.applies_to.as_deref().filter(|v| !v.is_empty()).map(|v| v.join(", ")).unwrap_or_else(|| "—".into()),
+                fm.status.as_deref().unwrap_or("—"),
+            );
+        }
     } else {
         println!("| Qualified Name | Name / ID | Supertype / TypedBy | File |");
         println!("|---|---|---|---|");
@@ -1889,20 +1961,41 @@ pub fn cmd_list(
                 .unwrap_or("—");
             println!("| {} | {} | {} | {} |", e.qualified_name, label, classifier, e.file_path);
         }
+        for (e, shown, alias) in &peer_rows {
+            let label = e.frontmatter.name.as_deref().or(e.frontmatter.id.as_deref()).unwrap_or("—");
+            let classifier = yaml_first_string(e.frontmatter.supertype.as_ref())
+                .or_else(|| yaml_first_string(e.frontmatter.typed_by.as_ref()))
+                .unwrap_or("—");
+            println!("| {} [repo {}] | {} | {} | {} |", shown, alias, label, classifier, e.file_path);
+        }
     }
     println!();
 }
 
-pub fn cmd_find(elements: &[RawElement], pattern: &str, wheres: &[CustomWhere]) {
-    let mut scored: Vec<(u32, &RawElement)> = elements
+pub fn cmd_find(elements: &[RawElement], vcfg: &syscribe_model::config::ValidateConfig, pattern: &str, wheres: &[CustomWhere]) {
+    // (score, element, shown name, repo) — `repo` is set for a peer element
+    // (ADR-SYS-REPO-001 §6), shown under its display name and tagged.
+    let mut scored: Vec<(u32, &RawElement, String, Option<&str>)> = elements
         .iter()
         .map(|e| (fuzzy_score(e, pattern), e))
         .filter(|(s, _)| *s > 0)
         // `--where` custom-field predicates (GH #39) — ANDed with the fuzzy match.
         .filter(|(_, e)| wheres.iter().all(|w| where_matches(elements, e, w, false)))
+        .map(|(s, e)| (s, e, e.qualified_name.clone(), None))
         .collect();
+    for repo in &vcfg.repos {
+        let peer = &repo.model.elements;
+        for e in peer {
+            let s = fuzzy_score(e, pattern);
+            if s == 0 || !wheres.iter().all(|w| where_matches(peer, e, w, false)) {
+                continue;
+            }
+            let pe = syscribe_model::config::PeerElement { repo, elem: e };
+            scored.push((s, e, vcfg.peer_display_name(&pe), Some(repo.alias.as_str())));
+        }
+    }
 
-    scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.qualified_name.cmp(&b.1.qualified_name)));
+    scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.2.cmp(&b.2)).then(a.3.cmp(&b.3)));
     scored.truncate(25);
 
     if scored.is_empty() {
@@ -1914,8 +2007,12 @@ pub fn cmd_find(elements: &[RawElement], pattern: &str, wheres: &[CustomWhere]) 
     println!();
     println!("| Score | Qualified Name | Type | Excerpt |");
     println!("|---|---|---|---|");
-    for (score, elem) in &scored {
+    for (score, elem, shown, repo) in &scored {
         let type_str = tl(elem.frontmatter.element_type.as_ref());
+        let shown = match repo {
+            Some(alias) => format!("{shown} [repo {alias}]"),
+            None => shown.clone(),
+        };
         // Prefer name or id as excerpt, fall back to doc
         let excerpt = elem
             .frontmatter
@@ -1929,7 +2026,7 @@ pub fn cmd_find(elements: &[RawElement], pattern: &str, wheres: &[CustomWhere]) 
                     .map(|id| id.to_string())
             })
             .unwrap_or_else(|| doc_excerpt(&elem.doc, 80));
-        println!("| {} | {} | {} | {} |", score, elem.qualified_name, type_str, excerpt);
+        println!("| {} | {} | {} | {} |", score, shown, type_str, excerpt);
     }
     println!();
     println!("{} match(es)", scored.len());
@@ -2379,7 +2476,7 @@ pub fn cmd_trace(
 
 // ── cmd: links ───────────────────────────────────────────────────────────────
 
-pub fn cmd_links(elements: &[RawElement], resolver: &Resolver, key: &str) {
+pub fn cmd_links(elements: &[RawElement], resolver: &Resolver, vcfg: &syscribe_model::config::ValidateConfig, key: &str) {
     let Some(elem) = resolve(elements, resolver, key) else {
         eprintln!("Element not found: {key}");
         std::process::exit(1);
@@ -2403,15 +2500,17 @@ pub fn cmd_links(elements: &[RawElement], resolver: &Resolver, key: &str) {
         println!("| Relationship | Target | Target Type |");
         println!("|---|---|---|");
         for (rel, target) in &out {
-            let ttype = resolve(elements, resolver, target)
-                .map(|e| tl(e.frontmatter.element_type.as_ref()))
-                .unwrap_or_else(|| {
-                    if rel == "implementedBy" && syscribe_model::config::is_external_source_ref(target) {
-                        "external"
-                    } else {
-                        "(unresolved)"
-                    }
-                });
+            // ADR-SYS-REPO-001 §6: a target that resolves only in a peer shows its type and
+            // repo; checked before the local fuzzy fallback so it never guesses a local element.
+            let peer = crate::peerview::peer_lookup(elements, resolver, vcfg, target);
+            let ttype = match peer {
+                Some(pe) => format!("{} {}", crate::peerview::type_of(&pe), crate::peerview::tag(&pe)),
+                None => match resolve(elements, resolver, target) {
+                    Some(e) => tl(e.frontmatter.element_type.as_ref()).to_string(),
+                    None if rel == "implementedBy" && syscribe_model::config::is_external_source_ref(target) => "external".to_string(),
+                    None => "(unresolved)".to_string(),
+                },
+            };
             println!("| {} | {} | {} |", rel, target, ttype);
         }
         println!();

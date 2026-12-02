@@ -165,6 +165,7 @@ fn spec_for(cmd: &str) -> Option<Spec> {
             ("--rate-status", Value),
             ("--has-wcet", Switch),
             ("--open-questions", Switch),
+            ("--repos", Switch),
             ("--json", Switch),
         ],
         "show" => &[("--no-related", Switch)],

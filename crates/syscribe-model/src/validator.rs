@@ -969,9 +969,12 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
     // §14.3/§14.4 (GH #138): with `[repos]` configured, install the local
     // `repoImports:` mount points so a `<package>::<as>::X` reference resolves
     // to the peer's `<qname>::X` everywhere `peer_resolves` is consulted.
-    if config.has_repos() && config.repo_mounts.is_empty() {
+    // The mounts are always those of the elements being validated: a caller may
+    // have installed the full model's mounts (the CLI does, for its read
+    // queries), and a `--config` projection may drop a mounting package.
+    if config.has_repos() {
         let mounts = crate::config::repo_mounts(elements, &config.repos);
-        if !mounts.is_empty() {
+        if mounts != config.repo_mounts {
             let mut mounted = config.clone();
             mounted.repo_mounts = mounts;
             return validate_with_config(elements, &mounted);
@@ -10872,11 +10875,11 @@ fn element_type_label(t: &Option<ElementType>) -> String {
 /// when called directly (e.g. `feature-check` calls
 /// [`parameter_binding_findings`] without going through `validate_with_config`)
 /// and for each peer tier they recurse into (GH #146). Borrows `config`
-/// unchanged when no repo is configured or the mounts are already installed.
+/// unchanged when no repo is configured or the mounts already match `elements`.
 fn with_repo_mounts<'a>(elements: &[RawElement], config: &'a ValidateConfig) -> std::borrow::Cow<'a, ValidateConfig> {
-    if config.has_repos() && config.repo_mounts.is_empty() {
+    if config.has_repos() {
         let mounts = crate::config::repo_mounts(elements, &config.repos);
-        if !mounts.is_empty() {
+        if mounts != config.repo_mounts {
             let mut mounted = config.clone();
             mounted.repo_mounts = mounts;
             return std::borrow::Cow::Owned(mounted);

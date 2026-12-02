@@ -91,6 +91,29 @@ verifies:
 
 Cross-repo `supertype:`/`typedBy:` links are permitted for structural reuse (e.g. a shared `PartDef`). **Integrity-level propagation does not cross repo boundaries** — each repo authors its own safety case independently.
 
+### What the composing model sees of a peer
+
+A cross-repo reference names a real peer element, not just a name that exists (`ADR-SYS-REPO-001`). The composing model checks it as it would a local one:
+
+- **Connections across a mount.** In `connections:`, `sensing.command` is checked against the ports of the peer type `sensing` is typed by, including the ports that type inherits inside the peer. A port that does not exist there is `W056`; a part that does not exist locally is `E127`.
+- **Typed checks.** A local TestCase that `verifies:` a peer `PartDef` is `E104`; a software part that `satisfies:` a peer hardware requirement is `E313`; a `satisfies:` naming a peer requirement that has derived children in the peer is `E312`. The same holds for `E105`, `E129`, `E311`/`W303`, `E315`, `E316` and `E634`. A deployment package `allocatedTo:` a peer `domain: hardware` part satisfies `E314`, and a peer ADR is a valid `breakdownAdr:`.
+- **Read-only.** Findings only ever name your files. A defect inside the peer is the peer's own `validate`'s business, and no write command touches a peer file.
+- **Not coverage.** A local TestCase verifying a peer requirement does not make it count as verified in `requirement-coverage`, `W002`/`W305` or `matrix`.
+- **Write unambiguous references.** A trailing-segment reference (`verifies: [Item]`) names a peer element only when exactly one peer element ends with it. Otherwise it is accepted but not checked. Prefer a mount path, the peer-native qualified name or a stable id.
+
+The read and analysis commands show peer elements too, under their mount path (or peer-native name), tagged `[repo <alias>]`:
+
+```bash
+syscribe -m model/ check-ref Sensing::SensorUnit   # resolved, PartDef [repo sensing]
+syscribe -m model/ show REQ-SEN-001                # the peer requirement, read-only
+syscribe -m model/ links Products::HomeHub         # peer targets with their type
+syscribe -m model/ find SensorUnit                 # includes peer matches
+syscribe -m model/ list PartDef --repos            # add peer elements to a listing
+syscribe -m model/ who-verifies REQ-SEN-001        # local TestCases verifying a peer requirement
+syscribe -m model/ n2 Products::HomeHub            # peer-typed parts on the axis
+syscribe -m model/ connectivity Products::HomeHub  # edges to peer elements (leaves)
+```
+
 ---
 
 ## 4. Reproducibility — git refs and submodules

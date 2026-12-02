@@ -51,6 +51,8 @@ or `syscribe help --search <keyword>` to find a command by what it does.
     Who verifies a requirement       syscribe -m model/ who-verifies <REQ-id>
     Who cites one requirement item   syscribe -m model/ refs REQ-X#grant-keys   (or impact REQ-X#grant-keys)
     Baseline an item-level link      syscribe -m model/ suspect accept <src-id> REQ-X#grant-keys
+    Look at a peer-repo element      syscribe -m model/ show <Mount::Elem | REQ-id>   (also check-ref, links, find, list <Type> --repos; tagged [repo <alias>])
+    Local users of a peer element    syscribe -m model/ who-verifies <peer REQ-id>   (also trace, impact; peer-internal links are not followed)
 
 ## Evidence and variants
     Unplanned tests (no item names)  syscribe -m model/ coverage --json     (testCasesWithoutPlanningEvidence; W319 with [planning])
