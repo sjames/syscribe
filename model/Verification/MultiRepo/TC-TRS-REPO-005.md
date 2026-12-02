@@ -2,7 +2,7 @@
 id: TC-TRS-REPO-005
 type: TestCase
 testLevel: L3
-status: draft
+status: active
 name: "Verify target-inspecting rules apply to peer targets: E104, E105, E129, E311, W303, E312, E313, E315, E316 on the local file; no false E311/E314/E316"
 sourceFile: repo:qual/tests/tc/TC-TRS-REPO-005.sh
 verifies:

@@ -2,7 +2,7 @@
 id: TC-TRS-REPO-004
 type: TestCase
 testLevel: L3
-status: draft
+status: active
 name: "Verify read queries resolve peer elements: check-ref, show, links, find, list --repos, who-verifies, trace, impact"
 verifies:
   - REQ-TRS-REPO-004

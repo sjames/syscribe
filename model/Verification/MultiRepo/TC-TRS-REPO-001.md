@@ -2,7 +2,7 @@
 id: TC-TRS-REPO-001
 type: TestCase
 testLevel: L3
-status: draft
+status: active
 name: "Verify the composed read-only peer view: no finding on a peer file, no clash with a same-named peer package, a peer-internal defect stays the peer's, writes refuse peer elements"
 sourceFile: repo:qual/tests/tc/TC-TRS-REPO-001.sh
 verifies:

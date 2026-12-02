@@ -2,7 +2,7 @@
 id: TC-TRS-REPO-002
 type: TestCase
 testLevel: L3
-status: draft
+status: active
 name: "Verify connection endpoints are walked across a repoImports mount: W056 for a missing peer port, E127 (not E512) for a missing local part, inherited peer ports accepted"
 sourceFile: repo:qual/tests/tc/TC-TRS-REPO-002.sh
 verifies:

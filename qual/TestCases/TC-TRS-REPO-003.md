@@ -2,7 +2,7 @@
 id: TC-TRS-REPO-003
 type: TestCase
 testLevel: L3
-status: draft
+status: active
 name: "Verify n2 and connectivity include peer elements reached across a mount, tagged with their repo"
 verifies:
   - REQ-TRS-REPO-003

@@ -2,7 +2,7 @@
 type: PlanningItem
 id: PI-REPO-001
 name: "Composed read-only view of peer repositories (GH #540)"
-status: in_progress
+status: done
 itemType: feature
 achieves:
   - REQ-TRS-REPO-001
@@ -12,6 +12,13 @@ achieves:
   - REQ-TRS-REPO-005
 tags:
   - multi-repo
+evidence:
+  - ref: TC-TRS-REPO-002
+  - ref: TC-TRS-REPO-003
+  - ref: TC-TRS-REPO-004
+  - ref: TC-TRS-REPO-005
+  - path: repo:crates/syscribe/tests/multi_repo_queries.rs
+  - ref: TC-TRS-REPO-001
 ---
 
 Make the composing model see what a peer element is, not only that it exists
