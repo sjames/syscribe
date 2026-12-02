@@ -300,6 +300,9 @@ header .subtitle {
   word-break: break-all;
 }
 .detail-diagram { margin: 12px 0; }
+/* ADR-SYS-REPO-001 / REQ-TRS-REPO-008 — a read-only peer element of a [repos] composition. */
+.badge-repo { background: #eef0f3; color: #4a5568; border: 1px solid #cbd2db; }
+.detail-readonly { font-size: 12px; color: #6b4e16; background: #fff8e6; border: 1px solid #f0dca8; padding: 6px 8px; border-radius: var(--radius); margin: -8px 0 16px; }
 .safety-diagram { margin: 12px 0; overflow: auto; max-height: 70vh; border: 1px solid #ddd; border-radius: 6px; padding: 8px; background: #fff; }
 .safety-diagram svg { max-width: 100%; height: auto; }
 .safety-diagram a { cursor: pointer; }

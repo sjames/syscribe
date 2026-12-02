@@ -1011,6 +1011,109 @@ fn ref_entry(store: &McpStore, key: &str) -> Value {
     }
 }
 
+// ── Peer elements of a `[repos]` composition (ADR-SYS-REPO-001 §6, REQ-TRS-REPO-008) ──
+
+/// The peer element `r` names when it resolves only in a peer. `None` without `[repos]`.
+fn peer_of<'a>(store: &'a McpStore, r: &str) -> Option<syscribe_model::config::PeerElement<'a>> {
+    syscribe_model::peer_view::peer_lookup(&store.elements, &store.resolver, &store.config, r)
+}
+
+/// The error a write tool gives for a reference that does not resolve locally: a
+/// read-only refusal when it names a peer element, else `unresolved reference`.
+fn unresolved_for_write(store: &McpStore, r: &str) -> String {
+    syscribe_model::peer_view::read_only_refusal(&store.elements, &store.resolver, &store.config, r)
+        .unwrap_or_else(|| format!("unresolved reference: {r}"))
+}
+
+/// The local elements that link to the peer element `pe`, as
+/// `(source, relationship)` pairs, optionally only those of one
+/// relationship (`verifies`, `derivedFrom`, …). Links inside the peer are never followed.
+fn peer_referrers<'e>(
+    store: &'e McpStore,
+    pe: &syscribe_model::config::PeerElement<'_>,
+    only: Option<&str>,
+) -> Vec<(&'e RawElement, String)> {
+    crate::peerview::local_referrers(&store.elements, &store.resolver, &store.config, pe)
+        .into_iter()
+        .filter(|(_, rel)| only.is_none_or(|o| o == rel))
+        .collect()
+}
+
+/// `impact` rooted at a peer element: downstream, the local elements linking to it
+/// (distance 1) and everything downstream of those in the local graph; upstream,
+/// nothing — links inside the peer are not followed.
+fn peer_impact(store: &McpStore, pe: &syscribe_model::config::PeerElement<'_>, args: &ImpactArgs) -> Value {
+    let root = syscribe_model::peer_view::summary_json(&store.config, pe);
+    let direction = args.direction.as_deref().unwrap_or("downstream");
+    let depth = args.depth.map(|d| d as usize);
+    let mut affected: Vec<Value> = Vec::new();
+    if direction != "upstream" && depth != Some(0) {
+        let filter: Option<HashSet<String>> = args.edges.clone().map(|v| v.into_iter().collect());
+        let mut seen: HashSet<String> = HashSet::new();
+        let mut rows: Vec<(String, usize)> = Vec::new();
+        let first: Vec<String> = peer_referrers(store, pe, None).into_iter().map(|(e, _)| e.qualified_name.clone()).collect();
+        for q in &first {
+            if seen.insert(q.clone()) {
+                rows.push((q.clone(), 1));
+            }
+        }
+        for q in &first {
+            let (nodes, _) = graph_bfs(store, q, &filter, "in", depth.map(|d| d - 1));
+            for (n, d) in nodes {
+                if seen.insert(n.clone()) {
+                    rows.push((n, d + 1));
+                }
+            }
+        }
+        rows.sort_by(|a, b| a.1.cmp(&b.1).then(a.0.cmp(&b.0)));
+        affected = rows
+            .into_iter()
+            .map(|(q, dist)| {
+                let e = store.resolver.get(&store.elements, &q);
+                json!({
+                    "qname": q,
+                    "id": e.and_then(|e| e.frontmatter.id.clone()),
+                    "type": e.and_then(|e| e.frontmatter.element_type.as_ref().map(|t| type_label(t).to_string())),
+                    "distance": dist,
+                })
+            })
+            .collect();
+    }
+    let total = affected.len();
+    json!({ "root": root, "affected": affected, "total": total })
+}
+
+/// `neighbors` of a peer element: `out`, its own references typed in the peer's
+/// namespace (not followed further), each carrying `"repo"`; `in`, the local
+/// elements linking to it.
+fn peer_neighbors(store: &McpStore, pe: &syscribe_model::config::PeerElement<'_>, direction: &str) -> Value {
+    let mut out: Vec<Value> = Vec::new();
+    let mut inb: Vec<Value> = Vec::new();
+    if direction == "out" || direction == "both" {
+        for (rel, target) in crate::query::outbound_refs(pe.elem) {
+            let t = pe.repo.model.resolve_scoped(&pe.elem.qualified_name, &target);
+            let qname = match t {
+                Some(t) => store.config.peer_display_name(&syscribe_model::config::PeerElement { repo: pe.repo, elem: t }),
+                None => target.clone(),
+            };
+            out.push(json!({
+                "edge": rel,
+                "qname": qname,
+                "id": t.and_then(|t| t.frontmatter.id.clone()),
+                "repo": pe.repo.alias,
+                "resolved": t.is_some(),
+            }));
+        }
+    }
+    if direction == "in" || direction == "both" {
+        for (e, rel) in peer_referrers(store, pe, None) {
+            inb.push(json!({ "edge": rel, "qname": e.qualified_name, "id": e.frontmatter.id }));
+        }
+    }
+    json!({ "ref": syscribe_model::peer_view::summary_json(&store.config, pe), "out": out, "in": inb })
+}
+
+
 /// One field descriptor for `describe_type`.
 fn field_spec(name: &str, required: bool, ty: &str, domain: Option<&[&str]>) -> Value {
     let mut o = serde_json::Map::new();
@@ -1571,7 +1674,28 @@ impl SyscribeMcp {
                     ok(with_stereotypes(&store, e, elem_summary(e)))
                 }
             }
-            None => tool_error(format!("unresolved reference: {}", args.r#ref)),
+            // A reference only a peer element matches (REQ-TRS-REPO-008): that element,
+            // tagged with its repo and peer file, read-only.
+            None => match peer_of(&store, &args.r#ref) {
+                Some(pe) => {
+                    use syscribe_model::peer_view::{detail_json, summary_json};
+                    if let Some(fields) = args.fields.as_ref().filter(|f| !f.is_empty()) {
+                        let full = serde_json::to_value(&pe.elem.frontmatter).unwrap_or(Value::Null);
+                        let fm: Map<String, Value> =
+                            fields.iter().filter_map(|k| full.get(k).map(|v| (k.clone(), v.clone()))).collect();
+                        let mut out = summary_json(&store.config, &pe);
+                        if let Some(obj) = out.as_object_mut() {
+                            obj.insert("frontmatter".into(), Value::Object(fm));
+                        }
+                        ok(out)
+                    } else if args.detail {
+                        ok(detail_json(&store.config, &pe))
+                    } else {
+                        ok(summary_json(&store.config, &pe))
+                    }
+                }
+                None => tool_error(format!("unresolved reference: {}", args.r#ref)),
+            },
         }
     }
 
@@ -1606,7 +1730,7 @@ impl SyscribeMcp {
             return tool_error(m);
         }
 
-        let mut scored: Vec<(u32, &RawElement)> = Vec::new();
+        let mut scored: Vec<(u32, &RawElement, Option<syscribe_model::config::PeerElement<'_>>)> = Vec::new();
         for e in &store.elements {
             // ── query match: fuzzy score, else case-insensitive body match ──
             let score = match (&query, &query_lc) {
@@ -1649,7 +1773,30 @@ impl SyscribeMcp {
             if !clauses.is_empty() && !crate::query::metadata_clauses_hold(&store.elements, e, &clauses) {
                 continue;
             }
-            scored.push((score, e));
+            scored.push((score, e, None));
+        }
+        // Peer elements of a `[repos]` composition matching the query (REQ-TRS-REPO-008),
+        // each carrying `"repo"`. Only for a query: a filter-only listing stays local.
+        // Metadata clauses name local profiles, so a peer element never matches one.
+        if let (Some(q), Some(q_lc)) = (&query, &query_lc) {
+            if clauses.is_empty() {
+                for pe in syscribe_model::peer_view::all_peer_elements(&store.config) {
+                    let e = pe.elem;
+                    let fs = fuzzy_score(e, q);
+                    if fs == 0 && !e.doc.to_lowercase().contains(q_lc.as_str()) {
+                        continue;
+                    }
+                    let fm = &e.frontmatter;
+                    if type_filter.is_some_and(|t| fm.element_type.as_ref().map(type_label) != Some(t))
+                        || status_filter.is_some_and(|st| fm.status.as_deref() != Some(st))
+                        || domain_filter.is_some_and(|d| fm.req_domain.as_deref() != Some(d) && fm.domain.as_deref() != Some(d))
+                        || where_pred.as_ref().is_some_and(|p| !crate::query::where_matches(&pe.repo.model.elements, e, p, true))
+                    {
+                        continue;
+                    }
+                    scored.push((fs, e, Some(pe)));
+                }
+            }
         }
         scored.sort_by(|a, b| b.0.cmp(&a.0));
         let total = scored.len();
@@ -1657,14 +1804,21 @@ impl SyscribeMcp {
             .iter()
             .skip(offset)
             .take(limit)
-            .map(|(s, e)| {
-                json!({
+            .map(|(s, e, peer)| match peer {
+                Some(pe) => {
+                    let mut v = syscribe_model::peer_view::summary_json(&store.config, pe);
+                    if let Some(obj) = v.as_object_mut() {
+                        obj.insert("score".into(), json!(s));
+                    }
+                    v
+                }
+                None => json!({
                     "qname": e.qualified_name,
                     "id": e.frontmatter.id,
                     "type": e.frontmatter.element_type.as_ref().map(type_label),
                     "name": e.frontmatter.name,
                     "score": s,
-                })
+                }),
             })
             .collect();
         ok(json!({ "results": results, "total": total }))
@@ -1746,7 +1900,14 @@ impl SyscribeMcp {
         let store = self.store.read().await;
         let qname = match store.resolver.resolve_ref(&store.elements, &args.r#ref) {
             Some(e) => e.qualified_name.clone(),
-            None => return tool_error(format!("unresolved reference: {}", args.r#ref)),
+            None => {
+                // A peer element (REQ-TRS-REPO-008): its own references, typed in the peer's
+                // namespace and not followed, and the local elements linking to it.
+                let Some(pe) = peer_of(&store, &args.r#ref) else {
+                    return tool_error(format!("unresolved reference: {}", args.r#ref));
+                };
+                return ok(peer_neighbors(&store, &pe, args.direction.as_deref().unwrap_or("both")));
+            }
         };
         let direction = args.direction.as_deref().unwrap_or("both");
         let filter: Option<HashSet<String>> = args.edges.map(|v| v.into_iter().collect());
@@ -1816,7 +1977,26 @@ impl SyscribeMcp {
         let store = self.store.read().await;
         let elem = match store.resolver.resolve_ref(&store.elements, &args.r#ref) {
             Some(e) => e,
-            None => return tool_error(format!("unresolved reference: {}", args.r#ref)),
+            None => {
+                // A peer element (REQ-TRS-REPO-008): the local elements tracing to it; links
+                // inside the peer (its own `derivedFrom:`) are not followed.
+                let Some(pe) = peer_of(&store, &args.r#ref) else {
+                    return tool_error(format!("unresolved reference: {}", args.r#ref));
+                };
+                let kind = args.kind.as_deref().unwrap_or("verification");
+                let pick = |on: bool, rel: &str| -> Vec<Value> {
+                    if !on {
+                        return Vec::new();
+                    }
+                    peer_referrers(&store, &pe, Some(rel)).iter().map(|(e, _)| ref_entry(&store, &e.frontmatter.id.clone().unwrap_or_else(|| e.qualified_name.clone()))).collect()
+                };
+                return ok(json!({
+                    "ref": syscribe_model::peer_view::summary_json(&store.config, &pe),
+                    "verifiedBy": pick(kind == "verification" || kind == "all", "verifies"),
+                    "derivedChildren": pick(kind == "derivation" || kind == "all", "derivedFrom"),
+                    "derivedFrom": [],
+                }));
+            }
         };
         let key = elem
             .frontmatter
@@ -1932,7 +2112,12 @@ impl SyscribeMcp {
         };
         let from = match store.resolver.resolve_ref(&store.elements, root_ref) {
             Some(e) => e.qualified_name.clone(),
-            None => return tool_error(format!("unresolved reference: {root_ref}")),
+            None => {
+                let Some(pe) = peer_of(&store, root_ref) else {
+                    return tool_error(format!("unresolved reference: {root_ref}"));
+                };
+                return ok(peer_impact(&store, &pe, &args));
+            }
         };
         // Edges point from the referencing element to its referent (e.g. Derived
         // --supertype--> Base), so a node's *dependents* are reached by walking
@@ -2574,7 +2759,16 @@ impl SyscribeMcp {
                 "id": e.frontmatter.id,
                 "type": e.frontmatter.element_type.as_ref().map(type_label),
             })),
-            None => ok(json!({ "resolved": false })),
+            None => match peer_of(&store, &args.r#ref) {
+                Some(pe) => {
+                    let mut v = syscribe_model::peer_view::summary_json(&store.config, &pe);
+                    if let Some(obj) = v.as_object_mut() {
+                        obj.insert("resolved".into(), Value::Bool(true));
+                    }
+                    ok(v)
+                }
+                None => ok(json!({ "resolved": false })),
+            },
         }
     }
 
@@ -2947,18 +3141,31 @@ impl SyscribeMcp {
         Parameters(args): Parameters<EvidenceArgs>,
     ) -> Result<CallToolResult, ErrorData> {
         let store = self.store.read().await;
-        let req = match store.resolver.resolve_ref(&store.elements, &args.r#ref) {
-            Some(e) => e,
-            None => return tool_error(format!("unresolved reference: {}", args.r#ref)),
-        };
-        let result = validate_with_config(&store.elements, &store.config);
-        let key = req.frontmatter.id.clone().unwrap_or_else(|| req.qualified_name.clone());
-        let tc_ids = result
-            .verified_by
-            .get(&key)
-            .cloned()
-            .or_else(|| result.verified_by.get(&req.qualified_name).cloned())
-            .unwrap_or_default();
+        // A peer requirement (REQ-TRS-REPO-008): the local TestCases whose `verifies:` names it.
+        let (ref_name, tc_ids, peer): (String, Vec<String>, Option<Value>) =
+            match store.resolver.resolve_ref(&store.elements, &args.r#ref) {
+                Some(req) => {
+                    let result = validate_with_config(&store.elements, &store.config);
+                    let key = req.frontmatter.id.clone().unwrap_or_else(|| req.qualified_name.clone());
+                    let tc_ids = result
+                        .verified_by
+                        .get(&key)
+                        .cloned()
+                        .or_else(|| result.verified_by.get(&req.qualified_name).cloned())
+                        .unwrap_or_default();
+                    (req.qualified_name.clone(), tc_ids, None)
+                }
+                None => match peer_of(&store, &args.r#ref) {
+                    Some(pe) => {
+                        let tcs = peer_referrers(&store, &pe, Some("verifies"))
+                            .into_iter()
+                            .map(|(e, _)| e.qualified_name.clone())
+                            .collect();
+                        (store.config.peer_display_name(&pe), tcs, Some(Value::String(pe.repo.alias.clone())))
+                    }
+                    None => return tool_error(format!("unresolved reference: {}", args.r#ref)),
+                },
+            };
         let results = store.config.results.as_ref();
         let fkey = serde_yaml::Value::String("function".into());
         let skey = serde_yaml::Value::String("sourceFile".into());
@@ -2996,7 +3203,12 @@ impl SyscribeMcp {
                 "verdict": tc_v,
             }));
         }
-        ok(json!({ "ref": req.qualified_name, "chain": chain }))
+        let mut out = json!({ "ref": ref_name, "chain": chain });
+        if let (Some(repo), Some(obj)) = (peer, out.as_object_mut()) {
+            obj.insert("repo".into(), repo);
+            obj.insert("readOnly".into(), Value::Bool(true));
+        }
+        ok(out)
     }
 
     #[tool(
@@ -3509,7 +3721,7 @@ impl SyscribeMcp {
         let mut store = self.store.write().await;
         let target = match store.resolver.resolve_ref(&store.elements, &args.r#ref) {
             Some(e) => e.clone(),
-            None => return tool_error(format!("unresolved reference: {}", args.r#ref)),
+            None => return tool_error(unresolved_for_write(&store, &args.r#ref)),
         };
         if let Some(m) = builtin_refusal(&target) {
             return tool_error(m);
@@ -3588,6 +3800,11 @@ impl SyscribeMcp {
     ) -> Result<CallToolResult, ErrorData> {
         let mut store = self.store.write().await;
         let src_file = store.resolver.resolve_ref(&store.elements, &args.r#ref).map(|e| e.file_path.clone());
+        if src_file.is_none() {
+            if let Some(m) = syscribe_model::peer_view::read_only_refusal(&store.elements, &store.resolver, &store.config, &args.r#ref) {
+                return tool_error(m);
+            }
+        }
         if let Err(m) = prov_precheck(&args.prov, src_file.as_deref().map(Path::new)) {
             return tool_error(m);
         }
@@ -3639,7 +3856,7 @@ impl SyscribeMcp {
         let mut store = self.store.write().await;
         let target = match store.resolver.resolve_ref(&store.elements, &args.r#ref) {
             Some(e) => e.clone(),
-            None => return tool_error(format!("unresolved reference: {}", args.r#ref)),
+            None => return tool_error(unresolved_for_write(&store, &args.r#ref)),
         };
         if let Some(m) = builtin_refusal(&target) {
             return tool_error(m);

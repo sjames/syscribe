@@ -63,6 +63,23 @@ pub fn fixture_copy() -> PathBuf {
     dst
 }
 
+/// Copy the `[repos]` composition fixture `qual/fixtures/TC-TRS-REPO` (the
+/// composing `clean` model and its `sensing` peer, at the same relative layout)
+/// into a unique temp directory. Returns the composing model root `…/clean/model`.
+pub fn repo_fixture_copy() -> PathBuf {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+    let base = std::env::temp_dir().join(format!("syscribe-repo-test-{}-{}-{}", std::process::id(), nanos, n));
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../qual/fixtures/TC-TRS-REPO");
+    for part in ["clean", "sensing"] {
+        copy_dir(&src.join(part), &base.join(part));
+    }
+    base.join("clean/model")
+}
+
 /// A minimal MCP client over the subprocess's stdio.
 pub struct Mcp {
     child: Child,

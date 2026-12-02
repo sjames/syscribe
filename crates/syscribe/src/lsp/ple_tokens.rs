@@ -175,6 +175,8 @@ pub(super) fn tokens(store: &LspStore, path: &Path) -> Vec<SemanticToken> {
             let col = from + a;
             let (ty, unresolved) = classify(&v, &tok, &kinds);
             let Some(ty) = ty else { continue };
+            // A reference into a `[repos]` peer (REQ-TRS-REPO-008) is not unresolved here.
+            let unresolved = unresolved && !peer_resolves(store, &tok, ty);
             // UTF-16 column.
             let col16: usize = chars[..col].iter().map(|c| c.len_utf16()).sum();
             let len16: usize = tok.chars().map(|c| c.len_utf16()).sum();
@@ -191,6 +193,21 @@ pub(super) fn tokens(store: &LspStore, path: &Path) -> Vec<SemanticToken> {
             SemanticToken { delta_line: dl, delta_start: ds, length: len, token_type: ty, token_modifiers_bitset: m }
         })
         .collect()
+}
+
+/// Whether `tok`, classified as token type `ty`, names a feature (or, for a
+/// parameter path, the feature part of it) of a loaded `[repos]` peer. The
+/// validator accepts such a reference; it must not look unresolved in the editor.
+/// Always false without `[repos]`.
+fn peer_resolves(store: &LspStore, tok: &str, ty: u32) -> bool {
+    if !store.config.has_repos() {
+        return false;
+    }
+    match ty {
+        3 => false,
+        2 => tok.rsplit_once('.').is_some_and(|(f, _)| store.config.peer_resolves(f)),
+        _ => store.config.peer_resolves(tok),
+    }
 }
 
 /// The token type index (`None` to skip) and whether the reference is unresolved.

@@ -17,36 +17,7 @@ use syscribe_model::resolver::Resolver;
 
 use crate::query::type_label;
 
-/// The peer element `key` names, when it does **not** resolve in the local model
-/// (by exact qualified name, stable id or `resolve_ref`) and does resolve in a
-/// peer. `None` whenever no `[repos]` is configured.
-pub fn peer_lookup<'a>(
-    elements: &[RawElement],
-    resolver: &Resolver,
-    vcfg: &'a ValidateConfig,
-    key: &str,
-) -> Option<PeerElement<'a>> {
-    if vcfg.repos.is_empty() || key.trim().is_empty() {
-        return None;
-    }
-    if resolver.get(elements, key).is_some()
-        || resolver.get_by_id(elements, key).is_some()
-        || resolver.resolve_ref(elements, key).is_some()
-    {
-        return None;
-    }
-    vcfg.peer_element(key)
-}
-
-/// Whether two peer lookups name the same peer element.
-pub fn same(a: &PeerElement<'_>, b: &PeerElement<'_>) -> bool {
-    a.repo.alias == b.repo.alias && a.elem.qualified_name == b.elem.qualified_name
-}
-
-/// `[repo <alias>]`.
-pub fn tag(pe: &PeerElement<'_>) -> String {
-    format!("[repo {}]", pe.repo.alias)
-}
+pub use syscribe_model::peer_view::{peer_lookup, same, tag};
 
 /// The type label of a peer element (`?` when it has none).
 pub fn type_of(pe: &PeerElement<'_>) -> &'static str {

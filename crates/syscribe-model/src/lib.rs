@@ -70,6 +70,7 @@ pub mod typecheck;
 pub mod planning_evidence;
 pub mod plugins;
 pub mod projection;
+pub mod peer_view;
 pub mod provenance;
 pub mod model_delta;
 pub mod questions;

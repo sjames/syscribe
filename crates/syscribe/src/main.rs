@@ -1006,9 +1006,7 @@ fn main() {
     // ADR-SYS-REPO-001: the `repoImports:` mounts, so the read queries resolve a mount path
     // (`<package>::<as>::X`) and show a peer element under it. Empty without `[repos]`; the
     // validator recomputes them from whatever element set it validates.
-    if vcfg.has_repos() {
-        vcfg.repo_mounts = syscribe_model::config::repo_mounts(&elems, &vcfg.repos);
-    }
+    syscribe_model::peer_view::install_mounts(&mut vcfg, &elems);
     // `--results-as-of <run>` (GH #258): evaluate evidence against a retained run, not the latest sidecar.
     if let Some(run) = &results_as_of {
         if let Err(e) = runhist::set_as_of(model_root, run) {

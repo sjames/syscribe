@@ -63,6 +63,9 @@ impl McpStore {
         // Load any ingested test verdicts so coverage/evidence tools reflect them
         // (and pick up a sidecar written by ingest_results after a store rebuild).
         config.results = syscribe_model::results::ResultsData::load_sidecar(model_root);
+        // ADR-SYS-REPO-001 / REQ-TRS-REPO-008: the `repoImports:` mounts, so a read tool
+        // resolves a mount-path reference to a peer element. A no-op without `[repos]`.
+        syscribe_model::peer_view::install_mounts(&mut config, &elements);
         let inputs = WatchInputs::derive(model_root, &elements, &config);
         let fingerprint = match pre {
             Some((p, fp)) if p == inputs => fp,

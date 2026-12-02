@@ -67,6 +67,12 @@ Every tool returns structured JSON. Element references (`ref`) are accepted as a
 stable id, a qualified name, or a display name. List/grid tools accept
 `limit`/`offset`. Finding codes are the canonical syscribe codes (`E***`/`W***`).
 
+With `[repos]` configured, a reference that only a peer element matches (its mount path,
+peer qualified name or stable id) resolves in `get_element`, `check_ref`, `trace`,
+`evidence`, `impact` and `neighbors`, and `search {query}` includes matching peer elements:
+each comes back with `"repo": "<alias>"`, its peer `file` and `"readOnly": true`, and links
+inside the peer are not followed. Write tools refuse a peer element.
+
 ## Read tools — navigate & query
 
 - `get_element {ref, detail?, fields?}` — one element; summary by default,

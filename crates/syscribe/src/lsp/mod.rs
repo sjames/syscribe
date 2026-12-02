@@ -34,6 +34,7 @@ use tower_lsp::jsonrpc::{Error as LspError, Result as LspResult};
 use tower_lsp::lsp_types::*;
 use tower_lsp::{Client, LanguageServer, LspService, Server};
 
+use syscribe_model::config::PeerElement;
 use syscribe_model::element::{ElementType, RawElement};
 use syscribe_model::validator::{validate_with_config, Finding, Severity};
 
@@ -278,6 +279,47 @@ fn resolve_token_element<'a>(store: &'a LspStore, path: &Path, position: Positio
     let line = text.lines().nth(position.line as usize)?;
     let token = token_at(line, position.character as usize)?;
     store.resolver.resolve_ref(&store.elements, &token)
+}
+
+/// The peer element the token at `position` names, when it resolves only in a
+/// `[repos]` peer (ADR-SYS-REPO-001, REQ-TRS-REPO-008). `None` without `[repos]`.
+fn resolve_token_peer<'a>(store: &'a LspStore, path: &Path, position: Position) -> Option<PeerElement<'a>> {
+    if !store.config.has_repos() {
+        return None;
+    }
+    let text = std::fs::read_to_string(path).ok()?;
+    let line = text.lines().nth(position.line as usize)?;
+    let token = token_at(line, position.character as usize)?;
+    syscribe_model::peer_view::peer_lookup(&store.elements, &store.resolver, &store.config, &token)
+}
+
+/// A `file://` URI for a peer element's file, canonicalised so a peer root reached
+/// through `..` segments yields the file's real path.
+fn peer_uri(pe: &PeerElement<'_>) -> Option<Url> {
+    let p = Path::new(&pe.elem.file_path);
+    let p = p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    Url::from_file_path(p).ok()
+}
+
+/// Hover text for a peer element: as for a local one, tagged with its repo and
+/// marked read-only.
+fn peer_hover_markdown(store: &LspStore, pe: &PeerElement<'_>) -> String {
+    let shown = store.config.peer_display_name(pe);
+    let elem = pe.elem;
+    let name = elem.frontmatter.name.clone().unwrap_or_else(|| shown.clone());
+    let type_str = syscribe_model::peer_view::type_name(pe);
+    let mut md = format!("**{name}** {}  \n`{type_str}`\n\nqname: `{shown}`", syscribe_model::peer_view::tag(pe));
+    if shown != elem.qualified_name {
+        md.push_str(&format!("\n\npeer qname: `{}`", elem.qualified_name));
+    }
+    if let Some(id) = &elem.frontmatter.id {
+        md.push_str(&format!("\n\nid: `{id}`"));
+    }
+    if let Some(status) = &elem.frontmatter.status {
+        md.push_str(&format!("\n\nstatus: `{status}`"));
+    }
+    md.push_str(&format!("\n\n_Read-only: element of repo `{}`._", pe.repo.alias));
+    md
 }
 
 /// Generic reverse-reference check (REQ-TRS-LSP-004): does `elem`'s frontmatter
@@ -550,7 +592,12 @@ impl LanguageServer for Backend {
         if let Some(h) = ple_hover::hover(&store, &path, position) {
             return Ok(Some(h));
         }
-        let Some(elem) = resolve_token_element(&store, &path, position) else { return Ok(None) };
+        let Some(elem) = resolve_token_element(&store, &path, position) else {
+            return Ok(resolve_token_peer(&store, &path, position).map(|pe| Hover {
+                contents: HoverContents::Markup(MarkupContent { kind: MarkupKind::Markdown, value: peer_hover_markdown(&store, &pe) }),
+                range: None,
+            }));
+        };
         Ok(Some(Hover {
             contents: HoverContents::Markup(MarkupContent { kind: MarkupKind::Markdown, value: hover_markdown(elem) }),
             range: None,
@@ -562,7 +609,12 @@ impl LanguageServer for Backend {
         let position = params.text_document_position_params.position;
         let Ok(path) = uri.to_file_path() else { return Ok(None) };
         let store = self.store.read().await;
-        let Some(elem) = resolve_token_element(&store, &path, position) else { return Ok(None) };
+        let Some(elem) = resolve_token_element(&store, &path, position) else {
+            // A cross-repo reference (REQ-TRS-REPO-008): the peer element's own file.
+            return Ok(resolve_token_peer(&store, &path, position)
+                .and_then(|pe| peer_uri(&pe))
+                .map(|uri| GotoDefinitionResponse::Scalar(Location { uri, range: zero_range() })));
+        };
         let Some(target_uri) = path_to_uri(&elem.file_path) else { return Ok(None) };
         let range = definition_range(&store, elem);
         Ok(Some(GotoDefinitionResponse::Scalar(Location { uri: target_uri, range })))
