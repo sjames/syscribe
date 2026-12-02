@@ -1,0 +1,2 @@
+[repos]
+sensing = { path = "../../sensing", root = "model/", ref = "main" }

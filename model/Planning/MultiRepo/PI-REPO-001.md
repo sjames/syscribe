@@ -1,0 +1,20 @@
+---
+type: PlanningItem
+id: PI-REPO-001
+name: "Composed read-only view of peer repositories (GH #540)"
+status: in_progress
+itemType: feature
+achieves:
+  - REQ-TRS-REPO-001
+  - REQ-TRS-REPO-002
+  - REQ-TRS-REPO-003
+  - REQ-TRS-REPO-004
+  - REQ-TRS-REPO-005
+tags:
+  - multi-repo
+---
+
+Make the composing model see what a peer element is, not only that it exists
+(`ADR-SYS-REPO-001`): feature chains and typed checks across a mount, peer elements in
+`n2`/`connectivity`, and read queries that agree with `validate`. Fixtures under
+`qual/fixtures/TC-TRS-REPO/`.
