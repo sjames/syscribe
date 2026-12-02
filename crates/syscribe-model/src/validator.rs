@@ -9463,6 +9463,11 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
             .map(|r| r.join(".syscribe.toml").display().to_string())
             .unwrap_or_else(|| ".syscribe.toml".to_string());
         findings.extend(crate::req_items::findings(elements, &resolver, &config.references, &cfg_file));
+        if config.has_repos() {
+            findings.extend(crate::req_items::peer_citation_findings(elements, &resolver, |r| {
+                config.peer_element(r).map(|pe| (pe.elem, pe.repo.alias.as_str()))
+            }));
+        }
     }
 
     // Value references in prose and scenarios (GH #452): E331, W095 (opt-in via

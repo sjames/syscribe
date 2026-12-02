@@ -7,4 +7,4 @@ reqDomain: system
 derivedFrom: [REQ-SEN-PARENT-001]
 breakdownAdr: ADR-SEN-002
 ---
-The hub shall do something else (W303).
+The hub shall do something else (W303), as REQ-SEN-001#no-such-item asks.

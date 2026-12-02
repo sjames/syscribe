@@ -14,6 +14,10 @@ prints the item's number, anchor and first line; `PI-Y#Q3` prints the question's
 status, text and answer. A reference that does not resolve exits 1 with the reason
 (e.g. the anchors REQ-X does define) — the same condition `validate` reports as W092.
 
+With `[repos]` configured, an element that exists only in a peer repo resolves too: it is
+printed under its mount path (or peer-native name) tagged `[repo <alias>]`, read-only, with
+its peer file. That includes an item or question of a peer element (`REQ-PEER-X#slug`, GH #546).
+
 ## EXAMPLES
     syscribe -m model/ check-ref Interfaces::PowerPortDef
     syscribe -m model/ check-ref REQ-UAV-NAV-001

@@ -93,6 +93,46 @@ pub fn check_ref(vcfg: &ValidateConfig, pe: &PeerElement<'_>) {
     println!("file      {}", pe.elem.file_path);
 }
 
+/// `check-ref <peer element>#<item|Qn>` (GH #546): the item or question looked up
+/// in the peer element's own body, read-only. Exits 1 when it does not exist.
+pub fn check_item_ref(vcfg: &ValidateConfig, pe: &PeerElement<'_>, key: &str, part: &syscribe_model::req_items::Part) {
+    use syscribe_model::req_items::{self as ri, Target};
+    let shown = vcfg.peer_display_name(pe);
+    if !ri::applies(pe.elem, part) {
+        println!(
+            "unresolved: '{key}' — {shown} {} is a {}; item references (`#slug`, `#5`, `item 5`) need a Requirement, question references (`#Qn`) a PlanningItem",
+            tag(pe),
+            type_of(pe)
+        );
+        std::process::exit(1);
+    }
+    match ri::lookup(pe.elem, part) {
+        Ok(Target::Item(it)) => {
+            println!("resolved  {shown}{} {}", part.suffix(), tag(pe));
+            println!("type      Requirement item");
+            println!("item      {}{}", it.number, it.anchor.as_deref().map(|a| format!(" {{#{a}}}")).unwrap_or_default());
+            println!("text      {}", it.text.lines().next().unwrap_or("").trim());
+            println!("repo      {} (read-only)", pe.repo.alias);
+            println!("file      {}", pe.elem.file_path);
+        }
+        Ok(Target::Question(q)) => {
+            println!("resolved  {shown}#{} {}", q.id, tag(pe));
+            println!("type      PlanningItem question");
+            println!("status    {}", q.status);
+            println!("text      {}", q.text);
+            if let Some(a) = &q.answer {
+                println!("answer    {a}");
+            }
+            println!("repo      {} (read-only)", pe.repo.alias);
+            println!("file      {}", pe.elem.file_path);
+        }
+        Err(why) => {
+            println!("unresolved: '{key}' {} — {why}", tag(pe));
+            std::process::exit(1);
+        }
+    }
+}
+
 // ── show ─────────────────────────────────────────────────────────────────────
 
 fn yaml_cell(v: &serde_yaml::Value) -> Option<String> {

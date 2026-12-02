@@ -597,6 +597,41 @@ fn warn(code: &'static str, file: &str, message: String) -> Finding {
 }
 
 /// `W092`–`W094` over the model (see the module docs).
+/// W092 for a local body citing a missing item or question of a `[repos]` peer
+/// element (GH #546, REQ-TRS-REPO-007). `peer` looks the element part up in the
+/// peers (`(element, repo alias)`); it is consulted only for a citation whose
+/// element part names no local element. Findings go on the local file.
+pub fn peer_citation_findings<'p>(
+    elements: &[RawElement],
+    resolver: &Resolver,
+    peer: impl Fn(&str) -> Option<(&'p RawElement, &'p str)>,
+) -> Vec<Finding> {
+    let mut out = Vec::new();
+    for e in elements {
+        if e.doc.is_empty() {
+            continue;
+        }
+        let mut seen: HashSet<String> = HashSet::new();
+        for c in scan_citations(&e.doc) {
+            if resolve_elem(elements, resolver, &c.elem).is_some() {
+                continue;
+            }
+            let Some((target, alias)) = peer(&c.elem) else { continue };
+            if !applies(target, &c.part) || !seen.insert(c.raw.clone()) {
+                continue;
+            }
+            if let Err(why) = lookup(target, &c.part) {
+                out.push(warn(
+                    "W092",
+                    &e.file_path,
+                    format!("{} cites `{}` (repo '{alias}'), which does not exist: {why}", label(e), c.raw),
+                ));
+            }
+        }
+    }
+    out
+}
+
 pub fn findings(elements: &[RawElement], resolver: &Resolver, cfg: &ReferencesConfig, config_file: &str) -> Vec<Finding> {
     let mut out = Vec::new();
     for p in &cfg.problems {

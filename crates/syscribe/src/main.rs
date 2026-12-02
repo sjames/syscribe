@@ -2501,6 +2501,17 @@ fn main() {
                     eprintln!("Usage: syscribe --model <root> check-ref <qname|id>");
                     std::process::exit(1);
                 }
+                // An item/question reference whose element is a peer element (GH #546).
+                if resolver.resolve_ref(&elems, key).is_none() {
+                    if let Some((elem_part, part)) = syscribe_model::req_items::parse_ref(key) {
+                        if syscribe_model::req_items::resolve_elem(&elems, &resolver, &elem_part).is_none() {
+                            if let Some(pe) = peerview::peer_lookup(&elems, &resolver, &vcfg, &elem_part) {
+                                peerview::check_item_ref(&vcfg, &pe, key, &part);
+                                return;
+                            }
+                        }
+                    }
+                }
                 match peerview::peer_lookup(&elems, &resolver, &vcfg, key) {
                     Some(pe) => peerview::check_ref(&vcfg, &pe),
                     None => query::cmd_check_ref(&elems, &resolver, key),

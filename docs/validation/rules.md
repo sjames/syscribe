@@ -706,7 +706,7 @@ A Requirement body's top-level numbered items are citable: by position (`REQ-X#5
 
 | Code | Condition |
 |---|---|
-| `W092` | Dangling item or question reference (missing anchor, item number out of range, missing question), or a duplicate / malformed `{#slug}` anchor in one Requirement. Fix the reference (`check-ref REQ-X#slug`) or the anchor |
+| `W092` | Dangling item or question reference (missing anchor, item number out of range, missing question), or a duplicate / malformed `{#slug}` anchor in one Requirement. Fix the reference (`check-ref REQ-X#slug`) or the anchor A citation of a `[repos]` peer element's item or question is checked against the peer element, the finding on the local file (GH #546). |
 | `W093` | An element past draft cites a question that is still `open`. Answer the question, or move the element back to `draft` |
 | `W094` | An `answered` question is cited with "to confirm"-style wording in the same sentence (phrases configurable via `[references] open_markers`); also a malformed `[references]` table (including `copied_values` not `true`/`false`). Rewrite the sentence to state the answer. Advisory in `lint-docs` |
 
