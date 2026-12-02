@@ -343,6 +343,127 @@ pub struct LoadedRepo {
     pub qnames: HashSet<String>,
     /// Stable IDs (`REQ-*`, `TC-*`, …) exported by the peer model.
     pub stable_ids: HashSet<String>,
+    /// ADR-SYS-REPO-001 / REQ-TRS-REPO-001 — the walked peer elements and a
+    /// resolver over them, kept read-only so a cross-repo reference can be
+    /// looked up to the element it names ([`ValidateConfig::peer_element`]).
+    /// Shared behind an `Arc` so cloning a `ValidateConfig` stays cheap.
+    pub model: std::sync::Arc<PeerModel>,
+}
+
+impl LoadedRepo {
+    /// A peer repo held in memory only (no path on disk, no git state) — for
+    /// tests and tools that build a composition without a `.syscribe.toml`.
+    pub fn in_memory(alias: impl Into<String>, elements: Vec<crate::element::RawElement>) -> Self {
+        let qnames = elements.iter().map(|e| e.qualified_name.clone()).collect();
+        let stable_ids = elements
+            .iter()
+            .filter_map(|e| e.frontmatter.id.clone())
+            .filter(|id| crate::resolver::is_stable_id(id))
+            .collect();
+        Self {
+            alias: alias.into(),
+            config: RepoEntry { path: String::new(), root: default_repo_model_root(), git_ref: None },
+            model_root: PathBuf::new(),
+            exists: true,
+            circular: false,
+            ref_state: RefState::NoRef,
+            head_sha: None,
+            ref_commit: None,
+            gitlink_sha: None,
+            qnames,
+            stable_ids,
+            model: std::sync::Arc::new(PeerModel::new(elements)),
+        }
+    }
+}
+
+/// ADR-SYS-REPO-001 — a peer model kept for lookup: its elements, a resolver in
+/// the peer's own namespace, and the peer-internal facts validation rules need
+/// about a peer target. Never re-validated, never written.
+pub struct PeerModel {
+    /// Every element of the peer model, as the walker produced it.
+    pub elements: Vec<crate::element::RawElement>,
+    /// Resolver over [`Self::elements`] — a peer element's own references
+    /// resolve here, never against the composing model.
+    pub resolver: crate::resolver::Resolver,
+    /// Qualified names of the peer's native Requirements that have derived
+    /// children inside the peer (`derivedFrom:` resolved in the peer) — `E312`.
+    derived_parents: HashSet<String>,
+    /// The peer's SysMLv2 / plugin / annotation provenance sets, for `E104`'s
+    /// `Resolver::is_verify_target` on a peer target.
+    verify_provenance: [HashSet<String>; 3],
+}
+
+impl std::fmt::Debug for PeerModel {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PeerModel").field("elements", &self.elements.len()).finish_non_exhaustive()
+    }
+}
+
+impl Default for PeerModel {
+    fn default() -> Self {
+        Self::new(Vec::new())
+    }
+}
+
+impl PeerModel {
+    /// Index a walked peer model.
+    pub fn new(elements: Vec<crate::element::RawElement>) -> Self {
+        use crate::element::ElementType;
+        use crate::resolver::Resolver;
+        let resolver = Resolver::new(&elements);
+        let mut derived_parents = HashSet::new();
+        for e in &elements {
+            if matches!(e.frontmatter.element_type, Some(ElementType::Configuration)) || e.frontmatter.id.is_none() {
+                continue;
+            }
+            for df in e.frontmatter.derived_from.iter().flatten() {
+                if let Some(t) = resolver.resolve_ref(&elements, df) {
+                    if Resolver::is_native_requirement(t) {
+                        derived_parents.insert(t.qualified_name.clone());
+                    }
+                }
+            }
+        }
+        let verify_provenance = [
+            crate::sysmlv2::synthesized_qnames(&elements),
+            crate::plugins::synthesized_qnames(&elements),
+            crate::annotations::synthesized_qnames(&elements),
+        ];
+        Self { elements, resolver, derived_parents, verify_provenance }
+    }
+
+    /// Resolve `r` as written on the peer element `from_qname`, in the peer's
+    /// own namespace (enclosing-package scope chain, then id / qname / name).
+    pub fn resolve_scoped(&self, from_qname: &str, r: &str) -> Option<&crate::element::RawElement> {
+        self.resolver.resolve_scoped_ref(&self.elements, from_qname, r)
+    }
+
+    /// The peer element with qualified name `qname`.
+    pub fn get(&self, qname: &str) -> Option<&crate::element::RawElement> {
+        self.resolver.get(&self.elements, qname)
+    }
+
+    /// `E312` across a mount: `elem` (a peer element) is a native Requirement
+    /// with derived children inside its own model.
+    pub fn has_derived_children(&self, elem: &crate::element::RawElement) -> bool {
+        self.derived_parents.contains(&elem.qualified_name)
+    }
+
+    /// `E104` on a peer target: [`crate::resolver::Resolver::is_verify_target`]
+    /// with the peer's own provenance sets.
+    pub fn is_verify_target(&self, elem: &crate::element::RawElement) -> bool {
+        let [s, p, a] = &self.verify_provenance;
+        crate::resolver::Resolver::is_verify_target(elem, s, p, a)
+    }
+}
+
+/// ADR-SYS-REPO-001 — a peer element a cross-repo reference resolves to, with
+/// the repo it belongs to. Read-only: findings never go on `elem.file_path`.
+#[derive(Debug, Clone, Copy)]
+pub struct PeerElement<'a> {
+    pub repo: &'a LoadedRepo,
+    pub elem: &'a crate::element::RawElement,
 }
 
 /// A `repoImports:` mount point (§14.3/§14.4, REQ-TRS-TYPE-021): the peer
@@ -799,17 +920,74 @@ impl ValidateConfig {
     /// references so they are neither flagged locally nor reported as `E512`.
     pub fn peer_resolves(&self, reference: &str) -> bool {
         let r = reference.trim();
+        self.peer_element(r).is_some() || (!r.is_empty() && self.peer_suffix_exists(r))
+    }
+
+    /// ADR-SYS-REPO-001 / REQ-TRS-REPO-001 — the peer element `reference`
+    /// names, trying in order: a `repoImports:` mount path (most specific
+    /// mount first), a global stable id, an exact peer-native qualified name,
+    /// and the trailing `::` segments of a peer qualified name (only when exactly
+    /// one peer element across all repos ends with them). Accepts exactly what
+    /// [`Self::peer_resolves`] has always accepted. The caller tries the local
+    /// model first: a reference that resolves locally names the local element.
+    pub fn peer_element(&self, reference: &str) -> Option<PeerElement<'_>> {
+        let r = reference.trim();
         if r.is_empty() {
-            return false;
+            return None;
         }
+        if let Some((repo, native)) = self.unmount(r) {
+            if let Some(elem) = repo.model.get(&native) {
+                return Some(PeerElement { repo, elem });
+            }
+        }
+        for repo in &self.repos {
+            if let Some(elem) = repo.model.resolver.get_by_id(&repo.model.elements, r) {
+                return Some(PeerElement { repo, elem });
+            }
+        }
+        for repo in &self.repos {
+            if let Some(elem) = repo.model.get(r) {
+                return Some(PeerElement { repo, elem });
+            }
+        }
+        // Trailing `::` segments name a peer element only when exactly one
+        // element across all peers ends with them: checking an ambiguous
+        // reference against an arbitrary pick would raise findings about an
+        // element the author may not mean (an ambiguous one still counts as
+        // resolved — see `peer_resolves`).
         let suffix = format!("::{r}");
-        self.repos.iter().any(|repo| {
-            repo.stable_ids.contains(r)
-                || repo.qnames.contains(r)
-                || repo.qnames.iter().any(|q| q.ends_with(&suffix))
-        }) || self
-            .unmount(r)
-            .is_some_and(|(repo, native)| repo.qnames.contains(&native))
+        let mut hits = self
+            .repos
+            .iter()
+            .flat_map(|repo| repo.qnames.iter().filter(|q| q.ends_with(&suffix)).map(move |q| (repo, q)));
+        let (repo, q) = hits.next()?;
+        if hits.next().is_some() {
+            return None;
+        }
+        repo.model.get(q).map(|elem| PeerElement { repo, elem })
+    }
+
+    /// Whether the trailing `::` segments `r` end the qualified name of any
+    /// peer element (unique or not).
+    fn peer_suffix_exists(&self, r: &str) -> bool {
+        let suffix = format!("::{r}");
+        self.repos.iter().any(|repo| repo.qnames.iter().any(|q| q.ends_with(&suffix)))
+    }
+
+    /// ADR-SYS-REPO-001 §6 — how a peer element is shown to the composing
+    /// model: under its mount path when it lies under a `repoImports:` mount
+    /// of its repo, else under its peer-native qualified name.
+    pub fn peer_display_name(&self, pe: &PeerElement<'_>) -> String {
+        let q = pe.elem.qualified_name.as_str();
+        for m in self.repo_mounts.iter().filter(|m| m.alias == pe.repo.alias) {
+            if q == m.peer_qname {
+                return m.mount.clone();
+            }
+            if let Some(rest) = q.strip_prefix(m.peer_qname.as_str()).and_then(|t| t.strip_prefix("::")) {
+                return format!("{}::{}", m.mount, rest);
+            }
+        }
+        q.to_string()
     }
 
     /// §14.4 rule 1 — translate a reference written against a `repoImports:`
@@ -1234,10 +1412,10 @@ pub fn load_repos(model_root: &Path) -> Vec<LoadedRepo> {
             let peer_base = resolve_repo_base(model_root, &entry);
             let peer_root = join_repo_root(&peer_base, &entry);
             let exists = peer_root.exists();
-            let (qnames, stable_ids) = if exists {
+            let (qnames, stable_ids, model) = if exists {
                 index_repo(&peer_root)
             } else {
-                (HashSet::new(), HashSet::new())
+                (HashSet::new(), HashSet::new(), PeerModel::default())
             };
             // E510: does this peer's import chain reach back to the local model?
             let mut seen = HashSet::new();
@@ -1258,6 +1436,7 @@ pub fn load_repos(model_root: &Path) -> Vec<LoadedRepo> {
                 gitlink_sha,
                 qnames,
                 stable_ids,
+                model: std::sync::Arc::new(model),
             }
         })
         .collect()
@@ -1290,21 +1469,21 @@ fn join_repo_root(base: &Path, entry: &RepoEntry) -> PathBuf {
     }
 }
 
-/// Walk a peer model root, returning its element qnames and exported stable IDs.
-fn index_repo(peer_root: &Path) -> (HashSet<String>, HashSet<String>) {
+/// Walk a peer model root, returning its element qnames, exported stable IDs
+/// and the kept peer model (ADR-SYS-REPO-001: walked once, never dropped).
+fn index_repo(peer_root: &Path) -> (HashSet<String>, HashSet<String>, PeerModel) {
     let mut qnames = HashSet::new();
     let mut stable_ids = HashSet::new();
-    if let Ok(elems) = crate::walker::walk_model(peer_root) {
-        for e in &elems {
-            qnames.insert(e.qualified_name.clone());
-            if let Some(id) = e.frontmatter.id.as_deref() {
-                if crate::resolver::is_stable_id(id) {
-                    stable_ids.insert(id.to_string());
-                }
+    let elems = crate::walker::walk_model(peer_root).unwrap_or_default();
+    for e in &elems {
+        qnames.insert(e.qualified_name.clone());
+        if let Some(id) = e.frontmatter.id.as_deref() {
+            if crate::resolver::is_stable_id(id) {
+                stable_ids.insert(id.to_string());
             }
         }
     }
-    (qnames, stable_ids)
+    (qnames, stable_ids, PeerModel::new(elems))
 }
 
 /// Detect whether the `[repos]` import chain rooted at peer model `dir` reaches

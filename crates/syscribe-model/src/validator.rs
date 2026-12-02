@@ -934,6 +934,27 @@ fn yaml_strings(v: &serde_yaml::Value) -> Vec<&str> {
     }
 }
 
+/// REQ-TRS-REPO-005 / ADR-SYS-REPO-001 — resolve a reference target locally,
+/// else to the `[repos]` peer element it names. The repo is `Some` for a peer
+/// target: a rule inspects it exactly like a local one, but the finding stays
+/// on the local element and a peer target never enters a local reverse index.
+fn resolve_or_peer<'e>(
+    elements: &'e [RawElement],
+    resolver: &Resolver,
+    config: &'e ValidateConfig,
+    r: &str,
+) -> Option<(&'e RawElement, Option<&'e crate::config::LoadedRepo>)> {
+    match resolver.resolve_ref(elements, r) {
+        Some(t) => Some((t, None)),
+        None => config.peer_element(r).map(|pe| (pe.elem, Some(pe.repo))),
+    }
+}
+
+/// ` (repo '<alias>')` for a peer target, empty for a local one.
+fn repo_suffix(peer: Option<&crate::config::LoadedRepo>) -> String {
+    peer.map(|r| format!(" (repo '{}')", r.alias)).unwrap_or_default()
+}
+
 /// Run all parse-time and model-time validation rules against a loaded element list.
 ///
 /// Uses [`ValidateConfig::default`] — on-disk references resolve relative to the
@@ -5471,8 +5492,11 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
                 // `verifies` may relax E104 or stay out of `verifiedBy`.
                 let e104_relaxed = link_prov.relaxed(&elem.qualified_name, crate::link_types::BaseLink::Verifies, vi, "E104");
                 let indexed = link_prov.in_reverse_index(&elem.qualified_name, crate::link_types::BaseLink::Verifies, vi);
-                match resolver.resolve_ref(elements, v) {
-                    None if config.peer_resolves(v) => { /* §14.4 valid cross-repo reference */ }
+                // REQ-TRS-REPO-005 — a peer target is checked (E104) like a local
+                // one but never credited in the local `verifiedBy` index.
+                match resolve_or_peer(elements, &resolver, config, v) {
+                    // An ambiguous trailing-segment peer reference still resolves (#541).
+                    None if config.peer_resolves(v) => {}
                     None if config.has_repos() => findings.push(error(
                         "E512",
                         &elem.file_path,
@@ -5486,7 +5510,7 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
                         &elem.file_path,
                         &format!("unresolved verifies reference '{}'", v),
                     )),
-                    Some(target) => {
+                    Some((target, peer)) => {
                         // E104: target must be a native Requirement, or a *bona fide*
                         // SysMLv2-synthesized (REQ-TRS-SYSMLV2-004), plugin-synthesized
                         // (ADR-SYS-PLUGIN-002), or annotation-synthesized
@@ -5503,21 +5527,24 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
                             target.frontmatter.element_type,
                             Some(ElementType::RequirementDef) | Some(ElementType::Requirement)
                         );
-                        if !e104_relaxed
-                            && !sysml_verifier
-                            && !Resolver::is_verify_target(target, &sysmlv2_qnames, &plugin_qnames, &annotation_qnames)
-                        {
+                        let verify_target = match peer {
+                            None => Resolver::is_verify_target(target, &sysmlv2_qnames, &plugin_qnames, &annotation_qnames),
+                            Some(repo) => repo.model.is_verify_target(target),
+                        };
+                        if !e104_relaxed && !sysml_verifier && !verify_target {
                             findings.push(error(
                                 "E104",
                                 &elem.file_path,
                                 &format!(
-                                    "'{}' does not resolve to a native Requirement{}",
+                                    "'{}' does not resolve to a native Requirement{}{}",
                                     v,
+                                    repo_suffix(peer),
                                     link_prov.via_suffix(&elem.qualified_name, crate::link_types::BaseLink::Verifies, vi)
                                 ),
                             ));
-                        } else if !indexed {
+                        } else if !indexed || peer.is_some() {
                             // `coverage = false` (REQ-TRS-LINKTYPE-006): checked, not credited.
+                            // A peer target is never credited locally (ADR-SYS-REPO-001).
                         } else if let Some(ref tc_id) = elem.frontmatter.id {
                             // Build reverse index — keyed by the target's stable id when
                             // present, else its qualified name (REQ-TRS-SYSMLV2-004: a
@@ -5567,8 +5594,11 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
                 // REQ-TRS-LINKTYPE-006 — per-entry E105 relaxation / coverage.
                 let e105_relaxed = link_prov.relaxed(&elem.qualified_name, crate::link_types::BaseLink::DerivedFrom, di, "E105");
                 let indexed = link_prov.in_reverse_index(&elem.qualified_name, crate::link_types::BaseLink::DerivedFrom, di);
-                match resolver.resolve_ref(elements, df) {
-                    None if config.peer_resolves(df) => { /* §14.4 valid cross-repo reference */ }
+                // REQ-TRS-REPO-005 — a peer target is checked (E105) but never
+                // enters the local `derivedChildren` index.
+                match resolve_or_peer(elements, &resolver, config, df) {
+                    // An ambiguous trailing-segment peer reference still resolves (#541).
+                    None if config.peer_resolves(df) => {}
                     None if config.has_repos() => findings.push(error(
                         "E512",
                         &elem.file_path,
@@ -5582,20 +5612,22 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
                         &elem.file_path,
                         &format!("unresolved derivedFrom reference '{}'", df),
                     )),
-                    Some(target) => {
+                    Some((target, peer)) => {
                         // E105: target must be a native Requirement
                         if !e105_relaxed && !Resolver::is_native_requirement(target) {
                             findings.push(error(
                                 "E105",
                                 &elem.file_path,
                                 &format!(
-                                    "'{}' does not resolve to a native Requirement{}",
+                                    "'{}' does not resolve to a native Requirement{}{}",
                                     df,
+                                    repo_suffix(peer),
                                     link_prov.via_suffix(&elem.qualified_name, crate::link_types::BaseLink::DerivedFrom, di)
                                 ),
                             ));
-                        } else if !indexed {
+                        } else if !indexed || peer.is_some() {
                             // `coverage = false`: not a parent/child edge for coverage.
+                            // A peer parent is not indexed locally (ADR-SYS-REPO-001).
                         } else if let Some(ref parent_id) = target.frontmatter.id {
                             if let Some(ref child_id) = elem.frontmatter.id {
                                 // As for verifiedBy: a contributed entry duplicating
@@ -6205,19 +6237,25 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
             let Some(vs) = &tc.frontmatter.verifies_element else { continue };
             let tc_active = !tc.frontmatter.status.as_deref().is_some_and(inactive);
             for v in vs {
-                match resolver.resolve_ref(elements, v) {
+                // REQ-TRS-REPO-005 — a peer target is checked (E129), never marked tested locally.
+                match resolve_or_peer(elements, &resolver, config, v) {
+                    // An ambiguous trailing-segment peer reference still resolves (#541).
                     None if config.peer_resolves(v) => {}
                     None => findings.push(error(
                         "E102",
                         &tc.file_path,
                         &format!("unresolved verifiesElement reference '{v}'"),
                     )),
-                    Some(t) if !is_arch(t) => findings.push(error(
+                    Some((t, peer)) if !is_arch(t) => findings.push(error(
                         "E129",
                         &tc.file_path,
-                        &format!("verifiesElement '{v}' does not resolve to a PartDef, InterfaceDef, ActionDef or StateDef"),
+                        &format!(
+                            "verifiesElement '{v}'{} does not resolve to a PartDef, InterfaceDef, ActionDef or StateDef",
+                            repo_suffix(peer)
+                        ),
                     )),
-                    Some(t) => {
+                    Some((_, Some(_))) => {}
+                    Some((t, None)) => {
                         if tc_active {
                             tested.insert(t.qualified_name.clone());
                         }
@@ -8397,7 +8435,29 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
                         continue;
                     }
                     entry.push(qn.clone());
-                } else if config.has_repos() && !config.peer_resolves(s) {
+                } else if let Some(pe) = config.peer_element(s) {
+                    // REQ-TRS-REPO-005 — E312 across a mount: the peer requirement has
+                    // derived children in its own model. Never enters `satisfiedBy`.
+                    let qn = &elem.qualified_name;
+                    let base = crate::link_types::BaseLink::Satisfies;
+                    if Resolver::is_native_requirement(pe.elem)
+                        && pe.repo.model.has_derived_children(pe.elem)
+                        && !link_prov.relaxed(qn, base, si, "E312")
+                    {
+                        let via = match link_prov.via(qn, base, si) {
+                            Some(n) => format!(" (via links.{n})"),
+                            None => String::new(),
+                        };
+                        findings.push(error(
+                            "E312",
+                            &elem.file_path,
+                            &format!(
+                                "parent Requirement '{}' (repo '{}') appears in a `satisfies:` list — only leaf requirements may be assigned{}",
+                                s, pe.repo.alias, via
+                            ),
+                        ));
+                    }
+                } else if config.has_repos() {
                     // §14.4 — a satisfies target resolving in no repo is E512.
                     findings.push(error(
                         "E512",
@@ -8510,22 +8570,25 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
                 }
 
         // E311: breakdownAdr must resolve to an ADR
+        // REQ-TRS-REPO-005 — a peer ADR is a valid breakdownAdr (E311/W303 as locally).
         if let Some(ref adr_ref) = fm.breakdown_adr {
-            match resolver.resolve_ref(elements, adr_ref) {
+            match resolve_or_peer(elements, &resolver, config, adr_ref) {
+                // An ambiguous trailing-segment peer reference still resolves (#541).
+                None if config.peer_resolves(adr_ref) => {}
                 None => findings.push(error(
                     "E311",
                     &elem.file_path,
                     &format!("`breakdownAdr` '{}' cannot be resolved", adr_ref),
                 )),
-                Some(target) if !Resolver::is_adr(target) => {
+                Some((target, peer)) if !Resolver::is_adr(target) => {
                     findings.push(error(
                         "E311",
                         &elem.file_path,
-                        &format!("`breakdownAdr` '{}' does not resolve to an ADR", adr_ref),
+                        &format!("`breakdownAdr` '{}'{} does not resolve to an ADR", adr_ref, repo_suffix(peer)),
                     ));
                 }
                 // W303: breakdownAdr references a proposed ADR but requirement is approved or higher
-                Some(target) => {
+                Some((target, _)) => {
                     let req_status = fm.status.as_deref().unwrap_or("");
                     let adr_status = target.frontmatter.status.as_deref().unwrap_or("");
                     const APPROVED_OR_HIGHER: &[&str] = &["approved", "implemented", "verified"];
@@ -8598,7 +8661,8 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
                 if link_prov.relaxed(&elem.qualified_name, crate::link_types::BaseLink::Satisfies, si, "E313") {
                     continue;
                 }
-                if let Some(target) = resolver.resolve_ref(elements, s) {
+                // REQ-TRS-REPO-005 — a peer requirement's reqDomain counts too.
+                if let Some((target, peer)) = resolve_or_peer(elements, &resolver, config, s) {
                     if Resolver::is_native_requirement(target) {
                         let req_domain = target.frontmatter.req_domain.as_deref().unwrap_or("system");
                         if elem_domain != "system" && req_domain != "system" && elem_domain != req_domain {
@@ -8606,9 +8670,10 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
                                 "E313",
                                 &elem.file_path,
                                 &format!(
-                                    "`satisfies` domain mismatch: element has `domain: {}` but requirement '{}' has `reqDomain: {}`{}",
+                                    "`satisfies` domain mismatch: element has `domain: {}` but requirement '{}'{} has `reqDomain: {}`{}",
                                     elem_domain,
                                     s,
+                                    repo_suffix(peer),
                                     req_domain,
                                     link_prov.via_suffix(&elem.qualified_name, crate::link_types::BaseLink::Satisfies, si)
                                 ),
@@ -8735,15 +8800,16 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
         if elem_domain != "system" {
             for field_val in [fm.supertype.as_ref(), fm.typed_by.as_ref()].into_iter().flatten() {
                 for r in yaml_strings(field_val) {
-                    if let Some(target) = resolver.resolve_ref(elements, r) {
+                    // REQ-TRS-REPO-005 — a peer supertype/typedBy target's domain counts too.
+                    if let Some((target, peer)) = resolve_or_peer(elements, &resolver, config, r) {
                         let target_domain = target.frontmatter.domain.as_deref().unwrap_or("system");
                         if target_domain != "system" && elem_domain != target_domain {
                             findings.push(error(
                                 "E315",
                                 &elem.file_path,
                                 &format!(
-                                    "cross-domain reference: `domain: {}` element references `domain: {}` element '{}' — use Allocation instead",
-                                    elem_domain, target_domain, r
+                                    "cross-domain reference: `domain: {}` element references `domain: {}` element '{}'{} — use Allocation instead",
+                                    elem_domain, target_domain, r, repo_suffix(peer)
                                 ),
                             ));
                         }
@@ -8766,6 +8832,30 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
                 .is_some_and(|t| t.frontmatter.domain.as_deref() == Some("hardware"))
             {
                 hw_alloc_targets.insert(from);
+            }
+        }
+        // REQ-TRS-REPO-005 — an `allocatedTo:` naming a `[repos]` peer element with
+        // `domain: hardware` counts too (on the package itself, or on a standalone
+        // `Allocation` whose `allocatedFrom:` names the package).
+        if config.has_repos() {
+            let peer_hw = |r: &str| {
+                resolver.resolve_ref(elements, r).is_none()
+                    && config.peer_element(r).is_some_and(|pe| pe.elem.frontmatter.domain.as_deref() == Some("hardware"))
+            };
+            for elem in elements {
+                let fm = &elem.frontmatter;
+                if !fm.allocated_to.iter().flatten().any(|t| peer_hw(t)) {
+                    continue;
+                }
+                if matches!(fm.element_type, Some(ElementType::Allocation)) {
+                    for from in fm.allocated_from.iter().flatten() {
+                        if let Some(f) = resolver.resolve_ref(elements, from) {
+                            hw_alloc_targets.insert(f.qualified_name.clone());
+                        }
+                    }
+                } else {
+                    hw_alloc_targets.insert(elem.qualified_name.clone());
+                }
             }
         }
         for elem in elements {
@@ -9233,7 +9323,11 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
             // REQ-TRS-LINKTYPE-006 — per-entry E316 relaxation / coverage.
             let e316_relaxed = link_prov.relaxed(&elem.qualified_name, crate::link_types::BaseLink::Refines, ri, "E316");
             let indexed = link_prov.in_reverse_index(&elem.qualified_name, crate::link_types::BaseLink::Refines, ri);
-            match resolver.resolve_ref(elements, r) {
+            // REQ-TRS-REPO-005 — a peer requirement is a valid refines target; it
+            // is checked (E316) but not entered in the local `refinedBy` index.
+            match resolve_or_peer(elements, &resolver, config, r) {
+                // An ambiguous trailing-segment peer reference still resolves (#541).
+                None if config.peer_resolves(r) => {}
                 None => findings.push(error(
                     "E316",
                     &elem.file_path,
@@ -9242,7 +9336,7 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
                         noun, elem.qualified_name, r
                     ),
                 )),
-                Some(target) => {
+                Some((target, peer)) => {
                     let is_req = matches!(
                         target.frontmatter.element_type,
                         Some(ElementType::Requirement) | Some(ElementType::RequirementDef)
@@ -9252,15 +9346,16 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
                             "E316",
                             &elem.file_path,
                             &format!(
-                                "{} '{}' refines '{}' which resolves to a {:?}, not a Requirement/RequirementDef{}",
+                                "{} '{}' refines '{}'{} which resolves to a {:?}, not a Requirement/RequirementDef{}",
                                 noun,
                                 elem.qualified_name,
                                 r,
+                                repo_suffix(peer),
                                 target.frontmatter.element_type.clone().unwrap_or(ElementType::Unknown),
                                 link_prov.via_suffix(&elem.qualified_name, crate::link_types::BaseLink::Refines, ri)
                             ),
                         ));
-                    } else if indexed {
+                    } else if indexed && peer.is_none() {
                         // A contributed entry duplicating an existing refiner is
                         // not listed twice (REQ-TRS-LINKTYPE-006).
                         let list = refined_by.entry(index_key(target)).or_default();
@@ -10442,22 +10537,25 @@ fn link_type_findings(elements: &[RawElement], config: &ValidateConfig) -> Vec<F
                         ));
                     }
                     for t in &targets {
-                        match resolver.resolve_ref(elements, t) {
-                            None if config.peer_resolves(t) => { /* §14.4 valid cross-repo reference */ }
+                        // REQ-TRS-REPO-005 — a peer target's type is checked (E634) too.
+                        match resolve_or_peer(elements, &resolver, config, t) {
+                            // An ambiguous trailing-segment peer reference still resolves (#541).
+                            None if config.peer_resolves(t) => {}
                             None => findings.push(error(
                                 "E632",
                                 file,
                                 &format!("unresolved `links.{}` reference '{}'", decl.name, t),
                             )),
-                            Some(target) => {
+                            Some((target, peer)) => {
                                 if !decl.permits_target(target.frontmatter.element_type.as_ref()) {
                                     findings.push(error(
                                         "E634",
                                         file,
                                         &format!(
-                                            "`links.{}` target '{}' is a '{}', not one of the permitted targetTypes ({})",
+                                            "`links.{}` target '{}'{} is a '{}', not one of the permitted targetTypes ({})",
                                             decl.name,
                                             t,
+                                            repo_suffix(peer),
                                             element_type_name(target.frontmatter.element_type.as_ref()),
                                             decl.target_types.as_deref().unwrap_or_default().join(", ")
                                         ),
@@ -11551,11 +11649,10 @@ fn collect_reachable_feature_params(
         // (GH #146) or, failing that, the first in declaration order whose
         // index knows it — mirroring `sub_configuration_findings`.
         if let Some((repo, peer_name)) = sub_configuration_peer(config, sc) {
-            let Ok(peer_elements) = crate::walker::walk_model(&repo.model_root) else {
-                continue;
-            };
-            let peer_resolver = Resolver::new(&peer_elements);
-            let Some(target) = peer_resolver.resolve_ref(&peer_elements, &peer_name) else {
+            // The peer model kept at load time (ADR-SYS-REPO-001) — not walked again.
+            let peer_elements = repo.model.elements.as_slice();
+            let peer_resolver = &repo.model.resolver;
+            let Some(target) = peer_resolver.resolve_ref(peer_elements, &peer_name) else {
                 continue;
             };
             if !matches!(target.frontmatter.element_type, Some(ElementType::Configuration)) {
@@ -11565,10 +11662,10 @@ fn collect_reachable_feature_params(
             if !visiting.insert(key.clone()) {
                 continue; // already on the walk stack — cross-repo cycle, skip.
             }
-            let peer_params = build_feature_params(&peer_elements);
+            let peer_params = build_feature_params(peer_elements);
             let peer_sel = crate::variability::canon_selection(
                 &target.frontmatter.feature_selections(),
-                &crate::variability::feature_id_to_qname(&peer_elements),
+                &crate::variability::feature_id_to_qname(peer_elements),
             );
             for (fname, pmap) in peer_params {
                 let selected_by_owner = peer_sel.get(&fname).copied().unwrap_or(false);
@@ -11589,10 +11686,10 @@ fn collect_reachable_feature_params(
             let peer_config = ValidateConfig::with_model_root(repo.model_root.clone());
             crate::link_types::install(&saved_link_types);
             // The peer tier's own `repoImports:` mounts, for its own entries/keys.
-            let peer_config = with_repo_mounts(&peer_elements, &peer_config);
+            let peer_config = with_repo_mounts(peer_elements, &peer_config);
             collect_reachable_feature_params(
-                &peer_elements,
-                &peer_resolver,
+                peer_elements,
+                peer_resolver,
                 target,
                 &peer_config,
                 depth + 1,
