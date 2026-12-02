@@ -967,6 +967,30 @@ impl ValidateConfig {
         repo.model.get(q).map(|elem| PeerElement { repo, elem })
     }
 
+    /// GH #541 / REQ-TRS-REPO-006 — the peer elements whose qualified name the
+    /// trailing `::` segments `r` end, as `(alias, peer qname)`, sorted. Empty
+    /// when `r` is a mount path, a stable id or an exact peer qname (those name
+    /// one element and are never ambiguous).
+    pub fn peer_suffix_candidates(&self, reference: &str) -> Vec<(String, String)> {
+        let r = reference.trim();
+        if r.is_empty()
+            || self.unmount(r).is_some_and(|(repo, native)| repo.model.get(&native).is_some())
+            || self.repos.iter().any(|repo| repo.stable_ids.contains(r) || repo.qnames.contains(r))
+        {
+            return Vec::new();
+        }
+        let suffix = format!("::{r}");
+        let mut out: Vec<(String, String)> = self
+            .repos
+            .iter()
+            .flat_map(|repo| {
+                repo.qnames.iter().filter(|q| q.ends_with(&suffix)).map(move |q| (repo.alias.clone(), q.clone()))
+            })
+            .collect();
+        out.sort();
+        out
+    }
+
     /// Whether the trailing `::` segments `r` end the qualified name of any
     /// peer element (unique or not).
     fn peer_suffix_exists(&self, r: &str) -> bool {
@@ -1410,7 +1434,9 @@ pub fn load_repos(model_root: &Path) -> Vec<LoadedRepo> {
         .into_iter()
         .map(|(alias, entry)| {
             let peer_base = resolve_repo_base(model_root, &entry);
-            let peer_root = join_repo_root(&peer_base, &entry);
+            // Lexically normalised (GH #547): the peer file paths a user sees read
+            // `<…>/sensing/model/X.md`, not `<model>/../../sensing/model/X.md`.
+            let peer_root = crate::run_history::normalize(&join_repo_root(&peer_base, &entry));
             let exists = peer_root.exists();
             let (qnames, stable_ids, model) = if exists {
                 index_repo(&peer_root)
@@ -1445,7 +1471,7 @@ pub fn load_repos(model_root: &Path) -> Vec<LoadedRepo> {
 /// Resolve a repo entry's peer model root: `<model_root>/<path>/<root>`, with an
 /// absolute `path` used verbatim. `root` defaults to `model/`.
 fn resolve_repo_model_root(model_root: &Path, entry: &RepoEntry) -> PathBuf {
-    join_repo_root(&resolve_repo_base(model_root, entry), entry)
+    crate::run_history::normalize(&join_repo_root(&resolve_repo_base(model_root, entry), entry))
 }
 
 /// The peer **repo root** (`path`) — `<model_root>/<path>`, absolute used verbatim.

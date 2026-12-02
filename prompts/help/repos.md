@@ -64,6 +64,7 @@ are **global** across the composition.
 | `W510` | A repo has no `ref:` — composition is not pinned (gate with `--deny W510`) |
 | `W511` | A pinned repo's `HEAD` has drifted from its `ref:` (gate with `--deny W511`) |
 | `W512` | A submodule peer's `ref:` disagrees with the parent's `.gitmodules` gitlink (gate with `--deny W512`) |
+| `W514` | A trailing-segment reference ends several peer elements — ambiguous, unchecked (lists them) |
 
 ## What the composing model sees of a peer
 
@@ -81,7 +82,7 @@ checks and commands treat it like a local one:
 - Findings never name a peer file, and a local TestCase does not make a peer requirement
   count as verified in coverage.
 - A trailing-segment reference (`verifies: [Item]`) names a peer element only when exactly
-  one ends with it; otherwise it is accepted unchecked. Prefer a mount path, the peer qname,
+  one ends with it; otherwise it is accepted unchecked and raises `W514`. Prefer a mount path, the peer qname,
   or a stable id.
 
 ## Reproducibility gate

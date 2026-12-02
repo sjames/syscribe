@@ -950,6 +950,54 @@ fn resolve_or_peer<'e>(
     }
 }
 
+/// W514 (GH #541, REQ-TRS-REPO-006) — a reference that resolves neither locally
+/// nor to one peer element, but whose trailing `::` segments end the qualified
+/// name of several peer elements. It still counts as resolved and is checked
+/// against none of them; the warning lists the candidates.
+fn ambiguous_peer_ref_findings(elements: &[RawElement], resolver: &Resolver, config: &ValidateConfig) -> Vec<Finding> {
+    if !config.has_repos() {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for elem in elements {
+        let fm = &elem.frontmatter;
+        let mut refs: Vec<String> = crate::projection::outbound_refs(elem).into_iter().map(|(_, r)| r).collect();
+        refs.extend(fm.refines.iter().flatten().cloned());
+        refs.extend(fm.breakdown_adr.iter().cloned());
+        for feat in fm.features.iter().flatten() {
+            if let serde_yaml::Value::Mapping(m) = feat {
+                if let Some(tb) = m.get(serde_yaml::Value::String("typedBy".into())).and_then(|v| v.as_str()) {
+                    refs.push(tb.to_string());
+                }
+            }
+        }
+        let mut seen = std::collections::HashSet::new();
+        for r in refs.iter().map(|r| r.trim()).filter(|r| !r.is_empty()) {
+            if !seen.insert(r.to_string())
+                || resolver.resolve_ref(elements, r).is_some()
+                || resolver.resolve_scoped_ref(elements, &elem.qualified_name, r).is_some()
+                || config.peer_element(r).is_some()
+            {
+                continue;
+            }
+            let cands = config.peer_suffix_candidates(r);
+            if cands.len() < 2 {
+                continue;
+            }
+            let list = cands.iter().map(|(a, q)| format!("{a}:{q}")).collect::<Vec<_>>().join(", ");
+            out.push(warning(
+                "W514",
+                &elem.file_path,
+                &format!(
+                    "cross-repo reference '{r}' is ambiguous: it ends the qualified name of {} peer elements ({list}); write a mount path, the peer-native qualified name or a stable id",
+                    cands.len()
+                ),
+            ));
+        }
+    }
+    out
+}
+
 /// ` (repo '<alias>')` for a peer target, empty for a local one.
 fn repo_suffix(peer: Option<&crate::config::LoadedRepo>) -> String {
     peer.map(|r| format!(" (repo '{}')", r.alias)).unwrap_or_default()
@@ -10324,6 +10372,7 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
     // subsets/redefines/satisfies references. Before the root-name hint so the
     // hint annotates them too.
     findings.extend(crate::structural_refs::unresolved_structural_ref_findings(elements, &resolver, config));
+    findings.extend(ambiguous_peer_ref_findings(elements, &resolver, config));
 
     findings.extend(crate::structural_refs::behavior_ref_findings(elements, &resolver, config));
     findings.extend(crate::structure_checks::structure_findings(elements, &resolver));

@@ -565,7 +565,7 @@ Opt-in: only a part that holds a `role: external` usage is checked.
 | `W952` | A part declares `targetSL` but belongs to no zone (opt-in) |
 | `W953` | An `approved` `Zone` (`targetSL >= 2`) referenced by no `Conduit` |
 
-## Multi-repository composition (E510–E515, W510–W512, §14)
+## Multi-repository composition (E510–E515, W510–W512, W514, §14)
 
 Active only when `[repos]` is configured in `.syscribe.toml`.
 
@@ -580,6 +580,7 @@ Active only when `[repos]` is configured in `.syscribe.toml`.
 | `W510` | A repo in `[repos]` has no `ref:` — composition is not pinned (opt-in; `--deny W510`) |
 | `W511` | A peer repo's git `HEAD` has drifted from its configured `ref:` (opt-in; `--deny W511`) |
 | `W512` | A peer submodule's gitlink disagrees with its configured `ref:` (opt-in; `--deny W512`) |
+| `W514` | A cross-repo reference given by trailing `::` segments ends the qualified name of more than one peer element (lists the candidates); it still resolves but is checked against none — write a mount path, the peer qname or a stable id (GH #541) |
 
 ## Hierarchical product-line composition (E516–E519, E523, W513, §14, ADR-SYS-HPLE-001)
 

@@ -166,7 +166,7 @@ pub struct ResultsSettings {
 }
 
 /// `p` with `.` and `..` resolved by name, without touching the file system (the directory may not exist yet).
-fn normalize(p: &Path) -> PathBuf {
+pub(crate) fn normalize(p: &Path) -> PathBuf {
     use std::path::Component;
     let mut parts: Vec<std::ffi::OsString> = Vec::new();
     let mut root = PathBuf::new();

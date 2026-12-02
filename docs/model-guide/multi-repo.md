@@ -99,7 +99,7 @@ A cross-repo reference names a real peer element, not just a name that exists (`
 - **Typed checks.** A local TestCase that `verifies:` a peer `PartDef` is `E104`; a software part that `satisfies:` a peer hardware requirement is `E313`; a `satisfies:` naming a peer requirement that has derived children in the peer is `E312`. The same holds for `E105`, `E129`, `E311`/`W303`, `E315`, `E316` and `E634`. A deployment package `allocatedTo:` a peer `domain: hardware` part satisfies `E314`, and a peer ADR is a valid `breakdownAdr:`.
 - **Read-only.** Findings only ever name your files. A defect inside the peer is the peer's own `validate`'s business, and no write command touches a peer file.
 - **Not coverage.** A local TestCase verifying a peer requirement does not make it count as verified in `requirement-coverage`, `W002`/`W305` or `matrix`.
-- **Write unambiguous references.** A trailing-segment reference (`verifies: [Item]`) names a peer element only when exactly one peer element ends with it. Otherwise it is accepted but not checked. Prefer a mount path, the peer-native qualified name or a stable id.
+- **Write unambiguous references.** A trailing-segment reference (`verifies: [Item]`) names a peer element only when exactly one peer element ends with it. Otherwise it is accepted but not checked, and raises `W514` listing the candidates. Prefer a mount path, the peer-native qualified name or a stable id.
 
 The read and analysis commands show peer elements too, under their mount path (or peer-native name), tagged `[repo <alias>]`:
 
@@ -159,6 +159,7 @@ syscribe -m model/ repos sync [--all | <alias>]   # git fetch + checkout <ref> (
 | `W510` | A repo has no `ref:` — composition is not pinned to a reproducible snapshot. |
 | `W511` | A peer repo's `HEAD` has drifted from its configured `ref:`. |
 | `W512` | A submodule peer's `ref:` disagrees with the parent's `.gitmodules` gitlink. |
+| `W514` | A cross-repo reference given by trailing `::` segments ends the qualified name of more than one peer element (lists the candidates); it still resolves but is checked against none — write a mount path, the peer qname or a stable id (GH #541) |
 
 See the [Rule Reference](../validation/rules.md#multi-repository-composition-e510e515-w510w512-14) for the canonical table, and §14 of the [Full Specification](../format/spec.md) for the normative definition.
 
