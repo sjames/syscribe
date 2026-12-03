@@ -64,6 +64,34 @@ thread_local! {
     /// The `--select` stereotype selectors of this `matrix` run (REQ-TRS-META-024). A run is one process,
     /// and the row filter sits several calls below the command, so the selectors are set once here.
     static SELECT: std::cell::RefCell<Vec<syscribe_model::tagged_values::Selector>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// `matrix --repos` (GH #543): the rows that are peer requirements, display id → repo alias. Empty without it.
+    static PEERS: std::cell::RefCell<std::collections::HashMap<String, String>> = std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+/// Tag these rows (display id → `[repos]` alias) as peer requirements (`matrix --repos`).
+pub fn set_peer_rows(rows: std::collections::HashMap<String, String>) {
+    PEERS.with(|p| *p.borrow_mut() = rows);
+}
+
+/// The repo alias of a peer requirement row.
+fn peer_repo(id: &str) -> Option<String> {
+    PEERS.with(|p| p.borrow().get(id).cloned())
+}
+
+/// A row label: the display id, tagged `[repo <alias>]` for a peer requirement.
+fn row_label(id: &str) -> String {
+    match peer_repo(id) {
+        Some(a) => format!("{id} {}", crate::peercov::tag(&a)),
+        None => id.to_string(),
+    }
+}
+
+/// Add `"repo"` to a row or gap object of a peer requirement.
+fn with_repo(mut v: serde_json::Value, id: &str) -> serde_json::Value {
+    if let Some(a) = peer_repo(id) {
+        v["repo"] = json!(a);
+    }
+    v
 }
 
 /// Show the grid as known at binding stage `stage` (`None`: as authored, the default).
@@ -416,7 +444,7 @@ fn dormant_json(elements: &[RawElement], status: Option<&str>, gaps_only: bool) 
     let pct = Coverage::pct(covered, applicable);
     let rows: Vec<_> = grid
         .iter()
-        .map(|(id, cov)| json!({ "id": id, "verified": cov }))
+        .map(|(id, cov)| with_repo(json!({ "id": id, "verified": cov }), id))
         .collect();
     let gaps: Vec<_> = grid
         .iter()
@@ -462,6 +490,9 @@ fn gap_entry(elements: &[RawElement], req: &RawElement, state: &str, config: Opt
         "action": action,
         "tests": tests.iter().map(|t| json!({ "id": disp_id(t), "status": t.frontmatter.status, "file": t.file_path })).collect::<Vec<_>>(),
     });
+    if let Some(a) = peer_repo(&disp_id(req)) {
+        doc["repo"] = json!(a);
+    }
     if action == "create-test" {
         // REQ-GTI-HW-001 -> TC-GTI-HW: the requirement's area, then the next free number there.
         let id = disp_id(req);
@@ -498,7 +529,7 @@ pub fn matrix_json(
             for ((cid, _), s) in cfg_sel.iter().zip(cells) {
                 cell_map.insert(cid.clone(), json!(*s));
             }
-            json!({ "id": id, "cells": cell_map })
+            with_repo(json!({ "id": id, "cells": cell_map }), id)
         })
         .collect();
     // Every cell that needs work, with what to do about it.
@@ -648,7 +679,7 @@ fn cmd_matrix_inner(
     }
     println!();
     for (id, cells) in &grid {
-        print!("| {} |", id);
+        print!("| {} |", row_label(id));
         for s in cells {
             print!(" {} |", glyph(s));
         }
@@ -921,7 +952,7 @@ fn cmd_matrix_dormant(
     println!("| Requirement | Covered |");
     println!("|---|---|");
     for (id, cov) in &grid {
-        println!("| {} | {} |", id, if *cov { "✓" } else { "✗" });
+        println!("| {} | {} |", row_label(id), if *cov { "✓" } else { "✗" });
     }
     println!();
     println!("Coverage (covered / applicable):");

@@ -58,6 +58,7 @@ or `syscribe help --search <keyword>` to find a command by what it does.
     Unplanned tests (no item names)  syscribe -m model/ coverage --json     (testCasesWithoutPlanningEvidence; W319 with [planning])
     Record test results              syscribe -m model/ ingest-results <file>
     Requirement verdicts             syscribe -m model/ requirement-coverage --config <CONF>
+    Coverage incl. peer-repo reqs    syscribe -m model/ requirement-coverage --repos   (also coverage --repos, matrix --repos; peer requirements your elements reference, judged by your evidence)
     Compare two variants             syscribe -m model/ diff --config <A> --config <B>
     Validate every variant (CI)      syscribe -m model/ validate --all-configs
     Add a Configuration to a TestPlan  syscribe -m model/ set <TP> configurations.add <CONF> --by <you> --commit   (also testCases, runsOn; .remove)

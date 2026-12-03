@@ -3,7 +3,7 @@
 ## SYNOPSIS
     syscribe -m <root> matrix [--json] [--tag <t>] [--select <sel>]...
         [--status <s>] [--gaps-only] [--linked-only]
-        [--config <C>] [--plan TP-X] [--stage <stage>]
+        [--config <C>] [--plan TP-X] [--stage <stage>] [--repos]
     syscribe -m <root> matrix --rollup [--json] [--tag <t>] [--status <s>] [--config <C>]
     syscribe -m <root> matrix --features [--json]
     syscribe -m <root> matrix --allocations [--json]
@@ -35,7 +35,15 @@ requirement and its file, the configuration (null without a feature model), the 
 `activate-test`, `fix-failing-test`, `decide-binding`, `widen-test`), the linked `tests` (id, status, file) and, for
 `create-test`, a `suggestedTestId` (the next free id in the requirement's area).
 
+`--repos` (GH #543, multi-repo composition) adds a row for every peer requirement of a `[repos]` model that a local
+element references through `verifies:`, `satisfies:`, `derivedFrom:` or `refines:` (or a `links:` type extending one
+of them), tagged `[repo <alias>]` (`"repo"` on its JSON row and gap entries). Its cells use local evidence only — the
+local TestCases verifying it — and it applies in every local Configuration (its own `appliesWhen:` belongs to the
+peer's feature model). A peer requirement nothing local references is not shown. Without `--repos`, or without
+`[repos]`, the grid is unchanged; `--repos` with `--rollup`, `--features`, `--allocations` or `--by` is a usage error.
+
 ## OPTIONS
+    --repos         Add the peer requirements local elements reference (see above).
     --by environment  Group by TestEnvironment (see above); any other value is a usage error.
     --stage <stage> Show the grid as known at this binding stage (see above); unknown is a usage error.
     --tag <t>       Restrict rows to requirements tagged t.

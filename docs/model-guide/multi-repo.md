@@ -100,7 +100,7 @@ A cross-repo reference names a real peer element, not just a name that exists (`
 - **Integrity levels.** A local element satisfying or deriving from a peer requirement that declares `silLevel`/`asilLevel` must declare one too (`E842`/`E843`), and a lower one needs `breakdownAdr:` (`W808`). Levels are compared, never propagated.
 - **Item references.** `REQ-SEN-001#report-temp` resolves against the peer requirement's own anchors: `check-ref` prints the item, and a local body citing a missing one is `W092`.
 - **Read-only.** Findings only ever name your files. A defect inside the peer is the peer's own `validate`'s business, and no write command touches a peer file.
-- **Not coverage.** A local TestCase verifying a peer requirement does not make it count as verified in `requirement-coverage`, `W002`/`W305` or `matrix`.
+- **Not coverage, unless asked.** A local TestCase verifying a peer requirement does not make it count as verified in `W002`/`W305`, nor by default in `requirement-coverage`, `coverage` or `matrix`. With `--repos` those three reports add every peer requirement a local element references (`verifies:`, `satisfies:`, `derivedFrom:`, `refines:`, or a `links:` type extending one), tagged `[repo <alias>]` / `"repo"`, and grade it as a local requirement on local evidence only — local TestCases, local satisfiers, local derived children (GH #543).
 - **Write unambiguous references.** A trailing-segment reference (`verifies: [Item]`) names a peer element only when exactly one peer element ends with it. Otherwise it is accepted but not checked, and raises `W514` listing the candidates. Prefer a mount path, the peer-native qualified name or a stable id.
 
 The read and analysis commands show peer elements too, under their mount path (or peer-native name), tagged `[repo <alias>]`:
@@ -112,6 +112,8 @@ syscribe -m model/ links Products::HomeHub         # peer targets with their typ
 syscribe -m model/ find SensorUnit                 # includes peer matches
 syscribe -m model/ list PartDef --repos            # add peer elements to a listing
 syscribe -m model/ who-verifies REQ-SEN-001        # local TestCases verifying a peer requirement
+syscribe -m model/ requirement-coverage --repos    # also grade the peer requirements local elements reference
+syscribe -m model/ coverage --repos                # (likewise matrix --repos), on local evidence only
 syscribe -m model/ n2 Products::HomeHub            # peer-typed parts on the axis
 syscribe -m model/ connectivity Products::HomeHub  # edges to peer elements (leaves)
 ```

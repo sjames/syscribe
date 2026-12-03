@@ -59,6 +59,7 @@ mod impact;
 mod impactfiles;
 mod tracecode;
 mod n2;
+mod peercov;
 mod peerview;
 mod plantuml;
 mod query;
@@ -1509,6 +1510,23 @@ fn main() {
                     }
                     return;
                 }
+                // `coverage --repos [--json]` (GH #543, REQ-TRS-REPO-010): the summary over the composed view, adding the
+                // peer requirements local elements reference, judged by local evidence only.
+                if rest.iter().any(|a| a == "--repos") && rest.iter().all(|a| a == "--json" || a == "--repos") {
+                    let composed = peercov::compose(&elems, &vcfg);
+                    let result = syscribe_model::validator::validate_with_config(&composed.elements, &vcfg);
+                    let cov = syscribe_model::link_types::coverage_view(&composed.elements, &vcfg.link_types);
+                    let results = runhist::load_results(model_root);
+                    let code = coverage::cmd_coverage_summary_composed(&cov, &result, results.as_ref(), rest.iter().any(|a| a == "--json"), &composed);
+                    if code != 0 {
+                        std::process::exit(code);
+                    }
+                    return;
+                }
+                if rest.iter().any(|a| a == "--repos") {
+                    eprintln!("--repos applies to the bare `coverage [--json]` summary only");
+                    std::process::exit(1);
+                }
                 if rest.first().map(|s| s.as_str()) != Some("tree") {
                     eprintln!("Usage: syscribe --model <root> coverage [--json] | coverage tree <req> [--plan <TP>] [--config <id>] [--json]");
                     std::process::exit(1);
@@ -1669,7 +1687,7 @@ fn main() {
                 // Executable evidence per requirement / per architecture element (GH #344, #333). Read-only. Exit 0 · 1 usage · 2 gate.
                 let rest = subcommand_args.get(1..).unwrap_or(&[]);
                 let lens = |cfg: Option<&str>| lensed_elements(&elems, None, cfg);
-                let code = if subcommand_args[0] == "exec-coverage" { evidence_cmd::cmd_exec_coverage(&elems, rest, &lens, &model_root) } else { evidence_cmd::cmd_requirement_coverage(&elems, rest, &lens, &model_root) };
+                let code = if subcommand_args[0] == "exec-coverage" { evidence_cmd::cmd_exec_coverage(&elems, rest, &lens, &model_root) } else { evidence_cmd::cmd_requirement_coverage(&elems, rest, &lens, &model_root, &vcfg) };
                 if code != 0 {
                     std::process::exit(code);
                 }
@@ -1906,6 +1924,14 @@ fn main() {
                 let json = rest.iter().any(|a| a == "--json");
                 // REQ-TRS-MG-006: `matrix --allocations` is an Allocation source ×
                 // target matrix mode, distinct from the Requirement × Configuration grid.
+                // `--repos` (GH #543) adds peer requirement rows to the Requirement × Configuration grid only.
+                let repos = rest.iter().any(|a| a == "--repos");
+                if repos {
+                    if let Some(m) = ["--allocations", "--rollup", "--features", "--by"].iter().find(|m| rest.iter().any(|a| a == *m)) {
+                        eprintln!("--repos applies to the Requirement × Configuration grid only, not to {m}");
+                        std::process::exit(1);
+                    }
+                }
                 if rest.iter().any(|a| a == "--allocations") {
                     mgreport::cmd_matrix_allocations(&elems, json);
                     return;
@@ -1964,6 +1990,11 @@ fn main() {
                                 || e.qualified_name == keep_qn
                         });
                     }
+                }
+                if repos {
+                    let composed = peercov::compose(&view, &vcfg);
+                    matrix::set_peer_rows(composed.tags_by_display_id());
+                    view = composed.elements;
                 }
                 if rest.iter().any(|a| a == "--rollup") {
                     let result = syscribe_model::validator::validate_with_config(&view, &vcfg);
