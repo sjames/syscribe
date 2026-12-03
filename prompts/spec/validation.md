@@ -141,9 +141,9 @@ must also carry the same field. A lower level is allowed only with `breakdownAdr
 | Code | Condition |
 |---|---|
 | `E841` | `derivedFromSafetyGoal:` element missing integrity level when `SafetyGoal` has one |
-| `E842` | `derivedFrom:` element missing integrity level when parent `Requirement` has one |
-| `E843` | `satisfies:` element missing integrity level when the satisfied `Requirement` has one |
-| `W808` | Element's integrity level is lower than its source but no `breakdownAdr:` is set |
+| `E842` | `derivedFrom:` element missing integrity level when parent `Requirement` has one Also applies when the target is a `[repos]` peer element (its declared level; nothing propagates, GH #544). |
+| `E843` | `satisfies:` element missing integrity level when the satisfied `Requirement` has one Also applies when the target is a `[repos]` peer element (its declared level; nothing propagates, GH #544). |
+| `W808` | Element's integrity level is lower than its source but no `breakdownAdr:` is set Also applies when the target is a `[repos]` peer element (its declared level; nothing propagates, GH #544). |
 
 Level ranking: `asilLevel` A < B < C < D; `silLevel` 1 < 2 < 3 < 4.
 

@@ -13,6 +13,7 @@ achieves:
   - REQ-TRS-REPO-006
   - REQ-TRS-REPO-007
   - REQ-TRS-REPO-008
+  - REQ-TRS-REPO-009
 tags:
   - multi-repo
 evidence:
@@ -27,6 +28,7 @@ evidence:
   - ref: TC-TRS-REPO-008
   - ref: TC-TRS-REPO-009
   - ref: TC-TRS-REPO-010
+  - ref: TC-TRS-REPO-011
 ---
 
 Make the composing model see what a peer element is, not only that it exists

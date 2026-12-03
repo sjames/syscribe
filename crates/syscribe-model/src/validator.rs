@@ -8737,7 +8737,9 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
 
         // E841 / W808: derivedFromSafetyGoal — integrity level must propagate downstream
         if let Some(ref goal_ref) = fm.derived_from_safety_goal {
-            if let Some(goal) = resolver.resolve_ref(elements, goal_ref) {
+            // GH #544: a peer target's declared level is compared too (nothing propagates).
+            if let Some((goal, peer)) = resolve_or_peer(elements, &resolver, config, goal_ref) {
+                let rs = repo_suffix(peer);
                 let gfm = &goal.frontmatter;
                 let child_has = has_integrity_level(fm);
                 let src_has   = has_integrity_level(gfm);
@@ -8746,8 +8748,8 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
                         "E841",
                         &elem.file_path,
                         &format!(
-                            "SafetyGoal '{}' carries an integrity level — this element must also set asilLevel or silLevel",
-                            goal_ref
+                            "SafetyGoal '{}'{} carries an integrity level — this element must also set asilLevel or silLevel",
+                            goal_ref, rs
                         ),
                     ));
                 } else if src_has && child_has
@@ -8761,8 +8763,8 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
                         "W808",
                         &elem.file_path,
                         &format!(
-                            "integrity level is lower than SafetyGoal '{}' — add `breakdownAdr` to justify the ASIL/SIL decomposition",
-                            goal_ref
+                            "integrity level is lower than SafetyGoal '{}'{} — add `breakdownAdr` to justify the ASIL/SIL decomposition",
+                            goal_ref, rs
                         ),
                     ));
                 }
@@ -8773,7 +8775,8 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
         if let Some(ref dfs) = fm.derived_from {
             for (di, df) in dfs.iter().enumerate() {
                 let via = link_prov.via_suffix(&elem.qualified_name, crate::link_types::BaseLink::DerivedFrom, di);
-                if let Some(parent) = resolver.resolve_ref(elements, df) {
+                if let Some((parent, peer)) = resolve_or_peer(elements, &resolver, config, df) {
+                    let via = format!("{}{via}", repo_suffix(peer));
                     let pfm = &parent.frontmatter;
                     let child_has = has_integrity_level(fm);
                     let src_has   = has_integrity_level(pfm);
@@ -8813,7 +8816,8 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
         if let Some(ref sat) = fm.satisfies {
             for (si, s) in sat.iter().enumerate() {
                 let via = link_prov.via_suffix(&elem.qualified_name, crate::link_types::BaseLink::Satisfies, si);
-                if let Some(target) = resolver.resolve_ref(elements, s) {
+                if let Some((target, peer)) = resolve_or_peer(elements, &resolver, config, s) {
+                    let via = format!("{}{via}", repo_suffix(peer));
                     let tfm = &target.frontmatter;
                     let child_has = has_integrity_level(fm);
                     let src_has   = has_integrity_level(tfm);

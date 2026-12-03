@@ -97,6 +97,7 @@ A cross-repo reference names a real peer element, not just a name that exists (`
 
 - **Connections across a mount.** In `connections:`, `sensing.command` is checked against the ports of the peer type `sensing` is typed by, including the ports that type inherits inside the peer. A port that does not exist there is `W056`; a part that does not exist locally is `E127`.
 - **Typed checks.** A local TestCase that `verifies:` a peer `PartDef` is `E104`; a software part that `satisfies:` a peer hardware requirement is `E313`; a `satisfies:` naming a peer requirement that has derived children in the peer is `E312`. The same holds for `E105`, `E129`, `E311`/`W303`, `E315`, `E316` and `E634`. A deployment package `allocatedTo:` a peer `domain: hardware` part satisfies `E314`, and a peer ADR is a valid `breakdownAdr:`.
+- **Integrity levels.** A local element satisfying or deriving from a peer requirement that declares `silLevel`/`asilLevel` must declare one too (`E842`/`E843`), and a lower one needs `breakdownAdr:` (`W808`). Levels are compared, never propagated.
 - **Item references.** `REQ-SEN-001#report-temp` resolves against the peer requirement's own anchors: `check-ref` prints the item, and a local body citing a missing one is `W092`.
 - **Read-only.** Findings only ever name your files. A defect inside the peer is the peer's own `validate`'s business, and no write command touches a peer file.
 - **Not coverage.** A local TestCase verifying a peer requirement does not make it count as verified in `requirement-coverage`, `W002`/`W305` or `matrix`.
