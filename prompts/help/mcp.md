@@ -67,6 +67,21 @@ Every tool returns structured JSON. Element references (`ref`) are accepted as a
 stable id, a qualified name, or a display name. List/grid tools accept
 `limit`/`offset`. Finding codes are the canonical syscribe codes (`E***`/`W***`).
 
+With `[repos]` configured, a reference that only a peer element matches (its mount path,
+peer qualified name or stable id) resolves in `get_element`, `check_ref`, `trace`,
+`evidence`, `impact` and `neighbors`, and `search {query}` and `search_text` include matching
+peer elements (`search_text` ranks each peer in its own repository's corpus, so local rows
+are unchanged): each comes back with `"repo": "<alias>"`, its peer `file` and
+`"readOnly": true`, and links inside the peer are not followed. `follow`, `tree`, `children`,
+`context` and `graph_query` accept a peer element as their start; it is a leaf, so they report
+the local elements linking to it (`follow` over a reverse link, `context` downstream and
+`verification`, `graph_query` inbound, `tree`/`children` under `linkedFrom`). The opt-in
+`repos: true` flag adds peer elements where the CLI takes `--repos`: `list_by_type` lists the
+peer elements of the type after the local ones, and `coverage`, `coverage_matrix`,
+`requirement_coverage` and `stats` use the `--repos` coverage view (the peer requirements
+local elements reference, judged by local test cases and derivations only). Without the flag, and without
+`[repos]`, every output is unchanged. Write tools refuse a peer element.
+
 ## Read tools — navigate & query
 
 - `get_element {ref, detail?, fields?}` — one element; summary by default,
@@ -80,7 +95,7 @@ stable id, a qualified name, or a display name. List/grid tools accept
   `custom.…` and `meta.<Def>.<key><op><value>` predicates; `metadata` is a list of stereotype
   clauses as the CLI `--metadata` (all must hold; `A,B` is either; `!A` negates; a
   specialisation counts). A name no `MetadataDef` or element has is a tool error.
-- `list_by_type {type, where?, metadata?, limit?, offset?}` — every element of a type, filtered
+- `list_by_type {type, where?, metadata?, limit?, offset?, repos?}` — every element of a type, filtered
   the same way; `total` counts the filtered set.
 - `meta {def?, group_by?}` — the stereotype report: applications per definition, the elements
   of one definition, or those grouped by a tagged value; same data as `meta --json`.
@@ -180,7 +195,7 @@ stable id, a qualified name, or a display name. List/grid tools accept
 - `explain_finding {code}` — what a validation code means and how to fix it.
 - `check_ref {ref}` — whether a reference resolves (and to what).
 - `next_id {prefix}` — the next free stable id for a prefix.
-- `coverage {}` — verification coverage: verified count, unverified leaves, and
+- `coverage {repos?}` — verification coverage: verified count, unverified leaves, and
   parents missing an integration test.
 
 ## Read tools — variability (feature model / projection)
@@ -196,7 +211,7 @@ stable id, a qualified name, or a display name. List/grid tools accept
 
 These mirror the CLI corpus commands of the same name (`--json` output).
 
-- `stats {group_by?, where?, status?, tag?, config?}` — per-facet histograms plus
+- `stats {group_by?, where?, status?, tag?, config?, repos?}` — per-facet histograms plus
   coverage and orphan rollups; the fast first look at a large requirement set.
 - `digest {where?, status?, tag?, config?, limit?, offset?}` — one compact row per
   Requirement, paginated (narrow with `stats`, then page rows here).
@@ -218,12 +233,12 @@ These mirror the CLI corpus commands of the same name (`--json` output).
 
 ## Read tools — evidence & coverage
 
-- `coverage_matrix {config?, status?, tag?, gaps_only?, linked_only?, limit?, offset?}`
+- `coverage_matrix {config?, status?, tag?, gaps_only?, linked_only?, limit?, offset?, repos?}`
   — the Requirement × Configuration grid + rollup (matches `matrix --json`).
 - `coverage_gaps {config?, status?, class?}` — the actionable subset:
   `uncovered` / `failing` / `unverified-claim` (`W010`/`W015`/`W029`).
 - `evidence {ref}` — a requirement's verification chain with ingested verdicts.
-- `requirement_coverage {config?, only?, min_states?, min_transitions?, min_guards?, min_score?, mutate?}` —
+- `requirement_coverage {config?, only?, min_states?, min_transitions?, min_guards?, min_score?, mutate?, repos?}` —
   executable evidence per requirement: the active executable scenarios run in-process, each requirement graded
   `executable` | `executable-weak` | `descriptive-only` | `unverified` | `not-applicable` (matches
   `requirement-coverage --json`).

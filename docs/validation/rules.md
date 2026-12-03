@@ -85,7 +85,7 @@ This page groups every finding code by feature area, with context. The same code
 | E124 | A value `Enum::literal` names a literal the `EnumerationDef` does not declare |
 | E125 | An `InterfaceDef` or `ConnectionDef` declares `ends:` with fewer than two entries |
 | E126 | An `imports:` target, `aliases:` `for:` target or `dependsOn:` entry does not resolve (a library package or a name in a loaded peer repo is accepted) |
-| E127 | A `connections:` endpoint feature chain whose first segment is not a member of the element it is looked up in (the chain is followed through `typedBy:`/`supertype:`; an untyped, library or unresolved type ends the walk) |
+| E127 | A `connections:` endpoint feature chain whose first segment is not a member of the element it is looked up in (the chain is followed through `typedBy:`/`supertype:`, into a `[repos]` peer element's members when the type resolves only in a peer — REQ-TRS-REPO-002; an untyped, library or unresolved type ends the walk). Never `E512`, even with `[repos]` configured |
 | E128 | A send/accept `via:`/`to:` chain (a `SendAction`/`AcceptAction` sub-action, or a state transition's `accept: {via:}`) whose first segment names no port, part, element or inline feature anywhere in the model; `flowConnections:` `from`/`to` and `successionConnections:` `after`/`before` endpoints on a structural element are walked like `connections:` endpoints (`E127`/`W056`) |
 | E129 | A `TestCase`'s `verifiesElement:` entry resolves to something other than a `PartDef`, `InterfaceDef`, `ActionDef` or `StateDef` (an unresolved entry is `E102`; REQ-TRS-TCELEM-001) |
 
@@ -569,7 +569,7 @@ A project declares its own relationship types in `[linkTypes.<name>]` tables of 
 
 A type with `extends = "satisfies" | "verifies" | "derivedFrom" | "refines"` is also checked by every rule of its base link, minus the codes it lists in `relax` — `satisfies` → `E312`, `E313`; `verifies` → `E104`; `derivedFrom` → `E105`, `E310`, `W303`; `refines` → `E316`. Relaxation never applies to the built-in field itself. Custom links participate in suspect-link detection (`W090`) unless the type sets `suspect = false`.
 
-## Multi-repository composition (E510–E515, W510–W512, §14)
+## Multi-repository composition (E510–E515, W510–W512, W514, §14)
 
 A model composes peer repositories declared in the `[repos]` table of the model-root `.syscribe.toml` and imports their namespaces via `repoImports:` on a Package `_index.md`. Cross-repo `verifies:`/`derivedFrom:`/`satisfies:`/`allocatedTo:` (and structural `supertype:`/`typedBy:`/`subsets:`/`redefines:`) references resolve against the local model first, then each loaded repo in declaration order (by global stable ID, peer qualified name, or a `repoImports:` mount path `<package>::<as>::X`). **Active only when `[repos]` is configured** — single-repo models are unaffected.
 
@@ -584,6 +584,7 @@ A model composes peer repositories declared in the `[repos]` table of the model-
 | W510 | A repo in `[repos]` has no `ref:` — composition is not pinned to a reproducible snapshot (opt-in; `--deny W510`). |
 | W511 | A peer repo's git `HEAD` has drifted from its configured `ref:` — checkout is not at the pinned snapshot. Never raised when drift cannot be determined (no git, not a work tree, ref unresolved). Opt-in; `--deny W511` for a CI reproducibility gate. |
 | W512 | A peer repo's `path` is a **git submodule** of the composing model's repo, and its `ref:` resolves to a different commit than the gitlink the parent repo records — `.syscribe.toml` disagrees with `.gitmodules`. Independent of `W511` (gitlink pin vs ref, not checkout vs ref). Never raised when `path` is not a submodule. Opt-in; `--deny W512`. |
+| W514 | A cross-repo reference given by trailing `::` segments ends the qualified name of more than one peer element (lists the candidates as `<alias>:<peer qname>`). It still counts as resolved (no `E512`) but is checked against none of them; write a mount path, the peer-native qualified name or a stable id (GH #541, REQ-TRS-REPO-006). |
 
 ## Foreign-format ingestion via stdio-subprocess plugins (E550–E553, W550–W553, E108, ADR-SYS-PLUGIN-002)
 
@@ -705,7 +706,7 @@ A Requirement body's top-level numbered items are citable: by position (`REQ-X#5
 
 | Code | Condition |
 |---|---|
-| `W092` | Dangling item or question reference (missing anchor, item number out of range, missing question), or a duplicate / malformed `{#slug}` anchor in one Requirement. Fix the reference (`check-ref REQ-X#slug`) or the anchor |
+| `W092` | Dangling item or question reference (missing anchor, item number out of range, missing question), or a duplicate / malformed `{#slug}` anchor in one Requirement. Fix the reference (`check-ref REQ-X#slug`) or the anchor A citation of a `[repos]` peer element's item or question is checked against the peer element, the finding on the local file (GH #546). |
 | `W093` | An element past draft cites a question that is still `open`. Answer the question, or move the element back to `draft` |
 | `W094` | An `answered` question is cited with "to confirm"-style wording in the same sentence (phrases configurable via `[references] open_markers`); also a malformed `[references]` table (including `copied_values` not `true`/`false`). Rewrite the sentence to state the answer. Advisory in `lint-docs` |
 
@@ -1185,9 +1186,9 @@ Once any element in the traceability chain carries `asilLevel` or `silLevel`, al
 | Code | Severity | Condition |
 |---|---|---|
 | E841 | Error | Element with `derivedFromSafetyGoal` is missing `asilLevel`/`silLevel` when the referenced SafetyGoal carries one |
-| E842 | Error | Element with `derivedFrom` is missing `asilLevel`/`silLevel` when the parent element carries one |
-| E843 | Error | Element with `satisfies` is missing `asilLevel`/`silLevel` when the satisfied requirement carries one |
-| W808 | Warning | Element's integrity level is strictly lower than its source (`derivedFromSafetyGoal`, `derivedFrom`, or `satisfies`) but no `breakdownAdr` is set |
+| E842 | Error | Element with `derivedFrom` is missing `asilLevel`/`silLevel` when the parent element carries one Also applies when the target is a `[repos]` peer element (its declared level; nothing propagates, GH #544). |
+| E843 | Error | Element with `satisfies` is missing `asilLevel`/`silLevel` when the satisfied requirement carries one Also applies when the target is a `[repos]` peer element (its declared level; nothing propagates, GH #544). |
+| W808 | Warning | Element's integrity level is strictly lower than its source (`derivedFromSafetyGoal`, `derivedFrom`, or `satisfies`) but no `breakdownAdr` is set Also applies when the target is a `[repos]` peer element (its declared level; nothing propagates, GH #544). |
 | E865 | Error | ASIL/SIL decomposition siblings (uniformly-lower children, or a QM channel / `decomposedFrom:`) at any integrity level share a `satisfies:` target — channels must be architecturally independent (§22.3) |
 | W860 | Warning | An ASIL/SIL requirement (any level) has a single uniformly-lower child — a decomposition needs ≥2 independent channels (§22.3) |
 | E878 | Error | ASIL decomposition children of a parent at ASIL A–D do not form an allowed ISO 26262-9 pair (D = C+A | B+B | D+QM, C = B+A | C+QM, B = A+A | B+QM, A = A+QM); fires when the children claim a decomposition (all lower, a QM channel, or `decomposedFrom:`) (#214) |

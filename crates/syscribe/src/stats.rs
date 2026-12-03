@@ -46,6 +46,10 @@ pub struct StatsOptions<'a> {
     pub tag: Option<&'a str>,
     /// Package top-N before the `other` bucket (defaults to [`DEFAULT_PACKAGE_TOP_N`]).
     pub package_top_n: Option<usize>,
+    /// `--repos` (REQ-TRS-REPO-011): the coverage rollup over the composed view of
+    /// [`crate::peercov::compose`], adding the referenced peer requirements graded on
+    /// local evidence. The facets and orphans stay local.
+    pub repos: bool,
 }
 
 fn is_type(e: &RawElement, t: ElementType) -> bool {
@@ -168,6 +172,18 @@ pub fn compute_stats(
     results: Option<&ResultsData>,
     opts: &StatsOptions,
 ) -> Result<Value, String> {
+    compute_stats_with(view, result, results, opts, None)
+}
+
+/// [`compute_stats`], with the coverage rollup over a `--repos` composed view when
+/// `composed` is given (its peer stand-ins never count in the facets or orphans).
+fn compute_stats_with(
+    view: &[RawElement],
+    result: &ValidationResult,
+    results: Option<&ResultsData>,
+    opts: &StatsOptions,
+    composed: Option<&crate::peercov::Composed>,
+) -> Result<Value, String> {
     if let Some(g) = opts.group_by {
         if !GROUP_BY_FACETS.contains(&g) {
             return Err(format!(
@@ -182,6 +198,7 @@ pub fn compute_stats(
     let reqs: Vec<&RawElement> = view
         .iter()
         .filter(|e| is_type(e, ElementType::Requirement) && passes_filters(&view, e, opts))
+        .filter(|e| composed.is_none_or(|c| c.peer(&e.qualified_name).is_none()))
         .collect();
     let total = reqs.len() as u64;
 
@@ -233,7 +250,10 @@ pub fn compute_stats(
     // NB: coverage always reflects the whole active model so it equals what the
     // `coverage`/`matrix` commands report — it is NOT narrowed by --where/--status
     // /--tag (those scope only the facet/orphan requirement set).
-    let coverage = crate::coverage::coverage_summary(view, result, results);
+    let coverage = match composed {
+        Some(c) => crate::coverage::coverage_summary_composed(view, result, results, c),
+        None => crate::coverage::coverage_summary(view, result, results),
+    };
 
     // ---- Orphans (audit-style, over the scoped requirement set) -----------
     let mut satisfied: std::collections::HashSet<String> = std::collections::HashSet::new();
@@ -284,14 +304,29 @@ pub fn compute_stats(
     unsatisfied.sort();
     untraced.sort();
 
+    let mut coverage_json = json!({
+        "verified": coverage.verified_count,
+        "unverifiedLeaves": coverage.unverified_leaves.len(),
+        "parentsMissingIntegration": coverage.parents_missing_integration.len(),
+    });
+    // `--repos`: the referenced peer requirements by state (`total` plus one key per state).
+    if let Some(peers) = &coverage.peer_requirements {
+        let mut h: BTreeMap<String, u64> = BTreeMap::new();
+        for (_, state) in peers {
+            *h.entry(state.to_string()).or_insert(0) += 1;
+        }
+        let mut m = serde_json::Map::new();
+        m.insert("total".into(), json!(peers.len()));
+        for (k, n) in h {
+            m.insert(k, json!(n));
+        }
+        coverage_json["peerRequirements"] = Value::Object(m);
+    }
+
     Ok(json!({
         "total": total,
         "facets": Value::Object(facets_json),
-        "coverage": {
-            "verified": coverage.verified_count,
-            "unverifiedLeaves": coverage.unverified_leaves.len(),
-            "parentsMissingIntegration": coverage.parents_missing_integration.len(),
-        },
+        "coverage": coverage_json,
         "orphans": {
             "unverifiedRequirements": unverified.len(),
             "unsatisfiedRequirements": unsatisfied.len(),
@@ -354,6 +389,11 @@ fn print_text(doc: &Value) {
         "  verified: {}  unverifiedLeaves: {}  parentsMissingIntegration: {}",
         cov["verified"], cov["unverifiedLeaves"], cov["parentsMissingIntegration"]
     );
+    if let Some(p) = cov.get("peerRequirements").and_then(|p| p.as_object()) {
+        let states: Vec<String> = p.iter().filter(|(k, _)| *k != "total").map(|(k, n)| format!("{k}: {n}")).collect();
+        let detail = if states.is_empty() { String::new() } else { format!(" ({})", states.join(", ")) };
+        println!("  peer requirements referenced by local elements: {}{detail}", p.get("total").cloned().unwrap_or(json!(0)));
+    }
     println!();
 
     let orph = &doc["orphans"];
@@ -385,6 +425,13 @@ pub fn stats_document(
         },
     };
     let view: &[RawElement] = projected.as_deref().unwrap_or(elements);
+    if opts.repos {
+        // The `--repos` coverage view (GH #543): validated and reported over the composed elements.
+        let composed = crate::peercov::compose(view, vcfg);
+        let result = syscribe_model::validator::validate_with_config(&composed.elements, vcfg);
+        let cov_view = syscribe_model::link_types::coverage_view(&composed.elements, &vcfg.link_types);
+        return compute_stats_with(&cov_view, &result, vcfg.results.as_ref(), opts, Some(&composed));
+    }
     let result = syscribe_model::validator::validate_with_config(view, vcfg);
     // REQ-TRS-LINKTYPE-006 — count `coverage = true` extending links as their base
     // link in the digest; validated above on the authored elements.

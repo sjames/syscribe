@@ -7,9 +7,10 @@
     {% endif %}
   </div>
   <div class="detail-type">
-    <span class="badge {{ badge_class }}">{{ element_type }}</span>
+    <span class="badge {{ badge_class }}">{{ element_type }}</span>{% if let Some(repo) = peer_repo %} <span class="badge badge-repo">repo {{ repo }}</span>{% endif %}
   </div>
-  <div class="detail-qname">{{ qualified_name }}</div>
+  <div class="detail-qname">{{ qualified_name }}</div>{% if let Some(repo) = peer_repo %}
+  <p class="detail-readonly">Read-only: this element belongs to repo <code>{{ repo }}</code> ({{ peer_file }}); change it in that repository.</p>{% endif %}
   {% if elem_id != "" %}
   <div class="detail-id"><span class="detail-id-label">ID</span><code class="detail-id-value">{{ elem_id }}</code></div>
   {% endif %}
@@ -55,11 +56,27 @@
     </table>
     {% endif %}
   </div>
-  {% endif %}
+  {% endif %}{% if !linked_from.is_empty() %}
+  <div class="detail-linked-from">
+    <div class="detail-section-label">Linked from ({{ linked_from.len() }})</div>
+    <table class="custom-fields-table">
+      {% for l in linked_from %}
+      <tr>
+        <th><a class="tree-item"
+               href="#"
+               hx-get="/ui/detail/{{ l.qualified_name }}"
+               hx-target="#modal-content"
+               hx-swap="innerHTML">{{ l.label }}</a></th>
+        <td><span class="type-badge">{{ l.element_type }}</span></td>
+        <td>{{ l.relationship }}</td>
+      </tr>
+      {% endfor %}
+    </table>
+  </div>{% endif %}{% if peer_repo.is_none() %}
   <div class="detail-actions">
     <button class="btn-edit" onclick="showEditForm()">Edit</button>
-  </div>
-</div>
+  </div>{% endif %}
+</div>{% if peer_repo.is_none() %}
 
 <!-- Edit mode (hidden by default) -->
 <div id="detail-edit-mode" style="display:none" data-qname="{{ qualified_name }}">
@@ -80,4 +97,4 @@
     <button class="btn-primary" onclick="saveElement()">Save</button>
     <button class="btn-cancel" onclick="hideEditForm()">Cancel</button>
   </div>
-</div>
+</div>{% endif %}

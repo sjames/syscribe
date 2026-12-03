@@ -30,7 +30,10 @@ impl LspStore {
         let model_root = model_root.canonicalize()?;
         let elements = walk_model(&model_root)?;
         let resolver = Resolver::new(&elements);
-        let config = ValidateConfig::with_model_root(&model_root);
+        let mut config = ValidateConfig::with_model_root(&model_root);
+        // ADR-SYS-REPO-001 / REQ-TRS-REPO-008: the `repoImports:` mounts, so definition and
+        // hover resolve a mount-path reference to a peer element. A no-op without `[repos]`.
+        syscribe_model::peer_view::install_mounts(&mut config, &elements);
         Ok(Self { elements, resolver, config, model_root })
     }
 

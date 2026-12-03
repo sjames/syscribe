@@ -2,6 +2,29 @@
 
 `RELEASES`
 
+## 0.65.0 — 2026-12-03
+
+**A composing model sees what a peer-repository element is**
+
+Multi-repository composition (§14) used to keep only the names and stable ids of a `[repos]` peer, so a reference across a `repoImports:` mount was known to exist and nothing more. Syscribe now keeps each peer model and looks a cross-repo reference up to the peer element it names, read-only and in the peer's own namespace (`ADR-SYS-REPO-001`). The guide is [Multi-repository composition](../model-guide/multi-repo.md); the fixture `qual/fixtures/TC-TRS-REPO/` is a worked example.
+
+- **New:** a `connections:`, `flowConnections:` or `successionConnections:` endpoint is checked across a mount (#540, REQ-TRS-REPO-002). `sensing.nosuchport` on a part typed by a peer `SensorUnit` is `W056`, and a missing local part is `E127`, never `E512`.
+- **New:** rules that inspect a reference target apply to a peer target, with the finding on the local file (#540, REQ-TRS-REPO-005): `E104`, `E105`, `E129`, `E311`/`W303`, `E312`, `E313`, `E315`, `E316`, `E634`. The integrity-level rules `E841`–`E843`/`W808` compare against the level the peer element declares, and nothing is propagated (#544, REQ-TRS-REPO-009).
+- **New:** `check-ref`, `show`, `links`, `find`, `who-verifies`, `trace`, `impact`, `n2` and `connectivity` resolve and show peer elements, tagged `[repo <alias>]` (#540, REQ-TRS-REPO-003/004). `list --repos` adds them to a listing. `check-ref REQ-PEER-X#slug` resolves an item of a peer requirement, and a local body citing a missing one is `W092` (#546, REQ-TRS-REPO-007).
+- **New:** `requirement-coverage`, `coverage`, `matrix`, `stats` and `export-html` take `--repos` (#543, #548, REQ-TRS-REPO-010). It adds the peer requirements your elements reference, graded by your own evidence. Without the flag, every report is unchanged.
+- **New:** the MCP server, the language server and the web browser resolve and show peer elements read-only (#545, #548, REQ-TRS-REPO-008/011).
+  - MCP: `get_element`, `check_ref`, `trace`, `evidence`, `impact`, `neighbors`, `search`, `search_text`, `follow`, `context`, `tree`, `children` and `graph_query`; `list_by_type` and the coverage tools take `repos: true`.
+  - LSP: go-to-definition, hover, references and workspace symbols.
+  - Web: `/api/elements` and `/ui/detail`, with a "linked from" list.
+  - Every write tool and route refuses a peer element.
+- **New:** `W514` flags a trailing-segment cross-repo reference (`verifies: [Item]`) that ends more than one peer element, and lists the candidates (#541, REQ-TRS-REPO-006). It still resolves, but it is not checked against any of them.
+- **Fix:** peer file paths are printed normalised (`…/sensing/model/X.md`, not `…/model/../../sensing/model/X.md`) (#547).
+
+**Changed (behaviour)**
+
+- A composition that wired, linked or typed something wrongly across a mount now raises the errors listed above (`E104`, `E105`, `E127`, `E312`, `E313`, `E315`, `E842`, `E843`, …). Before, these were silently passed. Valid references to a peer ADR (`breakdownAdr:`), a peer requirement (`refines:`) or a peer hardware part (`allocatedTo:` of a deployment package) no longer raise false `E311`/`E316`/`E314`.
+- Findings never name a peer file, and a peer is never written. A defect inside a peer belongs to the peer's own `validate`.
+
 ## 0.64.0 — 2026-12-01
 
 **Every parameter of a product line in the resolved export**

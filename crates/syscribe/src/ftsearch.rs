@@ -183,32 +183,79 @@ pub fn search_document(
     if terms.is_empty() {
         return Err("search-text requires a non-empty query".to_string());
     }
+    let ranked = ranked_hits(elements, &terms, type_filter, status_filter);
+    let total = ranked.len();
+    let results: Vec<Value> = ranked.into_iter().take(limit).map(|(_, v, _)| v).collect();
+    Ok(json!({ "total": total, "results": results }))
+}
+
+/// Every hit of `terms` over `elements` scoped by type/status, best-first, as
+/// `(score, result row, index into elements)`.
+fn ranked_hits(elements: &[RawElement], terms: &[String], type_filter: Option<&str>, status_filter: Option<&str>) -> Vec<(f64, Value, usize)> {
     // Scope the indexed set by type/status before building the index.
-    let scoped: Vec<RawElement> = elements
-        .iter()
-        .filter(|e| {
+    let keep: Vec<usize> = (0..elements.len())
+        .filter(|&i| {
+            let e = &elements[i];
             type_filter.is_none_or(|t| e.frontmatter.element_type.as_ref().map(type_label) == Some(t))
                 && status_filter.is_none_or(|s| e.frontmatter.status.as_deref() == Some(s))
         })
-        .cloned()
         .collect();
+    let scoped: Vec<RawElement> = keep.iter().map(|&i| elements[i].clone()).collect();
     let index = Index::build(&scoped);
-    let ranked = index.score(&terms);
-    let total = ranked.len();
-    let results: Vec<Value> = ranked
-        .iter()
-        .take(limit)
-        .map(|&(doc, score)| {
+    index
+        .score(terms)
+        .into_iter()
+        .map(|(doc, score)| {
             let e = index.docs[doc];
-            json!({
+            let row = json!({
                 "id": e.frontmatter.id,
                 "qname": e.qualified_name,
                 "type": e.frontmatter.element_type.as_ref().map(type_label),
                 "score": (score * 1000.0).round() / 1000.0,
-                "snippet": snippet(e, &terms),
-            })
+                "snippet": snippet(e, terms),
+            });
+            (score, row, keep[doc])
         })
-        .collect();
+        .collect()
+}
+
+/// [`search_document`] plus the matching elements of every `[repos]` peer
+/// (REQ-TRS-REPO-011, the MCP `search_text` tool): each peer is ranked in its own
+/// corpus, as that repository's own `search-text` would rank it, so the local rows
+/// are unchanged; peer rows are shown under their display name with `"repo"` and
+/// `"readOnly": true`, and the rows are merged best-first (local first on a tie).
+/// With no `[repos]` configured this is exactly [`search_document`].
+pub fn search_document_with_peers(
+    elements: &[RawElement],
+    vcfg: &syscribe_model::config::ValidateConfig,
+    query: &str,
+    type_filter: Option<&str>,
+    status_filter: Option<&str>,
+    limit: usize,
+) -> Result<Value, String> {
+    if !vcfg.has_repos() {
+        return search_document(elements, query, type_filter, status_filter, limit);
+    }
+    let terms = tokenize(query);
+    if terms.is_empty() {
+        return Err("search-text requires a non-empty query".to_string());
+    }
+    let mut rows: Vec<(f64, Value)> = ranked_hits(elements, &terms, type_filter, status_filter).into_iter().map(|(s, v, _)| (s, v)).collect();
+    for repo in &vcfg.repos {
+        for (score, mut v, i) in ranked_hits(&repo.model.elements, &terms, type_filter, status_filter) {
+            let pe = syscribe_model::config::PeerElement { repo, elem: &repo.model.elements[i] };
+            if let Some(o) = v.as_object_mut() {
+                o.insert("qname".into(), json!(vcfg.peer_display_name(&pe)));
+                o.insert("peerQualifiedName".into(), json!(pe.elem.qualified_name));
+                o.insert("repo".into(), json!(repo.alias));
+                o.insert("readOnly".into(), json!(true));
+            }
+            rows.push((score, v));
+        }
+    }
+    rows.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+    let total = rows.len();
+    let results: Vec<Value> = rows.into_iter().take(limit).map(|(_, v)| v).collect();
     Ok(json!({ "total": total, "results": results }))
 }
 

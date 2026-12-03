@@ -37,6 +37,17 @@ pub struct ElementDetail {
     pub element_type: Option<String>,
     pub name: Option<String>,
     pub doc: String,
+    /// ADR-SYS-REPO-001 / REQ-TRS-REPO-008 — for a peer element of a `[repos]`
+    /// composition only: its repo alias, its peer-native qualified name, its stable
+    /// id and `readOnly: true`. Absent for a local element, whose JSON is unchanged.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repo: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub peer_qualified_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub read_only: Option<bool>,
 }
 
 fn to_summary(e: &RawElement) -> ElementSummary {
@@ -80,11 +91,23 @@ pub async fn get_element(
     let store = state.read().await;
     // Path segments use `/` — convert to `::`
     let qname_norm = qname.replace('/', "::");
-    let element = store
-        .elements
-        .iter()
-        .find(|e| e.qualified_name == qname_norm)
-        .ok_or(StatusCode::NOT_FOUND)?;
+    let Some(element) = store.elements.iter().find(|e| e.qualified_name == qname_norm) else {
+        // A peer element named by its mount path, peer qname or stable id (REQ-TRS-REPO-008).
+        let pe = syscribe_model::peer_view::peer_lookup(&store.elements, &store.resolver, &store.config, &qname_norm)
+            .ok_or(StatusCode::NOT_FOUND)?;
+        let e = pe.elem;
+        return Ok(Json(ElementDetail {
+            qualified_name: store.config.peer_display_name(&pe),
+            file_path: e.file_path.clone(),
+            element_type: e.frontmatter.element_type.as_ref().map(|t| format!("{:?}", t)),
+            name: e.frontmatter.name.clone(),
+            doc: e.doc.clone(),
+            repo: Some(pe.repo.alias.clone()),
+            peer_qualified_name: Some(e.qualified_name.clone()),
+            id: e.frontmatter.id.clone(),
+            read_only: Some(true),
+        }));
+    };
 
     Ok(Json(ElementDetail {
         qualified_name: element.qualified_name.clone(),
@@ -92,5 +115,9 @@ pub async fn get_element(
         element_type: element.frontmatter.element_type.as_ref().map(|t| format!("{:?}", t)),
         name: element.frontmatter.name.clone(),
         doc: element.doc.clone(),
+        repo: None,
+        peer_qualified_name: None,
+        id: None,
+        read_only: None,
     }))
 }

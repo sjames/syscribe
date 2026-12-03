@@ -438,7 +438,7 @@ fn doc_excerpt(doc: &str, max: usize) -> String {
     }
 }
 
-fn gherkin_count(doc: &str) -> usize {
+pub(crate) fn gherkin_count(doc: &str) -> usize {
     doc.lines()
         .filter(|l| {
             let t = l.trim();
@@ -554,29 +554,7 @@ pub fn fuzzy_score(elem: &RawElement, pattern: &str) -> u32 {
 
 // ── Reverse-reference collection ──────────────────────────────────────────────
 
-/// Collect (relationship_label, target_qname) pairs from a single element's
-/// frontmatter: the built-in fields, then its user-defined `links:` entries.
-pub(crate) fn outbound_refs(elem: &RawElement) -> Vec<(String, String)> {
-    let mut out = builtin_outbound_refs(elem);
-    out.extend(custom_outbound_refs(elem));
-    out
-}
-
-/// REQ-TRS-LINKTYPE-009 — an element's `links:` entries as (link-type name,
-/// target) pairs, in authored order. Every well-formed entry is listed, declared
-/// or not (an undeclared key is still visible here; `validate` reports it as E630).
-fn custom_outbound_refs(elem: &RawElement) -> Vec<(String, String)> {
-    use syscribe_model::link_types::{parse_links, LinksField};
-    let LinksField::Entries(entries) = parse_links(&elem.frontmatter) else { return Vec::new() };
-    entries
-        .into_iter()
-        .filter(|e| e.key_ok)
-        .flat_map(|e| {
-            let key = e.key;
-            e.targets.unwrap_or_default().into_iter().map(move |t| (key.clone(), t))
-        })
-        .collect()
-}
+pub(crate) use syscribe_model::outbound::{builtin_outbound_refs, custom_outbound_refs, outbound_refs};
 
 /// Label for an inbound custom link of type `key`: the declared `inverse`, else
 /// `<key> (inbound)` (REQ-TRS-LINKTYPE-009).
@@ -601,153 +579,6 @@ fn via_suffix(
     syscribe_model::link_types::via_extension(elements, resolver, &reg, source, base, target)
         .map(|n| format!(" (via {n})"))
         .unwrap_or_default()
-}
-
-/// Collect the built-in (non-`links:`) outbound references of an element.
-fn builtin_outbound_refs(elem: &RawElement) -> Vec<(String, String)> {
-    let fm = &elem.frontmatter;
-    let mut out: Vec<(String, String)> = Vec::new();
-
-    let mut push_yaml = |label: &str, v: &serde_yaml::Value| {
-        for s in yaml_strings(v) {
-            out.push((label.to_string(), s));
-        }
-    };
-
-    if let Some(ref v) = fm.supertype { push_yaml("supertype", v); }
-    if let Some(ref v) = fm.typed_by { push_yaml("typedBy", v); }
-    if let Some(ref v) = fm.redefines { push_yaml("redefines", v); }
-    if let Some(ref subs) = fm.subsets {
-        for s in subs { out.push(("subsets".into(), s.clone())); }
-    }
-    if let Some(ref df) = fm.derived_from {
-        for s in df { out.push(("derivedFrom".into(), s.clone())); }
-    }
-    if let Some(ref ver) = fm.verifies {
-        for s in ver { out.push(("verifies".into(), s.clone())); }
-    }
-    if let Some(ref sat) = fm.satisfies {
-        for s in sat { out.push(("satisfies".into(), s.clone())); }
-    }
-    // GH #330: an executable part's behavioural-model trace link.
-    for s in fm.models.iter().flatten() { out.push(("models".into(), s.clone())); }
-    if let Some(d) = syscribe_model::plant_def::plant_def_ref(fm.plant.as_ref()) { out.push(("plant".into(), d)); }
-    // Feature-parameter placeholders in the body or name (GH #267).
-    for ph in syscribe_model::placeholders::of_element(elem) {
-        if !out.iter().any(|(l, t)| l == "placeholder" && t == &ph.feature) {
-            out.push(("placeholder".into(), ph.feature));
-        }
-    }
-    if matches!(fm.element_type, Some(ElementType::ADR)) {
-        for s in fm.supersedes.iter().flatten() { out.push(("supersedes".into(), s.clone())); }
-    }
-    if let Some(ref aw) = fm.applies_when {
-        if let Ok(Some(expr)) = syscribe_model::variability::applies_when_expr(aw) {
-            for op in expr.operands() {
-                out.push(("appliesWhen".into(), op));
-            }
-        }
-    }
-    if let Some(ref s) = fm.breakdown_adr { out.push(("breakdownAdr".into(), s.clone())); }
-    for g in fm.derived_from_cybersecurity_goal.iter().flatten() { out.push(("derivedFromCybersecurityGoal".into(), g.clone())); }
-    if let Some(ref g) = fm.derived_from_safety_goal { out.push(("derivedFromSafetyGoal".into(), g.clone())); }
-    if let Some(ref ss) = fm.supports {
-        for s in ss { out.push(("supports".into(), s.clone())); }
-    }
-    // PlanningItem (ADR-SYS-PLANITEM-001): parent: (single scalar — the strict
-    // single-parent tree) and achieves: (one or more Requirements). Both are
-    // ordinary outbound cross-references; without these, `refs <target>` never
-    // surfaces a PlanningItem's children or which items achieve a Requirement.
-    if let Some(ref p) = fm.parent { out.push(("parent".into(), p.clone())); }
-    if let Some(ref ach) = fm.achieves {
-        for s in ach { out.push(("achieves".into(), s.clone())); }
-    }
-    if let Some(ref bs) = fm.blocked_by {
-        for s in bs { out.push(("blockedBy".into(), s.clone())); }
-    }
-    if let Some(ref ev) = fm.evidence {
-        // Argument.evidence entries are scalar refs; PlanningItem.evidence
-        // entries are ref:/path:/rationale: mappings, not cross-reference
-        // strings in their own right, so they are skipped here (this listing
-        // is specifically the element's outbound scalar cross-references).
-        for s in ev.iter().filter_map(|v| v.as_str()) {
-            out.push(("evidence".into(), s.to_string()));
-        }
-    }
-    for (label, list) in [("runsOn", &fm.runs_on), ("analyses", &fm.analyses), ("covers", &fm.covers)] {
-        for s in list.iter().flatten() { out.push((label.into(), s.clone())); }
-    }
-    if let Some(ref at) = fm.applies_to {
-        for s in at { out.push(("appliesTo".into(), s.clone())); }
-    }
-    if let Some(ref afs) = fm.allocated_from {
-        for s in afs { out.push(("allocatedFrom".into(), s.clone())); }
-    }
-    if let Some(ref ats) = fm.allocated_to {
-        for s in ats { out.push(("allocatedTo".into(), s.clone())); }
-    }
-    if let Some(ref es) = fm.exhibits_states {
-        for s in es { out.push(("exhibitsStates".into(), s.clone())); }
-    }
-    if let Some(ref impls) = fm.implemented_by {
-        for s in impls { out.push(("implementedBy".into(), s.clone())); }
-    }
-    if let Some(ref s) = fm.subject { out.push(("subject".into(), s.clone())); }
-    if let Some(ref r) = fm.fmea_ref { out.push(("fmeaRef".into(), r.clone())); }
-    if matches!(fm.element_type, Some(ElementType::FaultTreeEvent)) {
-        if let Some(ref r) = fm.event_ref { out.push(("ref".into(), r.clone())); }
-    }
-    if let Some(ref r) = fm.fta_ref { out.push(("ftaRef".into(), r.clone())); }
-    if let Some(ref cl) = fm.clients {
-        for s in cl { out.push(("clients".into(), s.clone())); }
-    }
-    if let Some(ref su) = fm.suppliers {
-        for s in su { out.push(("suppliers".into(), s.clone())); }
-    }
-
-    // Walk shapes and edges YAML trees for nested "ref" keys
-    fn collect_yaml_refs(v: &serde_yaml::Value, out: &mut Vec<(String, String)>, label: &str) {
-        match v {
-            serde_yaml::Value::Mapping(m) => {
-                if let Some(r) = m.get("ref") {
-                    if let Some(s) = r.as_str() {
-                        out.push((label.to_string(), s.to_string()));
-                    }
-                }
-                for val in m.values() {
-                    collect_yaml_refs(val, out, label);
-                }
-            }
-            serde_yaml::Value::Sequence(seq) => {
-                for item in seq { collect_yaml_refs(item, out, label); }
-            }
-            _ => {}
-        }
-    }
-
-    if let Some(ref shapes) = fm.shapes {
-        collect_yaml_refs(shapes, &mut out, "shapes.ref");
-    }
-    if let Some(ref edges) = fm.edges {
-        collect_yaml_refs(edges, &mut out, "edges.ref");
-    }
-
-    // connections / features typed-by
-    if let Some(ref feats) = fm.features {
-        for feat in feats {
-            if let serde_yaml::Value::Mapping(m) = feat {
-                for key in ["typedBy", "typed_by", "supertype"] {
-                    if let Some(v) = m.get(key) {
-                        for s in yaml_strings(v) {
-                            out.push((format!("feature.{key}"), s));
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    out
 }
 
 // ── cmd: show ─────────────────────────────────────────────────────────────────
@@ -1680,6 +1511,7 @@ pub fn cmd_list(
     open_questions: bool,
     wheres: &[CustomWhere],
     json: bool,
+    peers: Option<&syscribe_model::config::ValidateConfig>,
 ) {
     // `--feature <F>`: keep only elements whose `appliesWhen:` names F as an
     // operand. The feature must resolve to a known FeatureDef.
@@ -1748,6 +1580,37 @@ pub fn cmd_list(
         .collect();
 
     matches.sort_by_key(|e| e.qualified_name.as_str());
+
+    // `--repos` (ADR-SYS-REPO-001 §6, REQ-TRS-REPO-004): peer elements of the type,
+    // shown under their display name and tagged with their repo. Filters that need
+    // the local model (`--feature`, `--metadata`, `--where`, `--open-questions`)
+    // keep peer elements out; the others apply as they do locally.
+    let mut peer_rows: Vec<(&RawElement, String, &str)> = Vec::new();
+    if let Some(vcfg) = peers {
+        let local_only = feature.is_some() || !metadata.is_empty() || !wheres.is_empty() || open_questions;
+        for repo in vcfg.repos.iter().filter(|_| !local_only) {
+            for e in &repo.model.elements {
+                if !type_matches(e.frontmatter.element_type.as_ref(), type_filter) {
+                    continue;
+                }
+                let shown = vcfg.peer_display_name(&syscribe_model::config::PeerElement { repo, elem: e });
+                let keep = (scope.is_empty() || shown.starts_with(scope))
+                    && (tags.is_empty() || {
+                        let elem_tags = e.frontmatter.tags.as_deref().unwrap_or(&[]);
+                        tags.iter().all(|t| elem_tags.iter().any(|x| x == t))
+                    })
+                    && status.is_none_or(|s| e.frontmatter.status.as_deref() == Some(s))
+                    && sil.is_none_or(|v| {
+                        e.frontmatter.sil_level.is_some_and(|n| n.to_string() == v) || e.frontmatter.asil_level.as_deref() == Some(v)
+                    })
+                    && (!has_wcet || e.frontmatter.wcet.as_deref().is_some_and(|w| !w.trim().is_empty()));
+                if keep {
+                    peer_rows.push((e, shown, repo.alias.as_str()));
+                }
+            }
+        }
+        peer_rows.sort_by(|a, b| a.1.cmp(&b.1).then(a.2.cmp(b.2)));
+    }
 
     let is_testcase = type_filter_lc == "testcase";
     let is_aou = type_filter_lc == "assumptionofuse";
@@ -1821,18 +1684,34 @@ pub fn cmd_list(
                 obj
             })
             .collect();
+        let mut items = items;
+        for (e, shown, alias) in &peer_rows {
+            items.push(serde_json::json!({
+                "qualifiedName": shown,
+                "type": tl(e.frontmatter.element_type.as_ref()),
+                "name": e.frontmatter.name,
+                "id": e.frontmatter.id,
+                "status": e.frontmatter.status,
+                "silLevel": e.frontmatter.sil_level,
+                "asilLevel": e.frontmatter.asil_level,
+                "wcet": e.frontmatter.wcet,
+                "repo": alias,
+                "peerQualifiedName": e.qualified_name,
+                "file": e.file_path,
+            }));
+        }
         println!("{}", serde_json::to_string_pretty(&items).unwrap());
         return;
     }
 
-    if matches.is_empty() {
+    if matches.is_empty() && peer_rows.is_empty() {
         let scope_note = if scope.is_empty() { String::new() } else { format!(" in `{scope}`") };
         println!("No `{type_filter}` elements found{scope_note}.");
         return;
     }
 
     let scope_note = if scope.is_empty() { String::new() } else { format!(" in `{scope}`") };
-    println!("# {} elements{} ({})", type_filter, scope_note, matches.len());
+    println!("# {} elements{} ({})", type_filter, scope_note, matches.len() + peer_rows.len());
     println!();
 
     if is_testcase {
@@ -1860,6 +1739,19 @@ pub fn cmd_list(
             println!("| {} | {} | {} | {} | {} | {} |",
                 id, name, level, status, verifies, tags_col);
         }
+        for (e, shown, alias) in &peer_rows {
+            let fm = &e.frontmatter;
+            println!(
+                "| {} [repo {}] | {} | {} | {} | {} | {} |",
+                fm.id.as_deref().unwrap_or(shown),
+                alias,
+                fm.name.as_deref().unwrap_or("—"),
+                fm.test_level.as_deref().unwrap_or("—"),
+                fm.status.as_deref().unwrap_or("—"),
+                fm.verifies.as_deref().filter(|v| !v.is_empty()).map(|v| v.join(", ")).unwrap_or_else(|| "—".into()),
+                fm.tags.as_deref().filter(|v| !v.is_empty()).map(|v| v.join(", ")).unwrap_or_else(|| "—".into()),
+            );
+        }
     } else if is_aou {
         // AssumptionOfUse SRAC-oriented table (REQ-TRS-OUT-015).
         println!("| ID | Name | Applies To | Status |");
@@ -1876,6 +1768,17 @@ pub fn cmd_list(
             };
             println!("| {} | {} | {} | {} |", id, name, applies, status);
         }
+        for (e, shown, alias) in &peer_rows {
+            let fm = &e.frontmatter;
+            println!(
+                "| {} [repo {}] | {} | {} | {} |",
+                fm.id.as_deref().unwrap_or(shown),
+                alias,
+                fm.name.as_deref().unwrap_or("—"),
+                fm.applies_to.as_deref().filter(|v| !v.is_empty()).map(|v| v.join(", ")).unwrap_or_else(|| "—".into()),
+                fm.status.as_deref().unwrap_or("—"),
+            );
+        }
     } else {
         println!("| Qualified Name | Name / ID | Supertype / TypedBy | File |");
         println!("|---|---|---|---|");
@@ -1889,20 +1792,41 @@ pub fn cmd_list(
                 .unwrap_or("—");
             println!("| {} | {} | {} | {} |", e.qualified_name, label, classifier, e.file_path);
         }
+        for (e, shown, alias) in &peer_rows {
+            let label = e.frontmatter.name.as_deref().or(e.frontmatter.id.as_deref()).unwrap_or("—");
+            let classifier = yaml_first_string(e.frontmatter.supertype.as_ref())
+                .or_else(|| yaml_first_string(e.frontmatter.typed_by.as_ref()))
+                .unwrap_or("—");
+            println!("| {} [repo {}] | {} | {} | {} |", shown, alias, label, classifier, e.file_path);
+        }
     }
     println!();
 }
 
-pub fn cmd_find(elements: &[RawElement], pattern: &str, wheres: &[CustomWhere]) {
-    let mut scored: Vec<(u32, &RawElement)> = elements
+pub fn cmd_find(elements: &[RawElement], vcfg: &syscribe_model::config::ValidateConfig, pattern: &str, wheres: &[CustomWhere]) {
+    // (score, element, shown name, repo) — `repo` is set for a peer element
+    // (ADR-SYS-REPO-001 §6), shown under its display name and tagged.
+    let mut scored: Vec<(u32, &RawElement, String, Option<&str>)> = elements
         .iter()
         .map(|e| (fuzzy_score(e, pattern), e))
         .filter(|(s, _)| *s > 0)
         // `--where` custom-field predicates (GH #39) — ANDed with the fuzzy match.
         .filter(|(_, e)| wheres.iter().all(|w| where_matches(elements, e, w, false)))
+        .map(|(s, e)| (s, e, e.qualified_name.clone(), None))
         .collect();
+    for repo in &vcfg.repos {
+        let peer = &repo.model.elements;
+        for e in peer {
+            let s = fuzzy_score(e, pattern);
+            if s == 0 || !wheres.iter().all(|w| where_matches(peer, e, w, false)) {
+                continue;
+            }
+            let pe = syscribe_model::config::PeerElement { repo, elem: e };
+            scored.push((s, e, vcfg.peer_display_name(&pe), Some(repo.alias.as_str())));
+        }
+    }
 
-    scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.qualified_name.cmp(&b.1.qualified_name)));
+    scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.2.cmp(&b.2)).then(a.3.cmp(&b.3)));
     scored.truncate(25);
 
     if scored.is_empty() {
@@ -1914,8 +1838,12 @@ pub fn cmd_find(elements: &[RawElement], pattern: &str, wheres: &[CustomWhere]) 
     println!();
     println!("| Score | Qualified Name | Type | Excerpt |");
     println!("|---|---|---|---|");
-    for (score, elem) in &scored {
+    for (score, elem, shown, repo) in &scored {
         let type_str = tl(elem.frontmatter.element_type.as_ref());
+        let shown = match repo {
+            Some(alias) => format!("{shown} [repo {alias}]"),
+            None => shown.clone(),
+        };
         // Prefer name or id as excerpt, fall back to doc
         let excerpt = elem
             .frontmatter
@@ -1929,7 +1857,7 @@ pub fn cmd_find(elements: &[RawElement], pattern: &str, wheres: &[CustomWhere]) 
                     .map(|id| id.to_string())
             })
             .unwrap_or_else(|| doc_excerpt(&elem.doc, 80));
-        println!("| {} | {} | {} | {} |", score, elem.qualified_name, type_str, excerpt);
+        println!("| {} | {} | {} | {} |", score, shown, type_str, excerpt);
     }
     println!();
     println!("{} match(es)", scored.len());
@@ -2379,7 +2307,7 @@ pub fn cmd_trace(
 
 // ── cmd: links ───────────────────────────────────────────────────────────────
 
-pub fn cmd_links(elements: &[RawElement], resolver: &Resolver, key: &str) {
+pub fn cmd_links(elements: &[RawElement], resolver: &Resolver, vcfg: &syscribe_model::config::ValidateConfig, key: &str) {
     let Some(elem) = resolve(elements, resolver, key) else {
         eprintln!("Element not found: {key}");
         std::process::exit(1);
@@ -2403,15 +2331,17 @@ pub fn cmd_links(elements: &[RawElement], resolver: &Resolver, key: &str) {
         println!("| Relationship | Target | Target Type |");
         println!("|---|---|---|");
         for (rel, target) in &out {
-            let ttype = resolve(elements, resolver, target)
-                .map(|e| tl(e.frontmatter.element_type.as_ref()))
-                .unwrap_or_else(|| {
-                    if rel == "implementedBy" && syscribe_model::config::is_external_source_ref(target) {
-                        "external"
-                    } else {
-                        "(unresolved)"
-                    }
-                });
+            // ADR-SYS-REPO-001 §6: a target that resolves only in a peer shows its type and
+            // repo; checked before the local fuzzy fallback so it never guesses a local element.
+            let peer = crate::peerview::peer_lookup(elements, resolver, vcfg, target);
+            let ttype = match peer {
+                Some(pe) => format!("{} {}", crate::peerview::type_of(&pe), crate::peerview::tag(&pe)),
+                None => match resolve(elements, resolver, target) {
+                    Some(e) => tl(e.frontmatter.element_type.as_ref()).to_string(),
+                    None if rel == "implementedBy" && syscribe_model::config::is_external_source_ref(target) => "external".to_string(),
+                    None => "(unresolved)".to_string(),
+                },
+            };
             println!("| {} | {} | {} |", rel, target, ttype);
         }
         println!();

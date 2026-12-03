@@ -655,9 +655,20 @@ fn validation_report(
     page_shell("Validation", rel_root, &nav, &body, "", "")
 }
 
-fn coverage_report(elements: &[RawElement], result: &ValidationResult) -> String {
+/// The `--repos` coverage view of the coverage report (GH #543, REQ-TRS-REPO-011): the
+/// composed view, its validation and its reporting view.
+struct RepoCoverage {
+    composed: crate::peercov::Composed,
+    result: ValidationResult,
+    cov: Vec<RawElement>,
+}
+
+fn coverage_report(elements: &[RawElement], result: &ValidationResult, repos: Option<&RepoCoverage>) -> String {
     let rel_root = "../";
-    let summary = coverage_summary(elements, result, None);
+    let summary = match repos {
+        Some(r) => crate::coverage::coverage_summary_composed(&r.cov, &r.result, None, &r.composed),
+        None => coverage_summary(elements, result, None),
+    };
     let mut body = String::from("<h1>Coverage</h1>\n");
     body.push_str(&format!(
         "<p>Verification coverage: <strong>{}</strong> verified requirement(s), \
@@ -675,6 +686,14 @@ fn coverage_report(elements: &[RawElement], result: &ValidationResult) -> String
             esc(label)
         )
     };
+    // A peer requirement has no page of its own: its label, tagged with its repo.
+    let cell = |e: &crate::coverage::CoverageEntry| -> String {
+        let label = e.id.as_deref().unwrap_or(&e.qname);
+        match &e.repo {
+            Some(r) => format!("{} <span class=\"badge badge-repo\">repo {}</span>", esc(label), esc(r)),
+            None => link(&e.qname, label),
+        }
+    };
 
     body.push_str("<h2>Unverified leaf requirements</h2>\n");
     if summary.unverified_leaves.is_empty() {
@@ -684,7 +703,7 @@ fn coverage_report(elements: &[RawElement], result: &ValidationResult) -> String
         for e in &summary.unverified_leaves {
             body.push_str(&format!(
                 "<tr><td>{}</td><td>{}</td></tr>\n",
-                link(&e.qname, e.id.as_deref().unwrap_or(&e.qname)),
+                cell(e),
                 esc(e.name.as_deref().unwrap_or("")),
             ));
         }
@@ -699,12 +718,31 @@ fn coverage_report(elements: &[RawElement], result: &ValidationResult) -> String
         for e in &summary.parents_missing_integration {
             body.push_str(&format!(
                 "<tr><td>{}</td><td>{}</td><td>{}</td></tr>\n",
-                link(&e.qname, e.id.as_deref().unwrap_or(&e.qname)),
+                cell(e),
                 esc(e.name.as_deref().unwrap_or("")),
                 e.child_count.unwrap_or(0),
             ));
         }
         body.push_str("</table>\n");
+    }
+
+    if let Some(peers) = &summary.peer_requirements {
+        body.push_str("<h2 id=\"peer-requirements\">Peer requirements referenced by local elements</h2>\n");
+        if peers.is_empty() {
+            body.push_str("<p>None.</p>\n");
+        } else {
+            body.push_str("<table>\n<tr><th>Id</th><th>Name</th><th>Repo</th><th>State</th></tr>\n");
+            for (e, state) in peers {
+                body.push_str(&format!(
+                    "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>\n",
+                    esc(e.id.as_deref().unwrap_or(&e.qname)),
+                    esc(e.name.as_deref().unwrap_or("")),
+                    esc(e.repo.as_deref().unwrap_or("")),
+                    esc(state),
+                ));
+            }
+            body.push_str("</table>\n");
+        }
     }
 
     let nav = build_nav(elements, rel_root, "");
@@ -810,6 +848,7 @@ fn index_page(elements: &[RawElement], index_json: &str) -> String {
 // ── command entry point ──────────────────────────────────────────────────────
 
 /// Parse `--out <dir>` (default `html`) and `--css <file>` from the args.
+/// (`--repos` is read by [`cmd_export_html`].)
 fn parse_args(args: &[String]) -> (PathBuf, Option<PathBuf>) {
     let mut out = PathBuf::from("html");
     let mut css = None;
@@ -847,8 +886,15 @@ pub fn cmd_export_html(
 ) {
     let (out_dir, css) = parse_args(args);
     let result = validator::validate_with_config(elements, config);
+    // `--repos` (REQ-TRS-REPO-011): the coverage report over the composed view (GH #543).
+    let repos = args.iter().any(|a| a == "--repos").then(|| {
+        let composed = crate::peercov::compose(elements, config);
+        let result = validator::validate_with_config(&composed.elements, config);
+        let cov = syscribe_model::link_types::coverage_view(&composed.elements, &config.link_types);
+        RepoCoverage { result, cov: cov.into_owned(), composed }
+    });
 
-    if let Err(e) = write_site(elements, resolver, config, cyber, &result, &out_dir, css.as_deref()) {
+    if let Err(e) = write_site(elements, resolver, config, cyber, &result, &out_dir, css.as_deref(), repos.as_ref()) {
         eprintln!("Error: export-html failed: {e}");
         std::process::exit(1);
     }
@@ -867,6 +913,7 @@ fn write_site(
     result: &ValidationResult,
     out_dir: &Path,
     css: Option<&Path>,
+    repos: Option<&RepoCoverage>,
 ) -> std::io::Result<()> {
     let elements_dir = out_dir.join("elements");
     let reports_dir = out_dir.join("reports");
@@ -908,7 +955,7 @@ fn write_site(
     )?;
     syscribe_model::fsio::write(
         reports_dir.join("coverage.html"),
-        coverage_report(elements, result),
+        coverage_report(elements, result, repos),
     )?;
     syscribe_model::fsio::write(
         reports_dir.join("traceability.html"),

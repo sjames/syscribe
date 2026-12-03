@@ -72,7 +72,7 @@
 | `E124` | A value `Enum::literal` names a literal the `EnumerationDef` does not declare |
 | `E125` | An `InterfaceDef` or `ConnectionDef` declares `ends:` with fewer than two entries |
 | `E126` | An `imports:` target, `aliases:` `for:` target or `dependsOn:` entry does not resolve (a library package or a name in a loaded peer repo is accepted) |
-| `E127` | A `connections:` endpoint feature chain whose first segment is not a member of the element it is looked up in (the chain is followed through `typedBy:`/`supertype:`; an untyped, library or unresolved type ends the walk) |
+| `E127` | A `connections:` endpoint feature chain whose first segment is not a member of the element it is looked up in (the chain is followed through `typedBy:`/`supertype:`, into a `[repos]` peer element's members when the type resolves only in a peer — REQ-TRS-REPO-002; an untyped, library or unresolved type ends the walk). Never `E512`, even with `[repos]` configured |
 | `E128` | A send/accept `via:`/`to:` chain (a `SendAction`/`AcceptAction` sub-action, or a state transition's `accept: {via:}`) whose first segment names no port, part, element or inline feature anywhere in the model; `flowConnections:` `from`/`to` and `successionConnections:` `after`/`before` endpoints on a structural element are walked like `connections:` endpoints (`E127`/`W056`) |
 | `E129` | A `TestCase`'s `verifiesElement:` entry resolves to something other than a `PartDef`, `InterfaceDef`, `ActionDef` or `StateDef` (an unresolved entry is `E102`; REQ-TRS-TCELEM-001) |
 | `E310` | `Requirement` has `derivedFrom:` but no `breakdownAdr:` |
@@ -141,9 +141,9 @@ must also carry the same field. A lower level is allowed only with `breakdownAdr
 | Code | Condition |
 |---|---|
 | `E841` | `derivedFromSafetyGoal:` element missing integrity level when `SafetyGoal` has one |
-| `E842` | `derivedFrom:` element missing integrity level when parent `Requirement` has one |
-| `E843` | `satisfies:` element missing integrity level when the satisfied `Requirement` has one |
-| `W808` | Element's integrity level is lower than its source but no `breakdownAdr:` is set |
+| `E842` | `derivedFrom:` element missing integrity level when parent `Requirement` has one Also applies when the target is a `[repos]` peer element (its declared level; nothing propagates, GH #544). |
+| `E843` | `satisfies:` element missing integrity level when the satisfied `Requirement` has one Also applies when the target is a `[repos]` peer element (its declared level; nothing propagates, GH #544). |
+| `W808` | Element's integrity level is lower than its source but no `breakdownAdr:` is set Also applies when the target is a `[repos]` peer element (its declared level; nothing propagates, GH #544). |
 
 Level ranking: `asilLevel` A < B < C < D; `silLevel` 1 < 2 < 3 < 4.
 
@@ -565,7 +565,7 @@ Opt-in: only a part that holds a `role: external` usage is checked.
 | `W952` | A part declares `targetSL` but belongs to no zone (opt-in) |
 | `W953` | An `approved` `Zone` (`targetSL >= 2`) referenced by no `Conduit` |
 
-## Multi-repository composition (E510–E515, W510–W512, §14)
+## Multi-repository composition (E510–E515, W510–W512, W514, §14)
 
 Active only when `[repos]` is configured in `.syscribe.toml`.
 
@@ -580,6 +580,7 @@ Active only when `[repos]` is configured in `.syscribe.toml`.
 | `W510` | A repo in `[repos]` has no `ref:` — composition is not pinned (opt-in; `--deny W510`) |
 | `W511` | A peer repo's git `HEAD` has drifted from its configured `ref:` (opt-in; `--deny W511`) |
 | `W512` | A peer submodule's gitlink disagrees with its configured `ref:` (opt-in; `--deny W512`) |
+| `W514` | A cross-repo reference given by trailing `::` segments ends the qualified name of more than one peer element (lists the candidates); it still resolves but is checked against none — write a mount path, the peer qname or a stable id (GH #541) |
 
 ## Hierarchical product-line composition (E516–E519, E523, W513, §14, ADR-SYS-HPLE-001)
 
@@ -969,7 +970,7 @@ Dormant unless `.syscribe.toml` declares `[bindingTimes]`; the built-in vocabula
 
 | Code | Condition |
 |---|---|
-| `W092` | Dangling item or question reference, or a bad item anchor. An element body (or, under `lint-docs`, an external doc) cites `REQ-X#slug` for an anchor REQ-X does not define, `REQ-X#5` / `REQ-X item 5` beyond its count of top-level numbered items, or `PI-Y#Q31` for a question PI-Y does not carry; or a Requirement defines the same `{#slug}` twice, or writes a malformed `{#…}` token (slug must be `[a-z][a-z0-9-]*`). Only references whose element part resolves to a Requirement (item forms) or PlanningItem (`#Qn`) are checked. Fix: correct the reference (`check-ref REQ-X#slug` shows what resolves), add the missing `{#slug}` after the item's number, or rename the duplicate anchor. Prefer anchors to numbers, which shift when an item is inserted |
+| `W092` | Dangling item or question reference, or a bad item anchor. An element body (or, under `lint-docs`, an external doc) cites `REQ-X#slug` for an anchor REQ-X does not define, `REQ-X#5` / `REQ-X item 5` beyond its count of top-level numbered items, or `PI-Y#Q31` for a question PI-Y does not carry; or a Requirement defines the same `{#slug}` twice, or writes a malformed `{#…}` token (slug must be `[a-z][a-z0-9-]*`). Only references whose element part resolves to a Requirement (item forms) or PlanningItem (`#Qn`) are checked. Fix: correct the reference (`check-ref REQ-X#slug` shows what resolves), add the missing `{#slug}` after the item's number, or rename the duplicate anchor. Prefer anchors to numbers, which shift when an item is inserted A citation of a `[repos]` peer element's item or question is checked against the peer element, the finding on the local file (GH #546). |
 | `W093` | An element whose status is past draft (anything but none, `draft`, `proposed`, `todo`, `in_progress`, `blocked`, `open`, or a retiring status such as `deprecated`/`superseded`/`retired`) cites a PlanningItem question `PI-Y#Qn` that is still `open` — it relies on an undecided point. A PlanningItem citing its own question is exempt (`W317` covers `done`). Fix: answer the question (`set PI-Y question.answer Qn text=…`) and state the answer in the text, or move the citing element back to `draft` |
 | `W094` | An `answered` question is cited with "to confirm"-style wording in the same sentence ("to confirm", "to be confirmed", "TBC", "pending confirmation", "awaiting"; case-insensitive, whole words; replace the list with `[references] open_markers = [...]` in `.syscribe.toml`, an empty list disables the check). Also raised against `.syscribe.toml` for a malformed `[references]` entry (unknown key, `open_markers` not a list of strings, or `copied_values` not `true`/`false`), which is then ignored. Fix: rewrite the sentence to state the recorded answer (`check-ref PI-Y#Qn` prints it). Heuristic and advisory in `lint-docs` |
 

@@ -31,38 +31,12 @@ fn upstream_targets<'a>(
 ) -> Vec<(String, &'static str, &'static str, &'static str)> {
     let fm = &e.frontmatter;
     let mut out: Vec<(String, &'static str, &'static str, &'static str)> = Vec::new();
-    let add = |refs: &[String], base: &'static str, up: &'static str, down: &'static str, out: &mut Vec<_>| {
-        for r in refs {
+    for (refs, base, up, down) in field_refs(e) {
+        for r in &refs {
             if let Some(t) = resolver.resolve_ref(elements, r) {
                 out.push((t.qualified_name.clone(), base, up, down));
             }
         }
-    };
-    // supertype (string or list)
-    let supers: Vec<String> = match &fm.supertype {
-        Some(serde_yaml::Value::String(s)) => vec![s.clone()],
-        Some(serde_yaml::Value::Sequence(seq)) => seq.iter().filter_map(|v| v.as_str().map(String::from)).collect(),
-        _ => Vec::new(),
-    };
-    add(&supers, "supertype", "supertype", "specializedBy", &mut out);
-    add(fm.derived_from.as_deref().unwrap_or(&[]), "derivedFrom", "derivedFrom", "derivedChildren", &mut out);
-    add(fm.verifies.as_deref().unwrap_or(&[]), "verifies", "verifies", "verifiedBy", &mut out);
-    add(fm.satisfies.as_deref().unwrap_or(&[]), "satisfies", "satisfies", "satisfiedBy", &mut out);
-    add(fm.refines.as_deref().unwrap_or(&[]), "refines", "refines", "refinedBy", &mut out);
-    add(fm.models.as_deref().unwrap_or(&[]), "models", "models", "modeledBy", &mut out);
-    add(fm.allocated_to.as_deref().unwrap_or(&[]), "allocatedTo", "allocatedTo", "allocatedFrom", &mut out);
-    if let Some(sg) = &fm.derived_from_safety_goal {
-        add(std::slice::from_ref(sg), "derivedFromSafetyGoal", "derivedFromSafetyGoal", "safetyGoalChildren", &mut out);
-    }
-    // User-defined links (REQ-TRS-LINKTYPE-009): upstream along the link, labelled
-    // with the type name (also its `--kinds` base); downstream against it,
-    // labelled with the declared inverse or `<type> (inbound)`.
-    let link_types = syscribe_model::link_types::active();
-    for (ti, targets) in syscribe_model::link_types::declared_links(fm, &link_types) {
-        let decl = &link_types.types()[ti];
-        let name = syscribe_model::link_types::static_str(&decl.name);
-        let down = syscribe_model::link_types::static_str(&decl.inbound_label());
-        add(&targets, name, name, down, &mut out);
     }
     // Reference-typed tagged values of an applied stereotype (REQ-TRS-META-013).
     for (_, r) in syscribe_model::tagged_values::reference_values(elements, resolver, e) {
@@ -84,6 +58,85 @@ fn upstream_targets<'a>(
         }
     }
     out
+}
+
+/// The reference-list fields `upstream_targets` follows, unresolved, in order:
+/// (references as written, base kind, upstream `via`, downstream `via`).
+#[allow(clippy::type_complexity)]
+fn field_refs(e: &RawElement) -> Vec<(Vec<String>, &'static str, &'static str, &'static str)> {
+    let fm = &e.frontmatter;
+    let mut out: Vec<(Vec<String>, &'static str, &'static str, &'static str)> = Vec::new();
+    // supertype (string or list)
+    let supers: Vec<String> = match &fm.supertype {
+        Some(serde_yaml::Value::String(s)) => vec![s.clone()],
+        Some(serde_yaml::Value::Sequence(seq)) => seq.iter().filter_map(|v| v.as_str().map(String::from)).collect(),
+        _ => Vec::new(),
+    };
+    out.push((supers, "supertype", "supertype", "specializedBy"));
+    let list = |v: &Option<Vec<String>>| v.clone().unwrap_or_default();
+    out.push((list(&fm.derived_from), "derivedFrom", "derivedFrom", "derivedChildren"));
+    out.push((list(&fm.verifies), "verifies", "verifies", "verifiedBy"));
+    out.push((list(&fm.satisfies), "satisfies", "satisfies", "satisfiedBy"));
+    out.push((list(&fm.refines), "refines", "refines", "refinedBy"));
+    out.push((list(&fm.models), "models", "models", "modeledBy"));
+    out.push((list(&fm.allocated_to), "allocatedTo", "allocatedTo", "allocatedFrom"));
+    if let Some(sg) = &fm.derived_from_safety_goal {
+        out.push((vec![sg.clone()], "derivedFromSafetyGoal", "derivedFromSafetyGoal", "safetyGoalChildren"));
+    }
+    // User-defined links (REQ-TRS-LINKTYPE-009): upstream along the link, labelled
+    // with the type name (also its `--kinds` base); downstream against it,
+    // labelled with the declared inverse or `<type> (inbound)`.
+    let link_types = syscribe_model::link_types::active();
+    for (ti, targets) in syscribe_model::link_types::declared_links(fm, &link_types) {
+        let decl = &link_types.types()[ti];
+        let name = syscribe_model::link_types::static_str(&decl.name);
+        let down = syscribe_model::link_types::static_str(&decl.inbound_label());
+        out.push((targets, name, name, down));
+    }
+    out
+}
+
+/// Impact of a peer element (ADR-SYS-REPO-001 §6, REQ-TRS-REPO-004): downstream, the local
+/// elements whose references resolve to it (one hop, `via` the reverse link) and then everything
+/// downstream of those in the local model; upstream, nothing — links inside the peer are not followed.
+fn peer_order(
+    elements: &[RawElement],
+    resolver: &Resolver,
+    vcfg: &syscribe_model::config::ValidateConfig,
+    target: &syscribe_model::config::PeerElement<'_>,
+    root_q: &str,
+    opts: &ImpactOptions,
+    kind_ok: &dyn Fn(&str) -> bool,
+) -> Vec<Node> {
+    let mut order: Vec<Node> = Vec::new();
+    if opts.depth == Some(0) || matches!(opts.direction, Direction::Upstream) {
+        return order;
+    }
+    let mut first: Vec<(String, &'static str)> = Vec::new();
+    for e in elements {
+        for (refs, base, _, down) in field_refs(e) {
+            if !kind_ok(base) {
+                continue;
+            }
+            let hit = refs.iter().any(|r| {
+                crate::peerview::peer_lookup(elements, resolver, vcfg, r).is_some_and(|pe| crate::peerview::same(&pe, target))
+            });
+            if hit && !first.iter().any(|(q, _)| q == &e.qualified_name) {
+                first.push((e.qualified_name.clone(), down));
+            }
+        }
+    }
+    first.sort();
+    for (q, via) in &first {
+        order.push(Node { qname: q.clone(), depth: 1, via, parent: Some(root_q.to_string()) });
+    }
+    let starts: Vec<String> = first.into_iter().map(|(q, _)| q).collect();
+    let rest = traverse(elements, resolver, &starts, Direction::Downstream, opts.depth.map(|d| d - 1), kind_ok);
+    order.extend(rest.into_iter().map(|mut n| {
+        n.depth += 1;
+        n
+    }));
+    order
 }
 
 fn applies_when_str(v: &Option<serde_yaml::Value>) -> Option<String> {
@@ -224,8 +277,13 @@ fn item_order(
     order
 }
 
-pub fn cmd_impact(elements: &[RawElement], opts: &ImpactOptions) {
+pub fn cmd_impact(elements: &[RawElement], vcfg: &syscribe_model::config::ValidateConfig, opts: &ImpactOptions) {
     let resolver = Resolver::new(elements);
+    // A peer element as the root (ADR-SYS-REPO-001 §6); `None` without `[repos]`.
+    let peer_root = match resolver.resolve_ref(elements, opts.root) {
+        Some(_) => None,
+        None => crate::peerview::peer_lookup(elements, &resolver, vcfg, opts.root),
+    };
     // An item / question reference (GH #453): `REQ-X#slug`, `REQ-X#5`, `PI-Y#Q3`.
     let item_root = match resolver.resolve_ref(elements, opts.root) {
         Some(_) => None,
@@ -234,21 +292,24 @@ pub fn cmd_impact(elements: &[RawElement], opts: &ImpactOptions) {
         }),
     };
     let root_el = match resolver.resolve_ref(elements, opts.root).or(item_root.as_ref().map(|(t, _)| *t)) {
-        Some(e) => e,
+        Some(e) => Some(e),
+        None if peer_root.is_some() => None,
         None => {
             eprintln!("impact: '{}' does not resolve to a known element.", opts.root);
             std::process::exit(1);
         }
     };
-    let root_q = match &item_root {
-        Some((t, p)) => {
+    let root_q = match (&item_root, &peer_root, root_el) {
+        (_, Some(pe), _) => vcfg.peer_display_name(pe),
+        (Some((t, p)), _, _) => {
             if let Err(why) = syscribe_model::req_items::lookup(t, p) {
                 eprintln!("impact: '{}' does not resolve: {why}", opts.root);
                 std::process::exit(1);
             }
             format!("{}{}", t.qualified_name, p.suffix())
         }
-        None => root_el.qualified_name.clone(),
+        (None, None, Some(e)) => e.qualified_name.clone(),
+        (None, None, None) => unreachable!("an unresolved root exits above"),
     };
     // `--kinds` names match an edge's base kind. A declared link type's `inverse`
     // selects that type's edges too (REQ-TRS-LINKTYPE-009) — in addition to any
@@ -278,10 +339,12 @@ pub fn cmd_impact(elements: &[RawElement], opts: &ImpactOptions) {
     let kind_ok = |base: &str| kinds.as_ref().is_none_or(|ks| ks.iter().any(|k| k == base));
 
     // BFS spanning tree from the root in the chosen direction(s); cycle-safe.
-    let order = match &item_root {
-        None => traverse(elements, &resolver, std::slice::from_ref(&root_q), opts.direction, opts.depth, &kind_ok),
-        Some((t, p)) => item_order(elements, &resolver, t, p, &root_q, opts, &kind_ok),
+    let order = match (&item_root, &peer_root) {
+        (_, Some(pe)) => peer_order(elements, &resolver, vcfg, pe, &root_q, opts, &kind_ok),
+        (None, None) => traverse(elements, &resolver, std::slice::from_ref(&root_q), opts.direction, opts.depth, &kind_ok),
+        (Some((t, p)), None) => item_order(elements, &resolver, t, p, &root_q, opts, &kind_ok),
     };
+    let peer_tag = peer_root.as_ref().map(crate::peerview::tag);
 
     let item_label = item_root.as_ref().map(|(t, p)| {
         let id = t.frontmatter.id.clone().unwrap_or_else(|| t.qualified_name.clone());
@@ -292,6 +355,9 @@ pub fn cmd_impact(elements: &[RawElement], opts: &ImpactOptions) {
         if q == root_q {
             if let Some((_, kind)) = &item_label {
                 return kind.to_string();
+            }
+            if let Some(pe) = &peer_root {
+                return format!("{:?}", pe.elem.frontmatter.element_type.as_ref().unwrap_or(&syscribe_model::element::ElementType::Unknown));
             }
         }
         resolver
@@ -304,10 +370,18 @@ pub fn cmd_impact(elements: &[RawElement], opts: &ImpactOptions) {
             if let Some((l, _)) = &item_label {
                 return Some(l.clone());
             }
+            if let Some(pe) = &peer_root {
+                return pe.elem.frontmatter.id.clone();
+            }
         }
         resolver.resolve_ref(elements, q).and_then(|e| e.frontmatter.id.clone())
     };
-    let status_of = |q: &str| -> Option<String> { resolver.resolve_ref(elements, q).and_then(|e| e.frontmatter.status.clone()) };
+    let status_of = |q: &str| -> Option<String> {
+        if let Some(pe) = peer_root.as_ref().filter(|_| q == root_q) {
+            return pe.elem.frontmatter.status.clone();
+        }
+        resolver.resolve_ref(elements, q).and_then(|e| e.frontmatter.status.clone())
+    };
     let disp = |q: &str| -> String { id_of(q).unwrap_or_else(|| q.to_string()) };
 
     match opts.format {
@@ -325,6 +399,9 @@ pub fn cmd_impact(elements: &[RawElement], opts: &ImpactOptions) {
             let mut root = serde_json::json!({ "qname": root_q, "type": type_of(&root_q) });
             if let Some(id) = id_of(&root_q) {
                 root["id"] = serde_json::json!(id);
+            }
+            if let Some(pe) = &peer_root {
+                root["repo"] = serde_json::json!(pe.repo.alias);
             }
             println!("{}", serde_json::to_string_pretty(&serde_json::json!({ "root": root, "nodes": nodes })).unwrap());
         }
@@ -348,7 +425,10 @@ pub fn cmd_impact(elements: &[RawElement], opts: &ImpactOptions) {
             let depthname = opts.depth.map(|d| format!("depth {}", d)).unwrap_or_else(|| "unlimited depth".into());
             println!("Impact of {} ({}, {})\n", disp(&root_q), dirname, depthname);
             let st = status_of(&root_q).map(|s| format!(", {}", s)).unwrap_or_default();
-            println!("{} [{}{}]", disp(&root_q), type_of(&root_q), st);
+            match &peer_tag {
+                Some(t) => println!("{} [{}{}] {}", disp(&root_q), type_of(&root_q), st, t),
+                None => println!("{} [{}{}]", disp(&root_q), type_of(&root_q), st),
+            }
             // Children grouped by parent for a simple indented tree.
             let mut children: BTreeMap<String, Vec<&Node>> = BTreeMap::new();
             for n in &order {

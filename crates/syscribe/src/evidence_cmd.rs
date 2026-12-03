@@ -4,7 +4,7 @@
 use syscribe_model::element::RawElement;
 use syscribe_model::exec_evidence::{self, Evidence, ReqVerdict, Request, Thresholds};
 
-const REQ_USAGE: &str = "Usage: syscribe -m <root> requirement-coverage [<REQ>...] [--config <C>] [--min-executable <percent>] [--require <REQ>]... [--min-states <percent>] [--min-transitions <percent>] [--min-guards <percent>] [--min-score <percent>] [--mutate] [--json]";
+const REQ_USAGE: &str = "Usage: syscribe -m <root> requirement-coverage [<REQ>...] [--config <C>] [--min-executable <percent>] [--require <REQ>]... [--min-states <percent>] [--min-transitions <percent>] [--min-guards <percent>] [--min-score <percent>] [--mutate] [--repos] [--json]";
 const EXEC_USAGE: &str = "Usage: syscribe -m <root> exec-coverage [<element>...] [--config <C>] [--min-modelled <percent>] [--require <element>]... [--min-states <percent>] [--min-transitions <percent>] [--min-guards <percent>] [--min-score <percent>] [--mutate] [--json]";
 
 const VALUED: &[&str] = &["--config", "--min-executable", "--min-modelled", "--require", "--min-states", "--min-transitions", "--min-guards", "--min-score"];
@@ -17,6 +17,8 @@ struct Args {
     thresholds: Thresholds,
     mutate: bool,
     json: bool,
+    /// `--repos` (GH #543): add the peer requirements local elements reference.
+    repos: bool,
 }
 
 fn percent(flag: &str, v: Option<&String>) -> Result<Option<f64>, String> {
@@ -27,7 +29,7 @@ fn percent(flag: &str, v: Option<&String>) -> Result<Option<f64>, String> {
 }
 
 fn parse(args: &[String], gate: &str) -> Result<Args, String> {
-    let mut out = Args { positional: Vec::new(), config: None, require: Vec::new(), min_gate: None, thresholds: Thresholds::default(), mutate: false, json: false };
+    let mut out = Args { positional: Vec::new(), config: None, require: Vec::new(), min_gate: None, thresholds: Thresholds::default(), mutate: false, json: false, repos: false };
     let mut i = 0;
     while i < args.len() {
         let a = args[i].as_str();
@@ -49,6 +51,7 @@ fn parse(args: &[String], gate: &str) -> Result<Args, String> {
         match a {
             "--mutate" => out.mutate = true,
             "--json" => out.json = true,
+            "--repos" if gate == "--min-executable" => out.repos = true,
             f if f.starts_with("--") => return Err(format!("unknown option {f}")),
             _ => out.positional.push(a.to_string()),
         }
@@ -58,6 +61,18 @@ fn parse(args: &[String], gate: &str) -> Result<Args, String> {
 }
 
 fn evidence(elems: &[RawElement], a: &Args, lens: &dyn Fn(Option<&str>) -> Vec<RawElement>, model_root: &std::path::Path) -> Result<Evidence, String> {
+    evidence_with(elems, a, lens, model_root, None).map(|(ev, _)| ev)
+}
+
+/// [`evidence`], over the `--repos` composed view when `vcfg` is given (GH #543): the peer requirements local elements
+/// reference are graded with the same function, on local evidence only.
+fn evidence_with(
+    elems: &[RawElement],
+    a: &Args,
+    lens: &dyn Fn(Option<&str>) -> Vec<RawElement>,
+    model_root: &std::path::Path,
+    vcfg: Option<&syscribe_model::config::ValidateConfig>,
+) -> Result<(Evidence, Option<crate::peercov::Composed>), String> {
     if let Some(c) = &a.config {
         if !elems.iter().any(|e| matches!(e.frontmatter.element_type, Some(syscribe_model::element::ElementType::Configuration)) && e.frontmatter.id.as_deref() == Some(c.as_str())) {
             return Err(format!("--config '{c}' is not a Configuration of this model"));
@@ -65,7 +80,13 @@ fn evidence(elems: &[RawElement], a: &Args, lens: &dyn Fn(Option<&str>) -> Vec<R
     }
     let view = lens(a.config.as_deref());
     let req = Request { model_root, configuration: a.config.clone(), mutate: a.mutate, thresholds: a.thresholds.clone() };
-    Ok(exec_evidence::compute(&view, &req))
+    match vcfg {
+        None => Ok((exec_evidence::compute(&view, &req), None)),
+        Some(vcfg) => {
+            let composed = crate::peercov::compose(&view, vcfg);
+            Ok((exec_evidence::compute(&composed.elements, &req), Some(composed)))
+        }
+    }
 }
 
 fn pct(n: usize, d: usize) -> f64 {
@@ -81,7 +102,13 @@ fn find_req<'a>(ev: &'a Evidence, r: &str) -> Option<&'a exec_evidence::Requirem
 }
 
 /// `requirement-coverage` (GH #344).
-pub fn cmd_requirement_coverage(elems: &[RawElement], args: &[String], lens: &dyn Fn(Option<&str>) -> Vec<RawElement>, model_root: &std::path::Path) -> i32 {
+pub fn cmd_requirement_coverage(
+    elems: &[RawElement],
+    args: &[String],
+    lens: &dyn Fn(Option<&str>) -> Vec<RawElement>,
+    model_root: &std::path::Path,
+    vcfg: &syscribe_model::config::ValidateConfig,
+) -> i32 {
     let a = match parse(args, "--min-executable") {
         Ok(a) => a,
         Err(e) => {
@@ -89,13 +116,15 @@ pub fn cmd_requirement_coverage(elems: &[RawElement], args: &[String], lens: &dy
             return 1;
         }
     };
-    let ev = match evidence(elems, &a, lens, model_root) {
+    let (ev, composed) = match evidence_with(elems, &a, lens, model_root, a.repos.then_some(vcfg)) {
         Ok(ev) => ev,
         Err(e) => {
             eprintln!("error: {e}");
             return 1;
         }
     };
+    // GH #543: a peer requirement's repo, by its stand-in qualified name.
+    let peer = |r: &exec_evidence::RequirementEvidence| composed.as_ref().and_then(|c| c.peer(&r.qualified_name));
     for r in a.positional.iter().chain(&a.require) {
         if find_req(&ev, r).is_none() {
             eprintln!("error: '{r}' is not a Requirement of this model");
@@ -120,7 +149,14 @@ pub fn cmd_requirement_coverage(elems: &[RawElement], args: &[String], lens: &dy
                 "notApplicable": count(ReqVerdict::NotApplicable),
                 "executablePercent": share,
             },
-            "requirements": shown,
+            "requirements": shown.iter().map(|r| {
+                let mut v = serde_json::to_value(r).expect("serialises");
+                if let (Some(p), Some(o)) = (peer(r), v.as_object_mut()) {
+                    o.insert("qualifiedName".into(), serde_json::Value::String(p.display.clone()));
+                    o.insert("repo".into(), serde_json::Value::String(p.alias.clone()));
+                }
+                v
+            }).collect::<Vec<_>>(),
             "scenarios": ev.scenarios,
             "errors": ev.errors,
         });
@@ -131,7 +167,10 @@ pub fn cmd_requirement_coverage(elems: &[RawElement], args: &[String], lens: &dy
         }
         let detail = !a.positional.is_empty();
         for r in &shown {
-            println!("{}  {}  {}", r.id, r.verdict.label(), r.name);
+            match peer(r) {
+                Some(p) => println!("{} {}  {}  {}", r.id, crate::peercov::tag(&p.alias), r.verdict.label(), r.name),
+                None => println!("{}  {}  {}", r.id, r.verdict.label(), r.name),
+            }
             if !detail && r.verdict == ReqVerdict::Executable {
                 continue;
             }

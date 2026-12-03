@@ -112,6 +112,10 @@ pub fn new_state(
     config: ValidateConfig,
     model_root: PathBuf,
 ) -> (SharedState, ReloadTx) {
+    // ADR-SYS-REPO-001 / REQ-TRS-REPO-008: the `repoImports:` mounts, so a mount-path
+    // reference resolves to a peer element. A no-op without `[repos]`.
+    let mut config = config;
+    syscribe_model::peer_view::install_mounts(&mut config, &elements);
     let (graph, node_idx) = build_graph(&elements);
     let resolver = Resolver::new(&elements);
     let model_root_for_fp = model_root.clone();
@@ -145,7 +149,8 @@ impl ModelStore {
         let elements = walk_model(&self.model_root)?;
         // Config first: it (re)installs the `[linkTypes]` vocabulary that
         // `build_graph` reads for user-defined edges (REQ-TRS-LINKTYPE-009).
-        let config = ValidateConfig::with_model_root(&self.model_root);
+        let mut config = ValidateConfig::with_model_root(&self.model_root);
+        syscribe_model::peer_view::install_mounts(&mut config, &elements);
         let (graph, node_idx) = build_graph(&elements);
         let resolver = Resolver::new(&elements);
         let symbol_defs = load_symbol_defs(&self.model_root);

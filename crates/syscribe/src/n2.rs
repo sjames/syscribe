@@ -4,10 +4,58 @@
 
 use std::collections::{BTreeMap, HashSet};
 use syscribe_model::{
+    config::{PeerElement, ValidateConfig},
     element::{ElementType, RawElement},
     resolver::Resolver,
     validator::allocation_edges,
 };
+
+/// One axis entry: a local part, or a part whose type resolves only in a
+/// `[repos]` peer (ADR-SYS-REPO-001 §6, REQ-TRS-REPO-003).
+struct Axis<'a> {
+    /// Edge key: the local qualified name, or `<alias>@<peer qname>` for a peer
+    /// element (never a local qualified name).
+    key: String,
+    /// Sort key: the qualified name, or the peer element's display name.
+    sort: String,
+    elem: &'a RawElement,
+    /// The repo alias of a peer entry.
+    repo: Option<String>,
+    /// The peer element's display name (`None` for a local one).
+    peer_display: Option<String>,
+}
+
+impl<'a> Axis<'a> {
+    fn local(e: &'a RawElement) -> Self {
+        Axis { key: e.qualified_name.clone(), sort: e.qualified_name.clone(), elem: e, repo: None, peer_display: None }
+    }
+    fn peer(vcfg: &ValidateConfig, pe: &PeerElement<'a>) -> Self {
+        let shown = vcfg.peer_display_name(pe);
+        Axis {
+            key: peer_key(pe),
+            sort: shown.clone(),
+            elem: pe.elem,
+            repo: Some(pe.repo.alias.clone()),
+            peer_display: Some(shown),
+        }
+    }
+    /// The axis label in text/HTML: the name, tagged `[repo <alias>]` for a peer entry.
+    fn label(&self) -> String {
+        match &self.repo {
+            Some(a) => format!("{} [repo {}]", disp(self.elem), a),
+            None => disp(self.elem),
+        }
+    }
+}
+
+fn peer_key(pe: &PeerElement<'_>) -> String {
+    format!("{}@{}", pe.repo.alias, pe.elem.qualified_name)
+}
+
+/// The peer part a reference names, when it does not resolve locally.
+fn peer_part<'v>(elements: &[RawElement], resolver: &Resolver, vcfg: &'v ValidateConfig, r: &str) -> Option<PeerElement<'v>> {
+    crate::peerview::peer_lookup(elements, resolver, vcfg, r).filter(|pe| is_part(pe.elem))
+}
 
 fn is_part(e: &RawElement) -> bool {
     matches!(e.frontmatter.element_type, Some(ElementType::PartDef) | Some(ElementType::Part))
@@ -27,25 +75,30 @@ fn sval<'a>(m: &'a serde_yaml::Mapping, k: &str) -> Option<&'a serde_yaml::Value
 /// Resolve a connection endpoint feature chain (e.g. `power.mainPowerOut`) to the axis
 /// element it belongs to: the head segment is looked up in the connection-owner's
 /// `features:` and resolved through `typedBy:`; otherwise the whole chain is resolved.
-fn resolve_endpoint<'a>(
+fn resolve_endpoint(
     owner: &RawElement,
     chain: &str,
-    elements: &'a [RawElement],
+    elements: &[RawElement],
     resolver: &Resolver,
-) -> Option<&'a RawElement> {
+    vcfg: &ValidateConfig,
+) -> Option<String> {
     let head = chain.split('.').next().unwrap_or(chain);
     if let Some(feats) = &owner.frontmatter.features {
         for f in feats {
             if let serde_yaml::Value::Mapping(m) = f {
                 if sval(m, "name").and_then(|v| v.as_str()) == Some(head) {
                     if let Some(tb) = sval(m, "typedBy").and_then(|v| v.as_str()) {
-                        return resolver.resolve_ref(elements, tb);
+                        // A type that resolves only in a peer is that peer axis entry.
+                        return resolver
+                            .resolve_ref(elements, tb)
+                            .map(|e| e.qualified_name.clone())
+                            .or_else(|| peer_part(elements, resolver, vcfg, tb).map(|pe| peer_key(&pe)));
                     }
                 }
             }
         }
     }
-    resolver.resolve_ref(elements, chain)
+    resolver.resolve_ref(elements, chain).map(|e| e.qualified_name.clone())
 }
 
 /// Last `::` segment of a `typedBy:` value — the interface (ConnectionDef/InterfaceDef) name.
@@ -85,8 +138,9 @@ fn subpart_axis<'a>(
     depth: usize,
     elements: &'a [RawElement],
     resolver: &Resolver,
-) -> Vec<&'a RawElement> {
-    let mut out: Vec<&RawElement> = Vec::new();
+    vcfg: &'a ValidateConfig,
+) -> Vec<Axis<'a>> {
+    let mut out: Vec<Axis<'a>> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
     let mut frontier: Vec<&RawElement> = vec![scope];
     for _ in 0..depth {
@@ -97,8 +151,13 @@ fn subpart_axis<'a>(
                 let Some(tb) = sval(m, "typedBy").and_then(|v| v.as_str()) else { continue };
                 if let Some(t) = resolver.resolve_ref(elements, tb) {
                     if is_part(t) && seen.insert(t.qualified_name.clone()) {
-                        out.push(t);
+                        out.push(Axis::local(t));
                         next.push(t);
+                    }
+                } else if let Some(pe) = peer_part(elements, resolver, vcfg, tb) {
+                    // A peer part is a leaf: its own features stay in its repo.
+                    if seen.insert(peer_key(&pe)) {
+                        out.push(Axis::peer(vcfg, &pe));
                     }
                 }
             }
@@ -107,7 +166,7 @@ fn subpart_axis<'a>(
                     && is_direct_child(&e.qualified_name, &cand.qualified_name)
                     && seen.insert(cand.qualified_name.clone())
                 {
-                    out.push(cand);
+                    out.push(Axis::local(cand));
                     next.push(cand);
                 }
             }
@@ -125,6 +184,7 @@ fn subpart_axis<'a>(
 fn collect_edges(
     elements: &[RawElement],
     resolver: &Resolver,
+    vcfg: &ValidateConfig,
     axis: &HashSet<String>,
     with_allocations: bool,
 ) -> BTreeMap<(String, String), Vec<Edge>> {
@@ -188,10 +248,10 @@ fn collect_edges(
                     }
                 }
                 if let (Some(sc), Some(dc)) = (&src_chain, &dst_chain) {
-                    let s = resolve_endpoint(owner, sc, elements, resolver);
-                    let d = resolve_endpoint(owner, dc, elements, resolver);
+                    let s = resolve_endpoint(owner, sc, elements, resolver, vcfg);
+                    let d = resolve_endpoint(owner, dc, elements, resolver, vcfg);
                     if let (Some(s), Some(d)) = (s, d) {
-                        push(&s.qualified_name, &d.qualified_name, Edge { kind, name: label.clone() }, &mut edges);
+                        push(&s, &d, Edge { kind, name: label.clone() }, &mut edges);
                     }
                 }
             }
@@ -200,10 +260,13 @@ fn collect_edges(
 
     if with_allocations {
         for (s, d) in allocation_edges(elements, resolver) {
-            let (sq, dq) = (
-                resolver.resolve_ref(elements, &s).map(|e| e.qualified_name.clone()),
-                resolver.resolve_ref(elements, &d).map(|e| e.qualified_name.clone()),
-            );
+            let key = |r: &str| {
+                resolver
+                    .resolve_ref(elements, r)
+                    .map(|e| e.qualified_name.clone())
+                    .or_else(|| peer_part(elements, resolver, vcfg, r).map(|pe| peer_key(&pe)))
+            };
+            let (sq, dq) = (key(&s), key(&d));
             if let (Some(sq), Some(dq)) = (sq, dq) {
                 push(&sq, &dq, Edge { kind: "Allocation", name: "allocatedTo".into() }, &mut edges);
             }
@@ -220,20 +283,20 @@ pub struct N2Options<'a> {
     pub allocations: bool,
 }
 
-pub fn cmd_n2(elements: &[RawElement], opts: &N2Options) {
+pub fn cmd_n2(elements: &[RawElement], vcfg: &ValidateConfig, opts: &N2Options) {
     let resolver = Resolver::new(elements);
 
     // Axis elements.
     let scope_label;
-    let mut axis: Vec<&RawElement> = match opts.scope {
+    let mut axis: Vec<Axis> = match opts.scope {
         None => {
             scope_label = "whole model".to_string();
-            elements.iter().filter(|e| is_part(e)).collect()
+            elements.iter().filter(|e| is_part(e)).map(Axis::local).collect()
         }
         Some(q) => match resolver.resolve_ref(elements, q) {
             Some(s) => {
                 scope_label = s.qualified_name.clone();
-                subpart_axis(s, opts.depth.max(1), elements, &resolver)
+                subpart_axis(s, opts.depth.max(1), elements, &resolver, vcfg)
             }
             None => {
                 eprintln!("n2: scope '{}' does not resolve to a known element.", q);
@@ -241,11 +304,11 @@ pub fn cmd_n2(elements: &[RawElement], opts: &N2Options) {
             }
         },
     };
-    axis.sort_by(|a, b| a.qualified_name.cmp(&b.qualified_name));
-    axis.dedup_by(|a, b| a.qualified_name == b.qualified_name);
+    axis.sort_by(|a, b| a.sort.cmp(&b.sort).then(a.key.cmp(&b.key)));
+    axis.dedup_by(|a, b| a.key == b.key);
 
-    let axis_set: HashSet<String> = axis.iter().map(|e| e.qualified_name.clone()).collect();
-    let edges = collect_edges(elements, &resolver, &axis_set, opts.allocations);
+    let axis_set: HashSet<String> = axis.iter().map(|e| e.key.clone()).collect();
+    let edges = collect_edges(elements, &resolver, vcfg, &axis_set, opts.allocations);
 
     // --interfaces-only: drop axis elements with no incoming/outgoing edge.
     if opts.interfaces_only {
@@ -253,7 +316,7 @@ pub fn cmd_n2(elements: &[RawElement], opts: &N2Options) {
             .keys()
             .flat_map(|(s, d)| [s.clone(), d.clone()])
             .collect();
-        axis.retain(|e| active.contains(&e.qualified_name));
+        axis.retain(|e| active.contains(&e.key));
     }
 
     match opts.format {
@@ -271,13 +334,13 @@ fn cell_text(edges: &BTreeMap<(String, String), Vec<Edge>>, r: &str, c: &str) ->
     }
 }
 
-fn render_text(scope: &str, axis: &[&RawElement], edges: &BTreeMap<(String, String), Vec<Edge>>, depth: usize) {
+fn render_text(scope: &str, axis: &[Axis], edges: &BTreeMap<(String, String), Vec<Edge>>, depth: usize) {
     println!("N² Interface Matrix — {} (depth {})\n", scope, depth);
     if axis.is_empty() {
         println!("(no parts in scope)");
         return;
     }
-    let names: Vec<String> = axis.iter().map(|e| disp(e)).collect();
+    let names: Vec<String> = axis.iter().map(Axis::label).collect();
     let label_w = names.iter().map(|n| n.len()).max().unwrap_or(8).max(8);
     let col_w = names
         .iter()
@@ -285,7 +348,7 @@ fn render_text(scope: &str, axis: &[&RawElement], edges: &BTreeMap<(String, Stri
         .map(|(j, n)| {
             let cell_max = axis
                 .iter()
-                .map(|r| cell_text(edges, &r.qualified_name, &axis[j].qualified_name).len())
+                .map(|r| cell_text(edges, &r.key, &axis[j].key).len())
                 .max()
                 .unwrap_or(0);
             n.len().max(cell_max)
@@ -305,7 +368,7 @@ fn render_text(scope: &str, axis: &[&RawElement], edges: &BTreeMap<(String, Stri
             let cell = if i == j {
                 "■".to_string()
             } else {
-                cell_text(edges, &r.qualified_name, &c.qualified_name)
+                cell_text(edges, &r.key, &c.key)
             };
             print!("  {:width$}", cell, width = col_w[j]);
         }
@@ -313,8 +376,8 @@ fn render_text(scope: &str, axis: &[&RawElement], edges: &BTreeMap<(String, Stri
     }
 }
 
-fn render_json(scope: Option<&str>, axis: &[&RawElement], edges: &BTreeMap<(String, String), Vec<Edge>>) {
-    let qn_to_name: BTreeMap<&str, String> = axis.iter().map(|e| (e.qualified_name.as_str(), disp(e))).collect();
+fn render_json(scope: Option<&str>, axis: &[Axis], edges: &BTreeMap<(String, String), Vec<Edge>>) {
+    let qn_to_name: BTreeMap<&str, String> = axis.iter().map(|e| (e.key.as_str(), disp(e.elem))).collect();
     let mut matrix: serde_json::Map<String, serde_json::Value> = serde_json::Map::new();
     for ((r, c), es) in edges {
         let (Some(rn), Some(cn)) = (qn_to_name.get(r.as_str()), qn_to_name.get(c.as_str())) else { continue };
@@ -329,18 +392,30 @@ fn render_json(scope: Option<&str>, axis: &[&RawElement], edges: &BTreeMap<(Stri
             .unwrap()
             .insert(cn.clone(), serde_json::Value::Array(arr));
     }
-    let elements: Vec<String> = axis.iter().map(|e| disp(e)).collect();
-    println!(
-        "{}",
-        serde_json::to_string_pretty(&serde_json::json!({
-            "scope": scope, "elements": elements, "matrix": matrix
-        }))
-        .unwrap()
-    );
+    let elements: Vec<String> = axis.iter().map(|e| disp(e.elem)).collect();
+    let mut doc = serde_json::json!({ "scope": scope, "elements": elements, "matrix": matrix });
+    // Peer axis entries (ADR-SYS-REPO-001 §6): present only when there are any, so a
+    // single-repo document is unchanged.
+    let peers: Vec<serde_json::Value> = axis
+        .iter()
+        .filter_map(|e| {
+            let repo = e.repo.as_ref()?;
+            Some(serde_json::json!({
+                "name": disp(e.elem),
+                "qualifiedName": e.peer_display,
+                "peerQualifiedName": e.elem.qualified_name,
+                "repo": repo,
+            }))
+        })
+        .collect();
+    if !peers.is_empty() {
+        doc["peers"] = serde_json::Value::Array(peers);
+    }
+    println!("{}", serde_json::to_string_pretty(&doc).unwrap());
 }
 
-fn render_html(scope: &str, axis: &[&RawElement], edges: &BTreeMap<(String, String), Vec<Edge>>, depth: usize) {
-    let names: Vec<String> = axis.iter().map(|e| disp(e)).collect();
+fn render_html(scope: &str, axis: &[Axis], edges: &BTreeMap<(String, String), Vec<Edge>>, depth: usize) {
+    let names: Vec<String> = axis.iter().map(Axis::label).collect();
     println!("<table class=\"n2-matrix\" style=\"border-collapse:collapse\">");
     println!("<caption>N² Interface Matrix — {} (depth {})</caption>", html_escape(scope), depth);
     print!("<thead><tr><th></th>");
@@ -354,7 +429,7 @@ fn render_html(scope: &str, axis: &[&RawElement], edges: &BTreeMap<(String, Stri
             if i == j {
                 print!("<td style=\"border:1px solid #ccc;padding:4px;background:#333\"></td>");
             } else {
-                let cell = match edges.get(&(r.qualified_name.clone(), c.qualified_name.clone())) {
+                let cell = match edges.get(&(r.key.clone(), c.key.clone())) {
                     None => String::new(),
                     Some(es) => es.iter().map(|e| html_escape(&e.name)).collect::<Vec<_>>().join("<br>"),
                 };

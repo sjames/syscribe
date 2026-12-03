@@ -152,6 +152,24 @@ pub struct ElementDetailTemplate {
     /// sorted by qualified name — generated from the directory tree, never from
     /// `_index.md` prose. Each row links to that member's detail panel.
     pub members: Vec<MemberRow>,
+    /// ADR-SYS-REPO-001 / REQ-TRS-REPO-008 — the repo alias when this is a
+    /// read-only peer element of a `[repos]` composition: the panel tags it and
+    /// renders no edit controls. `None` for every local element.
+    pub peer_repo: Option<String>,
+    /// The peer element's own file (shown in the read-only notice); empty for a local element.
+    pub peer_file: String,
+    /// REQ-TRS-REPO-011 — for a peer element, the local elements linking to it
+    /// ("linked from"); always empty for a local element, so its panel is unchanged.
+    pub linked_from: Vec<LinkedFromRow>,
+}
+
+/// One local element linking to a peer element (the peer detail panel's "linked from").
+pub struct LinkedFromRow {
+    pub qualified_name: String,
+    /// Stable id, else qualified name.
+    pub label: String,
+    pub element_type: String,
+    pub relationship: String,
 }
 
 /// One row of the detail panel's generated member list (REQ-TRS-PKG-001).
@@ -313,7 +331,10 @@ pub async fn element_detail(
     let store = state.read().await;
     let qname_norm = qname.replace('/', "::");
     match store.elements.iter().find(|e| e.qualified_name == qname_norm) {
-        None => Html(r#"<p class="detail-empty">Element not found.</p>"#.to_string()),
+        None => match syscribe_model::peer_view::peer_lookup(&store.elements, &store.resolver, &store.config, &qname_norm) {
+            Some(pe) => Html(peer_detail_html(&store.elements, &store.resolver, &store.config, &pe)),
+            None => Html(r#"<p class="detail-empty">Element not found.</p>"#.to_string()),
+        },
         Some(e) => {
             let element_type = e
                 .frontmatter
@@ -373,10 +394,60 @@ pub async fn element_detail(
                 extra_yaml: extra_frontmatter_yaml(&e.file_path),
                 show_members: syscribe_model::members::is_package(e) || !members.is_empty(),
                 members,
+                peer_repo: None,
+                peer_file: String::new(),
+                linked_from: Vec::new(),
             };
             Html(tmpl.render().unwrap_or_default())
         }
     }
+}
+
+/// The detail panel for a read-only peer element of a `[repos]` composition
+/// (ADR-SYS-REPO-001 §6, REQ-TRS-REPO-008): shown under its display name, tagged
+/// with its repo, with a read-only notice and no edit controls. Links inside the
+/// peer are not followed, so it carries no members or embedded diagram.
+fn peer_detail_html(
+    elements: &[syscribe_model::element::RawElement],
+    resolver: &syscribe_model::resolver::Resolver,
+    vcfg: &syscribe_model::config::ValidateConfig,
+    pe: &syscribe_model::config::PeerElement<'_>,
+) -> String {
+    let e = pe.elem;
+    // The local elements linking to it (REQ-TRS-REPO-011); links inside the peer are not followed.
+    let linked_from: Vec<LinkedFromRow> = syscribe_model::peer_view::local_referrers(elements, resolver, vcfg, pe)
+        .into_iter()
+        .map(|(src, rel)| LinkedFromRow {
+            qualified_name: src.qualified_name.clone(),
+            label: src.frontmatter.id.clone().unwrap_or_else(|| src.qualified_name.clone()),
+            element_type: src.frontmatter.element_type.as_ref().map(|t| format!("{:?}", t)).unwrap_or_else(|| "Unknown".to_string()),
+            relationship: rel,
+        })
+        .collect();
+    let element_type = e.frontmatter.element_type.as_ref().map(|t| format!("{:?}", t)).unwrap_or_else(|| "Unknown".to_string());
+    let shown = vcfg.peer_display_name(pe);
+    let tmpl = ElementDetailTemplate {
+        has_safety_diagram: false,
+        name: e.frontmatter.name.clone().unwrap_or_else(|| shown.clone()),
+        badge_class: badge_class_for(&element_type),
+        element_type,
+        qualified_name: shown,
+        elem_id: e.frontmatter.id.clone().unwrap_or_default(),
+        // Value references resolve in the peer's own namespace.
+        doc_html: markdown_to_html(
+            syscribe_model::value_refs::render(&pe.repo.model.elements, &pe.repo.model.resolver, &syscribe_model::req_items::strip_anchors(&e.doc)).trim(),
+        ),
+        doc_raw: String::new(),
+        custom_fields: e.frontmatter.custom_fields.iter().map(|(k, v)| (k.clone(), custom_field_display(v))).collect(),
+        source_url: None,
+        extra_yaml: String::new(),
+        show_members: false,
+        members: Vec::new(),
+        peer_repo: Some(pe.repo.alias.clone()),
+        peer_file: e.file_path.clone(),
+        linked_from,
+    };
+    tmpl.render().unwrap_or_default()
 }
 
 /// One inline feature, as shown on an element card (`REQ-TRS-VIS-026`).

@@ -91,6 +91,33 @@ verifies:
 
 Cross-repo `supertype:`/`typedBy:` links are permitted for structural reuse (e.g. a shared `PartDef`). **Integrity-level propagation does not cross repo boundaries** — each repo authors its own safety case independently.
 
+### What the composing model sees of a peer
+
+A cross-repo reference names a real peer element, not just a name that exists (`ADR-SYS-REPO-001`). The composing model checks it as it would a local one:
+
+- **Connections across a mount.** In `connections:`, `sensing.command` is checked against the ports of the peer type `sensing` is typed by, including the ports that type inherits inside the peer. A port that does not exist there is `W056`; a part that does not exist locally is `E127`.
+- **Typed checks.** A local TestCase that `verifies:` a peer `PartDef` is `E104`; a software part that `satisfies:` a peer hardware requirement is `E313`; a `satisfies:` naming a peer requirement that has derived children in the peer is `E312`. The same holds for `E105`, `E129`, `E311`/`W303`, `E315`, `E316` and `E634`. A deployment package `allocatedTo:` a peer `domain: hardware` part satisfies `E314`, and a peer ADR is a valid `breakdownAdr:`.
+- **Integrity levels.** A local element satisfying or deriving from a peer requirement that declares `silLevel`/`asilLevel` must declare one too (`E842`/`E843`), and a lower one needs `breakdownAdr:` (`W808`). Levels are compared, never propagated.
+- **Item references.** `REQ-SEN-001#report-temp` resolves against the peer requirement's own anchors: `check-ref` prints the item, and a local body citing a missing one is `W092`.
+- **Read-only.** Findings only ever name your files. A defect inside the peer is the peer's own `validate`'s business, and no write command touches a peer file.
+- **Not coverage, unless asked.** A local TestCase verifying a peer requirement does not make it count as verified in `W002`/`W305`, nor by default in `requirement-coverage`, `coverage` or `matrix`. With `--repos` those three reports add every peer requirement a local element references (`verifies:`, `satisfies:`, `derivedFrom:`, `refines:`, or a `links:` type extending one), tagged `[repo <alias>]` / `"repo"`, and grade it as a local requirement on local evidence only — local TestCases, local satisfiers, local derived children (GH #543).
+- **Write unambiguous references.** A trailing-segment reference (`verifies: [Item]`) names a peer element only when exactly one peer element ends with it. Otherwise it is accepted but not checked, and raises `W514` listing the candidates. Prefer a mount path, the peer-native qualified name or a stable id.
+
+The read and analysis commands show peer elements too, under their mount path (or peer-native name), tagged `[repo <alias>]`:
+
+```bash
+syscribe -m model/ check-ref Sensing::SensorUnit   # resolved, PartDef [repo sensing]
+syscribe -m model/ show REQ-SEN-001                # the peer requirement, read-only
+syscribe -m model/ links Products::HomeHub         # peer targets with their type
+syscribe -m model/ find SensorUnit                 # includes peer matches
+syscribe -m model/ list PartDef --repos            # add peer elements to a listing
+syscribe -m model/ who-verifies REQ-SEN-001        # local TestCases verifying a peer requirement
+syscribe -m model/ requirement-coverage --repos    # also grade the peer requirements local elements reference
+syscribe -m model/ coverage --repos                # (likewise matrix --repos), on local evidence only
+syscribe -m model/ n2 Products::HomeHub            # peer-typed parts on the axis
+syscribe -m model/ connectivity Products::HomeHub  # edges to peer elements (leaves)
+```
+
 ---
 
 ## 4. Reproducibility — git refs and submodules
@@ -136,6 +163,7 @@ syscribe -m model/ repos sync [--all | <alias>]   # git fetch + checkout <ref> (
 | `W510` | A repo has no `ref:` — composition is not pinned to a reproducible snapshot. |
 | `W511` | A peer repo's `HEAD` has drifted from its configured `ref:`. |
 | `W512` | A submodule peer's `ref:` disagrees with the parent's `.gitmodules` gitlink. |
+| `W514` | A cross-repo reference given by trailing `::` segments ends the qualified name of more than one peer element (lists the candidates); it still resolves but is checked against none — write a mount path, the peer qname or a stable id (GH #541) |
 
 See the [Rule Reference](../validation/rules.md#multi-repository-composition-e510e515-w510w512-14) for the canonical table, and §14 of the [Full Specification](../format/spec.md) for the normative definition.
 

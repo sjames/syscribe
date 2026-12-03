@@ -697,7 +697,12 @@ pub async fn delete_element(
 
     let target = match store.elements.iter().find(|e| e.qualified_name == qname_norm) {
         Some(e) => e.clone(),
-        None => return Json(refused(format!("unresolved reference: {qname_norm}"))),
+        None => {
+            // A peer element of a `[repos]` composition is read-only (REQ-TRS-REPO-008).
+            let why = syscribe_model::peer_view::read_only_refusal(&store.elements, &store.resolver, &store.config, &qname_norm)
+                .unwrap_or_else(|| format!("unresolved reference: {qname_norm}"));
+            return Json(refused(why));
+        }
     };
     if is_synthesized(&target, &store.model_root) {
         return Json(refused(format!(
@@ -814,7 +819,12 @@ pub async fn update_element(
 
     let target = match store.elements.iter().find(|e| e.qualified_name == qname_norm) {
         Some(e) => e.clone(),
-        None => return Json(refused(format!("unresolved reference: {qname_norm}"))),
+        None => {
+            // A peer element of a `[repos]` composition is read-only (REQ-TRS-REPO-008).
+            let why = syscribe_model::peer_view::read_only_refusal(&store.elements, &store.resolver, &store.config, &qname_norm)
+                .unwrap_or_else(|| format!("unresolved reference: {qname_norm}"));
+            return Json(refused(why));
+        }
     };
     if is_synthesized(&target, &store.model_root) {
         return Json(refused(format!(

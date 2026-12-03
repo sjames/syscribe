@@ -37,10 +37,13 @@
 //! `[repos]`-configured model an unresolved reference is reported as `E512`
 //! (cross-repo reference resolves nowhere) instead of `E110`–`E114`, exactly as
 //! `verifies:`/`derivedFrom:`/`satisfies:`/`allocatedTo:` already are — never both.
+//! A connection endpoint is the exception: it is a member chain, not a
+//! cross-repo reference, so it is always `E127`/`W056`, and its walk continues
+//! into a peer element's members (REQ-TRS-REPO-002).
 
 use std::collections::HashSet;
 
-use crate::config::ValidateConfig;
+use crate::config::{LoadedRepo, ValidateConfig};
 use crate::element::{ElementType, RawElement};
 use crate::members::parent_qname;
 use crate::resolver::{builtin_type_kind, BuiltinType, Resolver};
@@ -133,9 +136,75 @@ struct Ctx<'a> {
     top_level: HashSet<&'a str>,
 }
 
+/// An element reached by a member / feature-chain walk, with the namespace it
+/// lives in: the composing model (`peer: None`) or a `[repos]` peer
+/// (ADR-SYS-REPO-001 — a peer element's own references resolve in the peer).
+#[derive(Clone, Copy)]
+struct Node<'a> {
+    elem: &'a RawElement,
+    peer: Option<&'a LoadedRepo>,
+}
+
+impl<'a> Node<'a> {
+    fn local(elem: &'a RawElement) -> Self {
+        Self { elem, peer: None }
+    }
+
+    /// Cycle-guard key: qualified names of different repos may coincide.
+    fn key(&self) -> String {
+        match self.peer {
+            None => self.elem.qualified_name.clone(),
+            Some(repo) => format!("{}\u{1f}{}", repo.alias, self.elem.qualified_name),
+        }
+    }
+}
+
+/// Where a `supertype:`/`typedBy:` reference of a [`Node`] leads.
+enum TypeRef<'a> {
+    /// An element whose members can be enumerated (local or peer).
+    Found(Node<'a>),
+    /// A type whose members cannot be enumerated: a library type, or anything
+    /// a peer element names that does not resolve in the peer (its own peers
+    /// are not followed) — the walk stays lenient.
+    Opaque,
+    /// A local reference resolving nowhere (reported by its own rule).
+    Unresolved,
+}
+
 impl<'a> Ctx<'a> {
     fn scoped(&self, from: &str, r: &str) -> Option<&'a RawElement> {
         self.resolver.resolve_scoped_ref(self.elements, from, r)
+    }
+
+    /// The element `qname` in `peer`'s namespace (`None`: the composing model).
+    fn get_in(&self, peer: Option<&'a LoadedRepo>, qname: &str) -> Option<&'a RawElement> {
+        match peer {
+            None => self.resolver.get(self.elements, qname),
+            Some(repo) => repo.model.get(qname),
+        }
+    }
+
+    /// Resolve a type reference `t` written on `from`, in `from`'s namespace. A
+    /// local reference that resolves nowhere locally may name a peer element
+    /// (REQ-TRS-REPO-002); a peer element's own references stay in its peer.
+    fn resolve_type(&self, from: Node<'a>, t: &str) -> TypeRef<'a> {
+        match from.peer {
+            None => {
+                if let Some(e) = self.scoped(&from.elem.qualified_name, t) {
+                    TypeRef::Found(Node::local(e))
+                } else if self.is_library_ref(t) {
+                    TypeRef::Opaque
+                } else if let Some(pe) = self.config.peer_element(t) {
+                    TypeRef::Found(Node { elem: pe.elem, peer: Some(pe.repo) })
+                } else {
+                    TypeRef::Unresolved
+                }
+            }
+            Some(repo) => match repo.model.resolve_scoped(&from.elem.qualified_name, t) {
+                Some(e) => TypeRef::Found(Node { elem: e, peer: Some(repo) }),
+                None => TypeRef::Opaque,
+            },
+        }
     }
 
     /// A standard-library reference (item 5 of the module doc).
@@ -153,38 +222,39 @@ impl<'a> Ctx<'a> {
 
     /// Whether `owner` declares — as a child element file or an inline entry —
     /// a member named `name`, directly or through its `supertype:`/`typedBy:`
-    /// chain. Cycle-safe.
-    fn has_member(&self, owner: &RawElement, name: &str, seen: &mut HashSet<String>) -> bool {
-        if !seen.insert(owner.qualified_name.clone()) {
+    /// chain (continuing into a `[repos]` peer, REQ-TRS-REPO-002). Cycle-safe.
+    fn has_member(&self, owner: Node<'a>, name: &str, seen: &mut HashSet<String>) -> bool {
+        if !seen.insert(owner.key()) {
             return false;
         }
-        let child = if owner.qualified_name.is_empty() {
-            name.to_string()
-        } else {
-            format!("{}::{}", owner.qualified_name, name)
-        };
-        if self.resolver.get(self.elements, &child).is_some() {
+        let oq = &owner.elem.qualified_name;
+        let child = if oq.is_empty() { name.to_string() } else { format!("{oq}::{name}") };
+        if self.get_in(owner.peer, &child).is_some() {
             return true;
         }
-        let declares_inline = inline_member_lists(owner).any(|v| match v {
+        let declares_inline = inline_member_lists(owner.elem).any(|v| match v {
             serde_yaml::Value::Mapping(m) => map_str(m, "name") == Some(name),
             _ => false,
         });
         if declares_inline {
             return true;
         }
-        let fm = &owner.frontmatter;
+        let fm = &owner.elem.frontmatter;
         for field in [fm.supertype.as_ref(), fm.typed_by.as_ref()].into_iter().flatten() {
             for t in yaml_strings(field) {
-                if self.is_library_ref(t) {
+                if owner.peer.is_none() && self.is_library_ref(t) {
                     // An inherited library feature (e.g. `Parts::Part`'s members)
                     // cannot be enumerated — stay lenient.
                     return true;
                 }
-                if let Some(target) = self.scoped(&owner.qualified_name, t) {
-                    if self.has_member(target, name, seen) {
-                        return true;
+                match self.resolve_type(owner, t) {
+                    TypeRef::Found(target) => {
+                        if self.has_member(target, name, seen) {
+                            return true;
+                        }
                     }
+                    TypeRef::Opaque => return true,
+                    TypeRef::Unresolved => {}
                 }
             }
         }
@@ -194,43 +264,44 @@ impl<'a> Ctx<'a> {
     /// The member `name` of `owner` — a child element, an inline entry, or one
     /// inherited through `supertype:`/`typedBy:`. `None`: no such member.
     /// `Some(None)`: it exists but its type cannot be followed (untyped, library
-    /// or unresolved). `Some(Some(e))`: the element whose members the next
-    /// chain segment is looked up in.
+    /// or unresolved). `Some(Some(n))`: the element whose members the next
+    /// chain segment is looked up in — possibly a `[repos]` peer element
+    /// (REQ-TRS-REPO-002).
     fn member_type(
         &self,
-        owner: &'a RawElement,
+        owner: Node<'a>,
         name: &str,
         seen: &mut HashSet<String>,
-    ) -> Option<Option<&'a RawElement>> {
-        if !seen.insert(owner.qualified_name.clone()) {
+    ) -> Option<Option<Node<'a>>> {
+        if !seen.insert(owner.key()) {
             return None;
         }
-        let child = if owner.qualified_name.is_empty() {
-            name.to_string()
-        } else {
-            format!("{}::{}", owner.qualified_name, name)
-        };
-        if let Some(c) = self.resolver.get(self.elements, &child) {
-            return Some(Some(c));
+        let oq = &owner.elem.qualified_name;
+        let child = if oq.is_empty() { name.to_string() } else { format!("{oq}::{name}") };
+        if let Some(c) = self.get_in(owner.peer, &child) {
+            return Some(Some(Node { elem: c, peer: owner.peer }));
         }
-        for v in inline_member_lists(owner) {
+        for v in inline_member_lists(owner.elem) {
             let serde_yaml::Value::Mapping(m) = v else { continue };
             if map_str(m, "name") != Some(name) {
                 continue;
             }
-            return Some(map_str(m, "typedBy").and_then(|tb| self.scoped(&owner.qualified_name, tb)));
+            return Some(map_str(m, "typedBy").and_then(|tb| match self.resolve_type(owner, tb) {
+                TypeRef::Found(n) => Some(n),
+                TypeRef::Opaque | TypeRef::Unresolved => None,
+            }));
         }
-        let fm = &owner.frontmatter;
+        let fm = &owner.elem.frontmatter;
         for field in [fm.supertype.as_ref(), fm.typed_by.as_ref()].into_iter().flatten() {
             for t in yaml_strings(field) {
-                match self.scoped(&owner.qualified_name, t) {
-                    Some(target) => {
+                match self.resolve_type(owner, t) {
+                    TypeRef::Found(target) => {
                         if let Some(r) = self.member_type(target, name, seen) {
                             return Some(r);
                         }
                     }
                     // A library or unresolved supertype may supply any member.
-                    None => return Some(None),
+                    TypeRef::Opaque | TypeRef::Unresolved => return Some(None),
                 }
             }
         }
@@ -241,7 +312,7 @@ impl<'a> Ctx<'a> {
     /// segment that is not a member of the element reached so far.
     fn walk_chain(&self, start: &'a RawElement, chain: &str) -> Result<(), String> {
         let norm = chain.replace("::", ".");
-        let mut owner = Some(start);
+        let mut owner = Some(Node::local(start));
         for seg in norm.split('.').map(str::trim).filter(|s| !s.is_empty()) {
             let Some(o) = owner else { return Ok(()) };
             match self.member_type(o, seg, &mut HashSet::new()) {
@@ -255,29 +326,29 @@ impl<'a> Ctx<'a> {
     /// `r` names a feature the element itself inherits through its `supertype:`/
     /// `typedBy:` chain or declares inline — what an inline feature may redefine
     /// or subset.
-    fn inherited_by_element(&self, elem: &RawElement, r: &str) -> bool {
+    fn inherited_by_element(&self, elem: &'a RawElement, r: &str) -> bool {
         let name = r.rsplit("::").next().unwrap_or(r);
-        self.has_member(elem, name, &mut HashSet::new())
+        self.has_member(Node::local(elem), name, &mut HashSet::new())
     }
 
     /// `r` resolves to an inline (or inherited) feature: `Owner::feat` with a
     /// resolvable `Owner`, or — for a bare name — a member of the referencing
     /// element's owner.
-    fn resolves_as_feature(&self, elem: &RawElement, r: &str) -> bool {
+    fn resolves_as_feature(&self, elem: &'a RawElement, r: &str) -> bool {
         match r.rsplit_once("::") {
             Some((owner, feat)) => {
                 if self.is_library_ref(owner) {
                     return true;
                 }
                 match self.scoped(&elem.qualified_name, owner) {
-                    Some(o) => self.has_member(o, feat, &mut HashSet::new()),
+                    Some(o) => self.has_member(Node::local(o), feat, &mut HashSet::new()),
                     None => false,
                 }
             }
             None => {
                 let Some(parent) = parent_qname(&elem.qualified_name) else { return false };
                 let Some(owner) = self.resolver.get(self.elements, parent) else { return false };
-                self.has_member(owner, r, &mut HashSet::new())
+                self.has_member(Node::local(owner), r, &mut HashSet::new())
             }
         }
     }
@@ -423,7 +494,7 @@ impl<'a> Ctx<'a> {
         head.is_empty() || head == "self" || head == "this" || known.contains(&head)
     }
 
-    fn resolves(&self, elem: &RawElement, r: &str) -> bool {
+    fn resolves(&self, elem: &'a RawElement, r: &str) -> bool {
         let r = r.trim();
         if r.is_empty() {
             return true;
@@ -435,7 +506,7 @@ impl<'a> Ctx<'a> {
                 || self
                     .resolver
                     .get(self.elements, parent)
-                    .is_some_and(|o| self.has_member(o, sib, &mut HashSet::new()));
+                    .is_some_and(|o| self.has_member(Node::local(o), sib, &mut HashSet::new()));
         }
         self.scoped(&elem.qualified_name, r).is_some()
             || self.is_library_ref(r)
@@ -470,15 +541,15 @@ pub fn unresolved_structural_ref_findings(
             .collect(),
     };
     let mut out = Vec::new();
-    let mut report = |code: &'static str, field: &str, file: &str, r: &str, suffix: String| {
+    let report = |code: &'static str, field: &str, file: &str, r: &str, suffix: String| -> Finding {
         if config.has_repos() {
-            out.push(error(
+            error(
                 "E512",
                 file,
                 format!("cross-repo {field} reference '{r}' resolves neither locally nor in any loaded repo{suffix}"),
-            ));
+            )
         } else {
-            out.push(error(code, file, format!("unresolved {field} reference '{r}'{suffix}")));
+            error(code, file, format!("unresolved {field} reference '{r}'{suffix}"))
         }
     };
     let mut warns: Vec<Finding> = Vec::new();
@@ -487,7 +558,7 @@ pub fn unresolved_structural_ref_findings(
         let file = elem.file_path.as_str();
         for s in fm.supertype.iter().flat_map(yaml_strings) {
             if !ctx.resolves(elem, s) {
-                report("E110", "supertype", file, s, String::new());
+                out.push(report("E110", "supertype", file, s, String::new()));
             }
         }
         // An ingested `allocation` usage is checked like any other: SysML v2
@@ -495,7 +566,7 @@ pub fn unresolved_structural_ref_findings(
         // GH #142), so its typedBy can resolve in-model.
         for s in fm.typed_by.iter().flat_map(yaml_strings) {
             if !ctx.resolves(elem, s) {
-                report("E111", "typedBy", file, s, String::new());
+                out.push(report("E111", "typedBy", file, s, String::new()));
             }
         }
         for feat in fm.features.iter().flatten() {
@@ -504,18 +575,18 @@ pub fn unresolved_structural_ref_findings(
             let fname = map_str(m, "name").unwrap_or("?");
             for s in yaml_strings(tb) {
                 if !ctx.resolves(elem, s) {
-                    report("E111", "typedBy", file, s, format!(" on inline feature '{fname}'"));
+                    out.push(report("E111", "typedBy", file, s, format!(" on inline feature '{fname}'")));
                 }
             }
         }
         for s in fm.subsets.iter().flatten() {
             if !ctx.resolves(elem, s) {
-                report("E112", "subsets", file, s, String::new());
+                out.push(report("E112", "subsets", file, s, String::new()));
             }
         }
         for s in fm.redefines.iter().flat_map(yaml_strings) {
             if !ctx.resolves(elem, s) {
-                report("E113", "redefines", file, s, String::new());
+                out.push(report("E113", "redefines", file, s, String::new()));
             }
         }
         // GH #201 — inline-feature `redefines:`/`subsets:`, `dependsOn:`, `imports:`
@@ -527,7 +598,7 @@ pub fn unresolved_structural_ref_findings(
                 let Some(v) = m.get(serde_yaml::Value::String(key.into())) else { continue };
                 for s in yaml_strings(v) {
                     if !ctx.resolves(elem, s) && !ctx.inherited_by_element(elem, s) {
-                        report(code, key, file, s, format!(" on inline feature '{fname}'"));
+                        out.push(report(code, key, file, s, format!(" on inline feature '{fname}'")));
                     }
                 }
             }
@@ -572,13 +643,13 @@ pub fn unresolved_structural_ref_findings(
             if let Err(seg) = ctx.walk_chain(elem, rel) {
                 let head = rel.replace("::", ".");
                 if head.split('.').next().map(str::trim) == Some(seg.as_str()) {
-                    report(
+                    // Always E127, `[repos]` or not: a member of the holding element
+                    // is never a cross-repo reference (REQ-TRS-REPO-002).
+                    out.push(error(
                         "E127",
-                        "connection endpoint",
                         file,
-                        c,
-                        format!(": '{seg}' is not a member of the element it is looked up in"),
-                    );
+                        format!("unresolved connection endpoint reference '{c}': '{seg}' is not a member of the element it is looked up in"),
+                    ));
                 } else {
                     // The owning part exists but the port named after it is not found on
                     // it: models often wire a sibling port loosely, so advise only.
@@ -624,7 +695,7 @@ pub fn unresolved_structural_ref_findings(
         }
         for s in fm.depends_on.iter().flatten() {
             if !ctx.resolves(elem, s) {
-                report("E126", "dependsOn", file, s, String::new());
+                out.push(report("E126", "dependsOn", file, s, String::new()));
             }
         }
         for imp in fm.imports.iter().flatten() {
@@ -640,14 +711,14 @@ pub fn unresolved_structural_ref_findings(
                 STDLIB_PACKAGES.contains(&head) && !ctx.top_level.contains(head)
             };
             if !pkg.is_empty() && !library_pkg && !ctx.resolves(elem, pkg) {
-                report("E126", "imports", file, t, String::new());
+                out.push(report("E126", "imports", file, t, String::new()));
             }
         }
         for a in fm.aliases.iter().flatten() {
             let serde_yaml::Value::Mapping(m) = a else { continue };
             if let Some(t) = map_str(m, "for") {
                 if !ctx.resolves(elem, t) {
-                    report("E126", "aliases", file, t, format!(" (alias '{}')", map_str(m, "name").unwrap_or("?")));
+                    out.push(report("E126", "aliases", file, t, format!(" (alias '{}')", map_str(m, "name").unwrap_or("?"))));
                 }
             }
         }
@@ -656,7 +727,7 @@ pub fn unresolved_structural_ref_findings(
         if !config.has_repos() {
             for s in fm.satisfies.iter().flatten() {
                 if resolver.resolve_ref(elements, s).is_none() {
-                    report("E114", "satisfies", file, s, String::new());
+                    out.push(report("E114", "satisfies", file, s, String::new()));
                 }
             }
         }
@@ -1239,6 +1310,90 @@ mod tests {
             ),
         ];
         assert_eq!(codes(&els), vec!["E127", "W056", "W056"]);
+    }
+
+    /// A composition with one `[repos]` peer `sensing` mounted at `Sensing`.
+    fn peer_config() -> ValidateConfig {
+        let peer = vec![
+            elem("SensingModule", "type: Package"),
+            elem("SensingModule::SensorBase", "type: PartDef\nfeatures:\n  - {name: status, kind: port}\n"),
+            elem(
+                "SensingModule::SensorUnit",
+                "type: PartDef\nsupertype: SensingModule::SensorBase\nfeatures:\n  - {name: command, kind: port}\n",
+            ),
+            elem("SensingModule::Board", "type: PartDef\ntypedBy: SensingModule::Elsewhere\n"),
+            elem("SensingModule::Leaf", "type: PartDef\n"),
+        ];
+        ValidateConfig {
+            repos: vec![LoadedRepo::in_memory("sensing", peer)],
+            repo_mounts: vec![crate::config::RepoMount {
+                alias: "sensing".into(),
+                mount: "Sensing".into(),
+                peer_qname: "SensingModule".into(),
+            }],
+            ..Default::default()
+        }
+    }
+
+    fn codes_with(elements: &[RawElement], config: &ValidateConfig) -> Vec<(&'static str, String)> {
+        let resolver = Resolver::new(elements);
+        let mut c: Vec<_> = unresolved_structural_ref_findings(elements, &resolver, config)
+            .into_iter()
+            .map(|f| (f.code, f.message))
+            .collect();
+        c.sort();
+        c
+    }
+
+    #[test]
+    fn repo_002_connection_chain_continues_into_a_peer_type() {
+        let cfg = peer_config();
+        let hub = |conns: &str| {
+            vec![elem(
+                "Hub",
+                &format!(
+                    "type: PartDef\nfeatures:\n  - {{name: command, kind: port}}\n  - {{name: sensing, kind: part, typedBy: Sensing::SensorUnit}}\n  - {{name: board, kind: part, typedBy: Sensing::Board}}\nconnections:\n{conns}"
+                ),
+            )]
+        };
+        // Owned and inherited (peer supertype, resolved in the peer) ports are members.
+        let ok = hub("  - {from: command, to: sensing.command}\n  - {from: command, to: sensing.status}\n");
+        assert!(codes_with(&ok, &cfg).is_empty(), "{:?}", codes_with(&ok, &cfg));
+        // A missing peer port is W056; a missing local part is E127, never E512.
+        let bad = hub("  - {from: command, to: sensing.nosuchport}\n  - {from: command, to: nosuchpart.command}\n");
+        let got: Vec<_> = codes_with(&bad, &cfg).into_iter().map(|(c, _)| c).collect();
+        assert_eq!(got, vec!["E127", "W056"]);
+        // A peer type whose own type leaves the peer (unresolved there) stays lenient.
+        let lenient = hub("  - {from: command, to: board.anything}\n");
+        assert!(codes_with(&lenient, &cfg).is_empty());
+    }
+
+    #[test]
+    fn repo_002_peer_supertype_of_the_holder_bounds_its_members() {
+        let cfg = peer_config();
+        let els = vec![elem(
+            "Hub",
+            "type: PartDef\nsupertype: Sensing::SensorUnit\nconnections:\n  - {from: command, to: status}\n  - {from: command, to: ghost.p}\n",
+        )];
+        let got: Vec<_> = codes_with(&els, &cfg).into_iter().map(|(c, m)| (c, m.contains("ghost"))).collect();
+        assert_eq!(got, vec![("E127", true)]);
+    }
+
+    #[test]
+    fn repo_001_peer_element_lookup_order_and_display() {
+        let cfg = peer_config();
+        let by_mount = cfg.peer_element("Sensing::SensorUnit").expect("mount path");
+        assert_eq!(by_mount.elem.qualified_name, "SensingModule::SensorUnit");
+        assert_eq!(by_mount.repo.alias, "sensing");
+        assert_eq!(cfg.peer_display_name(&by_mount), "Sensing::SensorUnit");
+        assert_eq!(cfg.peer_element("SensingModule::Leaf").unwrap().elem.qualified_name, "SensingModule::Leaf");
+        assert_eq!(cfg.peer_element("Leaf").unwrap().elem.qualified_name, "SensingModule::Leaf");
+        assert!(cfg.peer_element("Nope").is_none());
+        assert!(cfg.peer_element("Sensing::Nope").is_none());
+        assert!(cfg.peer_resolves("Sensing::Board") && !cfg.peer_resolves("  "));
+        // Cloning the configuration shares the peer model.
+        let clone = cfg.clone();
+        assert!(std::sync::Arc::ptr_eq(&clone.repos[0].model, &cfg.repos[0].model));
     }
 
     fn behavior_codes_of(els: &[RawElement]) -> Vec<&'static str> {

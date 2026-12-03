@@ -7,13 +7,20 @@ path, so the output directory can be zipped, copied, or opened straight from
 disk.
 
 ## SYNOPSIS
-    syscribe -m <root> export-html [--out <dir>] [--css <file>]
+    syscribe -m <root> export-html [--out <dir>] [--css <file>] [--repos]
 
 ## OPTIONS
 
   --out <dir>     Output directory (default: `html`). Created if missing.
   --css <file>    Use this CSS file verbatim as the site stylesheet instead of
                   the bundled default theme.
+  --repos         Multi-repo composition (GH #548): build `reports/coverage.html`
+                  over the `coverage --repos` view — the peer requirements of a
+                  `[repos]` model that local elements reference, judged by local
+                  test cases and derivations only, tagged `repo <alias>` and listed with their state
+                  under "Peer requirements referenced by local elements". A peer
+                  requirement gets no element page. Without `--repos` the site is
+                  unchanged.
 
 ## Output layout
 

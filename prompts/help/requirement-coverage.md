@@ -1,7 +1,7 @@
 # requirement-coverage — which requirements have executable evidence, and how strong it is
 
 ## SYNOPSIS
-    syscribe requirement-coverage [<REQ>...] [--config <C>] [--min-executable <percent>] [--require <REQ>]... [--min-states <percent>] [--min-transitions <percent>] [--min-guards <percent>] [--min-score <percent>] [--mutate] [--json]
+    syscribe requirement-coverage [<REQ>...] [--config <C>] [--min-executable <percent>] [--require <REQ>]... [--min-states <percent>] [--min-transitions <percent>] [--min-guards <percent>] [--min-score <percent>] [--mutate] [--repos] [--json]
 
 ## DESCRIPTION
 Runs, in-process, the Gherkin scenarios of every `active` TestCase whose `subject:` is a state machine, an
@@ -34,7 +34,17 @@ Without arguments every requirement is listed, with the reasons for each that is
 those are shown in detail (their scenarios, coverage, mutation scores, satisfiers and descriptive tests). Scenarios that
 use plants are not run here and count as not run.
 
+`--repos` (GH #543, multi-repo composition) also grades every peer requirement of a `[repos]` model that a local
+element references through `verifies:`, `satisfies:`, `derivedFrom:` or `refines:` (or a `links:` type extending one
+of them), exactly as a local requirement, on local evidence only: the local TestCases that verify it, the local
+elements that satisfy it and its derived children among the local requirements. Nothing inside the peer model counts.
+Each is tagged `[repo <alias>]` after its id (`"repo": "<alias>"` in JSON, where `qualifiedName` is its name in the
+composing model), counts in the summary and gates, and can be named as a `<REQ>`. A peer requirement nothing local
+references is not listed. Without `--repos` the report is unchanged, and `validate` (`W002`, `W305`, `W300`) never
+changes.
+
 ## OPTIONS
+    --repos                  add the peer requirements local elements reference (see above)
     --config <C>             evaluate the model projected onto this Configuration
     --min-executable <pct>   gate: exit 2 when fewer of the applicable requirements are executable
     --require <REQ>          gate: exit 2 unless this requirement is executable (repeatable)
