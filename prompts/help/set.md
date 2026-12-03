@@ -16,6 +16,8 @@
 
 ## DESCRIPTION
 Mutates one field on an existing element without hand-editing YAML frontmatter.
+One operation per call: a second one (`set X status=done evidence.add ref=Y`) is refused
+with exit 1 and nothing written, so run one `set` per change (GH #542).
 Deliberately narrow — an explicit allowlist of fields — rather
 than the MCP `update_element` tool's arbitrary-field merge: every operation here
 validates its own value **before** anything is written, so a typo is caught at
