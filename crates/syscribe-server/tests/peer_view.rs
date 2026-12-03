@@ -173,3 +173,24 @@ async fn without_repos_a_peer_reference_is_not_found() {
     let (_, html) = call(&app, "GET", "/ui/detail/Sensing::SensorUnit", None).await;
     assert!(html.contains("Element not found."), "{html}");
 }
+
+// ── REQ-TRS-REPO-011 (GH #548): "linked from" on the peer detail panel ──────────
+
+#[tokio::test]
+async fn ui_detail_peer_requirement_lists_local_referrers_under_linked_from() {
+    let app = app_for(&repo_fixture_copy());
+    let (status, html) = call(&app, "GET", "/ui/detail/REQ-SEN-001", None).await;
+    assert_eq!(status, StatusCode::OK);
+    let section = html.split("detail-linked-from").nth(1).unwrap_or_else(|| panic!("a linked-from section: {html}"));
+    assert!(section.contains("Linked from"), "{html}");
+    assert!(section.contains("TC-HUB-001") && section.contains("verifies"), "the local verifier: {html}");
+    assert!(section.contains("hx-get=\"/ui/detail/Tests::TC-HUB-001\""), "linked to its panel: {html}");
+    assert!(section.contains("Products::HwAdapter") && section.contains("satisfies"), "{html}");
+}
+
+#[tokio::test]
+async fn ui_detail_local_element_has_no_linked_from_section() {
+    let app = app_for(&repo_fixture_copy());
+    let (_, html) = call(&app, "GET", "/ui/detail/Products::HomeHub", None).await;
+    assert!(!html.contains("detail-linked-from") && !html.contains("Linked from"), "{html}");
+}

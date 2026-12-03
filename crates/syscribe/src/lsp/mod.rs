@@ -626,7 +626,27 @@ impl LanguageServer for Backend {
         let include_declaration = params.context.include_declaration;
         let Ok(path) = uri.to_file_path() else { return Ok(None) };
         let store = self.store.read().await;
-        let Some(target) = resolve_token_element(&store, &path, position) else { return Ok(None) };
+        let Some(target) = resolve_token_element(&store, &path, position) else {
+            // A cross-repo reference (REQ-TRS-REPO-011): every local element naming the same
+            // peer element, however it names it (mount path, peer qname, stable id); the
+            // declaration is the peer element's own file.
+            let Some(pe) = resolve_token_peer(&store, &path, position) else { return Ok(None) };
+            let mut locations: Vec<Location> = Vec::new();
+            for (elem, _) in syscribe_model::peer_view::local_referrers(&store.elements, &store.resolver, &store.config, &pe) {
+                if let Some(uri) = path_to_uri(&elem.file_path) {
+                    let loc = Location { uri, range: definition_range(&store, elem) };
+                    if !locations.contains(&loc) {
+                        locations.push(loc);
+                    }
+                }
+            }
+            if include_declaration {
+                if let Some(uri) = peer_uri(&pe) {
+                    locations.push(Location { uri, range: frontmatter_range(Path::new(&pe.elem.file_path)) });
+                }
+            }
+            return Ok(Some(locations));
+        };
 
         let mut locations: Vec<Location> = store
             .elements
@@ -670,6 +690,36 @@ impl LanguageServer for Backend {
                 })
             })
             .collect();
+        // The peer elements of a `[repos]` composition (REQ-TRS-REPO-011), after the local
+        // ones and within the same cap: labelled `[repo <alias>]`, contained in their display
+        // name, located at their own peer file. Nothing is added without `[repos]`.
+        let room = 200usize.saturating_sub(results.len());
+        #[allow(deprecated)]
+        let peers: Vec<SymbolInformation> = syscribe_model::peer_view::all_peer_elements(&store.config)
+            .filter(|pe| {
+                if query.is_empty() {
+                    return true;
+                }
+                let name = pe.elem.frontmatter.name.as_deref().unwrap_or_default();
+                let id = pe.elem.frontmatter.id.as_deref().unwrap_or_default();
+                let haystack = format!("{name} {id} {} {}", pe.elem.qualified_name, store.config.peer_display_name(pe)).to_lowercase();
+                haystack.contains(&query)
+            })
+            .take(room)
+            .filter_map(|pe| {
+                let shown = store.config.peer_display_name(&pe);
+                peer_uri(&pe).map(|uri| SymbolInformation {
+                    name: format!("{} {}", pe.elem.frontmatter.name.clone().unwrap_or_else(|| shown.clone()), syscribe_model::peer_view::tag(&pe)),
+                    kind: SymbolKind::OBJECT,
+                    tags: None,
+                    deprecated: None,
+                    location: Location { uri, range: frontmatter_range(Path::new(&pe.elem.file_path)) },
+                    container_name: Some(shown),
+                })
+            })
+            .collect();
+        let mut results = results;
+        results.extend(peers);
         Ok(Some(results))
     }
 

@@ -15,6 +15,7 @@ achieves:
   - REQ-TRS-REPO-008
   - REQ-TRS-REPO-009
   - REQ-TRS-REPO-010
+  - REQ-TRS-REPO-011
 tags:
   - multi-repo
 evidence:
@@ -32,6 +33,10 @@ evidence:
   - ref: TC-TRS-REPO-011
   - ref: TC-TRS-REPO-012
   - path: repo:crates/syscribe/tests/multi_repo_coverage.rs
+  - ref: TC-TRS-REPO-013
+  - ref: TC-TRS-REPO-014
+  - ref: TC-TRS-REPO-015
+  - ref: TC-TRS-REPO-016
 ---
 
 Make the composing model see what a peer element is, not only that it exists

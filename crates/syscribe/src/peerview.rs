@@ -17,32 +17,11 @@ use syscribe_model::resolver::Resolver;
 
 use crate::query::type_label;
 
-pub use syscribe_model::peer_view::{peer_lookup, same, tag};
+pub use syscribe_model::peer_view::{local_referrers, peer_lookup, same, tag};
 
 /// The type label of a peer element (`?` when it has none).
 pub fn type_of(pe: &PeerElement<'_>) -> &'static str {
     pe.elem.frontmatter.element_type.as_ref().map(type_label).unwrap_or("?")
-}
-
-/// The local elements whose outbound references (built-in fields and `links:`)
-/// resolve — local-first, then through the peers — to `target`, as
-/// `(source, relationship)` pairs in model order, deduplicated.
-pub fn local_referrers<'e>(
-    elements: &'e [RawElement],
-    resolver: &Resolver,
-    vcfg: &ValidateConfig,
-    target: &PeerElement<'_>,
-) -> Vec<(&'e RawElement, String)> {
-    let mut out: Vec<(&RawElement, String)> = Vec::new();
-    for e in elements {
-        for (rel, r) in crate::query::outbound_refs(e) {
-            let hit = peer_lookup(elements, resolver, vcfg, &r).is_some_and(|pe| same(&pe, target));
-            if hit && !out.iter().any(|(s, l)| std::ptr::eq(*s, e) && *l == rel) {
-                out.push((e, rel));
-            }
-        }
-    }
-    out
 }
 
 fn label_of(e: &RawElement) -> String {

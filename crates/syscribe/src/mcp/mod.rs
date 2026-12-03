@@ -103,6 +103,9 @@ struct ListByTypeArgs {
     metadata: Option<Vec<String>>,
     limit: Option<u32>,
     offset: Option<u32>,
+    /// With `[repos]` configured: also list the peer elements of the type (after the local
+    /// ones), each with `"repo"` and `"readOnly": true` — the CLI `list --repos`.
+    repos: Option<bool>,
 }
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
@@ -402,7 +405,12 @@ struct NextIdArgs {
 }
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
-struct CoverageArgs {}
+struct CoverageArgs {
+    /// With `[repos]` configured: also the peer requirements local elements reference
+    /// (`verifies:`, `satisfies:`, `derivedFrom:`, `refines:`), graded on local evidence only and
+    /// tagged `"repo"` — the CLI `--repos` coverage view. Without `[repos]` nothing is added.
+    repos: Option<bool>,
+}
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 struct LinkTypesArgs {}
@@ -435,6 +443,10 @@ struct ExecEvidenceArgs {
     min_score: Option<f64>,
     /// Compute mutation scores now (slower) instead of reading those `mutate --record` kept.
     mutate: Option<bool>,
+    /// requirement_coverage only. With `[repos]` configured: also the peer requirements local elements reference
+    /// (`verifies:`, `satisfies:`, `derivedFrom:`, `refines:`), graded on local evidence only and
+    /// tagged `"repo"` — the CLI `--repos` coverage view. Without `[repos]` nothing is added.
+    repos: Option<bool>,
 }
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
@@ -692,6 +704,10 @@ struct CoverageMatrixArgs {
     linked_only: Option<bool>,
     limit: Option<u32>,
     offset: Option<u32>,
+    /// With `[repos]` configured: also the peer requirements local elements reference
+    /// (`verifies:`, `satisfies:`, `derivedFrom:`, `refines:`), graded on local evidence only and
+    /// tagged `"repo"` — the CLI `--repos` coverage view. Without `[repos]` nothing is added.
+    repos: Option<bool>,
 }
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
@@ -715,6 +731,9 @@ struct StatsArgs {
     /// Aggregate only the elements active in this Configuration (id/qname or
     /// comma-separated FeatureDef qualified names).
     config: Option<String>,
+    /// With `[repos]` configured: the `coverage` rollup over the CLI `--repos` coverage view
+    /// (adds `peerRequirements`, the referenced peer requirements graded on local evidence).
+    repos: Option<bool>,
 }
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
@@ -864,6 +883,15 @@ fn resolve_only(store: &store::McpStore, only: Option<&[String]>) -> Vec<String>
 
 /// The executable evidence of `requirement_coverage`/`exec_coverage`, on the model projected onto `config` if given.
 fn exec_evidence_of(store: &store::McpStore, args: &ExecEvidenceArgs) -> Result<syscribe_model::exec_evidence::Evidence, ErrorData> {
+    exec_evidence_composed(store, args, false).map(|(ev, _)| ev)
+}
+
+/// [`exec_evidence_of`], over the `--repos` composed view when `repos` (GH #543, REQ-TRS-REPO-011).
+fn exec_evidence_composed(
+    store: &store::McpStore,
+    args: &ExecEvidenceArgs,
+    repos: bool,
+) -> Result<(syscribe_model::exec_evidence::Evidence, Option<crate::peercov::Composed>), ErrorData> {
     for (name, v) in [("min_states", args.min_states), ("min_transitions", args.min_transitions), ("min_guards", args.min_guards), ("min_score", args.min_score)] {
         if v.is_some_and(|p| !(0.0..=100.0).contains(&p)) {
             return Err(ErrorData::invalid_params(format!("{name} must be a percentage between 0 and 100"), None));
@@ -881,7 +909,12 @@ fn exec_evidence_of(store: &store::McpStore, args: &ExecEvidenceArgs) -> Result<
     let view = projected.as_deref().unwrap_or(&store.elements);
     let thresholds = syscribe_model::exec_evidence::Thresholds { min_states: args.min_states, min_transitions: args.min_transitions, min_guards: args.min_guards, min_score: args.min_score };
     let req = syscribe_model::exec_evidence::Request { model_root: &store.model_root, configuration: args.config.clone(), mutate: args.mutate.unwrap_or(false), thresholds };
-    Ok(syscribe_model::exec_evidence::compute(view, &req))
+    if repos {
+        let composed = crate::peercov::compose(view, &store.config);
+        let ev = syscribe_model::exec_evidence::compute(&composed.elements, &req);
+        return Ok((ev, Some(composed)));
+    }
+    Ok((syscribe_model::exec_evidence::compute(view, &req), None))
 }
 
 fn tool_error(msg: impl Into<String>) -> Result<CallToolResult, ErrorData> {
@@ -1111,6 +1144,95 @@ fn peer_neighbors(store: &McpStore, pe: &syscribe_model::config::PeerElement<'_>
         }
     }
     json!({ "ref": syscribe_model::peer_view::summary_json(&store.config, pe), "out": out, "in": inb })
+}
+
+/// Replace every string `from` in `v` by `to` (the stand-in qualified name of a peer
+/// element by its display name, REQ-TRS-REPO-011).
+fn relabel(v: &mut Value, from: &str, to: &str) {
+    match v {
+        Value::String(s) if s == from => *s = to.to_string(),
+        Value::Array(a) => a.iter_mut().for_each(|x| relabel(x, from, to)),
+        Value::Object(m) => m.values_mut().for_each(|x| relabel(x, from, to)),
+        _ => {}
+    }
+}
+
+/// The local elements linking to a peer element, as `linkedFrom` rows.
+fn peer_linked_from(store: &McpStore, pe: &syscribe_model::config::PeerElement<'_>) -> Vec<Value> {
+    syscribe_model::peer_view::referrers_json(&store.elements, &store.resolver, &store.config, pe)
+}
+
+/// `follow` starting at a peer element (REQ-TRS-REPO-011): walked over the local
+/// elements plus a link-less stand-in for it, so the peer element is a leaf — a
+/// reverse link (`verifiedBy`, an inverse, `reverse: true`) reaches the local
+/// elements linking to it, a forward one reaches nothing.
+fn peer_follow(store: &McpStore, pe: &syscribe_model::config::PeerElement<'_>, args: &FollowArgs, max_depth: Option<usize>) -> Result<Value, String> {
+    let view = syscribe_model::peer_view::stand_in_view(&store.elements, &store.resolver, &store.config, pe);
+    let resolver = Resolver::new(&view.elements);
+    let start = resolver.get(&view.elements, &view.qname).ok_or_else(|| format!("peer element: {} could not be staged", args.element))?;
+    let r = syscribe_model::link_types::follow(&view.elements, &resolver, &store.config.link_types, start, &args.link, args.reverse, max_depth)?;
+    let mut v = syscribe_model::link_types::follow_json(&r);
+    relabel(&mut v, &view.qname, &store.config.peer_display_name(pe));
+    if let Some(o) = v.as_object_mut() {
+        o.insert("repo".into(), json!(pe.repo.alias));
+        o.insert("readOnly".into(), json!(true));
+    }
+    Ok(v)
+}
+
+/// `graph_query` from a peer element (REQ-TRS-REPO-011): the peer element is a leaf
+/// (links inside the peer are not followed); inbound, the local elements linking to
+/// it (distance 1, edge = the relationship) and the local graph walked from those.
+fn peer_graph_query(store: &McpStore, pe: &syscribe_model::config::PeerElement<'_>, args: &GraphQueryArgs) -> Value {
+    let shown = store.config.peer_display_name(pe);
+    let direction = args.direction.as_deref().unwrap_or("both");
+    let filter: Option<HashSet<String>> = args.edges.clone().map(|v| v.into_iter().collect());
+    let depth = args.depth.map(|d| d as usize);
+    let mut nodes: Vec<Value> = vec![json!({
+        "qname": shown,
+        "id": pe.elem.frontmatter.id,
+        "type": syscribe_model::peer_view::type_name(pe),
+        "repo": pe.repo.alias,
+        "readOnly": true,
+    })];
+    let mut edges: Vec<Value> = Vec::new();
+    if direction != "out" && depth != Some(0) {
+        let mut seen: HashSet<String> = HashSet::new();
+        let mut first: Vec<String> = Vec::new();
+        for (e, rel) in peer_referrers(store, pe, None) {
+            let edge = rel.strip_prefix("feature.").unwrap_or(&rel).to_string();
+            if filter.as_ref().is_some_and(|f| !f.contains(&edge)) {
+                continue;
+            }
+            edges.push(json!({ "from": e.qualified_name, "to": shown, "edge": edge }));
+            if seen.insert(e.qualified_name.clone()) {
+                first.push(e.qualified_name.clone());
+                nodes.push(node_json(store, &e.qualified_name));
+            }
+        }
+        for q in &first {
+            let (ns, es) = graph_bfs(store, q, &filter, direction, depth.map(|d| d - 1));
+            for (n, _) in ns {
+                if seen.insert(n.clone()) {
+                    nodes.push(node_json(store, &n));
+                }
+            }
+            edges.extend(es.into_iter().map(|(f, t, k)| json!({ "from": f, "to": t, "edge": k })));
+        }
+    }
+    json!({ "nodes": nodes, "edges": edges })
+}
+
+/// A peer element as a containment node (`tree`, `children`): a leaf (its members
+/// live in its own repository), tagged with its repo, with the local elements linking
+/// to it under `linkedFrom` (REQ-TRS-REPO-011).
+fn peer_leaf_json(store: &McpStore, pe: &syscribe_model::config::PeerElement<'_>) -> Value {
+    let mut v = syscribe_model::peer_view::summary_json(&store.config, pe);
+    if let Some(o) = v.as_object_mut() {
+        o.insert("children".into(), json!([]));
+        o.insert("linkedFrom".into(), Value::Array(peer_linked_from(store, pe)));
+    }
+    v
 }
 
 
@@ -1825,7 +1947,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "List every element of a given type.",
+        description = "List every element of a given type. With `repos: true` and `[repos]` configured, \
+        the peer elements of the type follow, each with `\"repo\"` (the CLI `list --repos`).",
         annotations(read_only_hint = true)
     )]
     async fn list_by_type(
@@ -1853,24 +1976,43 @@ impl SyscribeMcp {
             .filter(|e| where_pred.as_ref().is_none_or(|p| crate::query::where_matches(&store.elements, e, p, true)))
             .filter(|e| clauses.is_empty() || crate::query::metadata_clauses_hold(&store.elements, e, &clauses))
             .collect();
-        let total = matching.len();
-        let items: Vec<Value> = matching
-            .iter()
-            .skip(offset)
-            .take(limit)
-            .map(|e| {
-                json!({
-                    "qname": e.qualified_name,
-                    "id": e.frontmatter.id,
-                    "name": e.frontmatter.name,
-                })
+        // `repos: true` (REQ-TRS-REPO-011, the CLI `list --repos`): the peer elements of the
+        // type follow the local ones, each with `"repo"`. Metadata clauses name local profiles,
+        // so a peer element never matches one.
+        let peers: Vec<syscribe_model::config::PeerElement<'_>> = if args.repos == Some(true) && clauses.is_empty() {
+            syscribe_model::peer_view::all_peer_elements(&store.config)
+                .filter(|pe| pe.elem.frontmatter.element_type.as_ref().map(type_label) == Some(args.r#type.as_str()))
+                .filter(|pe| where_pred.as_ref().is_none_or(|p| crate::query::where_matches(&pe.repo.model.elements, pe.elem, p, true)))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let total = matching.len() + peers.len();
+        let local_rows = matching.iter().map(|e| {
+            json!({
+                "qname": e.qualified_name,
+                "id": e.frontmatter.id,
+                "name": e.frontmatter.name,
             })
-            .collect();
+        });
+        let peer_rows = peers.iter().map(|pe| {
+            json!({
+                "qname": store.config.peer_display_name(pe),
+                "id": pe.elem.frontmatter.id,
+                "name": pe.elem.frontmatter.name,
+                "peerQualifiedName": pe.elem.qualified_name,
+                "file": pe.elem.file_path,
+                "repo": pe.repo.alias,
+                "readOnly": true,
+            })
+        });
+        let items: Vec<Value> = local_rows.chain(peer_rows).skip(offset).take(limit).collect();
         ok(json!({ "items": items, "total": total }))
     }
 
     #[tool(
-        description = "Containment subtree rooted at an element (or the model root).",
+        description = "Containment subtree rooted at an element (or the model root). A `[repos]` peer \
+        element is a leaf tagged `\"repo\"`, with the local elements linking to it under `linkedFrom`.",
         annotations(read_only_hint = true)
     )]
     async fn tree(
@@ -1882,7 +2024,11 @@ impl SyscribeMcp {
         let root = match &args.r#ref {
             Some(r) => match store.resolver.resolve_ref(&store.elements, r) {
                 Some(e) => e.qualified_name.clone(),
-                None => return tool_error(format!("unresolved reference: {r}")),
+                // A peer element (REQ-TRS-REPO-011): a leaf, with the local elements linking to it.
+                None => match peer_of(&store, r) {
+                    Some(pe) => return ok(peer_leaf_json(&store, &pe)),
+                    None => return tool_error(format!("unresolved reference: {r}")),
+                },
             },
             None => String::new(),
         };
@@ -1941,7 +2087,9 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "Walk the typed-edge model graph from a node, returning nodes and edges.",
+        description = "Walk the typed-edge model graph from a node, returning nodes and edges. From a \
+        `[repos]` peer element (a leaf, tagged `\"repo\"`) the walk reaches the local elements linking \
+        to it and continues through the local graph.",
         annotations(read_only_hint = true)
     )]
     async fn graph_query(
@@ -1951,7 +2099,11 @@ impl SyscribeMcp {
         let store = self.store.read().await;
         let from = match store.resolver.resolve_ref(&store.elements, &args.from) {
             Some(e) => e.qualified_name.clone(),
-            None => return tool_error(format!("unresolved reference: {}", args.from)),
+            None => match peer_of(&store, &args.from) {
+                // A peer element (REQ-TRS-REPO-011): a leaf; inbound, the local elements linking to it.
+                Some(pe) => return ok(peer_graph_query(&store, &pe, &args)),
+                None => return tool_error(format!("unresolved reference: {}", args.from)),
+            },
         };
         let direction = args.direction.as_deref().unwrap_or("both");
         let filter: Option<HashSet<String>> = args.edges.map(|v| v.into_iter().collect());
@@ -2414,11 +2566,31 @@ impl SyscribeMcp {
         description = "The direct children of a tree node, one page per call: id, type, status, file and counters (children, derived \
         children, verifying tests, errors and warnings; for a package those of its subtree). view=configurations walks Configurations \
         along derivedFrom and subConfigurations. Paginated with offset/limit (nextOffset is null on the last page). Same data as \
-        `syscribe children --json`.",
+        `syscribe children --json`. A `[repos]` peer element has no children here; it comes back as `element` (tagged \
+        `\"repo\"`) with the local elements linking to it under `linkedFrom`.",
         annotations(read_only_hint = true)
     )]
     async fn children(&self, Parameters(args): Parameters<ChildrenArgs>) -> Result<CallToolResult, ErrorData> {
         let store = self.store.read().await;
+        // A peer element (REQ-TRS-REPO-011) in the containment view: no children here (its
+        // members live in its own repository), with the local elements linking to it.
+        if let Some(of) = args.of.as_deref().filter(|_| args.view.as_deref().is_none_or(|v| v == "containment")) {
+            if let Some(pe) = peer_of(&store, of) {
+                let limit = args.limit.unwrap_or(crate::children::DEFAULT_LIMIT as u32);
+                return ok(json!({
+                    "schemaVersion": "1.0",
+                    "view": "containment",
+                    "of": of,
+                    "total": 0,
+                    "offset": args.offset.unwrap_or(0),
+                    "limit": limit,
+                    "nextOffset": Value::Null,
+                    "children": [],
+                    "element": syscribe_model::peer_view::summary_json(&store.config, &pe),
+                    "linkedFrom": peer_linked_from(&store, &pe),
+                }));
+            }
+        }
         let findings = validate_with_config(&store.elements, &store.config).findings;
         let req = crate::children::Request { of: args.of, view: args.view, offset: args.offset.unwrap_or(0) as usize, limit: args.limit.map(|l| l as usize) };
         match crate::children::compute(&store.elements, &findings, &req) {
@@ -2466,7 +2638,9 @@ impl SyscribeMcp {
         neighbours to `depth` (id, type, status, relationship, one-line summary), verifying tests with the latest verdict and the \
         environment it ran on, for a PlanningItem its parent/children, achieves, evidence, claim and open questions, and the \
         validation findings on those elements. The output never exceeds `max_bytes`; `truncated` says what was left out. Prefer this \
-        to several show/trace/links calls. Same data as `syscribe context --format json`.",
+        to several show/trace/links calls. Same data as `syscribe context --format json`. A `[repos]` peer element is \
+        briefed read-only (tagged `\"repo\"`): nothing upstream (links inside the peer are not followed), and \
+        downstream the local elements linking to it.",
         annotations(read_only_hint = true)
     )]
     async fn context(&self, Parameters(args): Parameters<ContextArgs>) -> Result<CallToolResult, ErrorData> {
@@ -2476,6 +2650,28 @@ impl SyscribeMcp {
         }
         let store = self.store.read().await;
         let result = validate_with_config(&store.elements, &store.config);
+        // A peer element (REQ-TRS-REPO-011): briefed over the local elements plus a link-less
+        // stand-in for it — a leaf upstream, with the local elements linking to it downstream.
+        if let Some(pe) = peer_of(&store, &args.element) {
+            let view = syscribe_model::peer_view::stand_in_view(&store.elements, &store.resolver, &store.config, &pe);
+            return match crate::context::build(&view.elements, store.config.results.as_ref(), &result.findings, &view.qname, args.depth.unwrap_or(1) as usize) {
+                Ok(mut b) => {
+                    let shown = store.config.peer_display_name(&pe);
+                    for list in [&mut b.upstream, &mut b.downstream, &mut b.verification] {
+                        list.iter_mut().for_each(|v| relabel(v, &view.qname, &shown));
+                    }
+                    if let Some(o) = b.element.as_object_mut() {
+                        o.insert("qualifiedName".into(), json!(shown));
+                        o.insert("peerQualifiedName".into(), json!(pe.elem.qualified_name));
+                        o.insert("repo".into(), json!(pe.repo.alias));
+                        o.insert("readOnly".into(), json!(true));
+                    }
+                    relabel(&mut b.element, &view.qname, &shown);
+                    Ok(CallToolResult::success(vec![Content::text(crate::context::render(b, crate::context::Format::Json, max))]))
+                }
+                Err(m) => tool_error(format!("peer element: {m}")),
+            };
+        }
         match crate::context::build(&store.elements, store.config.results.as_ref(), &result.findings, &args.element, args.depth.unwrap_or(1) as usize) {
             Ok(b) => Ok(CallToolResult::success(vec![Content::text(crate::context::render(b, crate::context::Format::Json, max))])),
             Err(m) => tool_error(m),
@@ -2785,14 +2981,23 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "Requirement verification coverage: counts plus the unverified requirements, and the active TestCases that no PlanningItem's evidence names (testCasesWithoutPlanningEvidence).",
+        description = "Requirement verification coverage: counts plus the unverified requirements, and the active TestCases that no PlanningItem's evidence names (testCasesWithoutPlanningEvidence). `repos: true` adds the peer requirements local elements reference, graded on local evidence and tagged `\"repo\"`, plus a `peerRequirements` list (the CLI `coverage --repos`).",
         annotations(read_only_hint = true)
     )]
     async fn coverage(
         &self,
-        Parameters(_args): Parameters<CoverageArgs>,
+        Parameters(args): Parameters<CoverageArgs>,
     ) -> Result<CallToolResult, ErrorData> {
         let store = self.store.read().await;
+        // `repos: true` (REQ-TRS-REPO-011): the CLI `coverage --repos` view — the summary over
+        // the composed view, the referenced peer requirements graded on local evidence only.
+        if args.repos == Some(true) {
+            let composed = crate::peercov::compose(&store.elements, &store.config);
+            let result = validate_with_config(&composed.elements, &store.config);
+            let cov = syscribe_model::link_types::coverage_view(&composed.elements, &store.config.link_types);
+            let summary = crate::coverage::coverage_summary_composed(&cov, &result, store.config.results.as_ref(), &composed);
+            return ok(crate::coverage::summary_json(&summary));
+        }
         let result = validate_with_config(&store.elements, &store.config);
         // REQ-TRS-LINKTYPE-006 — coverage over the reporting view (a `coverage =
         // true` extending link counts as its base); validation stays on the
@@ -2807,7 +3012,8 @@ impl SyscribeMcp {
         (REQ-TRS-OUT-021): per-facet histograms (status, reqDomain, silLevel, asilLevel, \
         package, tags) plus coverage and orphan rollups, in one call. Mirrors `stats --json`. \
         Optional `group_by` (facet x package), `where`/`status`/`tag` scoping, and `config` \
-        projection lens. Use this as the cheap first hop before per-element `get_element`.",
+        projection lens; `repos: true` computes the coverage rollup over the CLI `--repos` view \
+        (adds `coverage.peerRequirements`). Use this as the cheap first hop before per-element `get_element`.",
         annotations(read_only_hint = true)
     )]
     async fn stats(
@@ -2829,6 +3035,7 @@ impl SyscribeMcp {
             status: args.status.as_deref(),
             tag: args.tag.as_deref(),
             package_top_n: None,
+            repos: args.repos == Some(true),
         };
         match crate::stats::stats_document(
             &store.elements,
@@ -2877,7 +3084,8 @@ impl SyscribeMcp {
         description = "Ranked full-text search (REQ-TRS-SEARCH-001): Okapi BM25 over element \
         body + name, best-first with a snippet marking the hit. Mirrors `search-text --json`. \
         Use to find elements by what they SAY, ranked by relevance (the `search` tool matches \
-        identifiers). Optional `type`/`status`/`config` scoping.",
+        identifiers). Optional `type`/`status`/`config` scoping. With `[repos]` configured, matching \
+        peer elements are included, each ranked in its own repository's corpus and carrying `\"repo\"`.",
         annotations(read_only_hint = true)
     )]
     async fn search_text(
@@ -2900,8 +3108,11 @@ impl SyscribeMcp {
             },
         };
         let view = projected.as_deref().unwrap_or(&store.elements);
-        match crate::ftsearch::search_document(
+        // With `[repos]` the matching peer elements are merged in, each ranked in its own
+        // repository's corpus and tagged `"repo"` (REQ-TRS-REPO-011); local rows are unchanged.
+        match crate::ftsearch::search_document_with_peers(
             view,
+            &store.config,
             &args.query,
             args.r#type.as_deref(),
             args.status.as_deref(),
@@ -2985,7 +3196,9 @@ impl SyscribeMcp {
 
     #[tool(
         description = "Requirement x Configuration coverage grid (matches `matrix --json`): \
-        per-cell passing/covered/gap/na plus the coverage rollup. Reflects ingested results.",
+        per-cell passing/covered/gap/na plus the coverage rollup. Reflects ingested results. \
+        `repos: true` adds rows for the peer requirements local elements reference, graded on local \
+        evidence and tagged `\"repo\"` (the CLI `matrix --repos`; not with `by`).",
         annotations(read_only_hint = true)
     )]
     async fn coverage_matrix(
@@ -2997,6 +3210,9 @@ impl SyscribeMcp {
             if by != "environment" {
                 return Err(ErrorData::invalid_params(format!("unknown `by` '{by}'; the only grouping is: environment"), None));
             }
+            if args.repos == Some(true) {
+                return Err(ErrorData::invalid_params("`repos` applies to the Configuration grid, not to `by`", None));
+            }
             let m = crate::envmatrix::build(
                 &store.elements,
                 store.config.results.as_ref(),
@@ -3005,8 +3221,15 @@ impl SyscribeMcp {
             );
             return Ok(CallToolResult::success(vec![Content::text(serde_json::to_string_pretty(&crate::envmatrix::to_json(&m)).unwrap())]));
         }
+        // `repos: true` (REQ-TRS-REPO-011): the CLI `matrix --repos` view — rows for the peer
+        // requirements local elements reference, graded on local evidence, tagged `"repo"`.
+        let composed = (args.repos == Some(true)).then(|| crate::peercov::compose(&store.elements, &store.config));
+        let base: &[RawElement] = composed.as_ref().map_or(&store.elements, |c| &c.elements);
         // REQ-TRS-LINKTYPE-006 — same reporting view as `matrix --json`.
-        let cov = syscribe_model::link_types::coverage_view(&store.elements, &store.config.link_types);
+        let cov = syscribe_model::link_types::coverage_view(base, &store.config.link_types);
+        if let Some(c) = &composed {
+            crate::matrix::set_peer_rows(c.tags_by_display_id());
+        }
         let mut v = matrix_json(
             &cov,
             args.tag.as_deref(),
@@ -3015,6 +3238,9 @@ impl SyscribeMcp {
             store.config.results.as_ref(),
             args.linked_only.unwrap_or(false),
         );
+        if composed.is_some() {
+            crate::matrix::set_peer_rows(Default::default());
+        }
         // Optional single-Configuration projection: keep only that column/cell.
         if let Some(cfg) = args.config.as_deref() {
             if let Some(cols) = v.get_mut("columns").and_then(|c| c.as_array_mut()) {
@@ -4047,7 +4273,8 @@ impl SyscribeMcp {
         grades each requirement executable | executable-weak | descriptive-only | unverified | \
         not-applicable, with its scenarios, the coverage of the machines that carry it, mutation \
         scores and scenarios that claim it without exercising what satisfies it. Same data as \
-        `requirement-coverage --json`.",
+        `requirement-coverage --json`; `repos: true` adds the peer requirements local elements \
+        reference, graded on local evidence and tagged `\"repo\"` (`requirement-coverage --repos`).",
         annotations(read_only_hint = true)
     )]
     async fn requirement_coverage(
@@ -4055,9 +4282,22 @@ impl SyscribeMcp {
         Parameters(args): Parameters<ExecEvidenceArgs>,
     ) -> Result<CallToolResult, ErrorData> {
         let store = self.store.read().await;
-        let ev = exec_evidence_of(&store, &args)?;
+        let (ev, composed) = exec_evidence_composed(&store, &args, args.repos == Some(true))?;
         let only = resolve_only(&store, args.only.as_deref());
         let reqs: Vec<_> = ev.requirements.iter().filter(|r| only.is_empty() || only.iter().any(|o| *o == r.id || *o == r.qualified_name)).collect();
+        // A peer requirement (`repos: true`) is shown under its display name with `"repo"`, as in
+        // `requirement-coverage --repos --json`; the local rows serialise unchanged.
+        let rows: Vec<Value> = reqs
+            .iter()
+            .map(|r| {
+                let mut v = serde_json::to_value(r).unwrap_or(Value::Null);
+                if let (Some(p), Some(o)) = (composed.as_ref().and_then(|c| c.peer(&r.qualified_name)), v.as_object_mut()) {
+                    o.insert("qualifiedName".into(), Value::String(p.display.clone()));
+                    o.insert("repo".into(), Value::String(p.alias.clone()));
+                }
+                v
+            })
+            .collect();
         use syscribe_model::exec_evidence::ReqVerdict as V;
         let count = |v: V| reqs.iter().filter(|r| r.verdict == v).count();
         let applicable = reqs.len() - count(V::NotApplicable);
@@ -4073,7 +4313,7 @@ impl SyscribeMcp {
                 "notApplicable": count(V::NotApplicable),
                 "executablePercent": pct,
             },
-            "requirements": reqs,
+            "requirements": rows,
             "scenarios": ev.scenarios,
             "errors": ev.errors,
         }))
@@ -4159,7 +4399,9 @@ impl SyscribeMcp {
         its inverse (reverse), or a built-in link/reverse-index name. One hop by default; \
         transitive=true follows to a fixed point, depth=N bounds the hops. Returns \
         {start, link, direction, results:[{qname,id,type,name,depth,from}]} — same data as \
-        `follow --format json`.",
+        `follow --format json`. A `[repos]` peer element may be the start: it is a leaf (links \
+        inside the peer are not followed), so a reverse link reaches the local elements linking \
+        to it; the result then carries `\"repo\"`.",
         annotations(read_only_hint = true)
     )]
     async fn follow(
@@ -4167,15 +4409,22 @@ impl SyscribeMcp {
         Parameters(args): Parameters<FollowArgs>,
     ) -> Result<CallToolResult, ErrorData> {
         let store = self.store.read().await;
-        let Some(start) =
-            syscribe_model::suspect::resolve_target(&store.elements, &store.resolver, &args.element)
-        else {
-            return tool_error(format!("unresolved reference: {}", args.element));
-        };
         let max_depth = match (args.depth, args.transitive) {
             (Some(n), _) => Some(n as usize),
             (None, true) => None,
             (None, false) => Some(1),
+        };
+        let Some(start) =
+            syscribe_model::suspect::resolve_target(&store.elements, &store.resolver, &args.element)
+        else {
+            // A peer element (REQ-TRS-REPO-011): a leaf; reverse links reach the local referrers.
+            let Some(pe) = peer_of(&store, &args.element) else {
+                return tool_error(format!("unresolved reference: {}", args.element));
+            };
+            return match peer_follow(&store, &pe, &args, max_depth) {
+                Ok(v) => ok(v),
+                Err(msg) => tool_error(msg),
+            };
         };
         match syscribe_model::link_types::follow(
             &store.elements,

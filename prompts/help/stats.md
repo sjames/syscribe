@@ -3,7 +3,7 @@
 ## SYNOPSIS
     syscribe -m <root> stats [--json] [--group-by <facet>]
         [--where <predicate>]... [--status <s>] [--tag <t>]
-        [--config <C>] [--package-top-n <N>]
+        [--config <C>] [--package-top-n <N>] [--repos]
 
 ## DESCRIPTION
 Aggregates the native Requirement population into per-facet histograms plus
@@ -25,6 +25,13 @@ the validator reverse indices, so its numbers agree with `coverage`/`matrix`.
     --config <C>         Aggregate only the elements active in a Configuration
                          (id/qname or 'Features::A,Features::B'). Unresolvable → 1.
     --package-top-n <N>  Packages to report before the `other` bucket (default 20).
+    --repos              Multi-repo composition (GH #548): compute the coverage
+                         rollup over the `coverage --repos` view — the peer
+                         requirements of a `[repos]` model that local elements
+                         reference, judged by local test cases and derivations only. Adds
+                         `coverage.peerRequirements` ({total, <state>: n}, states as
+                         in `coverage --repos`); the facets and orphans stay local.
+                         Without it the output is unchanged.
     --json               Emit the whole rollup as one JSON document.
 
 ## OUTPUT (--json)
@@ -40,6 +47,7 @@ Note: `coverage` always reflects the full active model (so it equals `coverage`
     syscribe -m model/ stats --group-by status
     syscribe -m model/ stats --status approved --tag mcp
     syscribe -m model/ stats --config CONF-UAV-DELIVERY-001
+    syscribe -m model/ stats --repos --json
 
 ## EXIT CODES
     0  ok    1  usage error (unknown --group-by facet, or unresolvable --config)

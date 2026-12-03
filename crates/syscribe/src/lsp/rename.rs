@@ -119,10 +119,11 @@ pub(super) fn prepare(store: &LspStore, path: &Path, position: Position) -> Resu
     let line = text.lines().nth(position.line as usize).ok_or_else(|| "position out of range".to_string())?;
     let (token, start, end) =
         super::token_at_with_range(line, position.character as usize).ok_or_else(|| "no identifier at this position".to_string())?;
-    let elem = store
-        .resolver
-        .resolve_ref(&store.elements, &token)
-        .ok_or_else(|| format!("'{token}' does not resolve to any element"))?;
+    let elem = store.resolver.resolve_ref(&store.elements, &token).ok_or_else(|| {
+        // A cross-repo reference (REQ-TRS-REPO-011): a peer element is read-only.
+        syscribe_model::peer_view::read_only_refusal(&store.elements, &store.resolver, &store.config, &token)
+            .unwrap_or_else(|| format!("'{token}' does not resolve to any element"))
+    })?;
     refuse_if_name_identified(elem)?;
     Ok(PrepareRenameResponse::RangeWithPlaceholder {
         range: Range::new(Position::new(position.line, start as u32), Position::new(position.line, end as u32)),
@@ -131,7 +132,12 @@ pub(super) fn prepare(store: &LspStore, path: &Path, position: Position) -> Resu
 }
 
 pub(super) fn compute(store: &LspStore, path: &Path, position: Position, new_name: &str) -> Result<WorkspaceEdit, String> {
-    let target = super::resolve_token_element(store, path, position).ok_or_else(|| "no renameable identifier at this position".to_string())?;
+    let target = super::resolve_token_element(store, path, position).ok_or_else(|| {
+        // A cross-repo reference (REQ-TRS-REPO-011): a peer element is read-only.
+        super::resolve_token_peer(store, path, position)
+            .and_then(|pe| syscribe_model::peer_view::read_only_refusal(&store.elements, &store.resolver, &store.config, &pe.elem.qualified_name))
+            .unwrap_or_else(|| "no renameable identifier at this position".to_string())
+    })?;
     refuse_if_name_identified(target)?;
     let old_id = target.frontmatter.id.clone().ok_or_else(|| "target has no stable id".to_string())?;
     let target_qname = target.qualified_name.clone();

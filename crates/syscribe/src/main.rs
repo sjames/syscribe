@@ -1490,6 +1490,7 @@ fn main() {
                     status,
                     tag,
                     package_top_n: top_n,
+                    repos: rest.iter().any(|a| a == "--repos"),
                 };
                 let code = stats::cmd_stats(&elems, &vcfg, config, &opts, json);
                 if code != 0 {

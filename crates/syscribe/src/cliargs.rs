@@ -62,7 +62,7 @@ fn spec_for(cmd: &str) -> Option<Spec> {
         "params" => &[("--json", Switch), ("--config", Value), ("--stage", Value), ("--out", Value), ("--schema", Value), ("--allow-open", Switch), ("--deny", ValueOrEq)],
         "sysml" | "link-types" | "binding-times" | "testplan" | "conduits" | "review" | "features" | "feature" => &[("--json", Switch)],
         "configure" => &[("--json", Switch), ("--stage", Value)],
-        "export-html" => &[("--out", Value), ("--css", Value)],
+        "export-html" => &[("--out", Value), ("--css", Value), ("--repos", Switch)],
         "matrix" => &[
             ("--json", Switch),
             ("--by", Value),
@@ -223,6 +223,7 @@ fn spec_for(cmd: &str) -> Option<Spec> {
             LENS,
             ("--package-top-n", Value),
             ("--where", ValueOrEq),
+            ("--repos", Switch),
         ],
         "coverage" => &[("--json", Switch), LENS, ("--plan", Value), ("--repos", Switch)],
         "ingest-results" => &[("--format", Value), ("--run", Value), ("--replace", Switch), ("--strict", Switch), ("--environment", Value), ("--build-commit", Value), ("--operator", Value), ("--artefact", Value), ("--utc-offset", Value), ("--unit", Value), ("--unit-of", Value), ("--lot", Value), ("--condition", Value), LENS],

@@ -148,6 +148,18 @@ pub fn coverage_summary(
     coverage_summary_with(elements, result, results, None)
 }
 
+/// [`coverage_summary`] over the `--repos` composed view `composed` (GH #543, REQ-TRS-REPO-011): `elements` is the
+/// reporting view of `composed.elements` and `result` validates `composed.elements`. Used by the MCP `coverage` tool,
+/// `stats --repos` and `export-html --repos`.
+pub fn coverage_summary_composed(
+    elements: &[RawElement],
+    result: &ValidationResult,
+    results: Option<&ResultsData>,
+    composed: &crate::peercov::Composed,
+) -> CoverageSummary {
+    coverage_summary_with(elements, result, results, Some(composed))
+}
+
 /// [`coverage_summary`] over a `--repos` composed view (GH #543): a peer requirement is graded like a local one, from
 /// local evidence, and is a parent when it has derived children in its own peer model or among the local requirements.
 fn coverage_summary_with(

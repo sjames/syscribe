@@ -56,7 +56,23 @@
     </table>
     {% endif %}
   </div>
-  {% endif %}{% if peer_repo.is_none() %}
+  {% endif %}{% if !linked_from.is_empty() %}
+  <div class="detail-linked-from">
+    <div class="detail-section-label">Linked from ({{ linked_from.len() }})</div>
+    <table class="custom-fields-table">
+      {% for l in linked_from %}
+      <tr>
+        <th><a class="tree-item"
+               href="#"
+               hx-get="/ui/detail/{{ l.qualified_name }}"
+               hx-target="#modal-content"
+               hx-swap="innerHTML">{{ l.label }}</a></th>
+        <td><span class="type-badge">{{ l.element_type }}</span></td>
+        <td>{{ l.relationship }}</td>
+      </tr>
+      {% endfor %}
+    </table>
+  </div>{% endif %}{% if peer_repo.is_none() %}
   <div class="detail-actions">
     <button class="btn-edit" onclick="showEditForm()">Edit</button>
   </div>{% endif %}

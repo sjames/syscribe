@@ -158,6 +158,18 @@ pub struct ElementDetailTemplate {
     pub peer_repo: Option<String>,
     /// The peer element's own file (shown in the read-only notice); empty for a local element.
     pub peer_file: String,
+    /// REQ-TRS-REPO-011 — for a peer element, the local elements linking to it
+    /// ("linked from"); always empty for a local element, so its panel is unchanged.
+    pub linked_from: Vec<LinkedFromRow>,
+}
+
+/// One local element linking to a peer element (the peer detail panel's "linked from").
+pub struct LinkedFromRow {
+    pub qualified_name: String,
+    /// Stable id, else qualified name.
+    pub label: String,
+    pub element_type: String,
+    pub relationship: String,
 }
 
 /// One row of the detail panel's generated member list (REQ-TRS-PKG-001).
@@ -320,7 +332,7 @@ pub async fn element_detail(
     let qname_norm = qname.replace('/', "::");
     match store.elements.iter().find(|e| e.qualified_name == qname_norm) {
         None => match syscribe_model::peer_view::peer_lookup(&store.elements, &store.resolver, &store.config, &qname_norm) {
-            Some(pe) => Html(peer_detail_html(&store.config, &pe)),
+            Some(pe) => Html(peer_detail_html(&store.elements, &store.resolver, &store.config, &pe)),
             None => Html(r#"<p class="detail-empty">Element not found.</p>"#.to_string()),
         },
         Some(e) => {
@@ -384,6 +396,7 @@ pub async fn element_detail(
                 members,
                 peer_repo: None,
                 peer_file: String::new(),
+                linked_from: Vec::new(),
             };
             Html(tmpl.render().unwrap_or_default())
         }
@@ -394,8 +407,23 @@ pub async fn element_detail(
 /// (ADR-SYS-REPO-001 §6, REQ-TRS-REPO-008): shown under its display name, tagged
 /// with its repo, with a read-only notice and no edit controls. Links inside the
 /// peer are not followed, so it carries no members or embedded diagram.
-fn peer_detail_html(vcfg: &syscribe_model::config::ValidateConfig, pe: &syscribe_model::config::PeerElement<'_>) -> String {
+fn peer_detail_html(
+    elements: &[syscribe_model::element::RawElement],
+    resolver: &syscribe_model::resolver::Resolver,
+    vcfg: &syscribe_model::config::ValidateConfig,
+    pe: &syscribe_model::config::PeerElement<'_>,
+) -> String {
     let e = pe.elem;
+    // The local elements linking to it (REQ-TRS-REPO-011); links inside the peer are not followed.
+    let linked_from: Vec<LinkedFromRow> = syscribe_model::peer_view::local_referrers(elements, resolver, vcfg, pe)
+        .into_iter()
+        .map(|(src, rel)| LinkedFromRow {
+            qualified_name: src.qualified_name.clone(),
+            label: src.frontmatter.id.clone().unwrap_or_else(|| src.qualified_name.clone()),
+            element_type: src.frontmatter.element_type.as_ref().map(|t| format!("{:?}", t)).unwrap_or_else(|| "Unknown".to_string()),
+            relationship: rel,
+        })
+        .collect();
     let element_type = e.frontmatter.element_type.as_ref().map(|t| format!("{:?}", t)).unwrap_or_else(|| "Unknown".to_string());
     let shown = vcfg.peer_display_name(pe);
     let tmpl = ElementDetailTemplate {
@@ -417,6 +445,7 @@ fn peer_detail_html(vcfg: &syscribe_model::config::ValidateConfig, pe: &syscribe
         members: Vec::new(),
         peer_repo: Some(pe.repo.alias.clone()),
         peer_file: e.file_path.clone(),
+        linked_from,
     };
     tmpl.render().unwrap_or_default()
 }

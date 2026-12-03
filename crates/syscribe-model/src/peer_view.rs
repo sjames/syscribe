@@ -110,3 +110,112 @@ pub fn read_only_refusal(elements: &[RawElement], resolver: &Resolver, vcfg: &Va
         )
     })
 }
+
+/// The local elements whose outbound references (built-in fields and `links:`,
+/// [`crate::outbound::outbound_refs`]) resolve — local-first, then through the
+/// peers — to `target`, as `(source, relationship)` pairs in model order,
+/// deduplicated. Links inside the peer model are never followed.
+pub fn local_referrers<'e>(
+    elements: &'e [RawElement],
+    resolver: &Resolver,
+    vcfg: &ValidateConfig,
+    target: &PeerElement<'_>,
+) -> Vec<(&'e RawElement, String)> {
+    let mut out: Vec<(&RawElement, String)> = Vec::new();
+    for e in elements {
+        for (rel, r) in crate::outbound::outbound_refs(e) {
+            let hit = peer_lookup(elements, resolver, vcfg, &r).is_some_and(|pe| same(&pe, target));
+            if hit && !out.iter().any(|(s, l)| std::ptr::eq(*s, e) && *l == rel) {
+                out.push((e, rel));
+            }
+        }
+    }
+    out
+}
+
+/// The local elements plus one stand-in for a peer element, so a local graph
+/// walk (`follow`, `context`) can start at the peer element (REQ-TRS-REPO-011).
+pub struct StandInView {
+    /// The local elements (the referrers' references to the peer element
+    /// rewritten to [`StandInView::qname`]) followed by the stand-in.
+    pub elements: Vec<RawElement>,
+    /// The stand-in's qualified name, `repo:<alias>::<peer-native qname>`, which
+    /// no local package can contain.
+    pub qname: String,
+}
+
+fn replace_strings(v: &mut serde_yaml::Value, from: &[String], to: &str) {
+    match v {
+        serde_yaml::Value::String(s) if from.iter().any(|f| f == s) => *s = to.to_string(),
+        serde_yaml::Value::Sequence(seq) => seq.iter_mut().for_each(|x| replace_strings(x, from, to)),
+        serde_yaml::Value::Mapping(m) => m.iter_mut().for_each(|(_, x)| replace_strings(x, from, to)),
+        _ => {}
+    }
+}
+
+/// Build the [`StandInView`] of `pe`. The stand-in carries the peer element's
+/// identity (type, `id` unless a local element has it, name, status, domain),
+/// body and file, and **none** of its outbound references, so the peer element is
+/// a leaf: only the local elements linking to it are reached from it.
+pub fn stand_in_view(elements: &[RawElement], resolver: &Resolver, vcfg: &ValidateConfig, pe: &PeerElement<'_>) -> StandInView {
+    let qname = format!("repo:{}::{}", pe.repo.alias, pe.elem.qualified_name);
+    let mut out: Vec<RawElement> = elements.to_vec();
+    for (i, e) in elements.iter().enumerate() {
+        let refs: Vec<String> = crate::outbound::outbound_refs(e)
+            .into_iter()
+            .map(|(_, r)| r)
+            .filter(|r| peer_lookup(elements, resolver, vcfg, r).is_some_and(|p| same(&p, pe)))
+            .collect();
+        if refs.is_empty() {
+            continue;
+        }
+        if let Ok(mut v) = serde_yaml::to_value(&e.frontmatter) {
+            replace_strings(&mut v, &refs, &qname);
+            if let Ok(fm) = serde_yaml::from_value(v) {
+                out[i].frontmatter = fm;
+            }
+        }
+    }
+    let fm = &pe.elem.frontmatter;
+    let keep_id = fm.id.as_deref().is_none_or(|id| resolver.get_by_id(elements, id).is_none());
+    let mut si = pe.elem.clone();
+    si.qualified_name = qname.clone();
+    si.frontmatter = crate::element::RawFrontmatter {
+        element_type: fm.element_type.clone(),
+        id: if keep_id { fm.id.clone() } else { None },
+        name: fm.name.clone(),
+        status: fm.status.clone(),
+        req_domain: fm.req_domain.clone(),
+        ..Default::default()
+    };
+    if fm.domain.is_some() {
+        si.frontmatter.domain = fm.domain.clone();
+    }
+    if fm.test_level.is_some() {
+        si.frontmatter.test_level = fm.test_level.clone();
+    }
+    si.derive_findings.clear();
+    si.derived.clear();
+    out.push(si);
+    StandInView { elements: out, qname }
+}
+
+/// `{source, relationship}` rows for [`local_referrers`]: the "linked from" list
+/// of a peer element, each `{qname, id, type, name, relationship}`.
+pub fn referrers_json(elements: &[RawElement], resolver: &Resolver, vcfg: &ValidateConfig, pe: &PeerElement<'_>) -> Vec<Value> {
+    local_referrers(elements, resolver, vcfg, pe)
+        .into_iter()
+        .map(|(e, rel)| {
+            json!({
+                "qname": e.qualified_name,
+                "id": e.frontmatter.id,
+                "type": e.frontmatter.element_type.as_ref().map(|t| match t {
+                    crate::element::ElementType::Unknown => "Other",
+                    t => t.name(),
+                }),
+                "name": e.frontmatter.name,
+                "relationship": rel,
+            })
+        })
+        .collect()
+}
