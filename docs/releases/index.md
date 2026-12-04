@@ -2,6 +2,12 @@
 
 `RELEASES`
 
+## 0.65.1 — 2026-12-03
+
+**`set` refuses a second operation**
+
+- **Fix:** `set` changes one field per call, and a call that carries a second operation is now refused with exit 1 and nothing written (#542, REQ-TRS-SETGEN-003). Before, `set PI-X status=done evidence.add ref=TC-Y` applied the status, silently dropped the evidence, and exited 0. The same applies to a second value after `achieves.add`, `<list>.add` or `<list>.remove`. The message names the argument that would not be applied. Flags (`--dry-run`, `--json`, `--by`, `--reason`, `--commit`, `--expect-hash`) are not operations and are still accepted.
+
 ## 0.65.0 — 2026-12-03
 
 **A composing model sees what a peer-repository element is**

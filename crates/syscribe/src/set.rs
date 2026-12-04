@@ -887,6 +887,20 @@ fn elem_list_value(elem: &RawElement, field: &str) -> Vec<String> {
 
 /// `set` subcommand entry point. `op_args` is every token after the target key,
 /// `--dry-run` already stripped by the caller.
+/// GH #542 (REQ-TRS-SETGEN-003): `set` changes one field per call. An argument left over
+/// after the operation's own `takes` arguments (operation included) is refused before
+/// anything is written, rather than silently dropped.
+fn refuse_extra(op_args: &[&str], takes: usize) {
+    // A `--flag` (e.g. `--json`) is not an operation.
+    if let Some(extra) = op_args.iter().skip(takes).find(|a| !a.starts_with("--")) {
+        eprintln!(
+            "Refusing: `set` changes one field per call, so '{extra}' would not be applied (after `{}`). Nothing was written; run one `set` per change.",
+            op_args[..takes].join(" ")
+        );
+        std::process::exit(1);
+    }
+}
+
 pub fn cmd_set(
     model_root: &Path,
     elements: &[RawElement],
@@ -916,6 +930,7 @@ pub fn cmd_set(
     };
 
     if let Some(value) = op.strip_prefix("status=") {
+        refuse_extra(op_args, 1);
         cmd_set_status(model_root, elements, elem, value, dry_run);
         return;
     }
@@ -942,10 +957,14 @@ pub fn cmd_set(
             eprintln!("Usage: syscribe set <qname|id> achieves.add <req-id>");
             std::process::exit(1);
         };
+        refuse_extra(op_args, 2);
         cmd_achieves_add(model_root, elements, resolver, elem, req_ref, dry_run);
         return;
     }
     if let Some((field, value)) = op.split_once('=') {
+        if field == "name" || SCALAR_FIELDS.contains(&field) {
+            refuse_extra(op_args, 1);
+        }
         if field == "name" {
             cmd_set_name(model_root, elements, elem, value, dry_run);
             return;
@@ -971,6 +990,7 @@ pub fn cmd_set(
             eprintln!("Usage: syscribe set <qname|id> {field}.{verb} <value>");
             std::process::exit(1);
         };
+        refuse_extra(op_args, 2);
         cmd_set_generic(model_root, elements, elem, field, value, list_op, dry_run);
         return;
     } else {
