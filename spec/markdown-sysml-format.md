@@ -9358,7 +9358,9 @@ The Markdown body of each `Requirement` is converted to XHTML for `SPEC-OBJECT.D
 
 ### 21.6 Import
 
-**`syscribe import-reqif <file.reqif> [--into <package>] [--id-prefix <PFX>] [--class <reqClass>] [--domain <reqDomain>] [--update] [--dry-run]`**
+**`syscribe import-reqif <file.reqif> [--into <package>] [--id-prefix <PFX>] [--class <reqClass>] [--domain <reqDomain>] [--update] [--prune] [--dry-run]`**
+
+**`syscribe import-reqif --adopt <package> [--label <label>] [--dry-run]`**
 
 Reads the SPEC-OBJECTs of a ReqIF document (an OEM export, or a file written by `export-reqif`) and creates one native `Requirement` per object. Objects typed `Package` or `TestCase` are skipped.
 
@@ -9368,12 +9370,46 @@ Reads the SPEC-OBJECTs of a ReqIF document (an OEM export, or a file written by 
 | `--id-prefix PFX` | `REQ-IMP` | Stable-id prefix; ids are `<PFX>-NNN`, numbered after any existing id with that prefix |
 | `--class c` | `stakeholder` | `reqClass` of created requirements |
 | `--domain d` | `system` | `reqDomain` of created requirements |
-| `--update` | off | Rewrite name and body of already-imported requirements |
-| `--dry-run` | off | List what would be created or updated; write nothing |
+| `--update` | off | Rewrite already-imported requirements: name and body in a native package, the whole base file in an imported package (§21.6.1) |
+| `--prune` | off | Imported package only: delete the base files of requirements missing from the document (§21.6.1); refused on a native package |
+| `--adopt package` | — | Convert an earlier import to an imported package with overlays (§21.6.2); takes no file |
+| `--label l` | `reqif` | With `--adopt`: the `importedFrom:` label to set |
+| `--dry-run` | off | List what would be created, updated, pruned or adopted; write nothing |
 
 Each requirement is `status: draft`; its `name` comes from the `NAME` / `ReqIF.Name` / `ReqIF.ChapterName` / `Title` attribute (else the object's `LONG-NAME`) and its body from the `DESC` / `ReqIF.Text` / `Text` / `Description` attribute reduced to plain paragraphs (an object with no text gets a placeholder, since an empty body is `E012`). The OEM identifier (`ReqIF.ForeignID`, `ID` or `SYSCRIBE_ID`, else the object `IDENTIFIER`) is kept in `extRef: ["reqif:<id>"]`. Import is idempotent: an object whose `reqif:<id>` already exists is reported as `exists` and left alone; a `SYSCRIBE_ID` that is already a requirement id matches it, so an `export-reqif` file imports back onto its own model without creating anything. With `--update` the name and body are rewritten when they differ (every other frontmatter field is kept; a body the author has since extended with headings or code fences is kept and only the name refreshed). A changed text is then picked up by the suspect-link and baseline machinery. Exit 1 on an unreadable or malformed file, a document without requirement objects, or a write failure.
 
-No new element types. No new validation rules.
+The paragraph above describes an import into an existing package **without** `importedFrom:` (a native package); that behaviour is unchanged by `ADR-SYS-OVERLAY-001`. New ids skip every id named by an overlay's `overlays:` in either case (§21.6.1).
+
+#### 21.6.1 Import into an imported package
+
+When the `--into` package declares `importedFrom:` (or lies inside such a package), or does not exist yet — the import then creates it, with an `_index.md` carrying `importedFrom: reqif` — `import-reqif` writes read-only **base files** and **overlays** (`ADR-SYS-OVERLAY-001`, `REQ-TRS-OVERLAY-010`):
+
+- A base file holds only the source-owned fields: `type`, `id`, `name`, `extRef: ["reqif:<id>"]`, `origin: {document, importedAt}` (`document` the ReqIF file name, `importedAt` an RFC 3339 UTC time) and the source text as its body. ReqIF attribute enumerations are not mapped, so no `sourceStatus` is written.
+- A new requirement also gets a seeded overlay at the default location (`<[overlays] dir>/<package path>/<id>.md`): `type: Overlay`, `overlays: <id>`, the `baseHash` of the base just written, `status: draft` and the `--class`/`--domain` values. An existing overlay is never modified or deleted.
+- An existing requirement whose name or text differs is reported (`text differs, use --update`); `--update` rewrites the **whole** base file from the source — no partial rewrite, and a body extended by hand is not kept. A base whose content already equals the source is left untouched. When the rewrite changes the base under an overlay with a `baseHash`, the output says the overlay is now stale, and `validate` reports `W570` until `overlay accept`.
+- The `extRef` join that keeps ids stable is limited to the `--into` package's subtree: two imported documents with overlapping foreign ids never touch each other's base files.
+- New ids are numbered after the highest id with the prefix in use by an element **or named by an overlay** (dangling overlays included), so an orphaned overlay never attaches to a new requirement. `next-id` does the same.
+- A requirement of the package whose `reqif:` `extRef` is absent from the document is reported as `missing in source` and kept. `--prune` deletes such base files and leaves their overlays in place, which then raise `E570`. `--prune` on a native package is refused (exit 1, nothing written).
+
+The importer is the only writer exempt from the guard that makes base files read-only (§21.6.3), and only for the duration of each base-file write or removal; its overlay writes are ordinary writes.
+
+#### 21.6.2 Adopting an earlier import
+
+`import-reqif --adopt <package> [--label <label>] [--dry-run]` (`REQ-TRS-OVERLAY-011`) converts a package imported with the earlier tool, and edited since, in one step: it sets `importedFrom: <label>` (default `reqif`) on the package `_index.md` (creating one when the directory has none), moves every local field of each element file — nested package `_index.md` files included — into a new overlay at the default location with `baseHash` over the resulting base, and leaves the source-owned lines and every body unchanged. A body that `body_is_enriched` would have kept on `--update` (headings or code fences) is copied whole into the overlay's local notes and the file is listed, so the next full-rewrite `--update` loses nothing. Nothing is written unless the whole plan can be made: it refuses (exit 1) when the package is already imported, when an overlay it would create already exists or another overlay already names the target, or when an element other than a `Requirement` or a package carries local fields. `--dry-run` prints, per file, the fields that would move and whether the body is copied. `--commit`/`--by` commit the files written. There is no reverse command.
+
+#### 21.6.3 Importer contract
+
+Nothing in validation or in the write paths depends on which tool wrote a base file (`REQ-TRS-OVERLAY-012`). Any importer — a DNG/OSLC sync script, a Polarion exporter, a project's own tool — takes part by following five rules; it needs no Syscribe command and computes no hash:
+
+1. **Mark the package** with `importedFrom: <label>`.
+2. **Write only source-owned fields** in each file: `type`, `id`, `name`, the body, `extRef`, and optionally `sourceStatus` and `origin: {document, importedAt}` (`E574` otherwise).
+3. **Keep ids stable** across re-imports, since overlays are keyed by id.
+4. **Never reuse an id that an overlay names**, even a dangling one.
+5. **Write nothing outside its `importedFrom:` subtree.**
+
+`validate` checks rule 2, and `W570` reports the effect of every write to a base file. Inside Syscribe the base files are protected by an `fsio` guard that only the built-in importer is exempt from; an outside importer does not run inside Syscribe and needs no exemption. The same contract is printed by `syscribe spec import`.
+
+No new element types. No new validation rules beyond `E570`–`E574`/`W570`–`W572` (`ADR-SYS-OVERLAY-001`).
 
 ---
 

@@ -709,22 +709,36 @@ pub fn local_write_target(e: &RawElement, model_root: &Path) -> Result<Option<Pa
             info.label
         ));
     }
-    let base = Path::new(&e.file_path);
+    default_overlay_path(model_root, Path::new(&e.file_path), e.frontmatter.id.as_deref(), package).map(Some)
+}
+
+/// Where tools create the overlay of the base file at `base` (REQ-TRS-OVERLAY-008): the base's directory, relative
+/// to the model root, mirrored under `[overlays] dir`, and the file `<id>.md` for a requirement (`id`), or
+/// `_index.md` for a package (`package`). The importer and `import-reqif --adopt` use it for the overlays they
+/// create, every local writer through [`local_write_target`].
+pub fn default_overlay_path(model_root: &Path, base: &Path, id: Option<&str>, package: bool) -> Result<PathBuf, String> {
     let rel = base
         .strip_prefix(model_root)
         .map(Path::to_path_buf)
         .or_else(|_| crate::fsio::lenient_abs(base).strip_prefix(crate::fsio::lenient_abs(model_root)).map(Path::to_path_buf))
-        .map_err(|_| format!("{} is not under the model root {}", e.file_path, model_root.display()))?;
+        .map_err(|_| format!("{} is not under the model root {}", base.display(), model_root.display()))?;
     let dir = overlays_dir(model_root).join(rel.parent().unwrap_or(Path::new("")));
     let name = if package {
         "_index.md".to_string()
     } else {
-        match e.frontmatter.id.as_deref() {
+        match id {
             Some(id) => format!("{id}.md"),
             None => rel.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "overlay.md".to_string()),
         }
     };
-    Ok(Some(dir.join(name)))
+    Ok(dir.join(name))
+}
+
+/// Every target named by an overlay's `overlays:` field — merged, dangling (`E570`), invalid (`E571`) or duplicate
+/// (`E573`) alike (ADR-SYS-OVERLAY-001 point 4). An importer and `next-id` treat these ids as taken, so an
+/// orphaned overlay never attaches to an unrelated new requirement. Empty for a model without overlays.
+pub fn named_ids(elements: &[RawElement]) -> std::collections::BTreeSet<String> {
+    list(elements).into_iter().filter_map(|o| o.target).collect()
 }
 
 /// The text of a new overlay of `e`: `type: Overlay`, `overlays:` and the current `baseHash` (REQ-TRS-OVERLAY-006),
@@ -1190,6 +1204,107 @@ pub fn set_base_hash(content: &str, hash: &str) -> Option<String> {
     Some(out.concat())
 }
 
+// ── Phase 4: the importer and `import-reqif --adopt` (ADR-SYS-OVERLAY-001 points 5, 10, 11) ──────────────
+
+/// A file's frontmatter split into the source-owned part (its base) and the local part (its overlay): what
+/// `import-reqif --adopt` does to each element file of the package it adopts (REQ-TRS-OVERLAY-011).
+#[derive(Debug, Clone, PartialEq)]
+pub struct LocalSplit {
+    /// The file with only its source-owned fields left. Every kept line and the whole body are unchanged.
+    pub base: String,
+    /// The local keys, in written order.
+    pub local_keys: Vec<String>,
+    /// The local fields as YAML, one or more lines each ending in `\n` (the written lines when they could be
+    /// cut out verbatim). Empty when there is no local field.
+    pub local_yaml: String,
+    /// The body, after the closing `---` (as `split_frontmatter` gives it).
+    pub body: String,
+}
+
+/// The top-level key a frontmatter line starts, if any: a line at column 0 that is not a comment or a sequence
+/// item and has a `key:`.
+fn top_level_key(line: &str) -> Option<String> {
+    if line.starts_with([' ', '\t', '-', '#', '\r', '\n']) || line.is_empty() {
+        return None;
+    }
+    let (k, _) = line.split_once(':')?;
+    let k = k.trim().trim_matches(|c| c == '"' || c == '\'');
+    (!k.is_empty()).then(|| k.to_string())
+}
+
+/// Split `content` (an element file) into its source-owned fields and its local fields (see [`LocalSplit`]).
+/// `package_base` keeps `importedFrom` too. The kept and moved lines are cut out verbatim, and the result is
+/// checked by parsing: if the two parts do not add up to the original mapping (an unusual layout), both are
+/// re-serialized from the parsed mapping instead. `Err` when the file has no well-formed frontmatter.
+pub fn split_local_fields(content: &str, package_base: bool) -> Result<LocalSplit, String> {
+    let (yaml, body) = crate::frontmatter::split_frontmatter(content);
+    let Some(yaml) = yaml else { return Err("it has no frontmatter".to_string()) };
+    let original = parse_mapping(yaml).ok_or_else(|| "its frontmatter is not a YAML mapping".to_string())?;
+    let lines: Vec<&str> = content.split_inclusive('\n').collect();
+    let is_delim = |l: &str| l.trim_end_matches(['\n', '\r']) == "---";
+    let close = lines.iter().enumerate().skip(1).find(|(_, l)| is_delim(l)).map(|(i, _)| i).ok_or_else(|| "it has no closing `---`".to_string())?;
+
+    let mut base_lines: Vec<&str> = vec![lines[0]];
+    let mut local_lines: Vec<&str> = Vec::new();
+    let mut local_keys: Vec<String> = Vec::new();
+    let mut in_local = false;
+    for l in &lines[1..close] {
+        if let Some(k) = top_level_key(l) {
+            in_local = !is_source_owned(&k, package_base);
+            if in_local {
+                local_keys.push(k);
+            }
+        }
+        if in_local {
+            local_lines.push(l);
+        } else {
+            base_lines.push(l);
+        }
+    }
+    let mut base: String = base_lines.concat();
+    base.push_str(&lines[close..].concat());
+    let mut local_yaml: String = local_lines.concat();
+    if !local_yaml.is_empty() && !local_yaml.ends_with('\n') {
+        local_yaml.push('\n');
+    }
+
+    // Check the cut: the base keeps exactly the source-owned keys, the local part exactly the others, values equal.
+    let expected_local: Mapping = original.iter().filter(|(k, _)| k.as_str().is_some_and(|k| !is_source_owned(k, package_base))).map(|(k, v)| (k.clone(), v.clone())).collect();
+    let expected_base: Mapping = original.iter().filter(|(k, _)| !expected_local.contains_key(*k)).map(|(k, v)| (k.clone(), v.clone())).collect();
+    let got_base = crate::frontmatter::split_frontmatter(&base).0.and_then(parse_mapping).unwrap_or_default();
+    let got_local = if local_yaml.trim().is_empty() { Mapping::new() } else { parse_mapping(&local_yaml).unwrap_or_default() };
+    let verbatim_ok = got_base == expected_base && got_local == expected_local;
+    if verbatim_ok {
+        return Ok(LocalSplit { base, local_keys, local_yaml, body: body.to_string() });
+    }
+    let to_yaml = |m: &Mapping| if m.is_empty() { Ok(String::new()) } else { serde_yaml::to_string(&Value::Mapping(m.clone())).map_err(|e| e.to_string()) };
+    let base_yaml = to_yaml(&expected_base)?;
+    let local_yaml = to_yaml(&expected_local)?;
+    let local_keys = expected_local.keys().filter_map(Value::as_str).map(str::to_string).collect();
+    // The closing delimiter and everything after it (the body) are kept as written.
+    Ok(LocalSplit { base: format!("---\n{base_yaml}{}", lines[close..].concat()), local_keys, local_yaml, body: body.to_string() })
+}
+
+/// `content` with `line` (no line ending) added as the last frontmatter line, before the closing `---`. Every
+/// other byte is kept. `None` when the text has no frontmatter block.
+pub fn add_frontmatter_line(content: &str, line: &str) -> Option<String> {
+    let lines: Vec<&str> = content.split_inclusive('\n').collect();
+    let is_delim = |l: &str| l.trim_end_matches(['\n', '\r']) == "---";
+    if !lines.first().is_some_and(|l| is_delim(l)) {
+        return None;
+    }
+    let close = lines.iter().enumerate().skip(1).find(|(_, l)| is_delim(l)).map(|(i, _)| i)?;
+    let eol = if lines[0].ends_with("\r\n") { "\r\n" } else { "\n" };
+    let mut out: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
+    if let Some(prev) = close.checked_sub(1).filter(|&p| p > 0) {
+        if !out[prev].ends_with('\n') {
+            out[prev].push_str(eol);
+        }
+    }
+    out.insert(close, format!("{line}{eol}"));
+    Some(out.concat())
+}
+
 /// How many commits of a base file `overlay show` reads: `[agents] audit_limit`, else the amendments default.
 pub fn history_limit(model_root: &Path) -> usize {
     crate::agent_policy::load(model_root).map(|p| p.audit_limit).unwrap_or(crate::amendments::HISTORY_LIMIT)
@@ -1277,5 +1392,26 @@ mod tests {
             let v: Value = serde_yaml::from_str(bad).unwrap();
             assert!(check_origin(&v).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn split_local_fields_cuts_lines_verbatim() {
+        let f = "---\ntype: Requirement\n# a comment\nid: REQ-X-001\nstatus: approved\nname: \"Boot\"\nderivedFrom:\n- REQ-P-001\nextRef:\n  - reqif:1\ntags: [a, b]\n---\n\nThe system shall boot.\n";
+        let s = split_local_fields(f, false).unwrap();
+        assert_eq!(s.base, "---\ntype: Requirement\n# a comment\nid: REQ-X-001\nname: \"Boot\"\nextRef:\n  - reqif:1\n---\n\nThe system shall boot.\n");
+        assert_eq!(s.local_keys, ["status", "derivedFrom", "tags"]);
+        assert_eq!(s.local_yaml, "status: approved\nderivedFrom:\n- REQ-P-001\ntags: [a, b]\n");
+        assert_eq!(s.body, "The system shall boot.\n");
+        // a package keeps importedFrom; nothing local means an empty local part and an unchanged file
+        let p = "---\ntype: Package\nname: P\nimportedFrom: dng\n---\n";
+        let s = split_local_fields(p, true).unwrap();
+        assert_eq!((s.base.as_str(), s.local_yaml.as_str()), (p, ""));
+        assert!(split_local_fields("no frontmatter", false).is_err());
+    }
+
+    #[test]
+    fn add_frontmatter_line_inserts_before_the_closing_delimiter() {
+        assert_eq!(add_frontmatter_line("---\ntype: Package\n---\n\nBody\n", "importedFrom: reqif").unwrap(), "---\ntype: Package\nimportedFrom: reqif\n---\n\nBody\n");
+        assert_eq!(add_frontmatter_line("x", "a: b"), None);
     }
 }

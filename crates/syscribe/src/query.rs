@@ -4079,33 +4079,25 @@ pub fn cmd_check_ref(elements: &[RawElement], resolver: &Resolver, key: &str) {
 
 /// Next free stable id for `prefix`, e.g. `next_id_value(.., "REQ-FX")` → `REQ-FX-004`
 /// when `REQ-FX-001`/`REQ-FX-003` exist. Reused by the CLI `next-id` command and the
-/// MCP `next_id` tool so both compute identically.
+/// MCP `next_id` tool so both compute identically. An id named by an overlay's `overlays:` — even a dangling
+/// overlay whose requirement was pruned from the source — counts as taken (ADR-SYS-OVERLAY-001 point 4), so a
+/// new requirement never inherits an orphaned overlay.
 pub fn next_id_value(elements: &[RawElement], prefix: &str) -> String {
     let prefix_with_dash = format!("{}-", prefix.trim_end_matches('-'));
-    let mut max_n: u32 = 0;
-    for e in elements {
-        if let Some(id) = e.frontmatter.id.as_deref() {
-            if let Some(suffix) = id.strip_prefix(&prefix_with_dash) {
-                if let Ok(n) = suffix.parse::<u32>() {
-                    if n > max_n {
-                        max_n = n;
-                    }
-                }
-            }
-        }
-    }
+    let max_n = taken_ids(elements).iter().filter_map(|id| id.strip_prefix(&prefix_with_dash)?.parse::<u32>().ok()).max().unwrap_or(0);
     format!("{}{:03}", prefix_with_dash, max_n + 1)
+}
+
+/// Every stable id in use: the elements' own and those named by overlays.
+fn taken_ids(elements: &[RawElement]) -> Vec<String> {
+    let mut ids: Vec<String> = elements.iter().filter_map(|e| e.frontmatter.id.clone()).collect();
+    ids.extend(syscribe_model::overlay::named_ids(elements));
+    ids
 }
 
 pub fn cmd_next_id(elements: &[RawElement], prefix: &str) {
     let prefix_with_dash = format!("{}-", prefix.trim_end_matches('-'));
-    let found_any = elements.iter().any(|e| {
-        e.frontmatter
-            .id
-            .as_deref()
-            .and_then(|id| id.strip_prefix(&prefix_with_dash))
-            .is_some_and(|suffix| suffix.parse::<u32>().is_ok())
-    });
+    let found_any = taken_ids(elements).iter().any(|id| id.strip_prefix(&prefix_with_dash).is_some_and(|suffix| suffix.parse::<u32>().is_ok()));
 
     println!("{}", next_id_value(elements, prefix));
 

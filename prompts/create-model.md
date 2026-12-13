@@ -195,7 +195,8 @@ Use these commands throughout the workflow. Run them in the project root.
 | `syscribe -m model/ compliance --standard <name> [--fail-on-missing]` | Which expected work products of a standard (ASPICE, ISO 26262, ISO/SAE 21434) the model has |
 | `syscribe -m model/ mechanisms [--uncovered]` | What each `SafetyMechanism` covers; lists uncovered failure modes |
 | `syscribe -m model/ export-html [--out <dir>]` | Standalone offline HTML site for the whole model |
-| `syscribe -m model/ import-reqif <file.reqif> [--into <pkg>] [--id-prefix P] [--update] [--dry-run]` | Create Requirements from a ReqIF document (the inverse of `export-reqif`) |
+| `syscribe -m model/ import-reqif <file.reqif> [--into <pkg>] [--id-prefix P] [--update] [--prune] [--dry-run]` | Create Requirements from a ReqIF document (the inverse of `export-reqif`); into an `importedFrom:` (or new) package it writes read-only base files and seeds overlays — never edit a base file, `set` writes the overlay (`syscribe spec import`) |
+| `syscribe -m model/ import-reqif --adopt <pkg> [--label L] [--dry-run]` | Convert an earlier import to read-only base files + overlays (one-time; refused if already imported) |
 | `syscribe -m model/ repos [list\|status\|sync] [--json] [--all]` | Multi-repository composition (§14): list/sync peer repos from `[repos]` in `.syscribe.toml` |
 | `syscribe -m model/ reviews [<qname>] [--open-only] [--json]` / `review <RR-id>` / `reviews --coverage` | List/detail `ReviewRecord`s and their requirement coverage |
 | `syscribe -m model/ trade-study [<TRD-id>] [--json]` | List/score `TradeStudy` elements (normalised, weighted, ranked) |

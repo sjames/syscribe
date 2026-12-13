@@ -1765,22 +1765,41 @@ fn main() {
             "import-reqif" => {
                 let rest = subcommand_args.get(1..).unwrap_or(&[]);
                 let val = |k: &str| rest.windows(2).find(|w| w[0] == k).map(|w| w[1].as_str());
-                let Some(file) = first_positional(rest, &["--into", "--id-prefix", "--class", "--domain"]) else {
-                    eprintln!("Usage: syscribe --model <root> import-reqif <file.reqif> [--into <package>] [--id-prefix <PFX>] [--class <reqClass>] [--domain <reqDomain>] [--update] [--dry-run]");
-                    std::process::exit(1);
-                };
-                let opts = reqif_import::ImportOptions {
-                    file,
-                    into: val("--into").unwrap_or("Requirements"),
-                    id_prefix: val("--id-prefix").unwrap_or("REQ-IMP"),
-                    req_class: val("--class").unwrap_or("stakeholder"),
-                    req_domain: val("--domain").unwrap_or("system"),
-                    update: rest.iter().any(|a| a == "--update"),
-                    dry_run: rest.iter().any(|a| a == "--dry-run"),
-                };
-                let code = reqif_import::cmd_import_reqif(model_root, &elems, &opts);
-                if code != 0 {
-                    std::process::exit(code);
+                let usage = "Usage: syscribe --model <root> import-reqif <file.reqif> [--into <package>] [--id-prefix <PFX>] [--class <reqClass>] [--domain <reqDomain>] [--update] [--prune] [--dry-run]\n       syscribe --model <root> import-reqif --adopt <package> [--label <label>] [--dry-run]";
+                if let Some(package) = val("--adopt") {
+                    // ADR-SYS-OVERLAY-001 point 10: the one-time switch of an existing import to base files + overlays.
+                    if first_positional(rest, &["--adopt", "--label", "--into", "--id-prefix", "--class", "--domain"]).is_some() || ["--into", "--id-prefix", "--class", "--domain", "--update", "--prune"].iter().any(|f| rest.iter().any(|a| a == f)) {
+                        eprintln!("import-reqif: --adopt takes a package and optionally --label and --dry-run, not a ReqIF file or import options\n{usage}");
+                        std::process::exit(1);
+                    }
+                    let opts = reqif_import::AdoptOptions { package, label: val("--label").unwrap_or("reqif"), dry_run: rest.iter().any(|a| a == "--dry-run") };
+                    let code = reqif_import::cmd_adopt(model_root, &elems, &opts);
+                    if code != 0 {
+                        std::process::exit(code);
+                    }
+                } else {
+                    if val("--label").is_some() {
+                        eprintln!("import-reqif: --label applies only with --adopt\n{usage}");
+                        std::process::exit(1);
+                    }
+                    let Some(file) = first_positional(rest, &["--into", "--id-prefix", "--class", "--domain"]) else {
+                        eprintln!("{usage}");
+                        std::process::exit(1);
+                    };
+                    let opts = reqif_import::ImportOptions {
+                        file,
+                        into: val("--into").unwrap_or("Requirements"),
+                        id_prefix: val("--id-prefix").unwrap_or("REQ-IMP"),
+                        req_class: val("--class").unwrap_or("stakeholder"),
+                        req_domain: val("--domain").unwrap_or("system"),
+                        update: rest.iter().any(|a| a == "--update"),
+                        dry_run: rest.iter().any(|a| a == "--dry-run"),
+                        prune: rest.iter().any(|a| a == "--prune"),
+                    };
+                    let code = reqif_import::cmd_import_reqif(model_root, &elems, &opts);
+                    if code != 0 {
+                        std::process::exit(code);
+                    }
                 }
             }
             "results" => {

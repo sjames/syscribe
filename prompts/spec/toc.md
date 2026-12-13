@@ -19,6 +19,7 @@ the element's documentation. Directory path encodes namespace ownership.
 | `syscribe spec diagrams` | Diagram elements, derived views (`include:`, `style:`, `layout:`), context and actors, export |
 | `syscribe spec export` | Schema of `export` and `export --resolved` (bodies, effective parameter values, reverse links, build identity) |
 | `syscribe spec variability` | Feature models, `Configuration`, `appliesWhen:`, parameters and `{{Features::…param}}` placeholders |
+| `syscribe spec import` | Imported read-only requirements (`importedFrom:`), overlays (`type: Overlay`), `import-reqif` into an imported package, `--adopt`, and the importer contract |
 
 **Variability / product lines (§9, opt-in).** `FeatureDef` + `Configuration` + `appliesWhen:` model a product line (the 150% model). Tools: `matrix` (Requirement × Configuration coverage), `feature-check` / `feature-check --deep` (holistic + SAT-backed analysis), `configure` (assisted configuration), and the `--config` projection lens (`validate`/`list`/`export --config`, `validate --all-configs`, `diff`). Inert when no `FeatureDef` is present (no variability checks run); `--config` on such a model is a usage error unless it names a stored `Configuration`. See `spec fields` and `spec validation`.
 

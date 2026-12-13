@@ -1375,3 +1375,150 @@ fn tc010_export_html_shows_the_label_overlay_path_and_local_notes() {
         assert!(!native.contains(marker), "{marker}: {native}");
     }
 }
+
+// ── TC-TRS-OVERLAY-013: the importer contract ───────────────────────────────────────────────────────────
+
+/// A model with a root package and the feature `FEAT-FA`, and nothing imported yet.
+fn contract_fx() -> Fx {
+    static N: AtomicU64 = AtomicU64::new(0);
+    let dir = std::env::temp_dir().join(format!("syscribe-overlay-contract-{}-{}", std::process::id(), N.fetch_add(1, Ordering::SeqCst)));
+    let _ = std::fs::remove_dir_all(&dir);
+    let fx = Fx { dir };
+    fx.write("_index.md", "---\ntype: Package\nname: Root\n---\n");
+    fx.write("Features/FA.md", "---\ntype: FeatureDef\nid: FEAT-FA\nname: FA\n---\n");
+    fx
+}
+
+const DNG_TEXT_1: &str = "The system shall boot within 2 s.";
+const DNG_TEXT_2: &str = "The system shall show telltales.";
+
+/// Package `Supplier` written by hand, as another importer would under the contract: `importedFrom: dng`, base
+/// files with only type, id, name, extRef and the body, and no `origin:` block.
+fn hand_written(fx: &Fx) {
+    fx.write("Supplier/_index.md", "---\ntype: Package\nname: Supplier\nimportedFrom: dng\n---\n");
+    for (id, name, ext, text) in [("REQ-DNG-001", "Boot time", "4521", DNG_TEXT_1), ("REQ-DNG-002", "Telltales", "4522", DNG_TEXT_2)] {
+        fx.write(&format!("Supplier/{id}.md"), &format!("---\ntype: Requirement\nid: {id}\nname: {name}\nextRef:\n- reqif:{ext}\n---\n\n{text}\n"));
+    }
+}
+
+/// The same two requirements as a ReqIF document.
+fn dng_reqif() -> String {
+    let obj = |so: &str, ext: &str, name: &str, text: &str| {
+        format!(
+            "<SPEC-OBJECT IDENTIFIER=\"{so}\"><TYPE><SPEC-OBJECT-TYPE-REF>T-REQ</SPEC-OBJECT-TYPE-REF></TYPE><VALUES>\
+             <ATTRIBUTE-VALUE-STRING THE-VALUE=\"{ext}\"><DEFINITION><ATTRIBUTE-DEFINITION-STRING-REF>A-ID</ATTRIBUTE-DEFINITION-STRING-REF></DEFINITION></ATTRIBUTE-VALUE-STRING>\
+             <ATTRIBUTE-VALUE-STRING THE-VALUE=\"{name}\"><DEFINITION><ATTRIBUTE-DEFINITION-STRING-REF>A-NAME</ATTRIBUTE-DEFINITION-STRING-REF></DEFINITION></ATTRIBUTE-VALUE-STRING>\
+             <ATTRIBUTE-VALUE-STRING THE-VALUE=\"{text}\"><DEFINITION><ATTRIBUTE-DEFINITION-STRING-REF>A-TEXT</ATTRIBUTE-DEFINITION-STRING-REF></DEFINITION></ATTRIBUTE-VALUE-STRING>\
+             </VALUES></SPEC-OBJECT>"
+        )
+    };
+    format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<REQ-IF xmlns=\"http://www.omg.org/spec/ReqIF/20110401/reqif.xsd\"><CORE-CONTENT><REQ-IF-CONTENT>\
+         <SPEC-TYPES><SPEC-OBJECT-TYPE IDENTIFIER=\"T-REQ\" LONG-NAME=\"Requirement\"><SPEC-ATTRIBUTES>\
+         <ATTRIBUTE-DEFINITION-STRING IDENTIFIER=\"A-ID\" LONG-NAME=\"ReqIF.ForeignID\"/>\
+         <ATTRIBUTE-DEFINITION-STRING IDENTIFIER=\"A-NAME\" LONG-NAME=\"ReqIF.Name\"/>\
+         <ATTRIBUTE-DEFINITION-STRING IDENTIFIER=\"A-TEXT\" LONG-NAME=\"ReqIF.Text\"/>\
+         </SPEC-ATTRIBUTES></SPEC-OBJECT-TYPE></SPEC-TYPES><SPEC-OBJECTS>{}{}</SPEC-OBJECTS></REQ-IF-CONTENT></CORE-CONTENT></REQ-IF>",
+        obj("so-1", "4521", "Boot time", DNG_TEXT_1),
+        obj("so-2", "4522", "Telltales", DNG_TEXT_2)
+    )
+}
+
+#[test]
+fn tc013_a_hand_written_imported_package_is_accepted() {
+    let fx = contract_fx();
+    hand_written(&fx);
+    let (o, c) = fx.run(&["validate"]);
+    assert_eq!(c, 0, "{o}");
+    assert!(overlay_codes(&fx.findings()).is_empty(), "{:?}", fx.findings());
+    let (o, _) = fx.run(&["show", "REQ-DNG-001"]);
+    assert!(o.contains("dng"), "the label is shown as provenance: {o}");
+}
+
+#[test]
+fn tc013_it_supports_overlays_and_change_detection() {
+    let fx = contract_fx();
+    hand_written(&fx);
+    let (o, c) = fx.run(&["applies-when", "REQ-DNG-001", "--set", "FEAT-FA"]);
+    assert_eq!(c, 0, "{o}");
+    let (o, c) = fx.run(&["set", "REQ-DNG-001", "status=approved"]);
+    assert_eq!(c, 0, "{o}");
+    let ov = fx.read("Overlays/Supplier/REQ-DNG-001.md");
+    assert!(ov.contains("overlays: REQ-DNG-001") && ov.contains(&format!("baseHash: {}", fx.base_hash("REQ-DNG-001"))), "{ov}");
+    assert!(ov.contains("appliesWhen: FEAT-FA") && ov.contains("status: approved"), "{ov}");
+    assert!(!fx.findings().iter().any(|(c, _, _)| c == "W570"));
+    fx.write("Supplier/REQ-DNG-001.md", &fx.read("Supplier/REQ-DNG-001.md").replace("2 s", "3 s"));
+    assert!(has(&fx.findings(), "W570", "Overlays/Supplier/REQ-DNG-001.md"), "{:?}", fx.findings());
+}
+
+#[test]
+fn tc013_behaviour_does_not_depend_on_the_writer() {
+    // A: written by import-reqif (label reqif, origin, seeded overlays). B: written by hand (label dng, no origin),
+    // with A's overlays copied verbatim — an outside importer writes no overlay, people do.
+    let a = contract_fx();
+    let doc = a.dir.join("dng.reqif");
+    std::fs::write(&doc, dng_reqif()).unwrap();
+    let (o, c) = a.run(&["import-reqif", doc.to_str().unwrap(), "--into", "Supplier", "--id-prefix", "REQ-DNG"]);
+    assert_eq!(c, 0, "{o}");
+    let b = contract_fx();
+    hand_written(&b);
+    for id in ["REQ-DNG-001", "REQ-DNG-002"] {
+        let rel = format!("Overlays/Supplier/{id}.md");
+        b.write(&rel, &a.read(&rel));
+        assert_eq!(a.base_hash(id), b.base_hash(id), "baseHash does not depend on the writer ({id})");
+    }
+    for fx in [&a, &b] {
+        assert_eq!(fx.run(&["applies-when", "REQ-DNG-001", "--set", "FEAT-FA"]).1, 0);
+        assert_eq!(fx.run(&["set", "REQ-DNG-001", "status=approved"]).1, 0);
+        fx.write("Supplier/REQ-DNG-001.md", &fx.read("Supplier/REQ-DNG-001.md").replace("2 s", "3 s"));
+    }
+    let norm = |fx: &Fx, label: &str| {
+        let mut f: Vec<(String, String, String)> = fx.findings().into_iter().map(|(c, p, m)| (c, p, m.replace(label, "<LABEL>"))).collect();
+        f.sort();
+        f
+    };
+    let (fa, fb) = (norm(&a, "reqif"), norm(&b, "dng"));
+    assert!(has(&fa, "W570", "Overlays/Supplier/REQ-DNG-001.md"), "{fa:?}");
+    assert_eq!(fa, fb);
+    let element = |fx: &Fx, id: &str| {
+        let mut mcp = common::Mcp::start(&fx.model());
+        mcp.initialize();
+        let v = mcp.call_tool("get_element", serde_json::json!({"ref": id, "detail": true}));
+        let mut v: serde_json::Value = serde_json::from_str(&serde_json::to_string(&v).unwrap().replace(&fx.model().display().to_string(), "<MODEL>")).unwrap();
+        let o = v.as_object_mut().unwrap();
+        // apart from the label and origin (and the file hash, which covers them)
+        for k in ["imported", "contentHash"] {
+            o.remove(k);
+        }
+        if let Some(fo) = o.get_mut("fieldOrigins").and_then(|f| f.as_object_mut()) {
+            fo.remove("origin");
+        }
+        if let Some(fm) = o.get_mut("frontmatter").and_then(|f| f.as_object_mut()) {
+            fm.remove("origin");
+        }
+        v
+    };
+    for id in ["REQ-DNG-001", "REQ-DNG-002"] {
+        assert_eq!(element(&a, id), element(&b, id), "{id}");
+    }
+}
+
+#[test]
+fn tc013_the_contract_is_in_the_spec() {
+    let o = Command::new(env!("CARGO_BIN_EXE_syscribe")).args(["spec", "import"]).output().unwrap();
+    assert!(o.status.success());
+    let spec = String::from_utf8_lossy(&o.stdout);
+    let i = spec.find("## Importer contract").unwrap_or_else(|| panic!("no contract section: {spec}"));
+    let section = &spec[i..];
+    for rule in [
+        "1. **Mark the package** with `importedFrom: <label>`",
+        "2. **Write only source-owned fields**",
+        "3. **Keep ids stable**",
+        "4. **Never reuse an id that an overlay names**",
+        "5. **Write nothing outside its `importedFrom:` subtree**",
+    ] {
+        assert!(section.contains(rule), "{rule}: {section}");
+    }
+    let toc = Command::new(env!("CARGO_BIN_EXE_syscribe")).args(["spec"]).output().unwrap();
+    assert!(String::from_utf8_lossy(&toc.stdout).contains("`syscribe spec import`"));
+}

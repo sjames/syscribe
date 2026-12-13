@@ -24,6 +24,7 @@ const BEHAVIOUR: &str = concat!(
 const EVIDENCE: &str = include_str!("../../../docs/model-guide/executable-evidence.md");
 const DIAGRAMS: &str = include_str!("../../../docs/format/diagrams.md");
 const VARIABILITY: &str = include_str!("../../../docs/model-guide/variability.md");
+const IMPORT: &str = include_str!("../../../docs/model-guide/imported-requirements.md");
 
 /// The spec sections, keyed by the short name used in `syscribe spec <section>`
 /// and in the MCP `syscribe://spec/<section>` resource URIs.
@@ -39,6 +40,7 @@ pub const SECTIONS: &[(&str, &str)] = &[
     ("evidence", EVIDENCE),
     ("diagrams", DIAGRAMS),
     ("variability", VARIABILITY),
+    ("import", IMPORT),
     ("export", EXPORT),
 ];
 
@@ -55,6 +57,7 @@ pub fn cmd_spec(section: &str) {
         "evidence" => print!("{}", EVIDENCE),
         "diagrams" => print!("{}", DIAGRAMS),
         "variability" => print!("{}", VARIABILITY),
+        "import" => print!("{}", IMPORT),
         "export" => print!("{}", EXPORT),
         other => {
             eprintln!("Unknown spec section: {other}");
@@ -71,6 +74,7 @@ pub fn cmd_spec(section: &str) {
             eprintln!("  syscribe spec evidence     — executable evidence: requirement-coverage, exec-coverage");
             eprintln!("  syscribe spec diagrams     — diagram elements, derived views, styles");
             eprintln!("  syscribe spec variability  — feature models, configurations, `{{{{Feature.param}}}}` placeholders");
+            eprintln!("  syscribe spec import       — imported requirements, overlays, the importer contract");
             eprintln!("  syscribe spec export       — schema of `export` and `export --resolved`");
             std::process::exit(1);
         }
