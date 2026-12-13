@@ -21,10 +21,124 @@ pub fn set_guard(g: impl Fn(&Path) -> Result<(), String> + Send + Sync + 'static
 }
 
 fn guarded(path: &Path) -> std::io::Result<()> {
-    match GUARD.get() {
-        Some(g) => g(path).map_err(|m| std::io::Error::new(std::io::ErrorKind::PermissionDenied, m)),
-        None => Ok(()),
+    if let Some(g) = GUARD.get() {
+        g(path).map_err(|m| std::io::Error::new(std::io::ErrorKind::PermissionDenied, m))?;
     }
+    check_model_guards(path)
+}
+
+// ── Per-model guards (ADR-SYS-OVERLAY-001 point 6, REQ-TRS-OVERLAY-008) ──────────────────────────────────
+//
+// A loaded model may make some of its files read-only: the base files of `importedFrom:` packages, and the
+// creation of new files inside such a subtree. Unlike the agent-policy guard above (set once per process), a
+// model guard is keyed by the model's root and replaced whenever that model is (re)loaded — a long-lived MCP,
+// web or LSP server reloads, and a test process may hold several models at once. Every model guard is
+// consulted, after the policy guard, by every write, removal and directory creation of this module, and by
+// [`check_model_guards`] for writers outside it (the guarded-write engine and `move`).
+
+type ModelGuard = std::sync::Arc<dyn Fn(&Path) -> Result<(), String> + Send + Sync>;
+static MODEL_GUARDS: std::sync::RwLock<Vec<(PathBuf, ModelGuard)>> = std::sync::RwLock::new(Vec::new());
+
+thread_local! {
+    static IMPORTER_EXEMPT: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// Install (`Some`) or remove (`None`) the guard of the model rooted at `model_root`, replacing any earlier one
+/// for that root. Composes with [`set_guard`]: both are consulted.
+pub fn set_model_guard(model_root: &Path, guard: Option<ModelGuard>) {
+    let key = lenient_abs(model_root);
+    let Ok(mut l) = MODEL_GUARDS.write() else { return };
+    l.retain(|(k, _)| k != &key);
+    if let Some(g) = guard {
+        l.push((key, g));
+    }
+}
+
+/// `true` when some model guard is installed (and this thread holds no [`ImporterExemption`]): a writer that
+/// has to collect its paths first can skip that work otherwise.
+pub fn has_model_guards() -> bool {
+    IMPORTER_EXEMPT.with(|c| c.get()) == 0 && MODEL_GUARDS.read().is_ok_and(|l| !l.is_empty())
+}
+
+/// Refuse `path` if a model guard refuses it (an `io::Error` of kind `PermissionDenied` carrying the message).
+/// Skipped on a thread holding an [`ImporterExemption`].
+pub fn check_model_guards(path: &Path) -> std::io::Result<()> {
+    if IMPORTER_EXEMPT.with(|c| c.get()) > 0 {
+        return Ok(());
+    }
+    let Ok(l) = MODEL_GUARDS.read() else { return Ok(()) };
+    if l.is_empty() {
+        return Ok(());
+    }
+    for (_, g) in l.iter() {
+        g(path).map_err(|m| std::io::Error::new(std::io::ErrorKind::PermissionDenied, m))?;
+    }
+    Ok(())
+}
+
+/// Exempts the current thread from the model guards while it lives (the agent-policy guard still applies).
+///
+/// **Only the importer code path may hold one** (ADR-SYS-OVERLAY-001 point 6): an importer is what writes the
+/// base files of an `importedFrom:` package, which every other writer is refused. Create it with
+/// [`importer_exemption`] around the importer's writes and drop it straight after.
+#[must_use = "the exemption ends when the token is dropped"]
+pub struct ImporterExemption {
+    _private: (),
+}
+
+/// Start an [`ImporterExemption`] for the current thread. Nesting is allowed.
+pub fn importer_exemption() -> ImporterExemption {
+    IMPORTER_EXEMPT.with(|c| c.set(c.get() + 1));
+    ImporterExemption { _private: () }
+}
+
+impl Drop for ImporterExemption {
+    fn drop(&mut self) {
+        IMPORTER_EXEMPT.with(|c| c.set(c.get().saturating_sub(1)));
+    }
+}
+
+/// `path` made absolute without requiring it to exist: the longest existing ancestor is canonicalized and the
+/// rest appended, so a file about to be created compares equal to the same file once it exists.
+pub fn lenient_abs(path: &Path) -> PathBuf {
+    let abs = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        std::env::current_dir().map(|d| d.join(path)).unwrap_or_else(|_| path.to_path_buf())
+    };
+    let mut rest: Vec<std::ffi::OsString> = Vec::new();
+    let mut cur = abs.as_path();
+    loop {
+        if let Ok(c) = std::fs::canonicalize(cur) {
+            let mut out = c;
+            for seg in rest.iter().rev() {
+                out.push(seg);
+            }
+            return out;
+        }
+        match (cur.parent(), cur.file_name()) {
+            (Some(p), Some(n)) => {
+                rest.push(n.to_os_string());
+                cur = p;
+            }
+            _ => return abs,
+        }
+    }
+}
+
+/// `std::fs::rename`, refused when either end is refused by a guard, or a recorded no-op under `--dry-run`.
+pub fn rename(from: impl AsRef<Path>, to: impl AsRef<Path>) -> std::io::Result<()> {
+    let (from, to) = (from.as_ref(), to.as_ref());
+    guarded(from)?;
+    guarded(to)?;
+    if is_dry_run() {
+        declined(from, "move");
+        return Ok(());
+    }
+    std::fs::rename(from, to)?;
+    push(&WRITTEN, from);
+    push(&WRITTEN, to);
+    Ok(())
 }
 
 type ContentGuard = Box<dyn Fn(&Path, &[u8]) -> Result<(), String> + Send + Sync>;
@@ -146,9 +260,15 @@ pub fn write_atomic(path: impl AsRef<Path>, contents: impl AsRef<[u8]>) -> std::
     Ok(())
 }
 
-/// `std::fs::create_dir_all`, or a no-op under `--dry-run`.
+/// `std::fs::create_dir_all`, or a no-op under `--dry-run`. A directory that already exists is not a write and
+/// is not refused by a model guard.
 pub fn create_dir_all(path: impl AsRef<Path>) -> std::io::Result<()> {
-    guarded(path.as_ref())?;
+    if let Some(g) = GUARD.get() {
+        g(path.as_ref()).map_err(|m| std::io::Error::new(std::io::ErrorKind::PermissionDenied, m))?;
+    }
+    if !path.as_ref().is_dir() {
+        check_model_guards(path.as_ref())?;
+    }
     if is_dry_run() {
         return Ok(());
     }

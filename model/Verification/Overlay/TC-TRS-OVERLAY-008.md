@@ -17,9 +17,9 @@ Feature: Writers on the CLI use the overlay and never the base
 
   Scenario: applies-when creates the overlay
     Given base REQ-IMP-001 with no overlay
-    When I run "applies-when REQ-IMP-001 --set FEAT-A"
+    When I run "applies-when REQ-IMP-001 --set FEAT-FA"
     Then it exits 0 and names the overlay file it wrote
-    And Overlays/Imported/REQ-IMP-001.md exists with overlays: REQ-IMP-001, a baseHash and appliesWhen: FEAT-A
+    And Overlays/Imported/REQ-IMP-001.md exists with overlays: REQ-IMP-001, a baseHash and appliesWhen: FEAT-FA
     And the base file is byte-identical
 
   Scenario Outline: Other local writes go to the overlay

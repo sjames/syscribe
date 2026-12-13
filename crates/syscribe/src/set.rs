@@ -186,11 +186,13 @@ pub(crate) fn preview_or_write(model_root: &Path, elem: &RawElement, new_content
         crate::provenance::record_diff(&diff);
         return false;
     }
+    crate::localwrite::ensure_parent(Path::new(&elem.file_path));
     if let Err(e) = syscribe_model::fsio::write(&elem.file_path, new_content) {
         eprintln!("Write failed for {}: {e}", elem.file_path);
         std::process::exit(1);
     }
     crate::provenance::record_diff(&diff);
+    crate::localwrite::report(elem);
     true
 }
 
@@ -244,7 +246,7 @@ fn cmd_set_status(
     // criterion: "writes only that field, byte-identical elsewhere").
     // Replaces in place when `status:` already exists (preserving field
     // order), appends it otherwise (an element with no `status:` yet).
-    let content = std::fs::read_to_string(&elem.file_path).unwrap_or_default();
+    let content = syscribe_model::overlay::read_for_edit(elem);
     let (yaml_opt, _) = split_frontmatter(&content);
     let Some(yaml) = yaml_opt else {
         eprintln!("{} has no YAML frontmatter to edit.", elem.file_path);
@@ -306,7 +308,7 @@ fn cmd_achieves_add(
     }
     list.push(req_ref.to_string());
 
-    let content = std::fs::read_to_string(&elem.file_path).unwrap_or_default();
+    let content = syscribe_model::overlay::read_for_edit(elem);
     let new_content = append_to_list_field(
         &content,
         &elem.file_path,
@@ -442,7 +444,7 @@ fn cmd_evidence_add(
     let mut list: Vec<Value> = existing.iter().map(yaml_to_json).collect();
     list.push(Value::Object(entry));
 
-    let content = std::fs::read_to_string(&elem.file_path).unwrap_or_default();
+    let content = syscribe_model::overlay::read_for_edit(elem);
     let new_content = append_to_list_field(&content, &elem.file_path, "evidence", &[entry_lines], json!(list));
     let committed = preview_or_write(model_root, elem, &new_content, dry_run);
     if committed {
@@ -549,7 +551,7 @@ fn cmd_amendment_add(
     let mut list = existing;
     list.push(Value::Object(entry));
 
-    let content = std::fs::read_to_string(&elem.file_path).unwrap_or_default();
+    let content = syscribe_model::overlay::read_for_edit(elem);
     let new_content = append_to_list_field(&content, &elem.file_path, "amendments", &[lines], json!(list));
     if preview_or_write(model_root, elem, &new_content, dry_run) {
         crate::say!("Added {kind} amendment on {label} ({date}, by {by})");
@@ -704,10 +706,23 @@ fn validate_candidate(
         return Err(vec![format!("{} is not under the model root", elem.file_path)]);
     };
     let vcfg = ValidateConfig::with_model_root(model_root);
-    let base = file_errors(elements, &vcfg, &rel);
+    // An imported element's findings move between its base and its overlay as the overlay comes and goes
+    // (REQ-TRS-OVERLAY-007), so both files are compared: a finding is new only if neither had it.
+    let base_rel = elements
+        .iter()
+        .find(|e| e.qualified_name == elem.qualified_name && e.file_path != elem.file_path)
+        .and_then(|e| e.file_path.strip_prefix(&*model_root.to_string_lossy()).map(|s| s.trim_start_matches(['/', '\\']).to_string()));
+    let errors_of = |els: &[RawElement]| {
+        let mut errs = file_errors(els, &vcfg, &rel);
+        if let Some(b) = &base_rel {
+            errs.extend(file_errors(els, &vcfg, b));
+        }
+        errs
+    };
+    let base = errors_of(elements);
     let rel_apply = rel.clone();
     let content = new_content.to_string();
-    let inspect = |cand: &[RawElement]| file_errors(cand, &vcfg, &rel);
+    let inspect = |cand: &[RawElement]| errors_of(cand);
     let (outcome, inspected) = syscribe_model::mutate::guard::guarded_write_inspect(
         model_root,
         elements,
@@ -718,7 +733,11 @@ fn validate_candidate(
         move |root: &Path| {
             // A planning copy, not a user-visible write: it must happen under `--dry-run` too, or the dry run would
             // validate an unchanged copy and approve edits a real run refuses.
-            std::fs::write(root.join(&rel_apply), &content).map_err(|e| e.to_string())
+            let target = root.join(&rel_apply);
+            if let Some(parent) = target.parent() {
+                std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            }
+            std::fs::write(target, &content).map_err(|e| e.to_string())
         },
         Some(&inspect),
         |_| false,
@@ -746,7 +765,7 @@ fn cmd_set_generic(
     list_op: ListOp,
     dry_run: bool,
 ) {
-    let content = std::fs::read_to_string(&elem.file_path).unwrap_or_default();
+    let content = syscribe_model::overlay::read_for_edit(elem);
     let (yaml_opt, _) = split_frontmatter(&content);
     let Some(yaml) = yaml_opt else {
         eprintln!("{} has no YAML frontmatter to edit.", elem.file_path);
@@ -921,13 +940,24 @@ pub fn cmd_set(
         std::process::exit(1);
     }
 
-    crate::provenance::check_expect_hash(Path::new(&elem.file_path));
-    crate::policy_gate::check_path(elem);
+    crate::provenance::check_expect_hash_elem(elem);
 
     let Some(&op) = op_args.first() else {
         eprintln!("Usage: syscribe set <qname|id> status=<value> | evidence.add ref=<id>|path=<path>|commit=<sha> | achieves.add <req-id> | amendment.add kind=<k> reason=<text> [ref=<ref>]");
         std::process::exit(1);
     };
+
+    // ADR-SYS-OVERLAY-001 point 6: a source-owned field of an imported element is changed only at the source;
+    // every other field is written to the element's overlay (its local write target).
+    if elem.imported.is_some() {
+        let field = op.split_once('=').map(|(f, _)| f).unwrap_or_else(|| {
+            op.strip_suffix(".add").or_else(|| op.strip_suffix(".remove")).unwrap_or(op)
+        });
+        crate::localwrite::refuse_source_owned(elem, field);
+    }
+    let view = crate::localwrite::view(model_root, elem);
+    let elem: &RawElement = &view;
+    crate::policy_gate::check_path(elem);
 
     if let Some(value) = op.strip_prefix("status=") {
         refuse_extra(op_args, 1);

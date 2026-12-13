@@ -55,6 +55,8 @@ impl McpStore {
     pub fn load_with(model_root: &Path, prev: Option<&WatchInputs>) -> anyhow::Result<Self> {
         let pre = prev.map(|p| (p.clone(), fingerprint(p)));
         let elements = walk_model(model_root)?;
+        // ADR-SYS-OVERLAY-001 point 6: base files of `importedFrom:` packages are read-only (no-op without one).
+        syscribe_model::overlay::install_guard(model_root, &elements);
         // Load the config first: it installs the model's `[linkTypes]` vocabulary,
         // which `build_graph` reads for user-defined edges (REQ-TRS-LINKTYPE-009).
         let mut config = ValidateConfig::with_model_root(model_root);

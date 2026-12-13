@@ -87,11 +87,13 @@ fn preview_or_write(model_root: &Path, elem: &RawElement, new_content: &str, dry
         crate::provenance::record_diff(&diff);
         return false;
     }
+    crate::localwrite::ensure_parent(Path::new(&elem.file_path));
     if let Err(e) = syscribe_model::fsio::write(&elem.file_path, new_content) {
         eprintln!("Write failed for {}: {e}", elem.file_path);
         std::process::exit(1);
     }
     crate::provenance::record_diff(&diff);
+    crate::localwrite::report(elem);
     true
 }
 
@@ -120,7 +122,9 @@ pub fn cmd_claim(
     dry_run: bool,
 ) {
     let elem = require_planning_item(elements, resolver, target_key);
-    crate::provenance::check_expect_hash(Path::new(&elem.file_path));
+    crate::provenance::check_expect_hash_elem(elem);
+    let view = crate::localwrite::view(model_root, elem);
+    let elem: &RawElement = &view;
     crate::policy_gate::check_path(elem);
 
     if elem.frontmatter.status.as_deref() == Some("done") {
@@ -142,7 +146,7 @@ pub fn cmd_claim(
     }
 
     let now = iso8601_now();
-    let content = std::fs::read_to_string(&elem.file_path).unwrap_or_default();
+    let content = syscribe_model::overlay::read_for_edit(elem);
     let new_content = match splice_scalar_fields(
         &content,
         &[("claimedBy", Some(by.to_string())), ("claimedAt", Some(now.clone()))],
@@ -162,7 +166,9 @@ pub fn cmd_claim(
 /// `syscribe release <PI-id> [--dry-run]`
 pub fn cmd_release(model_root: &Path, elements: &[RawElement], resolver: &Resolver, target_key: &str, dry_run: bool) {
     let elem = require_planning_item(elements, resolver, target_key);
-    crate::provenance::check_expect_hash(Path::new(&elem.file_path));
+    crate::provenance::check_expect_hash_elem(elem);
+    let view = crate::localwrite::view(model_root, elem);
+    let elem: &RawElement = &view;
     crate::policy_gate::check_path(elem);
 
     if elem.frontmatter.claimed_by.is_none() && elem.frontmatter.claimed_at.is_none() {
@@ -170,7 +176,7 @@ pub fn cmd_release(model_root: &Path, elements: &[RawElement], resolver: &Resolv
         return;
     }
 
-    let content = std::fs::read_to_string(&elem.file_path).unwrap_or_default();
+    let content = syscribe_model::overlay::read_for_edit(elem);
     let new_content = match splice_scalar_fields(&content, &[("claimedBy", None), ("claimedAt", None)]) {
         Some(c) => c,
         None => {

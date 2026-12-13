@@ -49,7 +49,8 @@ pub fn elem_detail(e: &RawElement) -> Value {
         serde_json::to_value(&e.frontmatter).unwrap_or(Value::Null),
     );
     // The hash a client passes back as `expect_hash` to make an edit fail if the file has since changed.
-    if let Some(h) = syscribe_model::fsio::file_hash(Path::new(&e.file_path)) {
+    // For an overlaid imported element it covers the base and the overlay (REQ-TRS-OVERLAY-008).
+    if let Some(h) = syscribe_model::overlay::content_hash(e) {
         obj.insert("contentHash".into(), Value::String(h));
     }
     v

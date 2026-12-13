@@ -116,6 +116,8 @@ pub fn new_state(
     // reference resolves to a peer element. A no-op without `[repos]`.
     let mut config = config;
     syscribe_model::peer_view::install_mounts(&mut config, &elements);
+    // ADR-SYS-OVERLAY-001 point 6: base files of `importedFrom:` packages are read-only (no-op without one).
+    syscribe_model::overlay::install_guard(&model_root, &elements);
     let (graph, node_idx) = build_graph(&elements);
     let resolver = Resolver::new(&elements);
     let model_root_for_fp = model_root.clone();
@@ -147,6 +149,7 @@ impl ModelStore {
     /// rebuild logic.
     pub fn reload(&mut self) -> anyhow::Result<()> {
         let elements = walk_model(&self.model_root)?;
+        syscribe_model::overlay::install_guard(&self.model_root, &elements);
         // Config first: it (re)installs the `[linkTypes]` vocabulary that
         // `build_graph` reads for user-defined edges (REQ-TRS-LINKTYPE-009).
         let mut config = ValidateConfig::with_model_root(&self.model_root);

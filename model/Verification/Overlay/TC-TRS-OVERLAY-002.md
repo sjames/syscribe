@@ -29,7 +29,7 @@ Feature: Source-owned fields of a base file
     Examples:
       | field               |
       | status: approved    |
-      | appliesWhen: FEAT-A |
+      | appliesWhen: FEAT-FA |
       | reqDomain: software |
       | traceBaselines: {}  |
 

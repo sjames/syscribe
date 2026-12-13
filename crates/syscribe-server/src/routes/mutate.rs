@@ -653,6 +653,10 @@ pub async fn create_element(
         Ok(p) => p,
         Err(e) => return Json(refused(e.to_string())),
     };
+    // ADR-SYS-OVERLAY-001 point 6: only an importer creates files in an `importedFrom:` package.
+    if let Some(m) = syscribe_model::overlay::create_refusal(&store.elements, &store.model_root, &plan.rel) {
+        return Json(refused(m));
+    }
 
     let new_qname = plan.qname.clone();
     let rel = plan.rel.clone();
@@ -709,6 +713,10 @@ pub async fn delete_element(
             "'{qname_norm}' is synthesized from a shared sheet file ({}) — deleting it would delete every sibling entry in that file; edit the sheet directly instead",
             target.file_path
         )));
+    }
+    // ADR-SYS-OVERLAY-001 point 6: an imported element is removed by its importer, not here.
+    if let Some(m) = syscribe_model::overlay::imported_refusal(&target, "delete") {
+        return Json(refused(m));
     }
 
     if !q.force {
@@ -841,6 +849,23 @@ pub async fn update_element(
         Err(e) => return Json(refused(e)),
     };
     let doc = req.doc.clone();
+    // ADR-SYS-OVERLAY-001 point 6: an imported element's local fields go to its overlay (created with
+    // `baseHash` when missing); a change to a source-owned field or to its body is refused.
+    if target.imported.is_some() {
+        if let Err(m) = syscribe_model::overlay::local_update_fields(&target, fields.as_ref(), doc.as_deref())
+            .and_then(|_| syscribe_model::overlay::write_view(&target, &store.model_root).map(|_| ()))
+        {
+            return Json(refused(m));
+        }
+        let qname = target.qualified_name.clone();
+        let apply = move |root: &Path| -> Result<(), String> {
+            let elems = walk_model(root).map_err(|e| e.to_string())?;
+            let e = elems.iter().find(|e| e.qualified_name == qname).ok_or_else(|| format!("unresolved reference: {qname}"))?;
+            syscribe_model::overlay::apply_update_to(e, root, fields.as_ref(), doc.as_deref()).map(|_| ())
+        };
+        let outcome = store.commit(req.dry_run, true, false, apply);
+        return Json(to_response(&outcome));
+    }
     let apply = move |root: &Path| -> Result<(), String> {
         let file = root.join(&rel);
         let content = std::fs::read_to_string(&file).map_err(|e| e.to_string())?;

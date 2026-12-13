@@ -609,6 +609,337 @@ pub(crate) fn project_overlay(content: &str, qualified_name: &str, file_path: &s
     Some((e.frontmatter.status.clone(), crate::suspect::projection_hash(&e)))
 }
 
+// ── Phase 2: write paths (ADR-SYS-OVERLAY-001 point 6, REQ-TRS-OVERLAY-008) ─────────────────
+
+/// The default directory, relative to the model root, that tools create overlays in.
+pub const DEFAULT_OVERLAYS_DIR: &str = "Overlays";
+
+#[derive(serde::Deserialize, Default)]
+struct OverlaysToml {
+    #[serde(default)]
+    dir: Option<String>,
+}
+
+#[derive(serde::Deserialize, Default)]
+struct OverlaysRootToml {
+    #[serde(default)]
+    overlays: OverlaysToml,
+}
+
+/// The `[overlays] dir` of `<model_root>/.syscribe.toml` (default [`DEFAULT_OVERLAYS_DIR`]), relative to the
+/// model root (an absolute value is used as is).
+pub fn overlays_dir(model_root: &Path) -> PathBuf {
+    let dir = std::fs::read_to_string(model_root.join(".syscribe.toml"))
+        .ok()
+        .and_then(|t| toml::from_str::<OverlaysRootToml>(&t).ok())
+        .and_then(|r| r.overlays.dir)
+        .map(|d| d.trim().trim_end_matches(['/', '\\']).to_string())
+        .filter(|d| !d.is_empty())
+        .unwrap_or_else(|| DEFAULT_OVERLAYS_DIR.to_string());
+    model_root.join(dir)
+}
+
+/// True when `e` is an element of an `importedFrom:` package (a base file).
+pub fn is_imported(e: &RawElement) -> bool {
+    e.imported.is_some()
+}
+
+/// The `importedFrom:` label of an imported element.
+pub fn label(e: &RawElement) -> Option<&str> {
+    e.imported.as_deref().map(|i| i.label.as_str())
+}
+
+/// What an overlay of `e` names in `overlays:`: the stable id of a requirement, the qualified name of a package.
+pub fn overlay_target_ref(e: &RawElement) -> String {
+    if is_package_index(e) {
+        return e.qualified_name.clone();
+    }
+    e.frontmatter.id.clone().unwrap_or_else(|| e.qualified_name.clone())
+}
+
+/// `true` when `field` is source-owned on `e` (an imported element): it may be changed only in the source tool.
+pub fn is_source_owned_field(e: &RawElement, field: &str) -> bool {
+    e.imported.is_some() && is_source_owned(field, true)
+}
+
+/// The refusal for a write of the source-owned `field` of an imported element, or `None` when `e` is native or
+/// `field` is local.
+pub fn source_owned_refusal(e: &RawElement, field: &str) -> Option<String> {
+    let label = label(e)?;
+    if !is_source_owned(field, true) {
+        return None;
+    }
+    let who = overlay_target_ref(e);
+    Some(format!(
+        "Refusing: '{field}' of {who} is source-owned (imported from {label}) — change it in {label} and re-import. \
+         Local fields are written to the element's overlay."
+    ))
+}
+
+/// The refusal for an operation (`what`: "move", "delete", …) on the base file of an imported element, or
+/// `None` when `e` is native.
+pub fn imported_refusal(e: &RawElement, what: &str) -> Option<String> {
+    let label = label(e)?;
+    Some(format!(
+        "Refusing to {what} {}: it is imported from {label} and its file ({}) is read-only — change it in {label} \
+         and re-import",
+        overlay_target_ref(e),
+        e.file_path
+    ))
+}
+
+/// The local write target of `e` (REQ-TRS-OVERLAY-008): `Ok(None)` for a native element (its own file is the
+/// target), otherwise the path its local fields are written to — its overlay, or the path where its overlay
+/// will be created: `<[overlays] dir>/<base directory relative to the model root>/<id>.md` for a requirement,
+/// `.../_index.md` of the mirrored directory for a package. The path has the same form as `file_path`. `Err`
+/// for an imported element of a type no overlay can target in this phase.
+pub fn local_write_target(e: &RawElement, model_root: &Path) -> Result<Option<PathBuf>, String> {
+    let Some(info) = e.imported.as_deref() else { return Ok(None) };
+    if let Some(ov) = info.overlay.as_ref() {
+        return Ok(Some(PathBuf::from(&ov.path)));
+    }
+    let package = is_package_index(e);
+    if !package && !matches!(e.frontmatter.element_type, Some(ElementType::Requirement)) {
+        return Err(format!(
+            "Refusing: {} is a {} imported from {} — its file is read-only, and only an imported Requirement or \
+             Package can carry local fields (in an overlay) in this phase. Change it in {} and re-import",
+            e.qualified_name,
+            type_label(e),
+            info.label,
+            info.label
+        ));
+    }
+    let base = Path::new(&e.file_path);
+    let rel = base
+        .strip_prefix(model_root)
+        .map(Path::to_path_buf)
+        .or_else(|_| crate::fsio::lenient_abs(base).strip_prefix(crate::fsio::lenient_abs(model_root)).map(Path::to_path_buf))
+        .map_err(|_| format!("{} is not under the model root {}", e.file_path, model_root.display()))?;
+    let dir = overlays_dir(model_root).join(rel.parent().unwrap_or(Path::new("")));
+    let name = if package {
+        "_index.md".to_string()
+    } else {
+        match e.frontmatter.id.as_deref() {
+            Some(id) => format!("{id}.md"),
+            None => rel.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "overlay.md".to_string()),
+        }
+    };
+    Ok(Some(dir.join(name)))
+}
+
+/// The text of a new overlay of `e`: `type: Overlay`, `overlays:` and the current `baseHash` (REQ-TRS-OVERLAY-006),
+/// with no local field yet. Writers add their field to it with the same line-wise edits they make on any file.
+pub fn overlay_skeleton(e: &RawElement) -> String {
+    let hash = e.imported.as_deref().map(|i| i.base_hash.clone()).unwrap_or_default();
+    let target = overlay_target_ref(e);
+    let target = serde_yaml::to_string(&Value::String(target.clone())).map(|y| y.trim_end().to_string()).unwrap_or(target);
+    format!("---\ntype: {OVERLAY_TYPE}\noverlays: {target}\nbaseHash: {hash}\n---\n")
+}
+
+/// `e` as a writer of local fields sees it: a native element unchanged; an imported one as a copy whose
+/// `file_path` is its local write target ([`local_write_target`]). Read that file with [`read_for_edit`], which
+/// gives a new overlay's [`overlay_skeleton`] when it does not exist yet. `Err` is a refusal.
+pub fn write_view<'a>(e: &'a RawElement, model_root: &Path) -> Result<std::borrow::Cow<'a, RawElement>, String> {
+    match local_write_target(e, model_root)? {
+        None => Ok(std::borrow::Cow::Borrowed(e)),
+        Some(p) => {
+            let mut v = e.clone();
+            v.file_path = p.to_string_lossy().into_owned();
+            Ok(std::borrow::Cow::Owned(v))
+        }
+    }
+}
+
+/// The current text of `e`'s file — for an imported element's [`write_view`], its overlay, or the skeleton of a
+/// new one when the overlay does not exist yet. Empty when a native element's file cannot be read.
+pub fn read_for_edit(e: &RawElement) -> String {
+    match std::fs::read_to_string(&e.file_path) {
+        Ok(s) => s,
+        Err(_) if e.imported.is_some() && !Path::new(&e.file_path).exists() => overlay_skeleton(e),
+        Err(_) => String::new(),
+    }
+}
+
+/// The `contentHash` of `e` that `show`/`get_element` print and `--expect-hash` compares: the hash of its file,
+/// or for an overlaid imported element the hash of its base and overlay together, so a change to either is seen.
+pub fn content_hash(e: &RawElement) -> Option<String> {
+    let base = std::fs::read(&e.file_path).ok()?;
+    match overlay_path(e).and_then(|p| std::fs::read(p).ok()) {
+        None => Some(crate::fsio::content_hash(&base)),
+        Some(ov) => {
+            let mut all = base;
+            all.extend_from_slice(b"\n\0overlay\0\n");
+            all.extend_from_slice(&ov);
+            Some(crate::fsio::content_hash(&all))
+        }
+    }
+}
+
+/// The read-only part of a loaded model: its base files and its `importedFrom:` subtrees (as absolute paths,
+/// see [`crate::fsio::lenient_abs`]), each with its label.
+#[derive(Debug, Default, Clone)]
+pub struct ReadOnlyTree {
+    files: HashMap<PathBuf, String>,
+    dirs: Vec<(PathBuf, String)>,
+}
+
+impl ReadOnlyTree {
+    /// Collect the base files and imported subtrees of `elements`. Empty for a model without `importedFrom:`.
+    pub fn from_elements(elements: &[RawElement]) -> Self {
+        let mut t = ReadOnlyTree::default();
+        for e in elements {
+            let Some(info) = e.imported.as_deref() else { continue };
+            let p = Path::new(&e.file_path);
+            let abs = crate::fsio::lenient_abs(p);
+            if is_index(p) {
+                if let Some(d) = abs.parent() {
+                    t.dirs.push((d.to_path_buf(), info.label.clone()));
+                }
+            }
+            t.files.insert(abs, info.label.clone());
+        }
+        t
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.files.is_empty() && self.dirs.is_empty()
+    }
+
+    /// The label of the subtree `path` lies in (or is the root directory of), if any.
+    pub fn subtree_label(&self, path: &Path) -> Option<&str> {
+        let abs = crate::fsio::lenient_abs(path);
+        self.dirs.iter().filter(|(d, _)| abs.starts_with(d)).max_by_key(|(d, _)| d.components().count()).map(|(_, l)| l.as_str())
+    }
+
+    /// The label of the base file at `path`, if it is one.
+    pub fn base_label(&self, path: &Path) -> Option<&str> {
+        self.files.get(&crate::fsio::lenient_abs(path)).map(String::as_str)
+    }
+
+    /// `true` when `dir` contains a base file or an imported subtree (moving or deleting it moves base files).
+    pub fn contains_imported(&self, dir: &Path) -> bool {
+        let abs = crate::fsio::lenient_abs(dir);
+        self.files.keys().any(|f| f.starts_with(&abs)) || self.dirs.iter().any(|(d, _)| d.starts_with(&abs))
+    }
+
+    /// Why a write, removal or rename of `path` is refused, or `None`: a base file is read-only, and no new file
+    /// or directory is created inside an imported subtree.
+    pub fn refusal(&self, path: &Path) -> Option<String> {
+        if let Some(label) = self.base_label(path) {
+            return Some(format!(
+                "{} is the base file of an element imported from {label} and is read-only — local fields go to the \
+                 element's overlay (`syscribe set`, which writes it), source-owned content is changed in {label} and \
+                 re-imported",
+                path.display()
+            ));
+        }
+        if !path.exists() {
+            if let Some(label) = self.subtree_label(path) {
+                return Some(format!(
+                    "{} would be created inside the imported subtree of `importedFrom: {label}`, which only an \
+                     importer writes — put local content in an overlay (under `{DEFAULT_OVERLAYS_DIR}/` by default)",
+                    path.display()
+                ));
+            }
+        }
+        None
+    }
+}
+
+/// Install the `fsio` guard of the model at `model_root` (REQ-TRS-OVERLAY-008): every write, rename or removal
+/// of one of its base files, and the creation of a file inside one of its `importedFrom:` subtrees, is refused
+/// — by every writer in the process, whatever guard it otherwise has. Replaces the guard of an earlier load of
+/// the same model and removes it when the model has no imported package, so it is a no-op for a model without
+/// the feature. Call it in every process after loading (and reloading) a model.
+pub fn install_guard(model_root: &Path, elements: &[RawElement]) {
+    let tree = ReadOnlyTree::from_elements(elements);
+    if tree.is_empty() {
+        crate::fsio::set_model_guard(model_root, None);
+        return;
+    }
+    crate::fsio::set_model_guard(model_root, Some(std::sync::Arc::new(move |p: &Path| tree.refusal(p).map_or(Ok(()), Err))));
+}
+
+/// The local part of a field/body update of an imported element `e` (MCP `update_element`, web `PUT`): the
+/// fields that are local, with any source-owned field that is unchanged (a client sending back the whole
+/// frontmatter) dropped. `Err` when it would change a source-owned field or the body, which only the source
+/// tool changes.
+pub fn local_update_fields(e: &RawElement, fields: Option<&serde_json::Value>, doc: Option<&str>) -> Result<Option<serde_json::Value>, String> {
+    let Some(label) = label(e) else { return Ok(fields.cloned()) };
+    let who = overlay_target_ref(e);
+    if let Some(d) = doc {
+        if d.trim() != e.doc.trim() {
+            return Err(format!(
+                "Refusing: the body of {who} is source-owned (imported from {label}) — change it in {label} and re-import. \
+                 Local notes belong in the body of its overlay"
+            ));
+        }
+    }
+    let Some(serde_json::Value::Object(o)) = fields else { return Ok(fields.cloned()) };
+    // The base file's own values, to tell an unchanged source-owned field from a change.
+    let base: Mapping = std::fs::read_to_string(&e.file_path)
+        .ok()
+        .and_then(|c| crate::frontmatter::split_frontmatter(&c).0.and_then(parse_mapping))
+        .unwrap_or_default();
+    let mut local = serde_json::Map::new();
+    for (k, v) in o {
+        if is_source_owned(k, true) {
+            let current = base.get(k.as_str()).and_then(|b| serde_json::to_value(b).ok());
+            let same = match (&current, v) {
+                (Some(c), v) if c == v => true,
+                (Some(serde_json::Value::String(a)), serde_json::Value::String(b)) => a.trim() == b.trim(),
+                (None, serde_json::Value::Null) => true,
+                _ => false,
+            };
+            if same {
+                continue;
+            }
+            return Err(source_owned_refusal(e, k).unwrap_or_default());
+        }
+        if OVERLAY_KEYS.contains(&k.as_str()) {
+            return Err(format!("Refusing: '{k}' is overlay bookkeeping, not a field of {who}; `syscribe overlay accept` refreshes `baseHash`"));
+        }
+        local.insert(k.clone(), v.clone());
+    }
+    Ok(Some(serde_json::Value::Object(local)))
+}
+
+/// Apply a field/body update to the element `e` of the model at `root` the way the guarded write tools do: a
+/// native element's own file; an imported element's overlay ([`local_write_target`], created with `baseHash`
+/// when missing), after [`local_update_fields`] has refused any change to source-owned content. Returns the
+/// file written. Plain `std::fs` I/O: callers run it inside the guarded-write engine, whose `fsio` backstop
+/// sees every file it changes.
+pub fn apply_update_to(e: &RawElement, root: &Path, fields: Option<&serde_json::Value>, doc: Option<&str>) -> Result<PathBuf, String> {
+    if e.imported.is_none() {
+        let path = PathBuf::from(&e.file_path);
+        let content = std::fs::read_to_string(&path).map_err(|err| err.to_string())?;
+        let new = crate::mutate::apply_update_fields(&content, fields, doc).map_err(|err| err.to_string())?;
+        std::fs::write(&path, new).map_err(|err| err.to_string())?;
+        return Ok(path);
+    }
+    let local = local_update_fields(e, fields, doc)?;
+    let view = write_view(e, root)?;
+    let path = PathBuf::from(&view.file_path);
+    let content = read_for_edit(&view);
+    let new = crate::mutate::apply_update_fields(&content, local.as_ref(), None).map_err(|err| err.to_string())?;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|err| err.to_string())?;
+    }
+    std::fs::write(&path, new).map_err(|err| err.to_string())?;
+    Ok(path)
+}
+
+/// The refusal for creating an element file at `rel` (relative to `model_root`) inside an `importedFrom:`
+/// subtree of `elements`, or `None`.
+pub fn create_refusal(elements: &[RawElement], model_root: &Path, rel: &str) -> Option<String> {
+    let tree = ReadOnlyTree::from_elements(elements);
+    let label = tree.subtree_label(&model_root.join(rel))?;
+    Some(format!(
+        "Refusing to create {rel}: it is inside the imported subtree of `importedFrom: {label}`, which only an importer \
+         writes — create the element in a native package, or add it in {label} and re-import"
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

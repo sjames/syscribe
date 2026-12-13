@@ -610,7 +610,8 @@ pub fn cmd_show(
     println!("| **type** | {} |", type_str);
     println!("| **file** | {} |", elem.file_path);
     // The hash to pass to a writing command's `--expect-hash` so an edit fails if the file changed since this read.
-    if let Some(h) = syscribe_model::fsio::file_hash(std::path::Path::new(&elem.file_path)) {
+    // For an overlaid imported element it covers the base and the overlay (REQ-TRS-OVERLAY-008).
+    if let Some(h) = syscribe_model::overlay::content_hash(elem) {
         println!("| **contentHash** | {} |", h);
     }
     if let Some(ref id) = fm.id { println!("| **id** | {} |", id); }

@@ -206,6 +206,10 @@ fn fixes_for(store: &LspStore, elem: &RawElement, lines: &[&str], f: &Finding) -
 pub(super) fn quick_fixes(store: &LspStore, path: &Path) -> Vec<CodeActionOrCommand> {
     let path_str = path.to_string_lossy().to_string();
     let Some(elem) = store.elements.iter().find(|e| e.file_path == path_str) else { return vec![] };
+    // These fixes edit the file in place; an imported element's file is a read-only base (ADR-SYS-OVERLAY-001).
+    if elem.imported.is_some() {
+        return vec![];
+    }
     let Ok(text) = std::fs::read_to_string(path) else { return vec![] };
     let lines: Vec<&str> = text.lines().collect();
     let all = validate_with_config(&store.elements, &store.config).findings;

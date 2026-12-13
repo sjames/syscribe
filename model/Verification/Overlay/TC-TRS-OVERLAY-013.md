@@ -22,7 +22,7 @@ Feature: The importer contract
     Then it exits 0
 
   Scenario: It supports overlays and change detection
-    When I run "applies-when REQ-DNG-001 --set FEAT-A" and "set REQ-DNG-001 status=approved"
+    When I run "applies-when REQ-DNG-001 --set FEAT-FA" and "set REQ-DNG-001 status=approved"
     Then an overlay with a baseHash is created
     When the base body is edited on disk
     Then validate raises W570

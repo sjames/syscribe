@@ -712,3 +712,242 @@ fn tc007_w324_applies_to_overlay_changes() {
     let f = fx.findings();
     assert!(codes(&f, "W324").is_empty(), "{f:?}");
 }
+
+// ── Phase 2: write paths (TC-TRS-OVERLAY-001 refusal, -006, -008) ────────────
+
+impl Fx {
+    /// Every file of the model, relative path → bytes.
+    fn snapshot(&self) -> std::collections::BTreeMap<String, Vec<u8>> {
+        fn walk(root: &Path, dir: &Path, out: &mut std::collections::BTreeMap<String, Vec<u8>>) {
+            for e in std::fs::read_dir(dir).unwrap() {
+                let p = e.unwrap().path();
+                if p.is_dir() {
+                    walk(root, &p, out);
+                } else {
+                    out.insert(p.strip_prefix(root).unwrap().to_string_lossy().into_owned(), std::fs::read(&p).unwrap());
+                }
+            }
+        }
+        let mut out = std::collections::BTreeMap::new();
+        walk(&self.model(), &self.model(), &mut out);
+        out
+    }
+
+    /// The files that differ between two snapshots.
+    fn changed(&self, before: &std::collections::BTreeMap<String, Vec<u8>>) -> Vec<String> {
+        let after = self.snapshot();
+        let keys: std::collections::BTreeSet<&String> = before.keys().chain(after.keys()).collect();
+        keys.into_iter().filter(|k| before.get(*k) != after.get(*k)).cloned().collect()
+    }
+
+    /// `show <key>`'s contentHash.
+    fn content_hash(&self, key: &str) -> String {
+        let (out, c) = self.run(&["show", key]);
+        assert_eq!(c, 0, "{out}");
+        out.lines()
+            .find_map(|l| l.strip_prefix("| **contentHash** | ").map(|r| r.trim_end_matches(" |").trim().to_string()))
+            .unwrap_or_else(|| panic!("no contentHash in: {out}"))
+    }
+}
+
+/// The imported fixture plus a feature `FEAT-FA` (the TC's `FEAT-A` is not a valid appliesWhen operand: a one-character id segment), a native stakeholder requirement and an accepted ADR.
+fn writes_fixture() -> Fx {
+    let fx = Fx::new();
+    fx.write("Features/_index.md", "---\ntype: Package\nname: Features\n---\n");
+    fx.write("Features/FeatA.md", "---\ntype: FeatureDef\nid: FEAT-FA\nname: FeatA\n---\n\nFeature A.\n");
+    with_stakeholder_and_adr(&fx);
+    fx
+}
+
+#[test]
+fn tc001_writes_to_imported_elements_are_refused_naming_the_label() {
+    let fx = Fx::new();
+    let before = fx.snapshot();
+    for args in [&["set", "REQ-IMP-001", "name=x"][..], &["set", "REQ-IMP-002", "name=x"], &["move", "Imported::Sub", "Other"]] {
+        let (o, c) = fx.run(args);
+        assert_eq!(c, 1, "{args:?}: {o}");
+        assert!(o.contains("reqif"), "{args:?} names the label: {o}");
+    }
+    assert!(fx.changed(&before).is_empty(), "{:?}", fx.changed(&before));
+}
+
+#[test]
+fn tc006_writing_a_local_field_does_not_refresh_base_hash() {
+    let fx = Fx::new();
+    fx.baselined_overlay("status: approved\n");
+    let hash_line = |t: &str| t.lines().find(|l| l.starts_with("baseHash:")).unwrap().to_string();
+    let stored = hash_line(&fx.read(OV_001));
+    fx.write(BASE_001_PATH, &BASE_001.replace("2 s", "3 s"));
+    assert_eq!(codes(&fx.findings(), "W570").len(), 1);
+    let (o, c) = fx.run(&["set", "REQ-IMP-001", "tags.add", "x"]);
+    assert_eq!(c, 0, "{o}");
+    let ov = fx.read(OV_001);
+    assert!(ov.contains("tags:") && ov.contains("- x"), "{ov}");
+    assert_eq!(hash_line(&ov), stored, "baseHash is byte-identical");
+    assert_eq!(codes(&fx.findings(), "W570").len(), 1, "W570 is still raised");
+}
+
+#[test]
+fn tc008_applies_when_creates_the_overlay() {
+    let fx = writes_fixture();
+    let base = fx.read(BASE_001_PATH);
+    let before = fx.snapshot();
+    let (o, c) = fx.run(&["applies-when", "REQ-IMP-001", "--set", "FEAT-FA"]);
+    assert_eq!(c, 0, "{o}");
+    assert!(o.contains(OV_001), "names the overlay file it wrote: {o}");
+    assert_eq!(fx.changed(&before), vec![OV_001.to_string()]);
+    let ov = fx.read(OV_001);
+    assert!(ov.starts_with("---\ntype: Overlay\noverlays: REQ-IMP-001\n"), "{ov}");
+    assert!(ov.contains(&format!("baseHash: {}", fx.base_hash("REQ-IMP-001"))), "{ov}");
+    assert!(ov.contains("appliesWhen: FEAT-FA"), "{ov}");
+    assert_eq!(fx.read(BASE_001_PATH), base, "the base file is byte-identical");
+    let f = fx.findings();
+    assert!(overlay_codes(&f).is_empty(), "{f:?}");
+}
+
+#[test]
+fn tc008_a_package_overlay_is_created_as_the_mirrored_index() {
+    let fx = Fx::new();
+    let before = fx.snapshot();
+    let (o, c) = fx.run(&["set", "Imported", "tags.add", "oem"]);
+    assert_eq!(c, 0, "{o}");
+    let ov = "Overlays/Imported/_index.md";
+    assert_eq!(fx.changed(&before), vec![ov.to_string()]);
+    let text = fx.read(ov);
+    assert!(text.contains("overlays: Imported") && text.contains("baseHash: blake3:") && text.contains("- oem"), "{text}");
+    assert!(overlay_codes(&fx.findings()).is_empty());
+}
+
+#[test]
+fn tc008_other_local_writes_go_to_the_overlay() {
+    let cases: &[&[&str]] = &[
+        &["set", "REQ-IMP-001", "status=review"],
+        &["set", "REQ-IMP-001", "tags.add", "x"],
+        &["set", "REQ-IMP-001", "derivedFrom.add", "REQ-STK-001"],
+        &["set", "REQ-IMP-001", "amendment.add", "kind=clarification", "reason=r", "--by", "alice"],
+        &["applies-when", "REQ-IMP-001", "--clear"],
+    ];
+    for args in cases {
+        let fx = writes_fixture();
+        fx.baselined_overlay("breakdownAdr: ADR-X-001\nappliesWhen: FEAT-FA\n");
+        let before = fx.snapshot();
+        let (o, c) = fx.run(args);
+        assert_eq!(c, 0, "{args:?}: {o}");
+        assert_eq!(fx.changed(&before), vec![OV_001.to_string()], "{args:?}: {o}");
+        assert!(o.contains(OV_001), "{args:?} names the overlay: {o}");
+    }
+}
+
+#[test]
+fn tc008_suspect_accept_writes_trace_baselines_to_the_overlay() {
+    let fx = writes_fixture();
+    let stale = format!("blake3:{}", "0".repeat(64));
+    fx.baselined_overlay(&format!("status: approved\nderivedFrom: [REQ-STK-001]\nbreakdownAdr: ADR-X-001\ntraceBaselines:\n  REQ-STK-001: \"{stale}\"\n"));
+    assert!(codes(&fx.findings(), "W090").iter().any(|m| m.starts_with(OV_001)), "{:?}", fx.findings());
+    let before = fx.snapshot();
+    let (o, c) = fx.run(&["suspect", "accept", "REQ-IMP-001", "REQ-STK-001"]);
+    assert_eq!(c, 0, "{o}");
+    assert!(o.contains(OV_001), "names the overlay: {o}");
+    assert_eq!(fx.changed(&before), vec![OV_001.to_string()]);
+    assert!(!fx.read(OV_001).contains(&stale));
+    assert!(codes(&fx.findings(), "W090").is_empty());
+}
+
+#[test]
+fn tc008_writes_to_source_owned_content_are_refused() {
+    let fx = writes_fixture();
+    let before = fx.snapshot();
+    for args in [&["set", "REQ-IMP-001", "name=New"][..], &["move", "REQ-IMP-001", "Other::REQ-IMP-001"]] {
+        let (o, c) = fx.run(args);
+        assert_eq!(c, 1, "{args:?}: {o}");
+        assert!(o.contains("reqif"), "{args:?}: {o}");
+    }
+    let (o, c) = fx.run(&["set", "REQ-IMP-001", "name=New"]);
+    assert!(c == 1 && o.contains("change it in reqif and re-import"), "{o}");
+    // a native element may not be moved into an imported package either
+    let (o, c) = fx.run(&["move", "Native::REQ-STK-001", "Imported::REQ-STK-001"]);
+    assert_eq!(c, 1, "{o}");
+    assert!(o.contains("reqif"), "{o}");
+    assert!(fx.changed(&before).is_empty(), "{:?}", fx.changed(&before));
+}
+
+#[test]
+fn tc008_the_fsio_guard_is_the_backstop() {
+    use syscribe_model::fsio;
+    let fx = writes_fixture();
+    let root = fx.model();
+    let elems = syscribe_model::walker::walk_model(&root).unwrap();
+    syscribe_model::overlay::install_guard(&root, &elems);
+    let before = fx.snapshot();
+    let base = fx.path(BASE_001_PATH);
+    let denied = |r: std::io::Result<()>, what: &str| {
+        let e = r.expect_err(what);
+        assert_eq!(e.kind(), std::io::ErrorKind::PermissionDenied, "{what}: {e}");
+        assert!(e.to_string().contains("reqif"), "{what}: {e}");
+    };
+    denied(fsio::write(&base, "x"), "write a base file");
+    denied(fsio::write_atomic(&base, "x"), "atomic write of a base file");
+    denied(fsio::remove_file(&base), "delete a base file");
+    denied(fsio::rename(&base, fx.path("Native/REQ-IMP-001.md")), "rename a base file");
+    denied(fsio::write(fx.path("Imported/REQ-IMP-009.md"), "x"), "create a file under Imported/");
+    denied(fsio::create_dir_all(fx.path("Imported/New")), "create a directory under Imported/");
+    // the guarded-write engine (MCP, web) sees every file a commit would change
+    let cfg = syscribe_model::config::ValidateConfig::with_model_root(&root);
+    let out = syscribe_model::mutate::guarded_write(&root, &elems, &cfg, false, false, false, |r: &Path| {
+        std::fs::write(r.join(BASE_001_PATH), "x").map_err(|e| e.to_string())
+    });
+    assert!(!out.written && out.reason.as_deref().is_some_and(|r| r.contains("read-only")), "{:?}", out.reason);
+    assert!(fx.changed(&before).is_empty(), "{:?}", fx.changed(&before));
+    // a native file and a new overlay are fine
+    fsio::create_dir_all(fx.path("Overlays/Imported")).unwrap();
+    fsio::write(fx.path("Overlays/Imported/REQ-IMP-001.md"), "---\ntype: Overlay\noverlays: REQ-IMP-001\n---\n").unwrap();
+    // only the importer may write a base file
+    {
+        let _token = fsio::importer_exemption();
+        fsio::write(&base, BASE_001).unwrap();
+    }
+    denied(fsio::write(&base, BASE_001), "the exemption ends with its token");
+    syscribe_model::overlay::install_guard(&root, &[]);
+    fsio::write(&base, BASE_001).unwrap();
+}
+
+#[test]
+fn tc008_move_rewrites_references_in_overlays_not_in_bases() {
+    let fx = writes_fixture();
+    let base = BASE_001.replace("within 2 s.", "within 2 s (see Native::REQ-STK-001).");
+    fx.write(BASE_001_PATH, &base);
+    fx.baselined_overlay("derivedFrom: [Native::REQ-STK-001]\nbreakdownAdr: ADR-X-001\n");
+    let (o, c) = fx.run(&["move", "Native::REQ-STK-001", "Stakeholder::REQ-STK-001"]);
+    assert_eq!(c, 0, "{o}");
+    let ov = fx.read(OV_001);
+    assert!(ov.contains("derivedFrom: [Stakeholder::REQ-STK-001]"), "{ov}");
+    assert_eq!(fx.read(BASE_001_PATH), base, "the base file is byte-identical");
+    assert!(fx.path("Stakeholder/REQ-STK-001.md").exists());
+}
+
+#[test]
+fn tc008_dry_run_commit_and_expect_hash_apply_to_the_overlay() {
+    let fx = writes_fixture();
+    fx.git_init();
+    fx.baselined_overlay("breakdownAdr: ADR-X-001\n");
+    fx.commit("fixture");
+    let before = fx.snapshot();
+    let (o, c) = fx.run(&["set", "REQ-IMP-001", "status=review", "--dry-run"]);
+    assert_eq!(c, 0, "{o}");
+    assert!(fx.changed(&before).is_empty(), "{o}");
+
+    let stale = fx.content_hash("REQ-IMP-001");
+    let (o, c) = fx.run(&["set", "REQ-IMP-001", "status=review", "--by", "alice", "--reason", "r", "--commit"]);
+    assert_eq!(c, 0, "{o}");
+    let show = Command::new("git").arg("-C").arg(&fx.dir).args(["show", "--name-only", "--format=", "HEAD"]).output().unwrap();
+    let files: Vec<String> = String::from_utf8_lossy(&show.stdout).lines().filter(|l| !l.is_empty()).map(str::to_string).collect();
+    assert_eq!(files, vec![format!("model/{OV_001}")], "exactly the overlay is committed");
+
+    let (o, c) = fx.run(&["set", "REQ-IMP-001", "status=approved", "--expect-hash", &stale]);
+    assert_eq!(c, 1, "{o}");
+    assert!(o.contains("changed since it was read"), "{o}");
+    let current = fx.content_hash("REQ-IMP-001");
+    assert_ne!(current, stale, "the merged contentHash covers the overlay");
+    let (o, c) = fx.run(&["set", "REQ-IMP-001", "tags.add", "y", "--expect-hash", &current]);
+    assert_eq!(c, 0, "{o}");
+}

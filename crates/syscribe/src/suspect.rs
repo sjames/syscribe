@@ -72,7 +72,10 @@ fn cmd_list(elems: &[RawElement], resolver: &Resolver) -> i32 {
 /// A resolved single-link baseline write: which source file to edit, the authored
 /// target ref used as the `traceBaselines` key, and the target's current hash.
 pub struct AcceptPlan {
+    /// The source element's own file (for an imported element, its base file).
     pub source_file: String,
+    /// The source element's qualified name.
+    pub source_qname: String,
     pub authored_key: String,
     pub hash: String,
 }
@@ -123,7 +126,7 @@ pub fn plan_accept(
         .ok_or_else(|| format!("target `{authored_key}` does not resolve to any element"))?;
     let hash = suspect::projection_hash(tgt);
 
-    Ok(AcceptPlan { source_file: source.file_path.clone(), authored_key, hash })
+    Ok(AcceptPlan { source_file: source.file_path.clone(), source_qname: source.qualified_name.clone(), authored_key, hash })
 }
 
 /// [`plan_accept`] for an item-level target `REQ-X#slug`. Only an anchor can be baselined:
@@ -185,14 +188,14 @@ fn plan_accept_item(
             ))
         }
     };
-    Ok(AcceptPlan { source_file: source.file_path.clone(), authored_key, hash: ri::item_hash(&item) })
+    Ok(AcceptPlan { source_file: source.file_path.clone(), source_qname: source.qualified_name.clone(), authored_key, hash: ri::item_hash(&item) })
 }
 
 /// `suspect accept <source> <target>` or `suspect accept --all[-unbaselined]`.
 fn cmd_accept(
     elems: &[RawElement],
     resolver: &Resolver,
-    _model_root: &Path,
+    model_root: &Path,
     rest: &[String],
 ) -> i32 {
     let all = rest.iter().any(|a| a == "--all");
@@ -202,10 +205,10 @@ fn cmd_accept(
         return 1;
     }
     if all {
-        return accept_all(elems, resolver);
+        return accept_all(elems, resolver, model_root);
     }
     if all_unbaselined {
-        return accept_all_unbaselined(elems, resolver);
+        return accept_all_unbaselined(elems, resolver, model_root);
     }
 
     let positionals: Vec<&str> =
@@ -226,13 +229,13 @@ fn cmd_accept(
         }
     };
 
-    match write_baseline(Path::new(&plan.source_file), &plan.authored_key, &plan.hash) {
-        Ok(()) => {
-            println!("{} {} → {} ({})", syscribe_model::fsio::verb("baselined", "would baseline"), plan.source_file, plan.authored_key, plan.hash);
+    match write_plan(elems, model_root, &plan) {
+        Ok(file) => {
+            println!("{} {} → {} ({})", syscribe_model::fsio::verb("baselined", "would baseline"), file, plan.authored_key, plan.hash);
             0
         }
         Err(e) => {
-            eprintln!("error: failed to write baseline to {}: {e}", plan.source_file);
+            eprintln!("error: failed to write baseline for {}: {e}", plan.source_file);
             1
         }
     }
@@ -272,7 +275,7 @@ fn without_sheet_rows<'a>(elems: &[RawElement], links: Vec<&'a SuspectLink>) -> 
 
 /// `suspect accept --all` — re-baseline every currently-suspect link. Groups the
 /// writes per source file so a source with several suspect links is written once.
-fn accept_all(elems: &[RawElement], resolver: &Resolver) -> i32 {
+fn accept_all(elems: &[RawElement], resolver: &Resolver, model_root: &Path) -> i32 {
     let links = suspect::scan(elems, resolver);
     let suspect: Vec<&SuspectLink> =
         links.iter().filter(|l| l.state == LinkState::Suspect).collect();
@@ -283,21 +286,25 @@ fn accept_all(elems: &[RawElement], resolver: &Resolver) -> i32 {
         return 0;
     }
 
-    // (source_file) -> [(target_ref, new_hash)]
-    let mut by_file: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
+    // (file written: the source's own, or an imported source's overlay) -> [(target_ref, new_hash)]
+    let mut by_file: BTreeMap<(String, Option<String>), Vec<(String, String)>> = BTreeMap::new();
     for l in &suspect {
         if let Some(hash) = &l.current {
-            by_file
-                .entry(l.source_file.clone())
-                .or_default()
-                .push((l.target_ref.clone(), hash.clone()));
+            let file = match baseline_file(elems, model_root, &l.source_qname, &l.source_file) {
+                Ok(f) => f,
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    return 1;
+                }
+            };
+            by_file.entry(file).or_default().push((l.target_ref.clone(), hash.clone()));
         }
     }
 
     let mut count = 0usize;
-    for (file, entries) in &by_file {
+    for ((file, initial), entries) in &by_file {
         for (target, hash) in entries {
-            if let Err(e) = write_baseline(Path::new(file), target, hash) {
+            if let Err(e) = write_baseline_init(Path::new(file), initial.as_deref(), target, hash) {
                 eprintln!("error: failed to write baseline to {file}: {e}");
                 return 1;
             }
@@ -312,7 +319,7 @@ fn accept_all(elems: &[RawElement], resolver: &Resolver) -> i32 {
 /// no baseline yet and whose target resolves (REQ-TRS-SUS-LINKS-008). It never
 /// touches an existing baseline, so it cannot silently clear an outstanding
 /// suspect flag; it is idempotent (a second run finds nothing unbaselined).
-fn accept_all_unbaselined(elems: &[RawElement], resolver: &Resolver) -> i32 {
+fn accept_all_unbaselined(elems: &[RawElement], resolver: &Resolver, model_root: &Path) -> i32 {
     let links = suspect::scan(elems, resolver);
     // Unbaselined links with a resolvable target carry a computed `current` hash;
     // unresolvable targets have `current == None` and are skipped.
@@ -327,21 +334,25 @@ fn accept_all_unbaselined(elems: &[RawElement], resolver: &Resolver) -> i32 {
         return 0;
     }
 
-    // (source_file) -> [(target_ref, new_hash)]
-    let mut by_file: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
+    // (file written: the source's own, or an imported source's overlay) -> [(target_ref, new_hash)]
+    let mut by_file: BTreeMap<(String, Option<String>), Vec<(String, String)>> = BTreeMap::new();
     for l in &onboard {
         if let Some(hash) = &l.current {
-            by_file
-                .entry(l.source_file.clone())
-                .or_default()
-                .push((l.target_ref.clone(), hash.clone()));
+            let file = match baseline_file(elems, model_root, &l.source_qname, &l.source_file) {
+                Ok(f) => f,
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    return 1;
+                }
+            };
+            by_file.entry(file).or_default().push((l.target_ref.clone(), hash.clone()));
         }
     }
 
     let mut count = 0usize;
-    for (file, entries) in &by_file {
+    for ((file, initial), entries) in &by_file {
         for (target, hash) in entries {
-            if let Err(e) = write_baseline(Path::new(file), target, hash) {
+            if let Err(e) = write_baseline_init(Path::new(file), initial.as_deref(), target, hash) {
                 eprintln!("error: failed to write baseline to {file}: {e}");
                 return 1;
             }
@@ -352,6 +363,25 @@ fn accept_all_unbaselined(elems: &[RawElement], resolver: &Resolver) -> i32 {
     0
 }
 
+/// The file the `traceBaselines` of the source `source_qname` (whose own file is `source_file`) are written to,
+/// and the text to start from when that file does not exist yet: the source's own file, or — for an element of
+/// an `importedFrom:` package — its overlay, created with `baseHash` when missing (ADR-SYS-OVERLAY-001 point 6).
+pub fn baseline_file(elems: &[RawElement], model_root: &Path, source_qname: &str, source_file: &str) -> Result<(String, Option<String>), String> {
+    let Some(src) = elems.iter().find(|e| e.qualified_name == source_qname && e.file_path == source_file) else {
+        return Ok((source_file.to_string(), None));
+    };
+    let view = syscribe_model::overlay::write_view(src, model_root)?;
+    let initial = (view.imported.is_some() && !Path::new(&view.file_path).exists()).then(|| syscribe_model::overlay::overlay_skeleton(&view));
+    Ok((view.file_path.clone(), initial))
+}
+
+/// Write the baseline of `plan` to its file ([`baseline_file`]); returns the file written.
+pub fn write_plan(elems: &[RawElement], model_root: &Path, plan: &AcceptPlan) -> Result<String, String> {
+    let (file, initial) = baseline_file(elems, model_root, &plan.source_qname, &plan.source_file)?;
+    write_baseline_init(Path::new(&file), initial.as_deref(), &plan.authored_key, &plan.hash).map_err(|e| e.to_string())?;
+    Ok(file)
+}
+
 /// Write (create or overwrite) a single `traceBaselines` entry into a source
 /// file's frontmatter (REQ-TRS-SUS-LINKS-005).
 ///
@@ -360,8 +390,19 @@ fn accept_all_unbaselined(elems: &[RawElement], resolver: &Resolver) -> i32 {
 /// is preserved, so re-baselining produces a minimal diff (the ADR's diff-churn
 /// goal). Falls back to a whole-frontmatter YAML round-trip only when the surgical
 /// edit can't be applied safely (e.g. an inline `traceBaselines: {...}` or CRLF).
-pub fn write_baseline(file: &Path, target_key: &str, hash: &str) -> anyhow::Result<()> {
-    let content = std::fs::read_to_string(file)?;
+///
+/// Starts from `initial` when `file` does not exist yet (a new overlay).
+pub fn write_baseline_init(file: &Path, initial: Option<&str>, target_key: &str, hash: &str) -> anyhow::Result<()> {
+    let content = match (std::fs::read_to_string(file), initial) {
+        (Ok(c), _) => c,
+        (Err(_), Some(i)) => {
+            if let Some(parent) = file.parent().filter(|p| !p.as_os_str().is_empty()) {
+                syscribe_model::fsio::create_dir_all(parent)?;
+            }
+            i.to_string()
+        }
+        (Err(e), None) => return Err(e.into()),
+    };
     let new_content = match surgical_insert(&content, target_key, hash) {
         Some(c) if baseline_present(&c, target_key, hash) => c,
         _ => roundtrip_insert(&content, target_key, hash)?,

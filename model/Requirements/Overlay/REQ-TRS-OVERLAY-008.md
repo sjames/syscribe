@@ -32,7 +32,7 @@ path at which its overlay will be created (REQ-TRS-OVERLAY-003).
 - `--dry-run`, `--commit` and `--by` **shall** behave as for any other write, with the overlay as
   the written file; `--expect-hash` **shall** compare against the merged element's `contentHash`.
 
-**Acceptance criteria:** `applies-when REQ-IMP-001 --set FEAT-A` on an element with no overlay
+**Acceptance criteria:** `applies-when REQ-IMP-001 --set FEAT-FA` on an element with no overlay
 creates `Overlays/Imported/REQ-IMP-001.md` with `overlays:`, `baseHash:` and `appliesWhen:`, and
 leaves the base byte-identical; `set REQ-IMP-001 tags.add x` and `suspect accept` on a link it
 holds write only the overlay; `set REQ-IMP-001 name=New` and `move REQ-IMP-001 …` exit 1;

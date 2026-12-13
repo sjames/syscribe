@@ -42,7 +42,7 @@ Feature: Overlay target matching
       | REQ-PEER-001     | requirement of a [repos] peer         |
 
   Scenario: Two overlays of one target are E573 and neither merges
-    Given two overlay files both with overlays: REQ-IMP-001, one setting appliesWhen: FEAT-A
+    Given two overlay files both with overlays: REQ-IMP-001, one setting appliesWhen: FEAT-FA
     When the model is validated
     Then E573 is raised on each, naming the other file
     And applies-when REQ-IMP-001 shows no own gate

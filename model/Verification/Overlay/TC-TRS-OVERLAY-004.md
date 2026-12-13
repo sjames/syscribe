@@ -22,8 +22,8 @@ Feature: Merging an overlay into its base
     Then REQ-IMP-001 is listed among its derived children
 
   Scenario: Overlay appliesWhen takes part in projection
-    Given features FEAT-A and FEAT-B and configuration CONF-B selecting only FEAT-B
-    And an overlay of REQ-IMP-001 with appliesWhen: FEAT-A
+    Given features FEAT-FA and FEAT-FB and configuration CONF-B selecting only FEAT-FB
+    And an overlay of REQ-IMP-001 with appliesWhen: FEAT-FA
     When I run "validate --config CONF-B"
     Then REQ-IMP-001 is not part of the projected variant
 
@@ -35,11 +35,11 @@ Feature: Merging an overlay into its base
     And trace lists the TestCase
 
   Scenario: An overlay cannot change a source-owned field
-    Given an overlay of REQ-IMP-001 with name: "Local name" and appliesWhen: FEAT-A
+    Given an overlay of REQ-IMP-001 with name: "Local name" and appliesWhen: FEAT-FA
     When the model is validated
     Then E572 is raised naming name
     And the merged element keeps the base name
-    And appliesWhen: FEAT-A is still applied
+    And appliesWhen: FEAT-FA is still applied
 
   Scenario: Local notes are not part of the suspect projection
     Given an active TestCase verifies REQ-IMP-001 with an accepted traceBaselines entry

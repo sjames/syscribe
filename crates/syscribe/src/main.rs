@@ -4,6 +4,7 @@ mod annotations;
 mod budgetcmd;
 mod changes;
 mod checkstaged;
+mod localwrite;
 mod designreportcmd;
 mod metacmd;
 mod audit;
@@ -892,7 +893,10 @@ fn main() {
         eprintln!("Error: {m}");
         std::process::exit(1);
     }
-    syscribe_model::fsio::enable_recording();
+    // A long-lived server (`mcp`, `lsp`) never records: it would accumulate every path it ever wrote.
+    if !matches!(subcommand_args.first().map(String::as_str), Some("mcp" | "lsp")) {
+        syscribe_model::fsio::enable_recording();
+    }
 
     // Model-free commands: re-check after -m stripping so `syscribe -m <root> spec`
     // and `syscribe -m <root> help` work even when the model flag precedes the subcommand.
@@ -1000,6 +1004,10 @@ fn main() {
             std::process::exit(1);
         }
     };
+
+    // ADR-SYS-OVERLAY-001 point 6: the base files of `importedFrom:` packages are read-only to every writer of
+    // this process (a no-op for a model without one).
+    syscribe_model::overlay::install_guard(model_root, &elems);
 
     // Validation config rooted at the model directory so on-disk references
     // (e.g. `sourceFile:`) resolve correctly per spec §11.12.

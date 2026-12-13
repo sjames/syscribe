@@ -29,6 +29,8 @@ impl LspStore {
     pub fn load(model_root: &Path) -> anyhow::Result<Self> {
         let model_root = model_root.canonicalize()?;
         let elements = walk_model(&model_root)?;
+        // ADR-SYS-OVERLAY-001 point 6: base files of `importedFrom:` packages are read-only (no-op without one).
+        syscribe_model::overlay::install_guard(&model_root, &elements);
         let resolver = Resolver::new(&elements);
         let mut config = ValidateConfig::with_model_root(&model_root);
         // ADR-SYS-REPO-001 / REQ-TRS-REPO-008: the `repoImports:` mounts, so definition and

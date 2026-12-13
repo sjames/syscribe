@@ -159,11 +159,15 @@ pub(super) fn commit(p: &Planned) -> Result<(), String> {
     if !p.commitable {
         return Err(p.report["refused"].as_str().unwrap_or("refused").to_string());
     }
+    // Through the write layer, so its guards (the read-only base files of `importedFrom:` packages) apply.
+    for (path, _, _) in &p.files {
+        syscribe_model::fsio::check(path).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+    }
     for (path, _, new) in &p.files {
         if let Some(d) = path.parent() {
-            std::fs::create_dir_all(d).map_err(|e| format!("cannot create {}: {e}", d.display()))?;
+            syscribe_model::fsio::create_dir_all(d).map_err(|e| format!("cannot create {}: {e}", d.display()))?;
         }
-        std::fs::write(path, new).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+        syscribe_model::fsio::write(path, new).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
     }
     Ok(())
 }
