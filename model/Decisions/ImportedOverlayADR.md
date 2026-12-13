@@ -2,7 +2,7 @@
 type: ADR
 id: ADR-SYS-OVERLAY-001
 name: "Imported requirements are read-only; local fields live in a separate Overlay file merged at load time"
-status: proposed
+status: accepted
 tags:
   - import
   - reqif
