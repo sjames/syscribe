@@ -548,6 +548,10 @@ pub fn fuzzy_score(elem: &RawElement, pattern: &str) -> u32 {
     }
     let doc_slice = &elem.doc[..cap];
     if doc_slice.to_lowercase().contains(&pat_lc) { return 15; }
+    // An imported element's local notes (its overlay body, ADR-SYS-OVERLAY-001).
+    if syscribe_model::overlay::local_notes(elem).is_some_and(|n| n.to_lowercase().contains(&pat_lc)) {
+        return 15;
+    }
 
     0
 }
@@ -5702,6 +5706,7 @@ mod custom_where_tests {
             derive_findings: Vec::new(),
             locale_docs: Default::default(),
             about_notes: Default::default(),
+            imported: None,
         }
     }
 

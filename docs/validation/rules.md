@@ -10,7 +10,7 @@ This page groups every finding code by feature area, with context. The same code
 
 | Code | Element | Condition |
 |---|---|---|
-| E000 | — | Internal fallback code: a finding raised by a walker post-processing pass (derive, SysML v2 ingestion, `featureTree:` explosion, stdio plugins, annotated source) whose code the validator's mapping does not recognise. Every code those passes currently emit (`E504`–`E506`, `W540`–`W542`, `E231`–`E233`, `W048`, `E550`/`E551`, `W550`–`W553`, `E560`/`E561`, `W560`–`W563`) is mapped, so `E000` indicates an internal defect and should not appear in a healthy model |
+| E000 | — | Internal fallback code: a finding raised by a walker post-processing pass (derive, SysML v2 ingestion, `featureTree:` explosion, stdio plugins, annotated source, overlays) whose code the validator's mapping does not recognise. Every code those passes currently emit (`E504`–`E506`, `W540`–`W542`, `E231`–`E233`, `W048`, `E550`/`E551`, `W550`–`W553`, `E560`/`E561`, `W560`–`W563`, `E570`–`E574`, `W570`–`W572`) is mapped, so `E000` indicates an internal defect and should not appear in a healthy model |
 | E001 | Any | File does not begin with `---` (missing frontmatter delimiter) |
 | E002 | Any | Frontmatter is not valid YAML 1.2 (parse error) |
 | E003 | — | **RETIRED.** Never emitted — there is no strict mode. An unrecognised top-level frontmatter key is the warning `W047`. |
@@ -645,6 +645,29 @@ only when a package declares `annotationFormat:`**. See the
 
 Annotation-synthesized elements take part in `E108` and in the `E104` widening above, exactly
 like plugin-synthesized ones.
+
+## Imported requirements and overlays (E570–E574, W570–W572, ADR-SYS-OVERLAY-001)
+
+A package `_index.md` may declare `importedFrom: <label>`: every element file in its subtree is then a
+read-only *base file* holding only source-owned fields (`type`, `id`, `name`, body, `extRef`,
+`sourceStatus`, `origin`). Local fields live in a separate `type: Overlay` file (`overlays: <id | package
+qname>`, `baseHash:`, local fields, body = local notes) that the walker merges into the base at load
+time, add-only. When no overlay sets `status`, the merged element is `draft`. Findings about an imported
+element are reported on its overlay, except source-content codes (`E001`, `E002`, `E006`, `E012`, `E023`,
+`W042`, `E101`, `E108`, `W572`), which stay on the base with the hint "fix in <label> and re-import".
+`W324` is judged on the overlay's own history and local fields. **Active only when a package declares
+`importedFrom:` or a `type: Overlay` file exists.**
+
+| Code | Condition |
+|---|---|
+| E570 | A `type: Overlay` file has no `overlays:` field, or its target matches nothing (matched exactly by stable id, or by qualified name for a package; no trailing-segment matching) — including a requirement pruned from the source. The overlay is not merged |
+| E571 | An overlay's target is not a `Requirement` or `Package` base file in an `importedFrom:` package: a native element (edit it directly), another element type, or a `[repos]` peer element (not supported in phase 1). The overlay is not merged |
+| E572 | An overlay sets a source-owned field (`type`, `id`, `name`, `extRef`, `origin`, `sourceStatus`) or `importedFrom`; that field is ignored and the rest of the overlay is merged |
+| E573 | Two or more overlays name the same target; each names the others and neither is merged |
+| E574 | A base file (an element file in an `importedFrom:` package subtree) carries a local field, judged on the keys written in the file — move it into the element's overlay, or run `import-reqif --adopt <package>` |
+| W570 | Stale overlay: the base (`type`, `id`, `name`, `extRef`, body) changed since the overlay's `baseHash` was recorded; review the local fields, then `overlay accept`. Draft-suppressed on the merged status; an overlay with no `baseHash` is silent; gate with `--deny W570` |
+| W571 | An overlay sits inside an `importedFrom:` subtree, where a re-import could overwrite or delete it |
+| W572 | A malformed `importedFrom:` value (empty or not a string — the field is ignored and the subtree is not imported) or `origin:` block (not a map, an unknown key, a non-string value — the block is ignored) |
 
 ## Native SysML v2 submodel ingestion (W540–W544, ADR-SYS-SYSMLV2-001)
 

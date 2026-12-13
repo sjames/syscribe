@@ -196,6 +196,10 @@ pub struct ManifestElement {
     pub file: String,
     pub status: Option<String>,
     pub hash: String,
+    /// The overlay file of an overlaid imported element (ADR-SYS-OVERLAY-001), recorded
+    /// next to `file` (the base); its local notes are part of `hash`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overlay: Option<String>,
 }
 
 /// The at-seal-time readiness snapshot (REQ-TRS-BL-004): validation counts and the
@@ -260,6 +264,7 @@ impl Manifest {
                     file: e.file_path.clone(),
                     status: e.frontmatter.status.clone(),
                     hash: content_hash(e),
+                    overlay: crate::overlay::overlay_path(e).map(str::to_string),
                 }
             })
             .collect();
@@ -285,11 +290,17 @@ impl Manifest {
     /// not exist, is left as it is.
     pub fn relativize(&mut self, base: &Path) {
         let base = std::fs::canonicalize(base).unwrap_or_else(|_| base.to_path_buf());
-        for e in &mut self.elements {
-            let p = Path::new(&e.file);
+        let rel = |f: &str| -> Option<String> {
+            let p = Path::new(f);
             let abs = std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
-            if let Ok(rel) = abs.strip_prefix(&base) {
-                e.file = rel.to_string_lossy().replace('\\', "/");
+            abs.strip_prefix(&base).ok().map(|r| r.to_string_lossy().replace('\\', "/"))
+        };
+        for e in &mut self.elements {
+            if let Some(r) = rel(&e.file) {
+                e.file = r;
+            }
+            if let Some(r) = e.overlay.as_deref().and_then(rel) {
+                e.overlay = Some(r);
             }
         }
     }

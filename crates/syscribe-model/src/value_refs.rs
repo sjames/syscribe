@@ -718,6 +718,7 @@ impl History {
                     derive_findings: Vec::new(),
                     locale_docs: Default::default(),
                     about_notes: Vec::new(),
+                    imported: None,
                 };
                 for a in own_attributes(elements, resolver, &old) {
                     if let Some(v) = a.value {

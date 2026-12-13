@@ -6882,6 +6882,7 @@ A finding code's first letter is its severity: `E` = error, `W` = warning, `I` =
 | `W540`–`W544` | Native SysML v2 submodel ingestion (`sysmlSubmodel:`) | `ADR-SYS-SYSMLV2-001`; catalogue |
 | `E550`–`E553`, `W550`–`W553` | Foreign-format stdio plugins (`foreignFormat:`) and results plugins | `ADR-SYS-PLUGIN-002`; `REQ-TRS-RESPLUG-001`; catalogue |
 | `E560`–`E561`, `W560`–`W563` | Annotated-source ingestion (`annotationFormat:`) | `ADR-SYS-ANNOTATE-001`; catalogue |
+| `E570`–`E574`, `W570`–`W572` | Imported requirements and overlays (`importedFrom:`, `type: Overlay`) | `ADR-SYS-OVERLAY-001`; catalogue |
 | `E600`–`E608`, `W610`–`W617` | Native `TestPlan` | §8.12.6 |
 | `E800`–`E837`, `E859`–`E864`, `W809`, `W810` | Tier 2 HARA/TARA elements, their cross-references, GSN assumption targets, confirmation targets, `Asset` | §8.18.1, §8.18.2, §8.18.6, §8.18.10 |
 | `E900`–`E923`, `E927`, `E940`, `E941`, `W036`, `W037`, `W900`–`W905`, `W926`–`W928`, `W931`, `W932` | Tier 4 fault trees, FMEA, attack trees, TARA sheets | §8.18.3–§8.18.5 |

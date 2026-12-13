@@ -1115,8 +1115,39 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
                 // ignored field / malformed entry / `about:` on an `_index.md`.
                 "E027" => "E027",
                 "W052" => "W052",
+                // Imported requirements with local overlays (ADR-SYS-OVERLAY-001,
+                // `overlay::Collector::apply`): E570 dangling/missing target, E571
+                // unsupported target, E572 source-owned field in an overlay, E573
+                // duplicate overlays, E574 local field in a base file, W570 stale
+                // `baseHash`, W571 overlay inside an imported subtree, W572 malformed
+                // `importedFrom:`/`origin:`; E002 an overlay whose fields do not merge.
+                "E570" => "E570",
+                "E571" => "E571",
+                "E572" => "E572",
+                "E573" => "E573",
+                "E574" => "E574",
+                "W570" => "W570",
+                "W571" => "W571",
+                "W572" => "W572",
+                "E002" => "E002",
                 _ => "E000",
             };
+            // A dangling overlay target that names a `[repos]` peer element is not
+            // dangling but unsupported in phase 1 (REQ-TRS-OVERLAY-003).
+            if static_code == "E570" && config.has_repos() {
+                if let Some(t) = crate::overlay::dangling_target(message).filter(|t| config.peer_resolves(t)) {
+                    findings.push(error(
+                        "E571",
+                        file,
+                        &format!(
+                            "overlay targets `{t}`, an element of a `[repos]` peer — peer elements cannot be overlaid in \
+                             phase 1, which overlays only imported Requirement and Package base files (in a package with \
+                             `importedFrom:`). The overlay is not merged"
+                        ),
+                    ));
+                    continue;
+                }
+            }
             findings.push(Finding { code: static_code, file: file.clone(), message: message.clone(), severity: sev });
         }
     }
@@ -1507,6 +1538,17 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
         // `amendments:` is a schema field only on an ADR or a Requirement (GH #454).
         if fm.amendments.is_some() && !crate::amendments::hosts(fm.element_type.as_ref()) {
             unknown_keys.push("amendments");
+        }
+        // ADR-SYS-OVERLAY-001: `importedFrom:` is a field of a package `_index.md`
+        // (a malformed value is W572, not W047); `sourceStatus:`/`origin:` are
+        // source-owned fields of a base file in an imported subtree.
+        if matches!(fm.element_type, None | Some(ElementType::Package))
+            && std::path::Path::new(&elem.file_path).file_name().is_some_and(|n| n == "_index.md")
+        {
+            unknown_keys.retain(|k| *k != crate::overlay::IMPORTED_FROM);
+        }
+        if elem.imported.is_some() {
+            unknown_keys.retain(|k| *k != "sourceStatus" && *k != "origin");
         }
         unknown_keys.sort_unstable();
         for key in unknown_keys {
@@ -10504,6 +10546,10 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
     // The built-in library is the tool's, not the model's: nothing is reported against it.
     findings.retain(|f| !f.file.starts_with(crate::tagged_values::BUILTIN_PREFIX));
 
+    // REQ-TRS-OVERLAY-007: findings about an imported element go where they can be
+    // fixed — its overlay, or its base with a re-import hint. No-op without the feature.
+    crate::overlay::place_findings(&mut findings, elements);
+
     ValidationResult {
         findings,
         verified_by,
@@ -12605,6 +12651,7 @@ mod w023_implemented_by_tests {
             derive_findings: vec![],
             locale_docs: Default::default(),
             about_notes: Default::default(),
+            imported: None,
         }
     }
 
@@ -12795,6 +12842,7 @@ mod planning_item_tests {
             derive_findings: vec![],
             locale_docs: Default::default(),
             about_notes: Default::default(),
+            imported: None,
         }
     }
 
@@ -12939,6 +12987,7 @@ mod planning_item_hierarchy_tests {
             derive_findings: vec![],
             locale_docs: Default::default(),
             about_notes: Default::default(),
+            imported: None,
         }
     }
 
@@ -13115,6 +13164,7 @@ mod planning_item_achieves_tests {
             derive_findings: vec![],
             locale_docs: Default::default(),
             about_notes: Default::default(),
+            imported: None,
         }
     }
 
@@ -13321,6 +13371,7 @@ mod planning_item_completion_w310_tests {
             derive_findings: vec![],
             locale_docs: Default::default(),
             about_notes: Default::default(),
+            imported: None,
         }
     }
 
@@ -13500,6 +13551,7 @@ mod planning_item_claim_overlap_w311_tests {
             derive_findings: vec![],
             locale_docs: Default::default(),
             about_notes: Default::default(),
+            imported: None,
         }
     }
 
@@ -13659,6 +13711,7 @@ mod planning_item_evidence_tests {
             derive_findings: vec![],
             locale_docs: Default::default(),
             about_notes: Default::default(),
+            imported: None,
         }
     }
 
@@ -13916,6 +13969,7 @@ mod argument_evidence_regression_tests {
             derive_findings: vec![],
             locale_docs: Default::default(),
             about_notes: Default::default(),
+            imported: None,
         }
     }
 
@@ -14007,6 +14061,7 @@ mod planning_item_leaf_evidence_tests {
             derive_findings: vec![],
             locale_docs: Default::default(),
             about_notes: Default::default(),
+            imported: None,
         }
     }
 
@@ -14157,6 +14212,7 @@ mod planning_item_blocked_by_tests {
             derive_findings: vec![],
             locale_docs: Default::default(),
             about_notes: Default::default(),
+            imported: None,
         }
     }
 
@@ -14354,6 +14410,7 @@ mod planning_item_assigned_to_tests {
             derive_findings: vec![],
             locale_docs: Default::default(),
             about_notes: Default::default(),
+            imported: None,
         }
     }
 
@@ -14492,6 +14549,7 @@ mod w600_typed_by_documentation_tests {
             derive_findings: vec![],
             locale_docs: Default::default(),
             about_notes: Default::default(),
+            imported: None,
         }
     }
 
@@ -14632,6 +14690,7 @@ mod w007_scoped_usage_tracking_tests {
             derive_findings: vec![],
             locale_docs: Default::default(),
             about_notes: Default::default(),
+            imported: None,
         }
     }
 
@@ -14803,6 +14862,7 @@ mod satisfies_shape_tests {
             derive_findings: vec![],
             locale_docs: Default::default(),
             about_notes: Default::default(),
+            imported: None,
         }
     }
 
@@ -15052,6 +15112,7 @@ mod link_type_tests {
             derive_findings: vec![],
             locale_docs: Default::default(),
             about_notes: Default::default(),
+            imported: None,
         }
     }
 
@@ -15657,6 +15718,7 @@ mod e927_fault_tree_event_ref_tests {
             derive_findings: vec![],
             locale_docs: Default::default(),
             about_notes: Default::default(),
+            imported: None,
         }
     }
 
@@ -15788,6 +15850,7 @@ mod tcelem_tests {
             derive_findings: vec![],
             locale_docs: Default::default(),
             about_notes: Default::default(),
+            imported: None,
         }
     }
 

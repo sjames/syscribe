@@ -379,6 +379,7 @@ fn convert_block(pkg_qname: &str, file_path: &str, text: &str) -> Result<RawElem
         derive_findings: Vec::new(),
         locale_docs: Default::default(),
         about_notes: Default::default(),
+        imported: None,
     })
 }
 
@@ -528,6 +529,7 @@ mod tests {
             derive_findings: Vec::new(),
             locale_docs: Default::default(),
             about_notes: Default::default(),
+            imported: None,
         }
     }
 
@@ -634,6 +636,7 @@ mod tests {
                 derive_findings: Vec::new(),
                 locale_docs: Default::default(),
                 about_notes: Default::default(),
+                imported: None,
             },
         ];
         apply_annotation_scans(&mut elements, &root);

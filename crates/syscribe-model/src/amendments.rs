@@ -406,13 +406,14 @@ fn project(content: &str, qualified_name: &str, file_path: &str) -> Option<(Opti
         derive_findings: Vec::new(),
         locale_docs: Default::default(),
         about_notes: Vec::new(),
+        imported: None,
     };
     Some((e.frontmatter.status.clone(), crate::suspect::projection_hash(&e)))
 }
 
 /// The newest-first history of one file (following renames), at most `limit` commits, each read
 /// back through a single `git cat-file --batch`.
-fn history(top: &Path, rel: &str, limit: usize, qualified_name: &str) -> Vec<Version> {
+fn history(top: &Path, rel: &str, limit: usize, qualified_name: &str, project: Projector) -> Vec<Version> {
     file_versions(top, rel, limit)
         .into_iter()
         .map(|(sha, date, path, content)| {
@@ -424,6 +425,9 @@ fn history(top: &Path, rel: &str, limit: usize, qualified_name: &str) -> Vec<Ver
         })
         .collect()
 }
+
+/// Reads `(status, projection hash)` from one version of a file's text.
+type Projector = fn(&str, &str, &str) -> Option<(Option<String>, String)>;
 
 /// One committed version of a file: `(sha, author date YYYY-MM-DD, path at that commit, content)`;
 /// `content` is `None` when the blob could not be read.
@@ -497,14 +501,21 @@ pub struct Unrecorded {
 pub fn latest_change(top: &Path, e: &RawElement, limit: usize, today: &str) -> Option<Unrecorded> {
     let guarded = guarded_statuses(e.frontmatter.element_type.as_ref());
     let is_guarded = |s: &Option<String>| s.as_deref().is_some_and(|s| guarded.contains(&s));
-    let file = std::fs::canonicalize(&e.file_path).unwrap_or_else(|_| PathBuf::from(&e.file_path));
+    // An imported element (ADR-SYS-OVERLAY-001) is judged on its overlay's history and the
+    // overlay's local fields only: a change to the source-owned base never raises W324
+    // (W570 reports it), and without an overlay there is nothing local to amend.
+    let (path, projector): (&str, Projector) = match e.imported.as_deref() {
+        None => (e.file_path.as_str(), project),
+        Some(info) => (info.overlay.as_ref()?.path.as_str(), crate::overlay::project_overlay),
+    };
+    let file = std::fs::canonicalize(path).unwrap_or_else(|_| PathBuf::from(path));
     let rel = file.strip_prefix(top).ok()?.to_string_lossy().replace('\\', "/");
     let content = std::fs::read_to_string(&file).ok()?;
-    let (wt_status, wt_projection) = project(&content, &e.qualified_name, &e.file_path)?;
+    let (wt_status, wt_projection) = projector(&content, &e.qualified_name, path)?;
     if !is_guarded(&wt_status) {
         return None;
     }
-    let versions = history(top, &rel, limit, &e.qualified_name);
+    let versions = history(top, &rel, limit, &e.qualified_name, projector);
     let run = versions.iter().take_while(|v| is_guarded(&v.status)).count();
     if run == 0 {
         return None; // the status was set in the working tree: nothing has changed since
@@ -547,6 +558,9 @@ pub fn change_findings(elements: &[RawElement], model_root: &Path, limit: usize,
     let mut out = Vec::new();
     let mut cache: HashMap<String, Option<Unrecorded>> = HashMap::new();
     for e in candidates {
+        if e.imported.as_deref().is_some_and(|i| i.overlay.is_none()) {
+            continue; // nothing local to amend: only the source changes this element
+        }
         let Some(u) = cache.entry(e.file_path.clone()).or_insert_with(|| latest_change(repo.top(), e, limit, today)).clone() else { continue };
         let (amendments, _) = parse(e);
         if amendments.iter().any(|a| a.date.as_str() >= u.change_date.as_str()) {
@@ -560,7 +574,7 @@ pub fn change_findings(elements: &[RawElement], model_root: &Path, limit: usize,
         };
         out.push(finding(
             "W324",
-            &e.file_path,
+            crate::overlay::overlay_path(e).unwrap_or(&e.file_path),
             format!(
                 "{id} is `{status}` (since commit {} on {}) but its normative content changed {when} with no `amendments:` entry dated {} or later — record the change: `syscribe set {id} amendment.add kind=clarification|scope-change reason=\"…\" [ref=…] --by <you>`",
                 &u.status_commit[..u.status_commit.len().min(10)],
