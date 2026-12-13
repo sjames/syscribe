@@ -2,7 +2,7 @@
 type: TestCase
 id: TC-TRS-OVERLAY-013
 name: "A package written by another importer under the contract behaves exactly like one written by import-reqif"
-status: draft
+status: active
 testLevel: L2
 sourceFile: repo:crates/syscribe/tests/overlay.rs
 tags:

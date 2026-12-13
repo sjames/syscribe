@@ -79,9 +79,10 @@
 | `PlanningItem` | Record | Native work-item tracking (§23) — stable `PI-*` ID; single-parent tree, `achieves:` a Requirement (or goal / ADR / argument / plan / baseline), `evidence:` proves `status: done` |
 | `Baseline` | Record | Sealed release snapshot — stable `BL-*` ID (need not end in a number, e.g. `BL-2026-07`); written by `baseline create`, drift-checked on every validate (`E520`–`E522`, `W520`) |
 | `FeatureModel` | PLE | Single-file feature model: a flat `featureTree:` list (dotted `name:` paths) exploded into ordinary `FeatureDef` elements (§9.6a); optional `crossTreeConstraints:` / `parameterConstraints:` |
-| `Package` | Namespace | Named container; `_index.md` in a directory |
+| `Package` | Namespace | Named container; `_index.md` in a directory. With `importedFrom: <label>` an imported package: its subtree holds read-only base files written by an importer, local fields go in `Overlay` files |
 | `LibraryPackage` | Namespace | Package marked as a model library |
 | `Namespace` | Namespace | Root namespace; `_index.md` at model root |
+| `Overlay` | Overlay file (not an element) | The local half of a requirement or package in an `importedFrom:` package (`ADR-SYS-OVERLAY-001`): `overlays:` names the read-only base (stable id, or a package's qualified name), `baseHash:` is written by Syscribe, every other field is local (`status`, `appliesWhen`, `derivedFrom`, …) and the body is local notes. Merged into its base at load time; never listed or referenced. `syscribe help Overlay`, `syscribe spec import`; codes `E570`–`E574`, `W570`–`W572` |
 | `Dependency` | Relationship | Directed client → supplier link; fields: `clients:`, `suppliers:` |
 | `Diagram` | Diagram | SVG diagram with model-element manifest |
 | `Document` | Document | A document built from a template and the model (a design description, a report): `template:`, `rendered:`, `artefacts:`, `version:`, `audience:`, `config:`; built by `doc build`, checked for drift by `doc build --check` (`E508`, `W505`) |

@@ -2,7 +2,7 @@
 type: TestCase
 id: TC-TRS-OVERLAY-001
 name: "importedFrom: marks a package subtree as base files, is Package-only, and changes nothing when unused"
-status: draft
+status: active
 testLevel: L2
 sourceFile: repo:crates/syscribe/tests/overlay.rs
 tags:

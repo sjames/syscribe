@@ -1,6 +1,6 @@
 //! Imported read-only requirements, phase 3 — the web detail panel (ADR-SYS-OVERLAY-001 point 8,
-//! REQ-TRS-OVERLAY-009, TC-TRS-OVERLAY-010). `show`, `export-html` and MCP `get_element` are covered in
-//! `crates/syscribe/tests/overlay.rs`.
+//! REQ-TRS-OVERLAY-009, TC-TRS-OVERLAY-017). `show`, `export-html` and MCP `get_element` are TC-TRS-OVERLAY-010,
+//! in `crates/syscribe/tests/overlay.rs`.
 //!
 //! `GET /ui/detail/Imported/REQ-IMP-001` shows the import label, the origin, the overlay path and state, the
 //! per-field origin and the overlay body as a "Local notes" section after the source text; a native
@@ -53,7 +53,7 @@ async fn detail(model_root: &Path, qname_path: &str) -> String {
 }
 
 #[tokio::test]
-async fn tc010_web_detail_panel_shows_the_label_overlay_path_and_local_notes() {
+async fn tc017_web_detail_panel_shows_the_label_overlay_path_and_local_notes() {
     let root = temp_model();
     let html = detail(&root, "Imported/REQ-IMP-001").await;
     assert!(html.contains("Imported from reqif"), "{html}");

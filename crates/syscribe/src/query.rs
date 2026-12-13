@@ -5088,6 +5088,32 @@ Release baseline. Prefer `syscribe baseline create --tag <tag> [--frozen-scope .
 which computes the seal and writes the manifest; this skeleton documents the fields
 it writes.
 "#,
+        // Not an element type: the local half of an imported requirement or package
+        // (ADR-SYS-OVERLAY-001), merged into its read-only base file at load time.
+        "overlay" => r#"---
+type: Overlay
+overlays: REQ-IMP-001         # the base: an imported requirement's stable id
+                              # (an imported package: its qualified name, file = mirrored _index.md)
+# baseHash: blake3:<hex>      # written by Syscribe (set / applies-when / import-reqif create the
+                              # overlay with it; `overlay accept` refreshes it) — never hand-edit;
+                              # without it the overlay is "unbaselined" and W570 never fires
+# Local fields only — the source owns type, id, name, extRef, origin, sourceStatus and the
+# body (setting one here is E572; a local field in the base file is E574):
+status: draft                 # this model's lifecycle; draft when no overlay sets it
+# reqClass: stakeholder       # stakeholder | system | derived
+# reqDomain: software         # system | hardware | software
+# appliesWhen: FEAT-PREFIX    # product-line condition
+# derivedFrom: [REQ-PARENT-001]
+# breakdownAdr: ADR-PREFIX-001
+# tags: [oem]
+---
+
+Local notes: shown after the source text, never instead of it, and searched by `find`.
+Not part of the suspect projection. Prefer writing the fields with
+`syscribe set REQ-IMP-001 status=approved` or `syscribe applies-when REQ-IMP-001 --set FEAT-X`,
+which create this file (default `Overlays/<package path>/<id>.md`, `[overlays] dir`)
+with its baseHash. Never edit a file under the `importedFrom:` package.
+"#,
         "occurrencedef" => r#"---
 type: OccurrenceDef
 name: MyOccurrenceDef
@@ -5659,6 +5685,7 @@ pub fn cmd_template(type_name: &str, model_root: &std::path::Path, prefix: Optio
                 eprintln!("{line}");
             }
             eprintln!("  (FMEAEntry rows are authored inside `template FMEASheet`.)");
+            eprintln!("  (The local half of an imported requirement is `template Overlay`.)");
             std::process::exit(1);
         }
     }

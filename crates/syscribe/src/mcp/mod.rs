@@ -1304,6 +1304,19 @@ pub(crate) fn type_field_specs(type_name: &str) -> Vec<Value> {
             field_spec("verifies", false, "list<ref>", None),
             field_spec("sourceFile", false, "string", None),
         ],
+        // Not an element: the local half of an imported requirement or package (ADR-SYS-OVERLAY-001).
+        // Any other local field of the target type may follow; source-owned fields are E572.
+        "Overlay" => vec![
+            field_spec("type", true, "string", Some(&["Overlay"])),
+            field_spec("overlays", true, "ref (an imported requirement's stable id, or an imported package's qualified name)", None),
+            field_spec("baseHash", false, "string (blake3:<hex>, written by Syscribe on create and by `overlay accept`; never hand-edit)", None),
+            field_spec("status", false, "enum (the target's lifecycle; draft when absent)", Some(req_status)),
+            field_spec("reqClass", false, "enum", Some(req_class)),
+            field_spec("reqDomain", false, "enum", Some(domain)),
+            field_spec("appliesWhen", false, "expr", None),
+            field_spec("derivedFrom", false, "list<ref>", None),
+            field_spec("breakdownAdr", false, "ref", None),
+        ],
         other => {
             // Generic shape: id-identified types carry an id; everything carries
             // a type + name. Sufficient for type introspection of the long tail.
@@ -4780,7 +4793,7 @@ impl SyscribeMcp {
     fn instructions(&self) -> String {
         let guide = match self.store.try_read() {
             Ok(s) => crate::agentguide::build(&s.model_root, &s.elements),
-            Err(_) => crate::agentguide::Guide { root: String::new(), ids: vec![], types: vec![], validate: vec![], gates: vec![], policy: vec![] },
+            Err(_) => crate::agentguide::Guide { root: String::new(), ids: vec![], types: vec![], validate: vec![], gates: vec![], policy: vec![], imported: vec![] },
         };
         crate::agentguide::mcp_instructions(&guide, self.read_only)
     }

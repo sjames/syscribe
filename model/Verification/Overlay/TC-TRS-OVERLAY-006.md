@@ -2,7 +2,7 @@
 type: TestCase
 id: TC-TRS-OVERLAY-006
 name: "baseHash is recorded by Syscribe, W570 fires when the base changes, and overlay list, accept and show report and refresh it"
-status: draft
+status: active
 testLevel: L2
 sourceFile: repo:crates/syscribe/tests/overlay.rs
 tags:

@@ -500,6 +500,8 @@ The safety/security **analysis fields and checks** (HARA S/E/C, TARA `attackFeas
 
 **Packages authored in another notation (opt-in, read-only ingestion).** A package `_index.md` may hand its whole subtree to another source instead of Markdown files: `sysmlSubmodel: true` (native SysML v2 `.sysml`/`.kerml` text), `foreignFormat: <alias>` (an external plugin process configured under `[plugins.<alias>]` in `.syscribe.toml`), or `annotationFormat: <label>` with `marker:`/`include:`/`exclude:` (YAML frontmatter embedded in source-code comments). At most one per package. Never write `.md` element files inside such a subtree — edit the source it ingests; the resulting elements are referenced by qname/id like any other. A named SysML `allocation n allocate a to b;` usage becomes an `Allocation` edge `a → b` (§12.9), exactly like a Markdown `Allocation` element.
 
+**Imported requirements are read-only; local fields live in an overlay.** A package whose `_index.md` declares `importedFrom: <label>` (written by `import-reqif --into <pkg>`, or by any importer following the contract in `syscribe spec import`) holds **base files** owned by the source tool (DOORS, Polarion, a supplier's ReqIF): they carry only `type`, `id`, `name`, `extRef`, the body and the optional `sourceStatus`/`origin`. **Never edit a file under an `importedFrom:` package** — not its text, not its frontmatter, and never create a file inside it. Everything the model adds (`status`, `reqClass`, `reqDomain`, `appliesWhen`, `derivedFrom`, `breakdownAdr`, `links`, tags, amendments) goes in the requirement's **overlay**, a separate `type: Overlay` file (default `Overlays/<package path>/<id>.md`): use **`set`**, **`applies-when`**, `suspect accept` or MCP `update_element`, which write the overlay (creating it with its `baseHash:`) — never hand-write `baseHash:`. A source-owned field is changed in the source tool and re-imported (`set <id> name=…` is refused). With no overlay the requirement is `draft`. When a re-import changes the text, the overlay is **stale** (`W570`): re-review its local fields against `syscribe -m model/ overlay show <id>` (diff of the source text), then `syscribe -m model/ overlay accept <id>`. Imported requirements are referenced by id like any other (`verifies:`, `satisfies:`, `derivedFrom:`). Codes: `E570`–`E574`, `W570`–`W572`; `syscribe help Overlay`, `syscribe template Overlay`.
+
 For a ready-to-fill frontmatter skeleton for any type, run:
 
 ```bash
@@ -1389,6 +1391,9 @@ draft → review → approved → implemented → verified
 ### Pattern F — Supersede an ADR
 **Create:** new ADR (`status: accepted`) with `supersedes: <old ADR>` (one reference or a list). **Deprecate:** old ADR (`status: superseded`; `W313` if you forget). The reverse `supersededBy` is computed and shown by `show`/`links`; `E320` unresolved/non-ADR target, `E321` cycle, `W314` a `breakdownAdr:` that still cites the superseded ADR. **Update:** any Requirement with `breakdownAdr:` pointing to the old ADR — update to the new one.
 
+### Pattern H — Annotate an imported requirement
+**Never edit** the file under the `importedFrom:` package. **Write the overlay through the CLI:** `syscribe -m model/ set <id> status=approved`, `set <id> derivedFrom.add <REQ-PARENT>`, `set <id> breakdownAdr=<ADR>`, `applies-when <id> --set <FEAT-X>`. **Satisfy/verify it** from your own elements as usual (`satisfies: [<id>]`, `verifies: [<id>]`). **After a re-import** that changed its text (`W570`): `overlay show <id>`, re-check the local fields, then `overlay accept <id>`. To bring an earlier import (plain `Requirement` files) under this scheme once: `import-reqif --adopt <package> --dry-run`, then without `--dry-run`.
+
 ### Pattern G — Add a new architecture element
 **Create:** new PartDef/Part with correct `domain:` and `satisfies:`. **Check:** domain matches `reqDomain:` on satisfied requirements; add `Allocation` if it's software running on hardware.
 
@@ -1453,6 +1458,10 @@ draft → review → approved → implemented → verified
 | E504 | `derive:` fields depend on each other in a cycle | Break the cycle (one field must not read itself, directly or via other derived fields) |
 | E505 | `derive:` formula does not parse (or the block is not a mapping / a formula is not a string) | Fix the formula syntax |
 | E506 | `derive:` formula's `elements["QName"]` names no element | Use an existing qualified name |
+| E570 | An overlay's `overlays:` is missing or names nothing (e.g. a requirement pruned from the source) | Decide what happens to the local decisions; delete the overlay or point it at the right id |
+| E572 | An overlay sets a source-owned field (`name`, `id`, `extRef`, …) | Remove it; change it in the source and re-import |
+| E574 | A local field (`status`, `appliesWhen`, …) written into an imported base file | Move it to the overlay (`set` writes it there); never edit the base |
+| W570 | Stale overlay: the imported text changed since `baseHash` | Re-review with `overlay show <id>`, then `overlay accept <id>` |
 | E841 | `derivedFromSafetyGoal` source has an `asilLevel`/`silLevel`; this element has neither | Add `asilLevel` or `silLevel` (`plLevel` does not satisfy the check) |
 | E842 | `derivedFrom` parent has integrity level; this element has none | Add the same integrity level field |
 | E843 | `satisfies` target has integrity level; this element has none | Add the same integrity level field |
@@ -1535,6 +1544,7 @@ model/
 - [ ] Any retired TestCase has `status: retired` — do not delete it
 - [ ] Any superseded ADR has `status: superseded` — do not delete it
 - [ ] All `breakdownAdr:` references on child requirements point to the current ADR
+- [ ] No file under an `importedFrom:` package was edited or created — local fields went to the overlay via `set`/`applies-when`, and every `W570` overlay was re-reviewed and `overlay accept`ed
 
 ### For every SafetyGoal (new or updated)
 

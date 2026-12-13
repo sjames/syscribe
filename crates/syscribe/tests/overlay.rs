@@ -5,8 +5,9 @@
 //! (base files `REQ-IMP-001`, nested `Imported::Sub::REQ-IMP-002`) and overlays under
 //! `Overlays/`, runs the binary and inspects `validate --json`. Test names are
 //! `tc<NNN>_<scenario>`. Phase 2 (write paths) and phase 3 (`overlay list|accept|show`,
-//! provenance in `show`, `export-html` and MCP `get_element`) follow below; the web half of
-//! TC-TRS-OVERLAY-010 is `crates/syscribe-server/tests/overlay_display.rs`.
+//! provenance in `show`, `export-html` and MCP `get_element`) follow below; the web detail
+//! panel is TC-TRS-OVERLAY-017, `crates/syscribe-server/tests/overlay_display.rs`. Phase 5 (discoverability,
+//! TC-TRS-OVERLAY-014) closes the file; the end-to-end TC-TRS-OVERLAY-015 is `overlay_lifecycle.rs`.
 
 mod common;
 
@@ -1521,4 +1522,142 @@ fn tc013_the_contract_is_in_the_spec() {
     }
     let toc = Command::new(env!("CARGO_BIN_EXE_syscribe")).args(["spec"]).output().unwrap();
     assert!(String::from_utf8_lossy(&toc.stdout).contains("`syscribe spec import`"));
+}
+
+// ── TC-TRS-OVERLAY-014 (discoverability) ─────────────────────────────────────
+
+/// Run the binary with no model (`template`, `help`, `explain`, `--agent-instructions` need none).
+fn cli(args: &[&str]) -> (String, i32) {
+    let o = Command::new(env!("CARGO_BIN_EXE_syscribe")).args(args).output().unwrap();
+    (format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)), o.status.code().unwrap_or(-1))
+}
+
+fn workspace_file(rel: &str) -> String {
+    let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(rel);
+    std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))
+}
+
+const OVERLAY_CODES: &[&str] = &["E570", "E571", "E572", "E573", "E574", "W570", "W571", "W572"];
+
+#[test]
+fn tc014_template_and_help_name_overlays_and_base_hash() {
+    let (t, c) = cli(&["template", "Overlay"]);
+    assert_eq!(c, 0, "{t}");
+    assert!(t.contains("type: Overlay") && t.contains("overlays:") && t.contains("baseHash:"), "{t}");
+    assert_eq!(cli(&["template", "overlay"]).0, t, "the type name is case-insensitive");
+
+    let (h, c) = cli(&["help", "Overlay"]);
+    assert_eq!(c, 0, "{h}");
+    assert!(h.contains("overlays:") && h.contains("baseHash"), "{h}");
+    // the source-owned / local split
+    assert!(h.contains("Source-owned") && h.contains("Local"), "{h}");
+    for f in ["`type`", "`id`", "`name`", "`extRef`", "`sourceStatus`", "`origin"] {
+        assert!(h.contains(f), "{f} missing from help Overlay: {h}");
+    }
+    // every code, in the codes section
+    let codes = &h[h.find("## VALIDATION CODES").unwrap_or_else(|| panic!("no codes section: {h}"))..];
+    for code in OVERLAY_CODES {
+        assert!(codes.contains(code), "{code} missing from help Overlay's codes: {h}");
+    }
+    // the commands that act on an overlay, and the field schema
+    for cmd in ["    overlay ", "    set ", "    applies-when ", "    import-reqif "] {
+        assert!(h.contains(cmd), "{cmd:?} missing: {h}");
+    }
+    assert!(h.contains("overlays") && h.contains("required"), "{h}");
+    // `help overlay` (lower case) stays the command page
+    assert!(cli(&["help", "overlay"]).0.starts_with("# overlay — "));
+    // importedFrom is documented as a Package field
+    let (p, _) = cli(&["help", "Package"]);
+    assert!(p.contains("importedFrom: <label>"), "{p}");
+    let (f, _) = cli(&["spec", "fields"]);
+    for field in ["`importedFrom`", "`sourceStatus`", "`origin`", "`overlays`", "`baseHash`", "`[overlays]`"] {
+        assert!(f.contains(field), "{field} missing from spec fields");
+    }
+}
+
+#[test]
+fn tc014_search_and_tasks() {
+    for kw in ["overlay", "imported"] {
+        let (s, c) = cli(&["help", "--search", kw]);
+        assert_eq!(c, 0, "{s}");
+        assert!(s.contains("  overlay "), "help --search {kw}: no hit for the overlay command: {s}");
+    }
+    let (s, _) = cli(&["help", "--search", "overlay"]);
+    assert!(s.contains("Overlay") && s.contains("[type]"), "the Overlay type page is a hit: {s}");
+    let (t, c) = cli(&["help", "tasks"]);
+    assert_eq!(c, 0);
+    let lower = t.to_lowercase();
+    assert!(lower.contains("annotate an imported requirement"), "{t}");
+    assert!(lower.contains("adopt an existing import") && t.contains("--adopt"), "{t}");
+    assert!(t.contains("overlay accept"), "{t}");
+}
+
+#[test]
+fn tc014_every_code_is_explained_and_catalogued() {
+    let catalogue = workspace_file("prompts/spec/validation.md");
+    let rules = workspace_file("docs/validation/rules.md");
+    for code in OVERLAY_CODES {
+        let (e, c) = cli(&["explain", code]);
+        assert_eq!(c, 0, "explain {code}: {e}");
+        let body = e.lines().skip(1).collect::<Vec<_>>().join("\n");
+        assert!(body.trim().len() > 20, "explain {code} is empty: {e}");
+        assert!(catalogue.contains(&format!("| `{code}` |")), "{code} has no row in prompts/spec/validation.md");
+        assert!(rules.contains(&format!("| {code} |")), "{code} has no row in docs/validation/rules.md");
+    }
+}
+
+#[test]
+fn tc014_agent_guidance_says_never_edit_an_imported_file_and_use_set() {
+    let (a, c) = cli(&["--agent-instructions"]);
+    assert_eq!(c, 0);
+    assert!(a.contains("Never edit a file under an `importedFrom:` package"), "authoring prompt");
+    let i = a.find("Never edit a file under an `importedFrom:` package").unwrap();
+    let para = &a[i..i + a[i..].find("\n\n").unwrap_or(a.len() - i)];
+    assert!(para.contains("**`set`**") && para.contains("write the overlay"), "{para}");
+    assert!(para.contains("W570") && para.contains("overlay accept"), "{para}");
+
+    // The generated model guide says it only for a model with imported packages.
+    let fx = Fx::new();
+    let (g, c) = fx.run(&["agent-guide"]);
+    assert_eq!(c, 0, "{g}");
+    assert!(g.contains("Never edit a file under an `importedFrom:` package (here: `reqif`)"), "{g}");
+    assert!(g.contains("set <id>") && g.contains("overlay accept <id>"), "{g}");
+    let (j, _) = fx.run(&["agent-guide", "--format", "json", "--sections", "rules"]);
+    assert!(j.contains("importedFrom"), "{j}");
+    fx.remove("Imported/_index.md");
+    fx.write("Imported/_index.md", "---\ntype: Package\nname: Imported\n---\n");
+    let (g, _) = fx.run(&["agent-guide"]);
+    assert!(!g.contains("importedFrom"), "a model without imported packages is unchanged: {g}");
+}
+
+#[test]
+fn tc014_the_worked_example_validates() {
+    let model = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/reqif-overlay/model");
+    let run = |args: &[&str]| {
+        let o = Command::new(env!("CARGO_BIN_EXE_syscribe")).arg("-m").arg(&model).args(args).output().unwrap();
+        (format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)), o.status.code().unwrap_or(-1))
+    };
+    let (v, c) = run(&["validate"]);
+    assert_eq!(c, 0, "{v}");
+    assert!(v.starts_with("0 errors"), "{v}");
+    for conf in ["CONF-NORDIC", "CONF-BASE"] {
+        let (v, c) = run(&["validate", "--config", conf]);
+        assert_eq!(c, 0, "{conf}: {v}");
+    }
+    // three imported requirements, every overlay current (W570 would gate otherwise)
+    let (l, _) = run(&["overlay", "list"]);
+    assert_eq!(l.matches("current").count(), 3, "{l}");
+    let (v, c) = run(&["validate", "--deny", "W570"]);
+    assert_eq!(c, 0, "{v}");
+    // what the example demonstrates: an approved, derived, verified, satisfied imported requirement
+    let (s, _) = run(&["show", "REQ-OEM-001"]);
+    assert!(s.contains("| **importedFrom** | reqif") && s.contains("approved (overlay)") && s.contains("## Local notes"), "{s}");
+    let (w, _) = run(&["who-verifies", "REQ-OEM-001"]);
+    assert!(w.contains("TC-HMI-001"), "{w}");
+    let (t, _) = run(&["trace", "REQ-STK-001"]);
+    assert!(t.contains("REQ-OEM-001"), "{t}");
+    // and a product-line condition carried by an overlay
+    let (base, _) = run(&["list", "Requirement", "--config", "CONF-BASE"]);
+    let (nordic, _) = run(&["list", "Requirement", "--config", "CONF-NORDIC"]);
+    assert!(!base.contains("REQ-OEM-002") && nordic.contains("REQ-OEM-002"), "{base}\n{nordic}");
 }

@@ -2,7 +2,7 @@
 type: TestCase
 id: TC-TRS-OVERLAY-008
 name: "CLI writes refuse base files and redirect local fields to the overlay"
-status: draft
+status: active
 testLevel: L2
 sourceFile: repo:crates/syscribe/tests/overlay.rs
 tags:

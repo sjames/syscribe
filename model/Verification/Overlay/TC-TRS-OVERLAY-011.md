@@ -2,7 +2,7 @@
 type: TestCase
 id: TC-TRS-OVERLAY-011
 name: "import-reqif writes read-only base files, seeds overlays, rewrites on update, and prunes without touching overlays"
-status: draft
+status: active
 testLevel: L2
 sourceFile: repo:crates/syscribe/tests/reqif_import.rs
 tags:

@@ -2,7 +2,7 @@
 type: TestCase
 id: TC-TRS-OVERLAY-003
 name: "An Overlay resolves its target, is not an element, and raises E570, E571, E573 and W571"
-status: draft
+status: active
 testLevel: L2
 sourceFile: repo:crates/syscribe/tests/overlay.rs
 tags:

@@ -2,7 +2,7 @@
 type: TestCase
 id: TC-TRS-OVERLAY-016
 name: "MCP and LSP writes refuse base files and redirect local fields to the overlay"
-status: draft
+status: active
 testLevel: L3
 sourceFile: repo:crates/syscribe/tests/overlay_mcp_lsp.rs
 tags:

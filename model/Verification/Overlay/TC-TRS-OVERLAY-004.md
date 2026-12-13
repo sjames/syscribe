@@ -2,7 +2,7 @@
 type: TestCase
 id: TC-TRS-OVERLAY-004
 name: "An overlay merges into its base before validation, adds fields only, and keeps its body as local notes"
-status: draft
+status: active
 testLevel: L2
 sourceFile: repo:crates/syscribe/tests/overlay.rs
 tags:

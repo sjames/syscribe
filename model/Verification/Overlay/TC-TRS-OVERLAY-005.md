@@ -2,7 +2,7 @@
 type: TestCase
 id: TC-TRS-OVERLAY-005
 name: "An imported requirement's status is local and defaults to draft; sourceStatus is never read"
-status: draft
+status: active
 testLevel: L2
 sourceFile: repo:crates/syscribe/tests/overlay.rs
 tags:

@@ -2,7 +2,7 @@
 type: TestCase
 id: TC-TRS-OVERLAY-009
 name: "Web writes refuse base files and redirect local fields to the overlay"
-status: draft
+status: active
 testLevel: L3
 sourceFile: repo:crates/syscribe-server/tests/overlay_writes.rs
 tags:

@@ -27,6 +27,7 @@ A base file holds only the **source-owned** fields:
 Every other field is **local** and lives in an **overlay** (`type: Overlay`) outside the imported
 subtree, by default at the same relative path under `Overlays/` (`[overlays] dir` in `.syscribe.toml`):
 
+<!-- syscribe-example: skip reason="an Overlay only attaches to a base file in an importedFrom: package, which a single snippet cannot show; examples/reqif-overlay/ is the validated example" -->
 ```yaml
 ---
 type: Overlay
@@ -114,8 +115,33 @@ Syscribe command and computes no hash:
 `validate` checks rule 2 (`E574`), and every write to a base file is visible as `W570` on its overlay. An
 outside importer runs outside Syscribe, so Syscribe's guard on base files does not apply to it.
 
+## Annotating an imported requirement
+
+Never edit a file under an `importedFrom:` package. Write the local fields with the CLI, which writes the
+overlay:
+
+```bash
+syscribe -m model/ applies-when REQ-IMP-001 --set FEAT-FA
+syscribe -m model/ set REQ-IMP-001 breakdownAdr=ADR-OEM-001    # before derivedFrom: set refuses a new E310
+syscribe -m model/ set REQ-IMP-001 derivedFrom.add REQ-STK-001
+syscribe -m model/ set REQ-IMP-001 status=approved
+syscribe -m model/ set REQ-IMP-001 name=Mine        # refused (exit 1): change it in the source and re-import
+```
+
+Verify and satisfy an imported requirement from your own elements exactly as a native one
+(`verifies: [REQ-IMP-001]`, `satisfies: [REQ-IMP-001]`). After a re-import changed its text:
+
+```bash
+syscribe -m model/ validate --deny W570             # exit 2: the overlay is stale
+syscribe -m model/ overlay show REQ-IMP-001         # the overlay's fields and a diff of the source text
+syscribe -m model/ overlay accept REQ-IMP-001       # after re-reviewing the local fields
+```
+
 ## See also
 
-- `syscribe help import-reqif`, `syscribe help overlay`
+- `syscribe help Overlay`, `syscribe template Overlay`, `syscribe help import-reqif`, `syscribe help overlay`
+- `syscribe help tasks` (section "Imported requirements")
 - `syscribe explain E570` … `E574`, `W570` … `W572`
-- `ADR-SYS-OVERLAY-001`; spec §21.6
+- `ADR-SYS-OVERLAY-001`; spec §8.24 (format, merge semantics, codes) and §21.6 (importing)
+- The worked example `examples/reqif-overlay/` — a ReqIF document, an imported package, overlays with
+  `appliesWhen:` and an approved, verified and satisfied requirement

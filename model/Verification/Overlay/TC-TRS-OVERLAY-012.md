@@ -2,7 +2,7 @@
 type: TestCase
 id: TC-TRS-OVERLAY-012
 name: "import-reqif --adopt moves local fields of an existing import into overlays without changing the merged model"
-status: draft
+status: active
 testLevel: L2
 sourceFile: repo:crates/syscribe/tests/reqif_import.rs
 tags:

@@ -34,6 +34,16 @@ or `syscribe help --search <keyword>` to find a command by what it does.
     Flag edits made without one      [traceability] require_amendments = true  ->  validate raises W324
     Replace a decision instead       new ADR with supersedes: <old ADR>; set the old one status=superseded
 
+## Imported requirements (importedFrom:, overlays)
+    Import a ReqIF document          syscribe -m model/ import-reqif oem.reqif --into Imported   (read-only base files + seeded overlays)
+    Annotate an imported requirement syscribe -m model/ set REQ-IMP-001 status=approved  /  applies-when REQ-IMP-001 --set FEAT-X   (writes the overlay, never the base; never edit a file under importedFrom:)
+    Change its text or name          change it in the source tool and re-import: import-reqif <file> --into Imported --update   (set name= is refused)
+    Review a source change (W570)    syscribe -m model/ overlay show REQ-IMP-001   (diff since baseHash), then: overlay accept REQ-IMP-001
+    List overlays and their state    syscribe -m model/ overlay list   (current, stale, unbaselined, dangling)
+    Fail CI on unreviewed changes    syscribe -m model/ validate --deny W570
+    Adopt an existing import         syscribe -m model/ import-reqif --adopt Requirements [--label reqif] --dry-run   (then without --dry-run: local fields move to overlays)
+    Drop requirements gone upstream  syscribe -m model/ import-reqif <file> --into Imported --update --prune   (their overlays raise E570: decide, then delete them)
+
 ## Check
     Validate the model               syscribe -m model/ validate
     Only what a change introduced    syscribe -m model/ validate --new-since <rev>

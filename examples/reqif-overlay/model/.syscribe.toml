@@ -1,0 +1,3 @@
+# Where `set`, `applies-when` and `import-reqif` create overlays (the default, shown explicitly).
+[overlays]
+dir = "Overlays"

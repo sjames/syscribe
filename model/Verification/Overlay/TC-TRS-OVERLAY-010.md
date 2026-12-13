@@ -1,8 +1,8 @@
 ---
 type: TestCase
 id: TC-TRS-OVERLAY-010
-name: "show, export-html, the web panel and MCP mark imported elements and field origin; JSON changes are additive"
-status: draft
+name: "show, export-html and MCP mark imported elements and field origin; JSON changes are additive"
+status: active
 testLevel: L2
 sourceFile: repo:crates/syscribe/tests/overlay.rs
 tags:
@@ -37,7 +37,9 @@ Feature: Showing an imported element
     When both are produced now
     Then they equal the golden output
 
-  Scenario: export-html and the web panel show the same information
-    When I run "export-html" and GET /ui/detail/Imported::REQ-IMP-001
-    Then both show the import label, the overlay path and the Local notes section
+  Scenario: export-html shows the same information
+    When I run "export-html"
+    Then the page of REQ-IMP-001 shows the import label, the overlay path and the Local notes section
 ```
+
+The web detail panel's half of this behaviour is TC-TRS-OVERLAY-017.

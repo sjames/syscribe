@@ -2,7 +2,7 @@
 type: TestCase
 id: TC-TRS-OVERLAY-014
 name: "The overlay feature is discoverable from help, template, explain, the catalogue and a worked example"
-status: draft
+status: active
 testLevel: L2
 sourceFile: repo:crates/syscribe/tests/overlay.rs
 tags:

@@ -2,7 +2,7 @@
 type: TestCase
 id: TC-TRS-OVERLAY-007
 name: "Findings about an imported element are reported at the base or the overlay according to what can fix them"
-status: draft
+status: active
 testLevel: L2
 sourceFile: repo:crates/syscribe/tests/overlay.rs
 tags:

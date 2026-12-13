@@ -2,7 +2,7 @@
 type: TestCase
 id: TC-TRS-OVERLAY-002
 name: "A base file accepts only source-owned fields and raises E574 for a local field"
-status: draft
+status: active
 testLevel: L2
 sourceFile: repo:crates/syscribe/tests/overlay.rs
 tags:
