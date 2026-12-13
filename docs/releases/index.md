@@ -2,6 +2,21 @@
 
 `RELEASES`
 
+## 0.66.0 — 2026-12-14
+
+**Imported requirements are read-only, and local information goes in an overlay**
+
+Requirements brought in from another tool (DOORS Next, Polarion, Jama) can now stay exactly as the source tool wrote them, while the model still adds what only it knows: variant conditions, domain, derivation, its own lifecycle status, custom links (`ADR-SYS-OVERLAY-001`, REQ-TRS-OVERLAY-000..013). The guide is [Imported requirements](../model-guide/imported-requirements.md); `examples/reqif-overlay/` is a worked example.
+
+- **New:** `importedFrom: <label>` on a package `_index.md` makes every file in its subtree a read-only *base file*. A base holds only source-owned fields (`type`, `id`, `name`, `extRef`, the body, plus informational `sourceStatus` and `origin`); a local field in it is `E574`.
+- **New:** a `type: Overlay` file (`overlays: <id>`) adds local fields to one imported requirement or package. The walker merges it before validation, so every rule, query and report sees one ordinary `Requirement`. An overlay only adds fields (`E572` for a source-owned one); its body is shown as *local notes*. `status` is local: an imported requirement with no overlay is `draft`.
+- **New:** Syscribe records a hash of the base in the overlay's `baseHash`. When the base changes, by re-import or by hand, the overlay is stale (`W570`): the local decisions were made against different text. `syscribe overlay list | accept | show` lists overlays, refreshes the hash after review, and shows the text diff since it (with git).
+- **New:** writes respect the split. `set`, `applies-when`, `suspect accept`, MCP, web and LSP write local fields to the overlay, creating it when needed; every write, rename or delete of a base file is refused, and `move` rewrites references in overlays but never in base files.
+- **New:** `import-reqif` into an imported package writes whole base files, seeds an overlay per new requirement, rewrites bases in full on `--update` without touching overlays, reports objects missing in the source and deletes them with `--prune`. Ids named by an overlay are never reused, by the importer or `next-id`. `import-reqif --adopt <package>` converts an existing import. Any other importer can write base files by following the contract in §21.6.3.
+- **New:** `show`, `export-html`, the web detail panel and MCP `get_element` mark imported elements, the origin of each field, the overlay and its state; MCP has a read-only `overlay_list` tool.
+- **New codes:** `E570` (overlay target missing), `E571` (target not an imported requirement or package), `E572`, `E573` (two overlays for one target), `E574`, `W570`, `W571` (overlay inside an imported subtree), `W572` (malformed `importedFrom:` or `origin:`). All are silent in a model that uses neither `importedFrom:` nor overlays.
+- **Changed:** `origin` and `sourceStatus` are excluded from the suspect-link projection.
+
 ## 0.65.1 — 2026-12-03
 
 **`set` refuses a second operation**
