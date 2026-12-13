@@ -56,6 +56,16 @@ pub fn elem_detail(e: &RawElement) -> Value {
     v
 }
 
+/// `v` with the provenance of an imported element added (REQ-TRS-OVERLAY-009): `imported` `{label, origin?}`,
+/// `overlay` `{path, baseHash, state}` and `fieldOrigins`. `file` stays the base file. A native element's `v` is
+/// returned unchanged.
+pub fn with_imported(e: &RawElement, mut v: Value) -> Value {
+    if let (Some(p), Some(obj)) = (syscribe_model::overlay::provenance_json(e), v.as_object_mut()) {
+        obj.extend(p);
+    }
+    v
+}
+
 /// A single finding as JSON, with its file path normalised relative to `root`.
 pub fn finding_json(f: &Finding, root: &Path) -> Value {
     json!({

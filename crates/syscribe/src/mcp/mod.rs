@@ -50,7 +50,7 @@ use crate::query::{fuzzy_score, next_id_value, tc_verdict, type_label, TcVerdict
 use crate::spec;
 use syscribe_model::results::{FnVerdict, ResultsData};
 use store::McpStore;
-use util::{elem_detail, elem_summary, finding_json, rel_file, severity_str};
+use util::{elem_detail, elem_summary, finding_json, rel_file, severity_str, with_imported};
 use write::{guarded_write, refuse};
 
 /// Schema for a free-form frontmatter map. `serde_json::Value` makes schemars
@@ -414,6 +414,9 @@ struct CoverageArgs {
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 struct LinkTypesArgs {}
+
+#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
+struct OverlayListArgs {}
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 struct TraceCodeArgs {
@@ -1786,7 +1789,9 @@ impl SyscribeMcp {
         Summary by default; pass detail=true to include the Markdown body and frontmatter, \
         or fields=[..] to project a chosen subset of frontmatter keys. With detail, a body \
         holding value references ({{Elem.attr}}) also returns docRendered, the body with each \
-        reference replaced by its value and unit (doc stays raw).",
+        reference replaced by its value and unit (doc stays raw). An element imported from another \
+        tool (an importedFrom package) also returns imported {label, origin?}, overlay {path, baseHash, \
+        state} and fieldOrigins (base | overlay | default per field); file stays its read-only base file.",
         annotations(read_only_hint = true)
     )]
     async fn get_element(
@@ -1810,9 +1815,9 @@ impl SyscribeMcp {
                     if let Some(obj) = out.as_object_mut() {
                         obj.insert("frontmatter".into(), Value::Object(fm));
                     }
-                    ok(with_stereotypes(&store, e, out))
+                    ok(with_stereotypes(&store, e, with_imported(e, out)))
                 } else if args.detail {
-                    let mut d = elem_detail(e);
+                    let mut d = with_imported(e, elem_detail(e));
                     // Value references `{{Elem.attr}}` (GH #452): `doc` stays raw; the body with
                     // each reference replaced by its value and unit is added when it differs.
                     let rendered = syscribe_model::value_refs::render(&store.elements, &store.resolver, &e.doc);
@@ -1823,7 +1828,7 @@ impl SyscribeMcp {
                     }
                     ok(with_stereotypes(&store, e, d))
                 } else {
-                    ok(with_stereotypes(&store, e, elem_summary(e)))
+                    ok(with_stereotypes(&store, e, with_imported(e, elem_summary(e))))
                 }
             }
             // A reference only a peer element matches (REQ-TRS-REPO-008): that element,
@@ -4558,6 +4563,22 @@ impl SyscribeMcp {
     }
 
     #[tool(
+        description = "List every Overlay file of imported read-only requirements (ADR-SYS-OVERLAY-001): \
+        target (stable id or package qname), qname, path, state (current | stale | unbaselined | dangling | \
+        invalid | duplicate), import label, the overlay's baseHash and the base's current hash. A stale \
+        overlay's base changed since review (W570). Read-only; same data as `overlay list --json`. \
+        Refreshing baseHash after review stays a CLI action (`overlay accept`).",
+        annotations(read_only_hint = true)
+    )]
+    async fn overlay_list(
+        &self,
+        Parameters(_args): Parameters<OverlayListArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let store = self.store.read().await;
+        ok(json!({ "overlays": syscribe_model::overlay::list(&store.elements) }))
+    }
+
+    #[tool(
         description = "Baseline a reviewed trace link: capture the target's current content \
         hash into the source's traceBaselines, clearing its suspect flag (W090). Obeys the \
         write guard — dry_run defaults to true (returns a diff + validation delta, clearing \
@@ -4876,7 +4897,7 @@ impl ServerHandler for SyscribeMcp {
         if let Some(qname) = uri.strip_prefix("syscribe://element/") {
             let store = self.store.read().await;
             if let Some(e) = store.resolver.resolve_ref(&store.elements, qname) {
-                let text = serde_json::to_string(&elem_detail(e))
+                let text = serde_json::to_string(&with_imported(e, elem_detail(e)))
                     .unwrap_or_else(|_| "{}".to_string());
                 return Ok(ReadResourceResult::new(vec![ResourceContents::text(
                     text,

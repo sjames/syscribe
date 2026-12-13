@@ -161,6 +161,52 @@ pub struct ElementDetailTemplate {
     /// REQ-TRS-REPO-011 — for a peer element, the local elements linking to it
     /// ("linked from"); always empty for a local element, so its panel is unchanged.
     pub linked_from: Vec<LinkedFromRow>,
+    /// ADR-SYS-OVERLAY-001 point 8 / REQ-TRS-OVERLAY-009 — the import provenance of an element of an
+    /// `importedFrom:` package; `None` for every native element, so its panel is unchanged.
+    pub imported: Option<ImportedPanel>,
+}
+
+/// The import provenance block of the detail panel (REQ-TRS-OVERLAY-009).
+pub struct ImportedPanel {
+    /// The `importedFrom:` label.
+    pub label: String,
+    /// The `origin:` block, `(key, value)` in written order.
+    pub origin: Vec<(String, String)>,
+    /// The overlay file relative to the model root; empty when the element has no overlay.
+    pub overlay_path: String,
+    /// `current` | `stale` | `unbaselined`; empty with no overlay.
+    pub state: String,
+    pub stale: bool,
+    /// `(field, base|overlay|default)`, sorted by field.
+    pub field_origins: Vec<(String, String)>,
+    /// The overlay body (local notes) rendered as HTML; empty when there are none.
+    pub notes_html: String,
+}
+
+impl ImportedPanel {
+    fn of(e: &syscribe_model::element::RawElement, store: &crate::state::ModelStore) -> Option<ImportedPanel> {
+        let info = e.imported.as_deref()?;
+        let (overlay_path, state) = match (info.overlay.as_ref(), info.overlay_state()) {
+            (Some(ov), Some(state)) => {
+                let p = std::path::Path::new(&ov.path);
+                let rel = p.strip_prefix(&store.model_root).map(|r| r.to_string_lossy().into_owned()).unwrap_or_else(|_| ov.path.clone());
+                (rel, state.as_str().to_string())
+            }
+            _ => (String::new(), String::new()),
+        };
+        let notes_html = syscribe_model::overlay::local_notes(e)
+            .map(|n| markdown_to_html(syscribe_model::value_refs::render(&store.elements, &store.resolver, n).trim()))
+            .unwrap_or_default();
+        Some(ImportedPanel {
+            label: info.label.clone(),
+            origin: info.origin_pairs(),
+            stale: state == "stale",
+            overlay_path,
+            state,
+            field_origins: info.field_origins.iter().map(|(k, o)| (k.clone(), o.as_str().to_string())).collect(),
+            notes_html,
+        })
+    }
 }
 
 /// One local element linking to a peer element (the peer detail panel's "linked from").
@@ -397,6 +443,7 @@ pub async fn element_detail(
                 peer_repo: None,
                 peer_file: String::new(),
                 linked_from: Vec::new(),
+                imported: ImportedPanel::of(e, &store),
             };
             Html(tmpl.render().unwrap_or_default())
         }
@@ -446,6 +493,7 @@ fn peer_detail_html(
         peer_repo: Some(pe.repo.alias.clone()),
         peer_file: e.file_path.clone(),
         linked_from,
+        imported: None,
     };
     tmpl.render().unwrap_or_default()
 }

@@ -141,6 +141,7 @@ fn spec_for(cmd: &str) -> Option<Spec> {
         "hara" => &[("--format", Value)],
         "fault-tree" => &[("--format", Value), ("--json", Switch), ("--max-order", Value), ("--no-ccf", Switch)],
         "suspect" => &[("--all", Switch), ("--all-unbaselined", Switch)],
+        "overlay" => &[("--json", Switch), ("--all", Switch), ("--dry-run", Switch)],
         "baseline" => &[
             ("--tag", Value),
             ("--name", Value),

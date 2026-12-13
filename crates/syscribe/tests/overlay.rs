@@ -4,8 +4,11 @@
 //! Each test builds a temp model with an `importedFrom: reqif` package `Imported`
 //! (base files `REQ-IMP-001`, nested `Imported::Sub::REQ-IMP-002`) and overlays under
 //! `Overlays/`, runs the binary and inspects `validate --json`. Test names are
-//! `tc<NNN>_<scenario>`. Scenarios that need a later-phase command (the write guard,
-//! `overlay list|accept|show`, `show`/MCP provenance) are left for those phases.
+//! `tc<NNN>_<scenario>`. Phase 2 (write paths) and phase 3 (`overlay list|accept|show`,
+//! provenance in `show`, `export-html` and MCP `get_element`) follow below; the web half of
+//! TC-TRS-OVERLAY-010 is `crates/syscribe-server/tests/overlay_display.rs`.
+
+mod common;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -950,4 +953,425 @@ fn tc008_dry_run_commit_and_expect_hash_apply_to_the_overlay() {
     assert_ne!(current, stale, "the merged contentHash covers the overlay");
     let (o, c) = fx.run(&["set", "REQ-IMP-001", "tags.add", "y", "--expect-hash", &current]);
     assert_eq!(c, 0, "{o}");
+}
+
+// ── Phase 3: overlay list|accept|show (TC-TRS-OVERLAY-006) ──────────────────
+
+const OV_002: &str = "Overlays/Imported/Sub/REQ-IMP-002.md";
+const OV_PKG: &str = "Overlays/Imported/_index.md";
+
+impl Fx {
+    /// Write an overlay of `target` at `rel` with a current `baseHash` and `fields`.
+    fn baselined(&self, rel: &str, target: &str, hash_of: &str, fields: &str) {
+        let h = self.hash_of(hash_of);
+        self.write(rel, &format!("---\ntype: Overlay\noverlays: {target}\nbaseHash: {h}\n{fields}---\n"));
+    }
+
+    /// The current `baseHash` of the imported element whose id or qualified name is `key`.
+    fn hash_of(&self, key: &str) -> String {
+        let elems = syscribe_model::walker::walk_model(&self.model()).unwrap();
+        let e = elems
+            .iter()
+            .find(|e| e.frontmatter.id.as_deref() == Some(key) || e.qualified_name == key)
+            .unwrap_or_else(|| panic!("no element {key}"));
+        e.imported.as_ref().expect("imported").base_hash.clone()
+    }
+
+    /// `overlay list --json` as `(target, path relative to the model root, state)`.
+    fn overlay_list(&self) -> Vec<(String, String, String)> {
+        let (out, c) = self.run(&["overlay", "list", "--json"]);
+        assert_eq!(c, 0, "{out}");
+        let v: serde_json::Value = serde_json::from_str(&out).unwrap_or_else(|e| panic!("{e}: {out}"));
+        let root = self.model().display().to_string();
+        v["overlays"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|o| {
+                let p = o["path"].as_str().unwrap();
+                let rel = p.strip_prefix(&root).map(|r| r.trim_start_matches('/')).unwrap_or(p);
+                (o["target"].as_str().unwrap_or("").to_string(), rel.to_string(), o["state"].as_str().unwrap().to_string())
+            })
+            .collect()
+    }
+
+    fn state_of(&self, path: &str) -> String {
+        self.overlay_list().into_iter().find(|(_, p, _)| p == path).map(|(_, _, s)| s).unwrap_or_else(|| panic!("{path} not listed"))
+    }
+}
+
+#[test]
+fn tc006_overlay_list_reports_every_state() {
+    let fx = Fx::new();
+    fx.write("Imported/REQ-IMP-003.md", "---\ntype: Requirement\nid: REQ-IMP-003\nname: Three\n---\n\nThe system shall be third.\n");
+    fx.write("Native/REQ-NAT-001.md", "---\ntype: Requirement\nid: REQ-NAT-001\nname: Native\nstatus: draft\n---\n\nThe system shall be native.\n");
+    fx.baselined_overlay("status: approved\n"); // current
+    fx.baselined(OV_002, "REQ-IMP-002", "REQ-IMP-002", "status: approved\n");
+    fx.write("Imported/Sub/REQ-IMP-002.md", &BASE_002.replace("telltales", "warning lamps")); // → stale
+    fx.write(OV_PKG, "---\ntype: Overlay\noverlays: Imported\ntags: [oem]\n---\n"); // unbaselined
+    fx.write("Overlays/Gone.md", "---\ntype: Overlay\noverlays: REQ-IMP-999\n---\n"); // dangling
+    fx.write("Overlays/Native.md", "---\ntype: Overlay\noverlays: REQ-NAT-001\n---\n"); // invalid
+    fx.write("Overlays/Dup1.md", "---\ntype: Overlay\noverlays: REQ-IMP-003\n---\n"); // duplicate
+    fx.write("Overlays/Dup2.md", "---\ntype: Overlay\noverlays: REQ-IMP-003\n---\n"); // duplicate
+    let got = fx.overlay_list();
+    let want = vec![
+        ("REQ-IMP-003", "Overlays/Dup1.md", "duplicate"),
+        ("REQ-IMP-003", "Overlays/Dup2.md", "duplicate"),
+        ("REQ-IMP-999", "Overlays/Gone.md", "dangling"),
+        ("REQ-IMP-001", OV_001, "current"),
+        ("REQ-IMP-002", OV_002, "stale"),
+        ("Imported", OV_PKG, "unbaselined"),
+        ("REQ-NAT-001", "Overlays/Native.md", "invalid"),
+    ];
+    let want: Vec<(String, String, String)> = want.into_iter().map(|(a, b, c)| (a.to_string(), b.to_string(), c.to_string())).collect();
+    assert_eq!(got, want);
+    // the text form names the same states and paths
+    let (out, c) = fx.run(&["overlay", "list"]);
+    assert_eq!(c, 0, "{out}");
+    assert!(out.starts_with("# Overlays (7)"), "{out}");
+    for (target, path, state) in &want {
+        assert!(out.lines().any(|l| l.contains(state.as_str()) && l.contains(target.as_str()) && l.ends_with(path.as_str())), "{state} {target} {path}: {out}");
+    }
+    // a model without overlays lists none
+    let (out, c) = Fx::new().run(&["overlay", "list"]);
+    assert_eq!(c, 0);
+    assert!(out.contains("# Overlays (0)") && out.contains("(none)"), "{out}");
+}
+
+#[test]
+fn tc006_an_unchanged_base_lists_current_and_a_changed_one_stale() {
+    let fx = Fx::new();
+    fx.baselined_overlay("status: approved\n");
+    assert_eq!(fx.state_of(OV_001), "current");
+    fx.write(BASE_001_PATH, &BASE_001.replace("2 s", "3 s"));
+    assert_eq!(fx.state_of(OV_001), "stale");
+    // stale is a hash comparison: a draft overlay is listed stale although W570 is suppressed
+    let fx = Fx::new();
+    fx.baselined_overlay("status: draft\n");
+    fx.write(BASE_001_PATH, &BASE_001.replace("2 s", "3 s"));
+    assert!(codes(&fx.findings(), "W570").is_empty());
+    assert_eq!(fx.state_of(OV_001), "stale");
+}
+
+#[test]
+fn tc006_overlay_accept_clears_w570_and_dry_run_writes_nothing() {
+    let fx = Fx::new();
+    fx.baselined_overlay("status: approved\n");
+    let before_text = fx.read(OV_001);
+    fx.write(BASE_001_PATH, &BASE_001.replace("2 s", "3 s"));
+    assert_eq!(codes(&fx.findings(), "W570").len(), 1);
+
+    let before = fx.snapshot();
+    let (o, c) = fx.run(&["overlay", "accept", "REQ-IMP-001", "--dry-run"]);
+    assert_eq!(c, 0, "{o}");
+    assert!(o.contains("would accept REQ-IMP-001"), "{o}");
+    assert!(fx.changed(&before).is_empty(), "--dry-run writes nothing: {:?}", fx.changed(&before));
+
+    let (o, c) = fx.run(&["overlay", "accept", "REQ-IMP-001"]);
+    assert_eq!(c, 0, "{o}");
+    assert!(o.contains("accepted REQ-IMP-001") && o.contains(OV_001), "names the overlay: {o}");
+    assert_eq!(fx.changed(&before), vec![OV_001.to_string()]);
+    let after = fx.read(OV_001);
+    let new_hash = fx.base_hash("REQ-IMP-001");
+    assert!(after.contains(&format!("baseHash: {new_hash}\n")), "{after}");
+    // a minimal edit: only the baseHash line differs
+    let diff: Vec<(&str, &str)> = before_text.lines().zip(after.lines()).filter(|(a, b)| a != b).collect();
+    assert_eq!(diff.len(), 1, "{diff:?}");
+    assert!(diff[0].0.starts_with("baseHash:"), "{diff:?}");
+    assert_eq!(before_text.lines().count(), after.lines().count());
+    assert!(codes(&fx.findings(), "W570").is_empty());
+    assert_eq!(fx.state_of(OV_001), "current");
+
+    // accepting a current overlay changes nothing
+    let before = fx.snapshot();
+    let (o, c) = fx.run(&["overlay", "accept", "REQ-IMP-001"]);
+    assert_eq!(c, 0, "{o}");
+    assert!(o.contains("already current"), "{o}");
+    assert!(fx.changed(&before).is_empty());
+}
+
+#[test]
+fn tc006_overlay_accept_all_and_package_overlays() {
+    let fx = Fx::new();
+    fx.baselined(OV_002, "REQ-IMP-002", "REQ-IMP-002", "status: approved\n");
+    fx.baselined(OV_PKG, "Imported", "Imported", "tags: [oem]\n");
+    fx.write("Imported/Sub/REQ-IMP-002.md", &BASE_002.replace("telltales", "warning lamps"));
+    let pkg = fx.read("Imported/_index.md");
+    fx.write("Imported/_index.md", &pkg.replace("OEM specification", "OEM specification, revision B"));
+    // an unbaselined overlay is accepted too: baseHash is inserted after `overlays:`
+    fx.write(OV_001, "---\ntype: Overlay\noverlays: REQ-IMP-001\nstatus: review\n---\n");
+    let w = codes(&fx.findings(), "W570");
+    assert_eq!(w.len(), 2, "{w:?}");
+    assert!(w.iter().any(|m| m.starts_with(OV_002)) && w.iter().any(|m| m.starts_with(OV_PKG)), "{w:?}");
+
+    let before = fx.snapshot();
+    let (o, c) = fx.run(&["overlay", "accept", "--all", "--dry-run"]);
+    assert_eq!(c, 0, "{o}");
+    assert!(fx.changed(&before).is_empty(), "{o}");
+
+    let (o, c) = fx.run(&["overlay", "accept", "--all"]);
+    assert_eq!(c, 0, "{o}");
+    assert_eq!(fx.changed(&before), vec![OV_001.to_string(), OV_002.to_string(), OV_PKG.to_string()], "{o}");
+    assert!(codes(&fx.findings(), "W570").is_empty());
+    assert!(fx.overlay_list().iter().all(|(_, _, s)| s == "current"), "{:?}", fx.overlay_list());
+    assert_eq!(
+        fx.read(OV_001),
+        format!("---\ntype: Overlay\noverlays: REQ-IMP-001\nbaseHash: {}\nstatus: review\n---\n", fx.base_hash("REQ-IMP-001"))
+    );
+    let (o, c) = fx.run(&["overlay", "accept", "--all"]);
+    assert_eq!(c, 0, "{o}");
+    assert!(o.contains("No stale or unbaselined overlay"), "{o}");
+
+    // `overlay accept Imported` names a package by its qualified name
+    fx.write("Imported/_index.md", &pkg.replace("OEM specification", "OEM specification, revision C"));
+    assert_eq!(fx.state_of(OV_PKG), "stale");
+    let (o, c) = fx.run(&["overlay", "accept", "Imported"]);
+    assert_eq!(c, 0, "{o}");
+    assert_eq!(fx.state_of(OV_PKG), "current");
+}
+
+#[test]
+fn tc006_overlay_accept_and_show_refuse_what_has_no_overlay() {
+    let fx = Fx::new();
+    with_stakeholder_and_adr(&fx);
+    let before = fx.snapshot();
+    for args in [
+        &["overlay", "accept", "REQ-STK-001"][..],
+        &["overlay", "accept", "REQ-IMP-001"],
+        &["overlay", "accept", "REQ-NOPE-001"],
+        &["overlay", "accept"],
+        &["overlay", "accept", "REQ-IMP-001", "--all"],
+        &["overlay", "show", "REQ-STK-001"],
+        &["overlay", "show", "REQ-IMP-001"],
+        &["overlay", "show"],
+        &["overlay", "bogus"],
+        &["overlay"],
+    ] {
+        let (o, c) = fx.run(args);
+        assert_eq!(c, 1, "{args:?}: {o}");
+    }
+    let (o, _) = fx.run(&["overlay", "accept", "REQ-STK-001"]);
+    assert!(o.contains("not imported"), "{o}");
+    let (o, _) = fx.run(&["overlay", "accept", "REQ-IMP-001"]);
+    assert!(o.contains("no overlay"), "{o}");
+    let (o, c) = fx.run(&["overlay", "list", "--bogus"]);
+    assert_eq!(c, 1, "unknown option: {o}");
+    assert!(fx.changed(&before).is_empty(), "{:?}", fx.changed(&before));
+}
+
+#[test]
+fn tc006_overlay_show_prints_fields_and_a_git_diff_of_the_base() {
+    let fx = Fx::new();
+    fx.git_init();
+    fx.baselined_overlay("status: approved\nreqDomain: software\n");
+    let ov = fx.read(OV_001);
+    fx.write(OV_001, &format!("{ov}\nCold boot only.\n"));
+    fx.commit("overlay REQ-IMP-001");
+    // unchanged: no diff to review
+    let (o, c) = fx.run(&["overlay", "show", "REQ-IMP-001"]);
+    assert_eq!(c, 0, "{o}");
+    assert!(o.contains("| **state** | current |") && o.contains("The base matches baseHash"), "{o}");
+
+    fx.write(BASE_001_PATH, &BASE_001.replace("2 s", "3 s"));
+    fx.commit("re-import");
+    let (o, c) = fx.run(&["overlay", "show", "REQ-IMP-001"]);
+    assert_eq!(c, 0, "{o}");
+    assert!(o.contains("# Overlay of REQ-IMP-001"), "{o}");
+    assert!(o.contains("| **target** | REQ-IMP-001 (Imported::REQ-IMP-001) |"), "{o}");
+    assert!(o.contains("| **importedFrom** | reqif |"), "{o}");
+    assert!(o.contains(OV_001) && o.contains(BASE_001_PATH), "{o}");
+    assert!(o.contains("| **state** | stale |"), "{o}");
+    assert!(o.contains("| status | approved |") && o.contains("| reqDomain | software |"), "the overlay's fields: {o}");
+    assert!(o.contains("## Local notes") && o.contains("Cold boot only."), "{o}");
+    assert!(o.contains("```diff"), "{o}");
+    assert!(o.contains("-The system shall boot within 2 s.") && o.contains("+The system shall boot within 3 s."), "{o}");
+    assert!(!o.contains("No diff is available"), "{o}");
+
+    // accept with provenance commits exactly the overlay
+    let (o, c) = fx.run(&["overlay", "accept", "REQ-IMP-001", "--by", "alice", "--reason", "re-reviewed", "--commit"]);
+    assert_eq!(c, 0, "{o}");
+    let git_out = |args: &[&str]| String::from_utf8_lossy(&Command::new("git").arg("-C").arg(&fx.dir).args(args).output().unwrap().stdout).into_owned();
+    let head = git_out(&["show", "-s", "--format=%an%n%B", "HEAD"]);
+    assert!(head.starts_with("alice\n") && head.contains("Syscribe-Reason: re-reviewed"), "{head}");
+    let files: Vec<String> = git_out(&["show", "--name-only", "--format=", "HEAD"]).lines().filter(|l| !l.is_empty()).map(str::to_string).collect();
+    assert_eq!(files, vec![format!("model/{OV_001}")], "exactly the overlay is committed");
+}
+
+#[test]
+fn tc006_overlay_show_without_git_says_no_diff_is_available() {
+    let fx = Fx::new();
+    fx.baselined_overlay("status: approved\n");
+    fx.write(BASE_001_PATH, &BASE_001.replace("2 s", "3 s"));
+    let (o, c) = fx.run(&["overlay", "show", "REQ-IMP-001"]);
+    assert_eq!(c, 0, "{o}");
+    assert!(o.contains("| status | approved |"), "{o}");
+    assert!(o.contains("No diff is available") && o.contains("git"), "{o}");
+    // with git but no commit whose base matched baseHash
+    let fx = Fx::new();
+    fx.git_init();
+    fx.write(OV_001, &format!("---\ntype: Overlay\noverlays: REQ-IMP-001\nbaseHash: blake3:{}\nstatus: approved\n---\n", "0".repeat(64)));
+    fx.commit("fixture");
+    let (o, c) = fx.run(&["overlay", "show", "REQ-IMP-001"]);
+    assert_eq!(c, 0, "{o}");
+    assert!(o.contains("No diff is available") && o.contains("no commit"), "{o}");
+    // an unbaselined overlay has nothing to compare with
+    let fx = Fx::new();
+    fx.write(OV_001, "---\ntype: Overlay\noverlays: REQ-IMP-001\n---\n");
+    let (o, c) = fx.run(&["overlay", "show", "REQ-IMP-001"]);
+    assert_eq!(c, 0, "{o}");
+    assert!(o.contains("| **state** | unbaselined |") && o.contains("_(no local fields)_") && o.contains("No diff is available"), "{o}");
+}
+
+// ── Phase 3: provenance display (TC-TRS-OVERLAY-010, -004, -005) ─────────────
+
+/// The imported fixture with an `origin:` block on REQ-IMP-001 and an overlay with a status and a body.
+fn display_fixture() -> Fx {
+    let fx = Fx::new();
+    fx.write(BASE_001_PATH, &BASE_001.replacen("extRef: reqif:OEM-1\n", "extRef: reqif:OEM-1\norigin: {document: spec.reqif, importedAt: \"2026-11-30\"}\n", 1));
+    fx.baselined_overlay("status: approved\nreqDomain: software\n");
+    let ov = fx.read(OV_001);
+    fx.write(OV_001, &format!("{ov}\nWe read *boot* as a cold boot.\n"));
+    fx
+}
+
+fn row<'a>(out: &'a str, field: &str) -> &'a str {
+    let prefix = format!("| **{field}** | ");
+    out.lines().find_map(|l| l.strip_prefix(prefix.as_str())).map(|r| r.trim_end_matches(" |")).unwrap_or_else(|| panic!("no {field} row in: {out}"))
+}
+
+#[test]
+fn tc010_show_marks_import_field_origin_and_local_notes() {
+    let fx = display_fixture();
+    let (o, c) = fx.run(&["show", "REQ-IMP-001"]);
+    assert_eq!(c, 0, "{o}");
+    assert_eq!(row(&o, "importedFrom"), "reqif (document: spec.reqif, importedAt: 2026-11-30)");
+    assert!(row(&o, "overlay").starts_with(&fx.path(OV_001).display().to_string()), "{o}");
+    assert!(row(&o, "overlay").ends_with("(current)"), "{o}");
+    let origins = row(&o, "fieldOrigin");
+    assert!(origins.contains("name: base") && origins.contains("extRef: base") && origins.contains("status: overlay") && origins.contains("reqDomain: overlay"), "{origins}");
+    assert_eq!(row(&o, "status"), "approved (overlay)");
+    assert_eq!(row(&o, "file"), fx.path(BASE_001_PATH).display().to_string(), "the file stays the base");
+    let doc = o.find("## Documentation").expect("doc section");
+    let notes = o.find("## Local notes").expect("local notes section");
+    assert!(doc < notes, "local notes come after the source text: {o}");
+    assert!(o[doc..notes].contains("The system shall boot within 2 s."), "{o}");
+    assert!(o[notes..].contains("We read *boot* as a cold boot."), "{o}");
+    // show gains no option
+    let (o, c) = fx.run(&["show", "REQ-IMP-001", "--provenance"]);
+    assert_eq!(c, 1, "{o}");
+}
+
+#[test]
+fn tc010_show_marks_a_stale_overlay() {
+    let fx = display_fixture();
+    fx.write(BASE_001_PATH, &fx.read(BASE_001_PATH).replace("2 s", "3 s"));
+    let (o, c) = fx.run(&["show", "REQ-IMP-001"]);
+    assert_eq!(c, 0, "{o}");
+    let ov = row(&o, "overlay");
+    assert!(ov.contains("stale") && ov.contains("syscribe overlay accept REQ-IMP-001"), "{ov}");
+}
+
+#[test]
+fn tc005_show_and_mcp_report_the_injected_draft_as_a_default() {
+    let fx = Fx::new();
+    let (o, c) = fx.run(&["show", "REQ-IMP-001"]);
+    assert_eq!(c, 0, "{o}");
+    assert_eq!(row(&o, "status"), "draft (default)");
+    assert_eq!(row(&o, "overlay"), "(none)");
+    assert!(row(&o, "fieldOrigin").contains("status: default"), "{o}");
+    let mut mcp = common::Mcp::start(&fx.model());
+    mcp.initialize();
+    let r = mcp.call_tool("get_element", serde_json::json!({"ref": "REQ-IMP-001"}));
+    assert_eq!(r["status"], "draft", "{r}");
+    assert_eq!(r["fieldOrigins"]["status"], "default", "{r}");
+    assert_eq!(r["overlay"], serde_json::Value::Null, "{r}");
+}
+
+#[test]
+fn tc010_mcp_get_element_gains_imported_overlay_and_field_origins() {
+    let fx = display_fixture();
+    let mut mcp = common::Mcp::start(&fx.model());
+    mcp.initialize();
+    for args in [serde_json::json!({"ref": "REQ-IMP-001"}), serde_json::json!({"ref": "REQ-IMP-001", "detail": true})] {
+        let r = mcp.call_tool("get_element", args);
+        assert_eq!(r["imported"], serde_json::json!({"label": "reqif", "origin": {"document": "spec.reqif", "importedAt": "2026-11-30"}}), "{r}");
+        // TC-TRS-OVERLAY-004: the element's file is the base; the overlay path is reported separately
+        assert_eq!(r["file"], fx.path(BASE_001_PATH).display().to_string(), "{r}");
+        assert_eq!(r["overlay"]["path"], fx.path(OV_001).display().to_string(), "{r}");
+        assert_eq!(r["overlay"]["baseHash"], fx.base_hash("REQ-IMP-001"), "{r}");
+        assert_eq!(r["overlay"]["state"], "current", "{r}");
+        assert_eq!(r["fieldOrigins"]["name"], "base", "{r}");
+        assert_eq!(r["fieldOrigins"]["status"], "overlay", "{r}");
+    }
+    // the read-only overlay_list tool mirrors `overlay list --json`
+    let listed = mcp.call_tool("overlay_list", serde_json::json!({}));
+    let (cli, c) = fx.run(&["overlay", "list", "--json"]);
+    assert_eq!(c, 0, "{cli}");
+    assert_eq!(listed, serde_json::from_str::<serde_json::Value>(&cli).unwrap());
+    assert_eq!(listed["overlays"][0]["state"], "current", "{listed}");
+    // stale shows in MCP too
+    fx.write(BASE_001_PATH, &fx.read(BASE_001_PATH).replace("2 s", "3 s"));
+    drop(mcp);
+    let mut mcp = common::Mcp::start(&fx.model());
+    mcp.initialize();
+    let r = mcp.call_tool("get_element", serde_json::json!({"ref": "REQ-IMP-001"}));
+    assert_eq!(r["overlay"]["state"], "stale", "{r}");
+}
+
+/// The fixture the native golden output was recorded from (with the HEAD build, before phase 3).
+fn golden_fixture() -> Fx {
+    let fx = Fx::new();
+    fx.write(OV_001, "---\ntype: Overlay\noverlays: REQ-IMP-001\nstatus: review\n---\n\nLocal note.\n");
+    fx.write("Native/_index.md", "---\ntype: Package\nname: Native\n---\n");
+    fx.write(
+        "Native/REQ-NAT-001.md",
+        "---\ntype: Requirement\nid: REQ-NAT-001\nname: Native requirement\nstatus: approved\nreqDomain: software\ntags: [native]\n---\n\nThe system shall stay native.\n",
+    );
+    fx
+}
+
+fn golden(name: &str) -> String {
+    std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/overlay").join(name)).unwrap()
+}
+
+#[test]
+fn tc010_native_show_and_mcp_output_match_the_golden_output() {
+    let fx = golden_fixture();
+    let norm = |s: &str| s.replace(&fx.model().display().to_string(), "<MODEL>");
+    let o = Command::new(env!("CARGO_BIN_EXE_syscribe")).arg("-m").arg(fx.model()).args(["show", "REQ-NAT-001"]).output().unwrap();
+    assert_eq!(norm(&String::from_utf8_lossy(&o.stdout)), golden("native_show.golden"));
+    let mut mcp = common::Mcp::start(&fx.model());
+    mcp.initialize();
+    let d = mcp.call_tool("get_element", serde_json::json!({"ref": "REQ-NAT-001", "detail": true}));
+    let s = mcp.call_tool("get_element", serde_json::json!({"ref": "REQ-NAT-001"}));
+    assert_eq!(norm(&serde_json::to_string_pretty(&d).unwrap()), golden("native_get_element_detail.golden.json"));
+    assert_eq!(norm(&serde_json::to_string_pretty(&s).unwrap()), golden("native_get_element.golden.json"));
+}
+
+#[test]
+fn tc010_export_html_shows_the_label_overlay_path_and_local_notes() {
+    let fx = display_fixture();
+    with_stakeholder_and_adr(&fx);
+    let out = fx.dir.join("site");
+    let (o, c) = fx.run(&["export-html", "--out", &out.display().to_string()]);
+    assert_eq!(c, 0, "{o}");
+    let page = std::fs::read_to_string(out.join("elements/Imported__REQ-IMP-001.html")).unwrap();
+    assert!(page.contains("imported from <b>reqif</b>"), "{page}");
+    assert!(page.contains("<code>spec.reqif</code>"), "{page}");
+    assert!(page.contains(&format!("overlay <code>{OV_001}</code>")), "{page}");
+    assert!(page.contains("<h2>Local notes</h2>") && page.contains("as a cold boot"), "{page}");
+    assert!(page.find("boot within 2 s").unwrap() < page.find("<h2>Local notes</h2>").unwrap(), "{page}");
+    assert!(page.contains("status approved <span class=\"origin\">(overlay)</span>"), "{page}");
+    assert!(page.contains("(base)"), "per-field origin in the frontmatter table: {page}");
+    // stale is marked
+    fx.write(BASE_001_PATH, &fx.read(BASE_001_PATH).replace("2 s", "3 s"));
+    let (o, c) = fx.run(&["export-html", "--out", &out.display().to_string()]);
+    assert_eq!(c, 0, "{o}");
+    let page = std::fs::read_to_string(out.join("elements/Imported__REQ-IMP-001.html")).unwrap();
+    assert!(page.contains("<span class=\"overlay-stale\">stale</span>"), "{page}");
+    // a native element's page carries none of it
+    let native = std::fs::read_to_string(out.join("elements/Native__REQ-STK-001.html")).unwrap();
+    for marker in ["class=\"imported\"", "Local notes", "class=\"origin\""] {
+        assert!(!native.contains(marker), "{marker}: {native}");
+    }
 }

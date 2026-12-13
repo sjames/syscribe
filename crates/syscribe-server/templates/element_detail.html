@@ -10,7 +10,24 @@
     <span class="badge {{ badge_class }}">{{ element_type }}</span>{% if let Some(repo) = peer_repo %} <span class="badge badge-repo">repo {{ repo }}</span>{% endif %}
   </div>
   <div class="detail-qname">{{ qualified_name }}</div>{% if let Some(repo) = peer_repo %}
-  <p class="detail-readonly">Read-only: this element belongs to repo <code>{{ repo }}</code> ({{ peer_file }}); change it in that repository.</p>{% endif %}
+  <p class="detail-readonly">Read-only: this element belongs to repo <code>{{ repo }}</code> ({{ peer_file }}); change it in that repository.</p>{% endif %}{% if let Some(imp) = imported %}
+  <div class="detail-imported">
+    <div class="detail-section-label">Imported from {{ imp.label }}</div>
+    <p class="detail-readonly">Read-only source text: change it in {{ imp.label }} and re-import. Local fields live in the overlay.</p>
+    <table class="custom-fields-table">
+      {% for kv in imp.origin %}
+      <tr><th>origin {{ kv.0 }}</th><td>{{ kv.1 }}</td></tr>
+      {% endfor %}
+      {% if imp.overlay_path != "" %}
+      <tr><th>overlay</th><td><code>{{ imp.overlay_path }}</code> <span class="overlay-state overlay-{{ imp.state }}">{% if imp.stale %}stale &mdash; the base changed since its baseHash; review it, then run <code>overlay accept</code>{% else %}{{ imp.state }}{% endif %}</span></td></tr>
+      {% else %}
+      <tr><th>overlay</th><td>none</td></tr>
+      {% endif %}
+      {% for kv in imp.field_origins %}
+      <tr><th>{{ kv.0 }}</th><td class="field-origin">{{ kv.1 }}</td></tr>
+      {% endfor %}
+    </table>
+  </div>{% endif %}
   {% if elem_id != "" %}
   <div class="detail-id"><span class="detail-id-label">ID</span><code class="detail-id-value">{{ elem_id }}</code></div>
   {% endif %}
@@ -18,7 +35,11 @@
   <div class="detail-doc">{{ doc_html|safe }}</div>
   {% else %}
   <p class="detail-empty">No documentation.</p>
-  {% endif %}
+  {% endif %}{% if let Some(imp) = imported %}{% if !imp.notes_html.is_empty() %}
+  <div class="detail-local-notes">
+    <div class="detail-section-label">Local notes</div>
+    <div class="detail-doc">{{ imp.notes_html|safe }}</div>
+  </div>{% endif %}{% endif %}
   {% if has_safety_diagram %}
   <div class="detail-diagram" hx-get="/ui/diagram/{{ qualified_name }}" hx-trigger="load" hx-swap="innerHTML">
     <p class="detail-empty">Loading diagram&hellip;</p>

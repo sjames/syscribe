@@ -1,0 +1,8 @@
+{
+  "file": "<MODEL>/Native/REQ-NAT-001.md",
+  "id": "REQ-NAT-001",
+  "name": "Native requirement",
+  "qname": "Native::REQ-NAT-001",
+  "status": "approved",
+  "type": "Requirement"
+}

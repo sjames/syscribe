@@ -89,7 +89,10 @@ local elements reference, judged by local test cases and derivations only). With
   applies stereotypes also carries `stereotypes: [{def, values, defaulted, derived?}]`: the
   resolved definition, the written values plus declared defaults (inherited ones too), and
   `derived: true` for an application a profile's `autoApply:` rule gives it. The raw
-  `metadata:` stays under `frontmatter`.
+  `metadata:` stays under `frontmatter`. An element of an `importedFrom:` package also
+  carries `imported {label, origin?}`, `overlay {path, baseHash, state}` (`null` with no
+  overlay) and `fieldOrigins` (`base`/`overlay`/`default` per field); `file` stays the
+  read-only base file.
 - `search {query?, type?, status?, domain?, where?, metadata?, limit?, offset?}` — ranked
   search over id/qname/name and the documentation body, with filters. `where` takes the CLI's
   `custom.…` and `meta.<Def>.<key><op><value>` predicates; `metadata` is a list of stereotype
@@ -226,6 +229,10 @@ These mirror the CLI corpus commands of the same name (`--json` output).
 
 - `suspect_list {include_unbaselined?}` — suspect trace links (the `W090` set)
   and, by default, links with no baseline yet.
+- `overlay_list {}` — every `type: Overlay` file of imported read-only requirements
+  with its target, path and state (`current`/`stale`/`unbaselined`/`dangling`/
+  `invalid`/`duplicate`); same data as `overlay list --json`. Refreshing `baseHash`
+  after review stays a CLI action (`overlay accept`).
 - `baseline_list {}` — every release Baseline (`BL-*`) with its seal metadata.
 - `baseline_verify {ref?}` — recompute and check one baseline's seal (or all).
 - `baseline_diff {from, to}` — element-level added / removed / changed between two

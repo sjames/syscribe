@@ -940,6 +940,310 @@ pub fn create_refusal(elements: &[RawElement], model_root: &Path, rel: &str) -> 
     ))
 }
 
+// ── Phase 3: review and display (ADR-SYS-OVERLAY-001 points 5 and 8; REQ-TRS-OVERLAY-006, -009) ─────────
+
+/// The review state of an overlay file (`overlay list`, `show`, MCP `get_element`).
+///
+/// `current`/`stale`/`unbaselined` describe a merged overlay by its `baseHash` alone — `stale` is a hash
+/// mismatch, whatever the element's status (`W570` itself is draft-suppressed). `dangling` (`E570`),
+/// `invalid` (`E571`: the target cannot carry an overlay) and `duplicate` (`E573`) describe an overlay that
+/// was not merged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum OverlayState {
+    Current,
+    Stale,
+    Unbaselined,
+    Dangling,
+    Invalid,
+    Duplicate,
+}
+
+impl OverlayState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            OverlayState::Current => "current",
+            OverlayState::Stale => "stale",
+            OverlayState::Unbaselined => "unbaselined",
+            OverlayState::Dangling => "dangling",
+            OverlayState::Invalid => "invalid",
+            OverlayState::Duplicate => "duplicate",
+        }
+    }
+
+    /// `true` for the states `overlay accept --all` refreshes.
+    pub fn needs_accept(self) -> bool {
+        matches!(self, OverlayState::Stale | OverlayState::Unbaselined)
+    }
+}
+
+impl std::fmt::Display for OverlayState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl ImportedInfo {
+    /// The state of the merged overlay, or `None` when the element has none.
+    pub fn overlay_state(&self) -> Option<OverlayState> {
+        let ov = self.overlay.as_ref()?;
+        Some(match ov.base_hash.as_deref() {
+            None => OverlayState::Unbaselined,
+            Some(h) if h == self.base_hash => OverlayState::Current,
+            Some(_) => OverlayState::Stale,
+        })
+    }
+
+    /// The `origin:` block as `key: value` pairs in written order (`document`, `importedAt`).
+    pub fn origin_pairs(&self) -> Vec<(String, String)> {
+        self.origin
+            .iter()
+            .flat_map(|m| m.iter())
+            .filter_map(|(k, v)| Some((k.as_str()?.to_string(), v.as_str()?.to_string())))
+            .collect()
+    }
+
+    /// The per-field origins as `field: base|overlay|default`, sorted by field.
+    pub fn field_origins_text(&self) -> String {
+        self.field_origins.iter().map(|(k, o)| format!("{k}: {}", o.as_str())).collect::<Vec<_>>().join(", ")
+    }
+}
+
+impl FieldOrigin {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            FieldOrigin::Base => "base",
+            FieldOrigin::Overlay => "overlay",
+            FieldOrigin::Default => "default",
+        }
+    }
+}
+
+/// The overlay state of `e`, if it is an overlaid imported element.
+pub fn overlay_state(e: &RawElement) -> Option<OverlayState> {
+    e.imported.as_deref().and_then(ImportedInfo::overlay_state)
+}
+
+/// The origin of `field` of `e`, if `e` is imported and the field is set.
+pub fn field_origin(e: &RawElement, field: &str) -> Option<FieldOrigin> {
+    e.imported.as_deref().and_then(|i| i.field_origins.get(field).copied())
+}
+
+/// The provenance objects MCP `get_element` adds for an imported element (REQ-TRS-OVERLAY-009):
+/// `imported` `{label, origin?}`, `overlay` `{path, baseHash, state}` (`null` when it has none) and
+/// `fieldOrigins` `{field: base|overlay|default}`. `None` for a native element, whose output is unchanged.
+pub fn provenance_json(e: &RawElement) -> Option<serde_json::Map<String, serde_json::Value>> {
+    use serde_json::{json, Value as J};
+    let info = e.imported.as_deref()?;
+    let mut imported = serde_json::Map::new();
+    imported.insert("label".into(), J::String(info.label.clone()));
+    if info.origin.is_some() {
+        let origin: serde_json::Map<String, J> = info.origin_pairs().into_iter().map(|(k, v)| (k, J::String(v))).collect();
+        imported.insert("origin".into(), J::Object(origin));
+    }
+    let overlay = match (info.overlay.as_ref(), info.overlay_state()) {
+        (Some(ov), Some(state)) => json!({"path": ov.path, "baseHash": ov.base_hash, "state": state}),
+        _ => J::Null,
+    };
+    let origins: serde_json::Map<String, J> =
+        info.field_origins.iter().map(|(k, o)| (k.clone(), J::String(o.as_str().to_string()))).collect();
+    let mut out = serde_json::Map::new();
+    out.insert("imported".into(), J::Object(imported));
+    out.insert("overlay".into(), overlay);
+    out.insert("fieldOrigins".into(), J::Object(origins));
+    Some(out)
+}
+
+/// One overlay file of the model (`overlay list`).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OverlayEntry {
+    /// What the overlay names in `overlays:` (for a merged overlay, the target's id or package qname);
+    /// `None` when it names nothing.
+    pub target: Option<String>,
+    /// The qualified name of the element it is merged into; `None` when it is not merged.
+    pub qname: Option<String>,
+    /// The overlay file, in the same form as an element's `file_path`.
+    pub path: String,
+    pub state: OverlayState,
+    /// The `importedFrom:` label of the target, when merged.
+    pub label: Option<String>,
+    /// The overlay's `baseHash:` as written.
+    pub base_hash: Option<String>,
+    /// The current hash of the target's base, when merged.
+    pub current_hash: Option<String>,
+}
+
+/// The text between the first and the next backtick after `prefix` in `msg`.
+fn quoted_after<'a>(msg: &'a str, prefix: &str) -> Option<&'a str> {
+    let rest = &msg[msg.find(prefix)? + prefix.len()..];
+    rest.split_once('`').map(|(t, _)| t)
+}
+
+/// The `baseHash:` written in the overlay file at `path`, if any.
+fn written_base_hash(path: &str) -> Option<String> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let m = crate::frontmatter::split_frontmatter(&text).0.and_then(parse_mapping)?;
+    str_of(&m, "baseHash").map(str::to_string)
+}
+
+/// Every overlay file of the loaded model, sorted by path: each merged overlay with its
+/// `current`/`stale`/`unbaselined` state, and each overlay the walker could not merge — `dangling`
+/// (`E570`), `invalid` (`E571`) or `duplicate` (`E573`) — read back from the findings it carries.
+pub fn list(elements: &[RawElement]) -> Vec<OverlayEntry> {
+    let mut by_path: BTreeMap<String, OverlayEntry> = BTreeMap::new();
+    for e in elements {
+        let Some(info) = e.imported.as_deref() else { continue };
+        let (Some(ov), Some(state)) = (info.overlay.as_ref(), info.overlay_state()) else { continue };
+        by_path.insert(
+            ov.path.clone(),
+            OverlayEntry {
+                target: Some(overlay_target_ref(e)),
+                qname: Some(e.qualified_name.clone()),
+                path: ov.path.clone(),
+                state,
+                label: Some(info.label.clone()),
+                base_hash: ov.base_hash.clone(),
+                current_hash: Some(info.base_hash.clone()),
+            },
+        );
+    }
+    for e in elements {
+        for (code, file, msg) in &e.derive_findings {
+            let (state, target) = match code.as_str() {
+                "E570" => (OverlayState::Dangling, dangling_target(msg)),
+                "E571" => (OverlayState::Invalid, quoted_after(msg, "overlay targets `")),
+                "E573" => (OverlayState::Duplicate, quoted_after(msg, "more than one overlay names `")),
+                _ => continue,
+            };
+            if by_path.contains_key(file) {
+                continue;
+            }
+            by_path.insert(
+                file.clone(),
+                OverlayEntry {
+                    target: target.map(str::to_string),
+                    qname: None,
+                    path: file.clone(),
+                    state,
+                    label: None,
+                    base_hash: written_base_hash(file),
+                    current_hash: None,
+                },
+            );
+        }
+    }
+    by_path.into_values().collect()
+}
+
+/// The local fields written in the overlay file at `path` (without its bookkeeping keys), in written
+/// order, and its body (the local notes). `None` when the file cannot be read or has no frontmatter.
+pub fn overlay_fields(path: &str) -> Option<(Mapping, String)> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let (yaml, body) = crate::frontmatter::split_frontmatter(&text);
+    let mut m = yaml.and_then(parse_mapping)?;
+    for k in OVERLAY_KEYS {
+        m.remove(*k);
+    }
+    Some((m, body.to_string()))
+}
+
+/// The `baseHash` of a base file's text, computed exactly as the walker computes [`ImportedInfo::base_hash`]
+/// (REQ-TRS-OVERLAY-006) — for re-hashing an earlier version of the file.
+pub fn base_hash_of_text(content: &str) -> String {
+    let (yaml, body) = crate::frontmatter::split_frontmatter(content);
+    let frontmatter = yaml.and_then(|y| crate::frontmatter::parse_frontmatter(y).ok()).unwrap_or_default();
+    let e = RawElement {
+        qualified_name: String::new(),
+        file_path: String::new(),
+        frontmatter,
+        doc: body.to_string(),
+        parse_issue: None,
+        derived: Default::default(),
+        derive_findings: Vec::new(),
+        locale_docs: Default::default(),
+        about_notes: Vec::new(),
+        imported: None,
+    };
+    crate::suspect::element_hash(&e, BASE_HASH_EXCLUDED)
+}
+
+/// `content` (an overlay file) with its top-level `baseHash:` line set to `hash`: the one line replaced, or
+/// inserted after the `overlays:` line (else before the closing `---`) when absent. Every other byte is kept.
+/// `None` when the text has no frontmatter block.
+pub fn set_base_hash(content: &str, hash: &str) -> Option<String> {
+    let lines: Vec<&str> = content.split_inclusive('\n').collect();
+    let is_delim = |l: &str| l.trim_end_matches(['\n', '\r']) == "---";
+    if !lines.first().is_some_and(|l| is_delim(l)) {
+        return None;
+    }
+    let close = lines.iter().enumerate().skip(1).find(|(_, l)| is_delim(l)).map(|(i, _)| i)?;
+    let eol = |l: &str| if l.ends_with("\r\n") { "\r\n" } else { "\n" };
+    let new_line = |like: &str| format!("baseHash: {hash}{}", eol(like));
+    let mut out: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
+    if let Some(i) = (1..close).find(|&i| lines[i].starts_with("baseHash:")) {
+        out[i] = new_line(lines[i]);
+    } else {
+        let at = (1..close).find(|&i| lines[i].starts_with("overlays:")).map(|i| i + 1).unwrap_or(close);
+        out.insert(at, new_line(lines[at.saturating_sub(1)]));
+    }
+    Some(out.concat())
+}
+
+/// How many commits of a base file `overlay show` reads: `[agents] audit_limit`, else the amendments default.
+pub fn history_limit(model_root: &Path) -> usize {
+    crate::agent_policy::load(model_root).map(|p| p.audit_limit).unwrap_or(crate::amendments::HISTORY_LIMIT)
+}
+
+/// What changed in an overlaid element's base since its overlay's `baseHash` was recorded (`overlay show`).
+#[derive(Debug, Clone, PartialEq)]
+pub enum BaseDiff {
+    /// The base still matches `baseHash`.
+    Unchanged,
+    /// A unified diff of the base text at `commit` (the newest commit whose base hashed to `baseHash`)
+    /// against the current text.
+    Diff { commit: String, date: String, diff: String },
+    /// No diff can be shown, and why.
+    Unavailable(String),
+}
+
+/// [`BaseDiff`] of the overlaid imported element `e`, from the git history of its base file (`git log
+/// --follow`, at most `limit` commits, each version re-hashed with [`base_hash_of_text`]).
+pub fn base_diff(model_root: &Path, e: &RawElement, limit: usize) -> BaseDiff {
+    let Some(info) = e.imported.as_deref() else { return BaseDiff::Unavailable("the element is not imported".to_string()) };
+    let Some(ov) = info.overlay.as_ref() else { return BaseDiff::Unavailable("the element has no overlay".to_string()) };
+    let Some(stored) = ov.base_hash.as_deref() else {
+        return BaseDiff::Unavailable("the overlay has no baseHash (unbaselined), so there is no reviewed version to compare with".to_string());
+    };
+    if stored == info.base_hash {
+        return BaseDiff::Unchanged;
+    }
+    let Some(repo) = crate::commit_evidence::Repo::discover(model_root) else {
+        return BaseDiff::Unavailable("the model is not in a git repository".to_string());
+    };
+    let file = std::fs::canonicalize(&e.file_path).unwrap_or_else(|_| PathBuf::from(&e.file_path));
+    let Ok(rel) = file.strip_prefix(repo.top()).map(|r| r.to_string_lossy().replace('\\', "/")) else {
+        return BaseDiff::Unavailable(format!("{} is outside the git repository", e.file_path));
+    };
+    let Ok(current) = std::fs::read_to_string(&file) else {
+        return BaseDiff::Unavailable(format!("{} cannot be read", e.file_path));
+    };
+    let versions = crate::amendments::file_versions(repo.top(), &rel, limit);
+    let matched = versions.into_iter().find_map(|(sha, date, _, content)| {
+        let content = content?;
+        (base_hash_of_text(&content) == stored).then_some((sha, date, content))
+    });
+    match matched {
+        Some((commit, date, old)) => {
+            let diff = crate::mutate::file_unified_diff(&rel, Some(&old), Some(&current));
+            BaseDiff::Diff { commit, date, diff }
+        }
+        None => BaseDiff::Unavailable(format!(
+            "no commit among the last {limit} of {rel} has a base matching the overlay's baseHash"
+        )),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -949,6 +1253,20 @@ mod tests {
         let msg = format!("{DANGLING_PREFIX}REQ-X-001`, which matches no element");
         assert_eq!(dangling_target(&msg), Some("REQ-X-001"));
         assert_eq!(dangling_target("something else"), None);
+    }
+
+    #[test]
+    fn set_base_hash_replaces_or_inserts_one_line() {
+        let with = "---\ntype: Overlay\noverlays: REQ-X-001\nbaseHash: blake3:old\nstatus: approved\n---\n\nnotes\n";
+        assert_eq!(set_base_hash(with, "blake3:new").unwrap(), with.replace("blake3:old", "blake3:new"));
+        let without = "---\ntype: Overlay\noverlays: REQ-X-001\nstatus: approved\n---\n";
+        assert_eq!(
+            set_base_hash(without, "blake3:new").unwrap(),
+            "---\ntype: Overlay\noverlays: REQ-X-001\nbaseHash: blake3:new\nstatus: approved\n---\n"
+        );
+        let no_target = "---\r\ntype: Overlay\r\n---\r\n";
+        assert_eq!(set_base_hash(no_target, "h").unwrap(), "---\r\ntype: Overlay\r\nbaseHash: h\r\n---\r\n");
+        assert_eq!(set_base_hash("no frontmatter", "h"), None);
     }
 
     #[test]

@@ -1728,6 +1728,16 @@ syscribe -m model/ suspect list
 syscribe -m model/ suspect accept TC-UAV-CARGO-001 REQ-UAV-CARGO-001
 ```
 
+## Overlays of imported requirements (`overlay`)
+
+```bash
+syscribe -m <root> overlay list [--json]
+syscribe -m <root> overlay accept <id|qname> | --all [--dry-run]
+syscribe -m <root> overlay show <id|qname>
+```
+
+An element of an `importedFrom:` package is a read-only base file; its local fields live in a `type: Overlay` file that records `baseHash:` (ADR-SYS-OVERLAY-001). `overlay list` shows every overlay with its target, path and state (`current`, `stale`, `unbaselined`, or `dangling`/`invalid`/`duplicate` for one that is not merged). After reviewing a stale overlay (`W570`), `overlay accept` records the base's current hash; `--all` accepts every stale or unbaselined overlay. `overlay show` prints the overlay's fields and local notes and, with git, a diff of the base text since `baseHash` was recorded. MCP: the read-only `overlay_list`. See `syscribe help overlay`.
+
 ## Release baselines (`baseline`)
 
 ```bash

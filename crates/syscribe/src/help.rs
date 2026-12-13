@@ -107,6 +107,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
         &[
             ("suspect", include_str!("../../../prompts/help/suspect.md")),
             ("baseline", include_str!("../../../prompts/help/baseline.md")),
+            ("overlay", include_str!("../../../prompts/help/overlay.md")),
         ],
     ),
     (

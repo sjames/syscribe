@@ -155,6 +155,7 @@ Use these commands throughout the workflow. Run them in the project root.
 | `syscribe -m model/ why <qname>` | What requirements this element satisfies |
 | `syscribe -m model/ who-verifies <req-id>` | Which test cases cover a requirement |
 | `syscribe -m model/ suspect list` / `suspect accept <src> <tgt>` | Suspect links: trace links whose target changed since review (W090). `accept` writes the reviewed hash into the source's `traceBaselines:` — never hand-edit that map |
+| `syscribe -m model/ overlay list` / `overlay show <id>` / `overlay accept <id>` | Overlays of imported read-only requirements (`importedFrom:` packages): state `current`/`stale`/`unbaselined`; `show` diffs the base since `baseHash`; `accept` records the reviewed base hash (clears `W570`) — never hand-edit `baseHash:` |
 | `syscribe -m model/ coverage tree <req> [--plan <TP-id>] [--config <C>]` | Roll test coverage up the derivation tree (parent coverage from its children) |
 | `syscribe -m model/ baseline create --tag <t> …` / `baseline verify\|diff\|list\|show` | Release baselines: frozen, git-anchored, content-hashed snapshots; `verify` recomputes the seal |
 | `syscribe -m model/ results runs\|failures\|diff <runA> <runB>` | Retained test runs and run-to-run diffs (`--fail-on-regression`) |

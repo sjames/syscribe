@@ -614,9 +614,32 @@ pub fn cmd_show(
     if let Some(h) = syscribe_model::overlay::content_hash(elem) {
         println!("| **contentHash** | {} |", h);
     }
+    // An imported element (ADR-SYS-OVERLAY-001 point 8, REQ-TRS-OVERLAY-009): its source, its overlay and
+    // where each field came from. Nothing is added for a native element.
+    let imported = elem.imported.as_deref();
+    if let Some(info) = imported {
+        let origin: Vec<String> = info.origin_pairs().into_iter().map(|(k, v)| format!("{k}: {v}")).collect();
+        let from = if origin.is_empty() { info.label.clone() } else { format!("{} ({})", info.label, origin.join(", ")) };
+        println!("| **importedFrom** | {} |", from.replace('|', "\\|"));
+        match (info.overlay.as_ref(), info.overlay_state()) {
+            (Some(ov), Some(syscribe_model::overlay::OverlayState::Stale)) => println!(
+                "| **overlay** | {} — stale: the base changed since its baseHash; review it, then `syscribe overlay accept {}` |",
+                ov.path,
+                syscribe_model::overlay::overlay_target_ref(elem)
+            ),
+            (Some(ov), Some(state)) => println!("| **overlay** | {} ({state}) |", ov.path),
+            _ => println!("| **overlay** | (none) |"),
+        }
+        println!("| **fieldOrigin** | {} |", info.field_origins_text());
+    }
     if let Some(ref id) = fm.id { println!("| **id** | {} |", id); }
     if let Some(ref t) = fm.title { println!("| **title** | {} |", t); }
-    if let Some(ref s) = fm.status { println!("| **status** | {} |", s); }
+    if let Some(ref s) = fm.status {
+        match imported.and_then(|i| i.field_origins.get("status")) {
+            Some(o) => println!("| **status** | {} ({}) |", s, o.as_str()),
+            None => println!("| **status** | {} |", s),
+        }
+    }
     // Applied stereotypes (MetadataDef applications, REQ-TRS-META-001) as «Name» banners.
     {
         let apps = syscribe_model::tagged_values::effective_applications(elements, resolver, elem);
@@ -1200,6 +1223,14 @@ pub fn cmd_show(
         println!("## Documentation");
         println!();
         println!("{}", doc);
+    }
+    // The overlay body of an imported element: its local notes, after the source text (REQ-TRS-OVERLAY-009).
+    if let Some(notes) = syscribe_model::overlay::local_notes(elem) {
+        let shown = syscribe_model::value_refs::render(elements, resolver, notes);
+        println!();
+        println!("## Local notes");
+        println!();
+        println!("{}", shown.trim());
     }
     // §3.10 locale documentation variants (REQ-TRS-PARSE-010): one section per
     // attached locale, in sorted order.
