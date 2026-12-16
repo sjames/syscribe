@@ -37,6 +37,30 @@ Feature: Benchmark scorer
     When it is scored against the original
     Then relation F1 is 1.0
 
+  Scenario: Unit and number spellings score the same
+    Given the model with a value written 12.0 and its unit SI::L/min instead of 12 and L/min
+    When it is scored against the original
+    Then value F1 is 1.0
+
+  Scenario: The allocation forms score the same
+    Given a reference with allocatedTo: on the source part
+    And a model with an Allocation element from that part to the same target instead
+    When it is scored against the reference
+    Then relation F1 and element F1 are 1.0
+
+  Scenario: Similar names are aligned, stable ids never
+    Given the model with Pump renamed FuelPump everywhere
+    When it is scored against the original
+    Then the aligned F1 is 1.0, the strict F1 is below 1.0 and the alignment lists FuelPump→Pump
+    And with --strict the headline F1 equals the strict F1 and no pair is listed
+    Given the model with REQ-DEMO-001 renumbered REQ-DEMO-002
+    Then element recall is below 1.0 and no element pair is listed
+
+  Scenario: An owned usage file scores like a features entry
+    Given the model with System's pump and tank written as child Part files typed by Pump and Tank
+    When it is scored against the original
+    Then the strict F1 is 1.0
+
   Scenario: An invalid model keeps its F1 but loses validF1
     Given the model with a dangling satisfies: reference
     When it is scored against the original

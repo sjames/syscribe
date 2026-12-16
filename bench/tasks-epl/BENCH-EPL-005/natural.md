@@ -1,0 +1,7 @@
+Create a reusable mass roll-up pattern and apply it to a car, so that any assembly's total mass follows from the masses of its components.
+
+In the mass rollup group: a massed thing is a reusable kind with two ISQ mass values, its own mass and its total mass. Three concrete massed things act as patterns. A simple thing has a total mass equal to its own mass. A composite thing contains any number of subcomponents, each a massed thing, and by default its total mass is its own mass plus the sum of its subcomponents' total masses. A filtered mass thing is a particular composite thing with an extra, abstract min mass (an ISQ mass value); its total mass is its own mass plus the sum of only those subcomponent total masses that exceed the min mass.
+
+In the vehicle masses group: a car part is a kind of massed thing that also has a serial number, a text value. The car is a car part and is a particular composite thing. In the car, the vin takes over the role of the serial number, and car parts (any number, each a car part) take over the role of its subcomponents. The car has an engine and a transmission, each both a simple thing and one of the car parts.
+
+As an example, c is a particular car whose own mass is overridden to 1000 kg. In c, its own engine overrides the car's engine with a mass of 100 kg, and its own transmission overrides the car's transmission with a mass of 50 kg, so c has a total mass of 1150 kg.

@@ -18,11 +18,14 @@ import sys
 
 CLASSES = ("element", "feature", "relation", "connection", "value")
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import align  # noqa: E402
+
 # Fields whose value is a reference (or list of references) to another element.
 RELATION_FIELDS = (
     "supertype", "typedBy", "subsets", "redefines", "satisfies", "verifies",
     "derivedFrom", "refines", "allocatedTo", "allocatedFrom",
-)
+)  # allocatedFrom is scored as the equivalent allocatedTo
 
 # Types that never carry a claim of their own: where an element is placed is style.
 CONTAINER_TYPES = {"Package", "Namespace", "LibraryPackage"}
@@ -45,6 +48,30 @@ def leaf(ref):
     s = str(ref).strip()
     s = s.split("::")[-1]
     return norm(s)
+
+
+def scalar_type(v):
+    """The ScalarValues type a literal value implies, or None for anything else."""
+    if isinstance(v, bool):
+        return "Boolean"
+    if isinstance(v, int):
+        return "Integer"
+    if isinstance(v, float):
+        return "Real"
+    if isinstance(v, str):
+        return "String"
+    return None
+
+
+def value_key(v):
+    """A value for comparison: a number by its numeric value (90 == 90.0), else normalised."""
+    if isinstance(v, bool):
+        return str(v).lower()
+    try:
+        f = float(str(v).replace("_", ""))
+        return repr(int(f)) if f.is_integer() else repr(f)
+    except ValueError:
+        return norm(v)
 
 
 def endpoint(ref):
@@ -144,19 +171,35 @@ def extract(elements):
             continue
         fm = e.get("frontmatter") or {}
         key = element_key(e)
-        claims["element"].add((etype, key))
-
-        # Owned by a non-package element → a feature of that owner.
+        # The allocation forms are equivalent (spec §12.9): an Allocation element with one
+        # source and one target scores as `<source> allocatedTo <target>`, nothing more.
+        if etype == "Allocation":
+            srcs, tgts = as_list(fm.get("allocatedFrom")), as_list(fm.get("allocatedTo"))
+            if len(srcs) == 1 and len(tgts) == 1:
+                claims["relation"].add((target(srcs[0]), "allocatedTo", target(tgts[0])))
+                continue
+        # A usage owned by a non-package element is a feature of that owner, exactly as if it
+        # were written as a `features:` entry there: no element claim of its own, and its
+        # relations keyed `<owner>.<name>`.
+        subject = key
         qn = e.get("qname", "")
-        if "::" in qn and etype in USAGE_TYPES:
-            owner = by_qname.get(qn.rsplit("::", 1)[0])
-            if owner is not None and owner.get("type") not in CONTAINER_TYPES:
-                claims["feature"].add((element_key(owner), key))
+        owner = by_qname.get(qn.rsplit("::", 1)[0]) if "::" in qn else None
+        if (etype in USAGE_TYPES and not fm.get("id") and owner is not None
+                and owner.get("type") not in CONTAINER_TYPES):
+            claims["feature"].add((element_key(owner), key))
+            subject = element_key(owner) + "." + key
+        else:
+            claims["element"].add((etype, key))
 
         for field in RELATION_FIELDS:
             for ref in as_list(fm.get(field)):
-                if isinstance(ref, (str, int, float)):
-                    claims["relation"].add((key, field, target(ref)))
+                if not isinstance(ref, (str, int, float)):
+                    continue
+                if field == "allocatedFrom":
+                    # Legacy form on the target: `T allocatedFrom S` is `S allocatedTo T`.
+                    claims["relation"].add((target(ref), "allocatedTo", subject))
+                else:
+                    claims["relation"].add((subject, field, target(ref)))
 
         for f in as_list(fm.get("features")):
             if not isinstance(f, dict) or not f.get("name"):
@@ -169,6 +212,10 @@ def extract(elements):
             ftyping = f.get("typedBy")
             if not isinstance(ftyping, str) and isinstance(ftype, str) and ftype not in USAGE_TYPES:
                 ftyping = ftype
+            val = f.get("value", f.get("default"))
+            if not ftyping and ftype is None and val is not None:
+                # A value with no type is typed by the value: 120 Integer, 2.5 Real, true Boolean.
+                ftyping = scalar_type(val)
             if isinstance(ftyping, str) and ftyping:
                 claims["relation"].add((key + "." + fname, "typedBy", target(ftyping)))
             for field in RELATION_FIELDS:
@@ -177,9 +224,8 @@ def extract(elements):
                 for ref in as_list(f.get(field)):
                     if isinstance(ref, (str, int, float)):
                         claims["relation"].add((key + "." + fname, field, target(ref)))
-            val = f.get("value", f.get("default"))
             if val is not None and not isinstance(val, (dict, list)):
-                claims["value"].add((key, fname, norm(val), norm(f.get("unit", ""))))
+                claims["value"].add((key, fname, value_key(val), leaf(f.get("unit", ""))))
 
         for c in as_list(fm.get("connections")) + as_list(fm.get("flowConnections")):
             if not isinstance(c, dict):
@@ -193,24 +239,29 @@ def extract(elements):
     return claims
 
 
-def prf(gen, ref):
-    tp = len(gen & ref)
-    p = tp / len(gen) if gen else (1.0 if not ref else 0.0)
-    r = tp / len(ref) if ref else (1.0 if not gen else 0.0)
-    f = 2 * p * r / (p + r) if p + r else 0.0
-    return {"tp": tp, "generated": len(gen), "reference": len(ref),
-            "precision": round(p, 4), "recall": round(r, 4), "f1": round(f, 4)}
+def names(elements):
+    """Alignable names: (element key -> raw name, feature key -> raw name).
+
+    An element with a stable id is left out: ids are named verbatim in every description, so
+    they must match exactly.
+    """
+    enames, fnames = {}, {}
+    for e in elements or []:
+        if e.get("type") in CONTAINER_TYPES:
+            continue
+        fm = e.get("frontmatter") or {}
+        raw = e.get("qname", "").split("::")[-1] or e.get("name") or ""
+        if not fm.get("id"):
+            enames.setdefault(norm(raw), raw)
+            if e.get("type") in USAGE_TYPES:
+                fnames.setdefault(norm(raw), raw)
+        for f in as_list(fm.get("features")):
+            if isinstance(f, dict) and f.get("name"):
+                fnames.setdefault(norm(f["name"]), str(f["name"]))
+    return enames, fnames
 
 
-def score(syscribe, generated, reference):
-    ref_elements, _ = load(syscribe, reference)
-    if ref_elements is None:
-        raise SystemExit("score.py: the reference %s cannot be loaded" % reference)
-    gen_elements, gen_findings = load(syscribe, generated)
-    loaded = gen_elements is not None
-    gclaims = extract(gen_elements)
-    rclaims = extract(ref_elements)
-
+def compare(gclaims, rclaims, loaded):
     classes = {}
     gall, rall = set(), set()
     for c in CLASSES:
@@ -224,6 +275,41 @@ def score(syscribe, generated, reference):
     micro = prf(gall, rall) if loaded else {
         "tp": 0, "generated": 0, "reference": len(rall),
         "precision": 0.0, "recall": 0.0, "f1": 0.0}
+    return classes, micro
+
+
+def prf(gen, ref):
+    tp = len(gen & ref)
+    p = tp / len(gen) if gen else (1.0 if not ref else 0.0)
+    r = tp / len(ref) if ref else (1.0 if not gen else 0.0)
+    f = 2 * p * r / (p + r) if p + r else 0.0
+    return {"tp": tp, "generated": len(gen), "reference": len(ref),
+            "precision": round(p, 4), "recall": round(r, 4), "f1": round(f, 4)}
+
+
+def score(syscribe, generated, reference, strict=False):
+    ref_elements, _ = load(syscribe, reference)
+    if ref_elements is None:
+        raise SystemExit("score.py: the reference %s cannot be loaded" % reference)
+    gen_elements, gen_findings = load(syscribe, generated)
+    loaded = gen_elements is not None
+    gclaims = extract(gen_elements)
+    rclaims = extract(ref_elements)
+    strict_classes, strict_micro = compare(gclaims, rclaims, loaded)
+
+    # Aligned scoring: pair the generated names with the reference's (align.py) first.
+    pairs = {}
+    if strict:
+        classes, micro = strict_classes, strict_micro
+    else:
+        ge, gf = names(gen_elements)
+        re_, rf = names(ref_elements)
+        emap, fmap = align.pair(ge, re_), align.pair(gf, rf)
+        classes, micro = compare(align.rewrite(gclaims, emap, fmap), rclaims, loaded)
+        for kind, m, gn, rn in (("element", emap, ge, re_), ("feature", fmap, gf, rf)):
+            for g, r in sorted(m.items()):
+                if g != r:
+                    pairs.setdefault(kind, []).append([gn[g], rn[r]])
 
     findings = gen_findings or []
     n_err = sum(1 for f in findings if f.get("severity") == "error")
@@ -233,6 +319,10 @@ def score(syscribe, generated, reference):
         codes[f.get("code", "?")] = codes.get(f.get("code", "?"), 0) + 1
     valid = loaded and gen_findings is not None and n_err == 0
     return {
+        "aligned": not strict,
+        "alignment": pairs,
+        "strict": {"classes": strict_classes, "micro": strict_micro, "f1": strict_micro["f1"],
+                   "validF1": strict_micro["f1"] if valid else 0.0},
         "loaded": loaded,
         "valid": valid,
         "errors": n_err,
@@ -256,6 +346,9 @@ def markdown(rep, generated, reference):
     out.append("| codes | %s |" % (", ".join("%s×%d" % kv for kv in rep["codes"].items()) or "—"))
     out.append("| **F1** | %.3f |" % rep["f1"])
     out.append("| **validF1** | %.3f |" % rep["validF1"])
+    out.append("| strict F1 (no name alignment) | %.3f |" % rep["strict"]["f1"])
+    for kind, ps in sorted(rep.get("alignment", {}).items()):
+        out.append("| aligned %s names | %s |" % (kind, ", ".join("%s→%s" % tuple(p) for p in ps)))
     out.append("")
     out.append("| Class | Generated | Reference | Matched | Precision | Recall | F1 |")
     out.append("|---|---|---|---|---|---|---|")
@@ -272,8 +365,10 @@ def main(argv=None):
     ap.add_argument("reference")
     ap.add_argument("--json", action="store_true", help="print the report as JSON")
     ap.add_argument("--syscribe", help="path to the syscribe binary")
+    ap.add_argument("--strict", action="store_true",
+                    help="no name alignment: the headline scores are the strict ones")
     a = ap.parse_args(argv)
-    rep = score(find_syscribe(a.syscribe), a.generated, a.reference)
+    rep = score(find_syscribe(a.syscribe), a.generated, a.reference, strict=a.strict)
     if a.json:
         print(json.dumps(rep, indent=2, sort_keys=True))
     else:

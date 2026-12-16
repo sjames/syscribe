@@ -29,6 +29,22 @@ Feature: Benchmark run harness
     When run.py runs on one task
     Then that task is recorded as timed out
 
+  Scenario: An agent log naming a task folder is flagged
+    Given an agent command that prints a path under bench/tasks-epl/…/reference/
+    When run.py runs on one task
+    Then the task is recorded as contaminated
+    Given an agent command that prints nothing
+    Then the task is not contaminated and summary.md has no contaminated-excluded row
+
+  Scenario: The natural tier shows natural.md
+    When run.py runs with --tier natural on one task
+    Then the saved prompt holds that task's natural.md and not its task.md body
+
+  Scenario: A run can be re-scored
+    Given a finished run whose output directory is replaced by the reference
+    When run.py --rescore runs on it
+    Then the task's validF1 is 1.0 and its agent status is kept
+
   Scenario: The prompt never contains the reference
     Given an agent command that saves its standard input
     When run.py runs on every task

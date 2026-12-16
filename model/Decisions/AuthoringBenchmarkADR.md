@@ -8,6 +8,11 @@ tags:
   - research
   - agents
   - benchmark
+amendments:
+  - date: 2026-12-16
+    by: claude
+    reason: Natural description tier, scorer name alignment and isolated agent, added after the first baseline at the owner's request (2026-12-16 session)
+    kind: scope-change
 ---
 
 ## Context
@@ -98,3 +103,29 @@ Three questions had to be settled before anything was built. The project owner d
 - The tests are under `bench/tests/` (Python `unittest`). Those of the scorer use small inline
   models. Those of the harness run on the real task folders, so every reference model is
   checked whenever the tests run.
+
+## Addendum (2026-12-16): natural tier, name alignment, isolated agent
+
+The first baseline showed three things the decision above did not cover. The owner asked for
+the benchmark to be made harder.
+
+4. **Two description tiers.** The explicit descriptions name every identifier and spell out
+   every typing and link, so a run measures transcription: both models scored about 0.98. Every
+   task therefore also has a `natural.md`, written as a requirements brief with no backticks
+   and no modelling vocabulary. Only the stable ids stay verbatim. `run.py --tier` chooses the
+   tier. The natural tier measures modelling judgement as well as the format.
+5. **Name alignment in the scorer.** On the natural tier a model chooses its own names. Exact
+   matching would score `baySensor` against `sensor` as two misses, and every claim that
+   mentions the name would go with them. `bench/align.py` pairs generated names with reference
+   names one-to-one before comparison (word-set similarity of at least 0.5, stable ids never
+   paired). The strict, unaligned scores are always reported beside the aligned ones. Equivalent
+   forms also score alike:
+   - an owned usage file and a `features:` entry;
+   - the three allocation forms;
+   - `type: X` and `type: Port` + `typedBy: X`;
+   - an untyped value and its implied scalar type.
+6. **The agent must not see the references.** In the first runs, agents searching the
+   repository for syntax examples found their own task's reference. `bench/agents/claude-code.sh`
+   isolates the agent: `syscribe` is copied out of the repository, the file tools are denied the
+   repository, and every tool call is logged. `run.py` flags a task as `contaminated` when its
+   log names a task folder. `run.py --rescore` re-scores saved outputs after a scorer change.

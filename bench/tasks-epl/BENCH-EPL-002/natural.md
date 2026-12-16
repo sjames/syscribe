@@ -1,0 +1,5 @@
+Describe how a camera takes a picture, keeping the picture-taking activity in its own group, apart from the camera's structure.
+
+Within picture taking, an exposure is the thing handed from one step to the next. Focus is a reusable kind of step that produces an exposure as its output, labelled xrsl. Shoot is a reusable kind of step that consumes an exposure as its input, labelled xsf. Take picture is a single concrete activity rather than a reusable kind: first a focus step, which is an instance of focus, then a shoot step, which is an instance of shoot, with the exposure flowing from the focus step's xrsl to the shoot step's xsf.
+
+Outside the picture-taking group sits the camera, a reusable kind of thing. Each camera carries its own take picture activity, any number of occurrences of it, and every one of them is also one of the take picture occurrences of the picture-taking group. The camera contains two subsystems that are not of any reusable type: the focusing subsystem, which carries out the focus step of taking a picture, and the imaging subsystem, which carries out the shoot step.

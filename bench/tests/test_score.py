@@ -159,6 +159,86 @@ class ScorerTest(unittest.TestCase):
         rep = self.score(self.variant("typedby", files))
         self.assertEqual(rep["classes"]["relation"]["f1"], 1.0)
 
+    def test_unit_and_number_spellings_are_equivalent(self):
+        files = dict(BASE)
+        files["Structure/Pump.md"] = BASE["Structure/Pump.md"].replace(
+            "value: 12\n    unit: L/min", "value: 12.0\n    unit: SI::L/min")
+        self.assertNotEqual(files["Structure/Pump.md"], BASE["Structure/Pump.md"])
+        rep = self.score(self.variant("units", files))
+        self.assertEqual(rep["classes"]["value"]["f1"], 1.0)
+
+    def test_allocation_forms_are_equivalent(self):
+        ref = dict(BASE)
+        ref["Structure/Software.md"] = "---\ntype: PartDef\nname: Software\ndomain: software\nallocatedTo: [Pump]\n---\nSW.\n"
+        files = dict(BASE)
+        files["Structure/Software.md"] = "---\ntype: PartDef\nname: Software\ndomain: software\n---\nSW.\n"
+        files["Structure/SoftwareToPump.md"] = ("---\ntype: Allocation\nname: SoftwareToPump\n"
+                                              "allocatedFrom: Structure::Software\nallocatedTo: Structure::Pump\n---\nA.\n")
+        self.ref = self.variant("allocref", ref)
+        rep = self.score(self.variant("allocelem", files))
+        self.assertEqual(rep["classes"]["relation"]["f1"], 1.0)
+        self.assertEqual(rep["classes"]["element"]["f1"], 1.0)
+
+    def test_similar_names_are_aligned(self):
+        files = dict(BASE)
+        files.pop("Structure/Pump.md")
+        files["Structure/FuelPump.md"] = BASE["Structure/Pump.md"].replace("name: Pump", "name: FuelPump")
+        files["Structure/System.md"] = BASE["Structure/System.md"].replace("type: Pump", "type: FuelPump")
+        rep = self.score(self.variant("aligned", files))
+        self.assertEqual(rep["f1"], 1.0)
+        self.assertLess(rep["strict"]["f1"], 1.0)
+        self.assertEqual(rep["alignment"]["element"], [["FuelPump", "Pump"]])
+        strict = score.score(SYSCRIBE, os.path.join(self.tmp, "aligned"), self.ref, strict=True)
+        self.assertEqual(strict["f1"], rep["strict"]["f1"])
+        self.assertEqual(strict["alignment"], {})
+
+    def test_stable_ids_are_never_aligned(self):
+        files = dict(BASE)
+        files.pop("Requirements/REQ-DEMO-001.md")
+        files["Requirements/REQ-DEMO-002.md"] = BASE["Requirements/REQ-DEMO-001.md"].replace(
+            "REQ-DEMO-001", "REQ-DEMO-002")
+        files["Structure/Pump.md"] = BASE["Structure/Pump.md"].replace("REQ-DEMO-001", "REQ-DEMO-002")
+        files["Tests/TC-DEMO-001.md"] = BASE["Tests/TC-DEMO-001.md"].replace(
+            "verifies: [REQ-DEMO-001]", "verifies: [REQ-DEMO-002]")
+        rep = self.score(self.variant("ids", files))
+        self.assertLess(rep["classes"]["element"]["recall"], 1.0)
+        self.assertNotIn("element", rep["alignment"])
+
+    def test_owned_usage_file_equals_feature_entry(self):
+        files = dict(BASE)
+        files.pop("Structure/System.md")
+        files["Structure/System/_index.md"] = """---
+type: PartDef
+name: System
+connections:
+  - from: tank.outlet
+    to: pump.inlet
+---
+The system.
+"""
+        files["Structure/System/pump.md"] = "---\ntype: Part\nname: pump\ntypedBy: Structure::Pump\n---\nP.\n"
+        files["Structure/System/tank.md"] = "---\ntype: Part\nname: tank\ntypedBy: Structure::Tank\n---\nT.\n"
+        rep = self.score(self.variant("usagefiles", files))
+        self.assertTrue(rep["valid"], rep["codes"])
+        self.assertEqual(rep["strict"]["f1"], 1.0, rep["strict"]["classes"])
+
+    def test_value_implies_scalar_type(self):
+        files = dict(BASE)
+        files["Structure/Tank.md"] = BASE["Structure/Tank.md"].replace(
+            "  - name: capacity\n    type: ScalarValues::Real\n    value: 200\n",
+            "  - name: capacity\n    value: 200.0\n")
+        self.assertNotEqual(files["Structure/Tank.md"], BASE["Structure/Tank.md"])
+        rep = self.score(self.variant("untyped", files))
+        self.assertEqual(rep["classes"]["relation"]["f1"], 1.0)
+
+    def test_usage_names_align_as_features(self):
+        files = dict(BASE)
+        files["Structure/System.md"] = BASE["Structure/System.md"].replace(
+            "name: pump\n", "name: mainPump\n").replace("to: pump.inlet", "to: mainPump.inlet")
+        rep = self.score(self.variant("usagealign", files))
+        self.assertEqual(rep["f1"], 1.0, rep["classes"])
+        self.assertIn(["mainPump", "pump"], rep["alignment"]["feature"])
+
     def test_invalid_model_loses_validf1(self):
         files = dict(BASE)
         files["Structure/Pump.md"] = BASE["Structure/Pump.md"].replace(

@@ -1,5 +1,6 @@
 """TC-TRS-BENCH-001 — the benchmark task sets (REQ-TRS-BENCH-002)."""
 import json
+import re
 import os
 import subprocess
 import sys
@@ -65,6 +66,24 @@ class TaskSetTest(unittest.TestCase):
                     sid = (e.get("frontmatter") or {}).get("id")
                     if sid:
                         self.assertIn(str(sid), body, "%s not named in the description" % sid)
+
+    def test_natural_descriptions(self):
+        banned = re.compile(r"\b(part definitions?|part usages?|ports?|port definitions?|attributes?|"
+                            r"typed by|speciali[sz](?:es|ation|ed|e)|subsets?|redefines?|satisfies|"
+                            r"verifies|derivedFrom|allocations?|packages?|state machines?|"
+                            r"action definitions?|syscribe|sysml|yaml|frontmatter)\b", re.I)
+        for _, d in ALL:
+            with self.subTest(task=d):
+                with open(os.path.join(d, "natural.md")) as f:
+                    text = f.read()
+                self.assertNotIn("`", text)
+                self.assertIsNone(banned.search(text), banned.search(text) and banned.search(text).group(0))
+                p = subprocess.run([SYSCRIBE, "-m", os.path.join(d, "reference"), "export"],
+                                   capture_output=True, text=True)
+                for e in json.loads(p.stdout)["elements"]:
+                    sid = (e.get("frontmatter") or {}).get("id")
+                    if sid:
+                        self.assertIn(str(sid), text)
 
     def test_references_validate(self):
         for _, d in ALL:

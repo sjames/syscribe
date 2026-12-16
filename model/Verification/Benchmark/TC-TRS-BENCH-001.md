@@ -29,6 +29,11 @@ Feature: Benchmark task sets
     When the stable ids of its reference model are listed
     Then each one appears in the task.md body
 
+  Scenario: Every natural description is free of identifiers and modelling vocabulary
+    Given every task folder
+    Then its natural.md has no backtick and no listed modelling term
+    And it names every stable id of the reference
+
   Scenario: Every reference model validates
     Given every task folder
     When syscribe validate runs on its reference directory

@@ -6,11 +6,16 @@ description is in [docs/research/authoring-benchmark.md](../docs/research/author
 
 | Path | What |
 |---|---|
-| `tasks/` | The project's own tasks (`BENCH-NNN`) |
+| `tasks/` | The project's own tasks (`BENCH-NNN`). Each holds `task.md` (the explicit tier), `natural.md` (the natural tier) and `reference/` |
 | `tasks-epl/` | Tasks ported from SysML-v2-Release examples (`BENCH-EPL-NNN`), EPL-2.0; see `LICENSE` and `NOTICE` there |
-| `score.py` | `score.py <generated> <reference> [--json]`: validity plus claim precision, recall and F1 |
-| `run.py` | `run.py --agent-cmd '<cmd>'` or `run.py --reference-as-output` |
+| `score.py` | `score.py <generated> <reference> [--json] [--strict]`: validity plus claim precision, recall and F1, after name alignment (`align.py`) unless `--strict` |
+| `align.py` | One-to-one pairing of generated names with reference names |
+| `run.py` | `run.py --agent-cmd '<cmd>' [--tier explicit\|natural]`, `--reference-as-output` (dry run), `--rescore <run-dir>` |
+| `agents/claude-code.sh` | An isolated Claude Code agent for `--agent-cmd`: it cannot read the repository, and it logs every tool call |
 | `tests/` | `python3 -m unittest discover -s bench/tests` |
 
 The scripts need Python 3 (standard library only) and a built `syscribe`. They find it in
 `--syscribe`, `$SYSCRIBE`, the newer of `target/release/` and `target/debug/`, or `PATH`, in that order.
+
+The 2026-12-16 baseline (Haiku 5.5 and Sonnet 5.5, both tiers) is in
+`docs/research/benchmark-runs/2026-12-16/` and is discussed in the docs page.

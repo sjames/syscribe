@@ -4,6 +4,7 @@
     run.py --agent-cmd '<command>' [--run <name>] [--sets tasks,tasks-epl]
            [--tasks ID,ID] [--timeout SECONDS] [--syscribe PATH]
     run.py --reference-as-output [...]        # dry run: no model is called
+    --tier explicit|natural   which description the model sees (task.md or natural.md)
 
 For each task the prompt (`syscribe --agent-instructions`, then the task description) is
 written to the agent command's standard input. The command runs in a fresh, empty directory
@@ -71,7 +72,19 @@ def read_task(task_dir):
     return meta, m.group(2).strip()
 
 
-def discover(sets, only):
+TIERS = ("explicit", "natural")
+
+
+def read_body(task_dir, tier):
+    """The description shown to the model: task.md's body (explicit) or natural.md (natural)."""
+    meta, body = read_task(task_dir)
+    if tier == "natural":
+        with open(os.path.join(task_dir, "natural.md")) as f:
+            body = f.read().strip()
+    return meta, body
+
+
+def discover(sets, only, tier="explicit"):
     tasks = []
     for s in sets:
         root = os.path.join(BENCH, s)
@@ -80,7 +93,7 @@ def discover(sets, only):
         for name in sorted(os.listdir(root)):
             d = os.path.join(root, name)
             if os.path.isfile(os.path.join(d, "task.md")):
-                meta, body = read_task(d)
+                meta, body = read_body(d, tier)
                 if only and meta.get("id") not in only:
                     continue
                 tasks.append({"set": s, "dir": d, "meta": meta, "body": body})
@@ -116,19 +129,35 @@ def run_agent(cmd, prompt, cwd, timeout, log_path):
     return status, timed_out, round(time.monotonic() - start, 2)
 
 
+def log_mentions_tasks(log_path):
+    """True when the agent's log names a task folder: it may have seen a reference model."""
+    try:
+        with open(log_path, errors="replace") as f:
+            text = f.read()
+    except OSError:
+        return False
+    needles = [os.path.join(BENCH, s) for s in DEFAULT_SETS] + ["bench/tasks", "/reference/"]
+    return any(n in text for n in needles)
+
+
 def mean(xs):
     return round(sum(xs) / len(xs), 4) if xs else 0.0
 
 
 def summarise(entries):
     def row(label, es):
-        return "| %s | %d | %.3f | %.3f | %.3f |" % (
+        return "| %s | %d | %.3f | %.3f | %.3f | %.3f |" % (
             label, len(es), mean([e["score"]["validF1"] for e in es]),
             mean([e["score"]["f1"] for e in es]),
+            mean([e["score"]["strict"]["f1"] for e in es]),
             mean([1.0 if e["score"]["valid"] else 0.0 for e in es]))
 
-    out = ["| Group | Tasks | Mean validF1 | Mean F1 | Valid fraction |", "|---|---|---|---|---|"]
+    out = ["| Group | Tasks | Mean validF1 | Mean F1 | Mean strict F1 | Valid fraction |",
+           "|---|---|---|---|---|---|"]
     out.append(row("**all**", entries))
+    clean = [e for e in entries if not e.get("contaminated")]
+    if len(clean) != len(entries):
+        out.append(row("**all, contaminated excluded**", clean))
     for key, label in (("set", "set"), ("domain", "domain"), ("difficulty", "difficulty")):
         groups = {}
         for e in entries:
@@ -136,12 +165,44 @@ def summarise(entries):
         for g in sorted(groups):
             out.append(row("%s: %s" % (label, g), groups[g]))
     out += ["", "| Task | Set | validF1 | F1 | Errors | Agent |", "|---|---|---|---|---|---|"]
+    # A contaminated task's log names a task folder: the agent may have seen a reference.
     for e in entries:
         agent = "timed out" if e["timedOut"] else ("exit %s" % e["agentStatus"])
+        if e.get("contaminated"):
+            agent += ", **contaminated**"
         out.append("| %s | %s | %.3f | %.3f | %d | %s |" % (
             e["id"], e["set"], e["score"]["validF1"], e["score"]["f1"],
             e["score"]["errors"], agent))
     return "\n".join(out) + "\n"
+
+
+def write_outputs(run_dir, meta, entries):
+    with open(os.path.join(run_dir, "scores.json"), "w") as f:
+        json.dump({"meta": meta, "tasks": entries}, f, indent=2, sort_keys=True)
+    with open(os.path.join(run_dir, "summary.md"), "w") as f:
+        f.write("# Benchmark run `%s`\n\n" % meta["run"])
+        f.write("- Agent: `%s`\n- %s\n- Tier: %s; scoring: %s\n\n" % (
+            meta.get("agentCmd") or "reference copied (dry run)", meta.get("syscribeVersion", ""),
+            meta.get("tier", "explicit"),
+            "aligned names (strict F1 in its own column)" if meta.get("aligned", True) else "strict"))
+        f.write(summarise(entries))
+
+
+def rescore(run_dir, syscribe, strict):
+    """Recompute every task's score from <run>/<task>/model; agent data is kept."""
+    with open(os.path.join(run_dir, "scores.json")) as f:
+        data = json.load(f)
+    by_id = {t["meta"]["id"]: t for t in discover(DEFAULT_SETS, None)}
+    for e in data["tasks"]:
+        t = by_id[e["id"]]
+        e["score"] = score.score(syscribe, os.path.join(run_dir, e["id"], "model"),
+                                 os.path.join(t["dir"], "reference"), strict=strict)
+        e.setdefault("tier", data["meta"].get("tier", "explicit"))
+    data["meta"]["aligned"] = not strict
+    data["meta"].setdefault("tier", "explicit")
+    write_outputs(run_dir, data["meta"], data["tasks"])
+    print("rescored %s" % run_dir)
+    return 0
 
 
 def main(argv=None):
@@ -150,17 +211,24 @@ def main(argv=None):
     mode.add_argument("--agent-cmd", help="shell command: prompt on stdin, writes the model into its cwd")
     mode.add_argument("--reference-as-output", action="store_true",
                       help="copy each reference instead of calling a model (harness check)")
+    mode.add_argument("--rescore", metavar="RUN_DIR",
+                      help="re-score the saved outputs of a run with the current scorer")
     ap.add_argument("--run", help="run name (default: a timestamp)")
     ap.add_argument("--results", default=os.path.join(BENCH, "results"), help="results directory")
     ap.add_argument("--sets", default=",".join(DEFAULT_SETS), help="task sets (folders under bench/)")
     ap.add_argument("--tasks", help="comma-separated task ids")
+    ap.add_argument("--tier", choices=TIERS, default="explicit",
+                    help="explicit: task.md (identifiers spelled out); natural: natural.md (default explicit)")
+    ap.add_argument("--strict", action="store_true", help="score without name alignment")
     ap.add_argument("--timeout", type=float, default=900, help="seconds per task (default 900)")
     ap.add_argument("--syscribe", help="path to the syscribe binary")
     a = ap.parse_args(argv)
 
     syscribe = score.find_syscribe(a.syscribe)
+    if a.rescore:
+        return rescore(a.rescore, syscribe, a.strict)
     only = set(t.strip() for t in a.tasks.split(",")) if a.tasks else None
-    tasks = discover([s.strip() for s in a.sets.split(",") if s.strip()], only)
+    tasks = discover([s.strip() for s in a.sets.split(",") if s.strip()], only, a.tier)
     if not tasks:
         sys.exit("run.py: no tasks selected")
 
@@ -188,26 +256,25 @@ def main(argv=None):
         else:
             status, timed_out, secs = run_agent(a.agent_cmd, prompt, out, a.timeout,
                                                 os.path.join(tdir, "agent.log"))
-        rep = score.score(syscribe, out, reference)
+        rep = score.score(syscribe, out, reference, strict=a.strict)
+        contaminated = (not a.reference_as_output) and log_mentions_tasks(
+            os.path.join(tdir, "agent.log"))
         entries.append({
             "id": tid, "set": t["set"], "domain": t["meta"].get("domain", ""),
             "difficulty": t["meta"].get("difficulty", ""),
             "agentStatus": status, "timedOut": timed_out, "seconds": secs, "score": rep,
+            "contaminated": contaminated, "tier": a.tier,
         })
         print("%-16s validF1 %.3f  F1 %.3f  errors %d%s" % (
-            tid, rep["validF1"], rep["f1"], rep["errors"], "  (timed out)" if timed_out else ""),
+            tid, rep["validF1"], rep["f1"], rep["errors"],
+            ("  (timed out)" if timed_out else "") + ("  (CONTAMINATED)" if contaminated else "")),
             flush=True)
 
     meta = {"run": run, "agentCmd": a.agent_cmd, "referenceAsOutput": a.reference_as_output,
+            "tier": a.tier, "aligned": not a.strict,
             "timeout": a.timeout, "syscribeVersion": subprocess.run(
                 [syscribe, "--version"], capture_output=True, text=True).stdout.strip()}
-    with open(os.path.join(run_dir, "scores.json"), "w") as f:
-        json.dump({"meta": meta, "tasks": entries}, f, indent=2, sort_keys=True)
-    with open(os.path.join(run_dir, "summary.md"), "w") as f:
-        f.write("# Benchmark run `%s`\n\n" % run)
-        f.write("- Agent: `%s`\n- %s\n\n" % (
-            a.agent_cmd or "reference copied (dry run)", meta["syscribeVersion"]))
-        f.write(summarise(entries))
+    write_outputs(run_dir, meta, entries)
     print("wrote %s" % run_dir)
     return 0
 

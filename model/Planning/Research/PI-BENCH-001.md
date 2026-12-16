@@ -8,6 +8,12 @@ achieves: [REQ-TRS-BENCH-001]
 tags:
   - research
   - agents
+questions:
+  - id: Q1
+    text: Approve the ADR-SYS-BENCH-001 addendum (natural description tier, scorer name alignment, isolated agent), recorded as a scope-change amendment?
+    recommended: approve
+    status: open
+    answerBy: human
 ---
 
 SysMBench reports the best model at about 62% F1 generating SysML, with under 150 public SysML v2 examples to learn from. The same kind of tasks, scored by `validate`, would test whether Markdown plus YAML is easier for language models to write.
