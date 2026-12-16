@@ -13,6 +13,7 @@ amendments:
     by: claude
     reason: Natural description tier, scorer name alignment and isolated agent, added after the first baseline at the owner's request (2026-12-16 session)
     kind: scope-change
+    ref: PI-BENCH-001#Q1
 ---
 
 ## Context
