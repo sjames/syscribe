@@ -141,6 +141,10 @@ pub fn walk_model(model_root: &Path) -> Result<Vec<RawElement>> {
         })
     });
 
+    // Imported read-only requirements with local overlays (ADR-SYS-OVERLAY-001): sees
+    // every file as it is read, sets `type: Overlay` files aside and remembers base files.
+    let mut overlays = crate::overlay::Collector::default();
+
     for path in &paths {
         let rel = path.strip_prefix(model_root).unwrap_or(path);
         let qname = derive_qname(rel);
@@ -155,6 +159,9 @@ pub fn walk_model(model_root: &Path) -> Result<Vec<RawElement>> {
         };
 
         let (fm_str, body) = split_frontmatter(&content);
+        if overlays.inspect(path, fm_str, body, elements.len()) {
+            continue; // an overlay is never an element of its own
+        }
         let (frontmatter, parse_issue) = match fm_str {
             None => {
                 debug!("No frontmatter in {}", file_path);
@@ -179,9 +186,14 @@ pub fn walk_model(model_root: &Path) -> Result<Vec<RawElement>> {
             derive_findings: Vec::new(),
             locale_docs: Default::default(),
             about_notes: Default::default(),
+            imported: None,
         });
     }
 
+    // Merge each overlay into its base (ADR-SYS-OVERLAY-001). First: it addresses
+    // elements by walk index, and it must precede tagged-value completion, the derive
+    // pass and configuration inheritance. A no-op without the feature.
+    overlays.apply(&mut elements);
     // §3.10 locale documentation variants: fold each `locale:` + `qualifiedName:`
     // file into its target's `locale_docs` before any synthesis pass runs.
     attach_locale_variants(&mut elements);
@@ -604,6 +616,7 @@ fn explode_tara_entries(elements: &mut Vec<RawElement>) {
                     derive_findings: Vec::new(),
                     locale_docs: Default::default(),
                     about_notes: Default::default(),
+                    imported: None,
                 });
             }
         }
@@ -739,6 +752,7 @@ fn explode_fmea_entries(elements: &mut Vec<RawElement>) {
                 derive_findings: Vec::new(),
                 locale_docs: Default::default(),
                 about_notes: Default::default(),
+                imported: None,
             });
         }
     }
@@ -1014,6 +1028,7 @@ fn explode_feature_entry(
                 derive_findings: Vec::new(),
                 locale_docs: Default::default(),
                 about_notes: Default::default(),
+                imported: None,
             });
         }
         Err(e) => {
@@ -1027,6 +1042,7 @@ fn explode_feature_entry(
                 derive_findings: Vec::new(),
                 locale_docs: Default::default(),
                 about_notes: Default::default(),
+                imported: None,
             });
         }
     }

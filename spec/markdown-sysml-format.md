@@ -47,6 +47,7 @@
    - 8.18 [Safety and Security Analysis Elements](#818-safety-and-security-analysis-elements)
      - 8.18.10 [`Asset` (ISO/SAE 21434 §15.3)](#81810-asset-isosae-21434-153)
    - 8.19 [Release Baselines (`Baseline`)](#819-release-baselines-baseline)
+   - 8.24 [Imported Packages and Overlays (`importedFrom:`, `type: Overlay`)](#824-imported-packages-and-overlays-importedfrom-type-overlay)
 9. [Variability and Variation Points](#9-variability-and-variation-points)
    - 9.1–9.4 [Structural Variation (isVariation / isVariant)](#91-variation-definitions)
    - 9.5 [Product Line Engineering Overview](#95-product-line-engineering-overview)
@@ -216,6 +217,8 @@ Every `.md` file must have a `type:` field drawn from the following table. The `
 | `Package` | `package` | Named container for model elements |
 | `LibraryPackage` | `library package` | Package marked as a model library |
 | `Namespace` | (implicit) | Root namespace; `_index.md` at model root with no explicit parent |
+
+A `Package` whose `_index.md` declares `importedFrom: <label>` is an **imported package** (§8.24): its files are read-only base files written by an importer. The local half of an imported requirement or package is a `type: Overlay` file (§8.24.3), which is **not** an element type: it is merged into its base at load time and never appears as an element of its own.
 
 ### 2.4 Relationship Types
 
@@ -793,7 +796,7 @@ A **suspect link** is a trace link whose target changed after the link was last 
 
 | Field | YAML type | Required | Default | Description |
 |---|---|---|---|---|
-| `traceBaselines` | map of string → string | optional | absent | Key: the link target exactly as authored on the link (stable id or qualified name). Value: `blake3:<hex>` of the target's **normative projection** — its Markdown body plus its frontmatter minus the editorial fields `name`, `displayOrder`, `extRef`, `title`, `traceBaselines`, `layout`, `shapes`, `edges`, `svgFile`, `pumlFile`, and the workflow fields `claimedBy`, `claimedAt`, `assignedTo` and `status` (`status` is excluded only while it is ordinary lifecycle progress; it stays in the projection once it is a retiring status — `deprecated`, `superseded`, `obsolete`, `rejected`, `withdrawn`, `wont_fix`, `false_positive`, `not_affected`), and the amendment record `amendments` (§8.17.5 — recording an amendment is not itself a change). One map covers every link kind on the element. |
+| `traceBaselines` | map of string → string | optional | absent | Key: the link target exactly as authored on the link (stable id or qualified name). Value: `blake3:<hex>` of the target's **normative projection** — its Markdown body plus its frontmatter minus the editorial fields `name`, `displayOrder`, `extRef`, `title`, `traceBaselines`, `layout`, `shapes`, `edges`, `svgFile`, `pumlFile`, and the workflow fields `claimedBy`, `claimedAt`, `assignedTo` and `status` (`status` is excluded only while it is ordinary lifecycle progress; it stays in the projection once it is a retiring status — `deprecated`, `superseded`, `obsolete`, `rejected`, `withdrawn`, `wont_fix`, `false_positive`, `not_affected`), and the amendment record `amendments` (§8.17.5 — recording an amendment is not itself a change), and the import provenance fields `origin` and `sourceStatus` of an imported base file (§8.24.2 — a re-import that only re-stamps them is no change). One map covers every link kind on the element. |
 
 Frontmatter excerpt (the TestCase's Gherkin body is omitted; the hash is illustrative):
 
@@ -1251,6 +1254,8 @@ metadata:
 The VehicleSystem package contains all definitions and usages
 for modelling a generic vehicle.
 ```
+
+A package `_index.md` may also carry `importedFrom: <label>` (a string; not SysMLv2), which makes the package an **imported package** whose subtree holds read-only base files written by an importer (§8.24, §21.6.1). Like `foreignFormat:` and `annotationFormat:` it applies to the whole subtree; an empty or non-string label is `W572` and the subtree is then not imported. On any other element type `importedFrom:` is an unknown field (`W047`).
 
 ### 8.2 Structural Elements: Part, Item, Occurrence, Individual
 
@@ -5377,6 +5382,101 @@ satisfies: [REQ-LINK-004]
 ---
 ```
 
+### 8.24 Imported Packages and Overlays (`importedFrom:`, `type: Overlay`)
+
+`ADR-SYS-OVERLAY-001`; `REQ-TRS-OVERLAY-000`..`013`. Requirements owned by another tool (IBM DOORS Next, Polarion, Jama, a supplier's ReqIF) are imported into the model, which must not change their text but still has to add what the source knows nothing about: the variants they apply to, their domain, what they derive from, their lifecycle status here. Each imported requirement is therefore split into two files that are never written by the same party: a read-only **base file**, written only by an importer, and an optional **overlay**, written by people and tools. At load time the walker merges each overlay into its base, so every consumer sees one ordinary `Requirement` (or `Package`) — no new element type, and `verifies:`, `derivedFrom:`, coverage, `W002`/`W305`, the matrix, PLE projection, baselines and `achieves:` work unchanged. The whole mechanism is opt-in: a model with no `importedFrom:` package and no `type: Overlay` file behaves exactly as before.
+
+#### 8.24.1 `importedFrom:` — the imported package
+
+`importedFrom: <label>` on a package `_index.md` (§8.1) marks the package as imported. Every element file in its directory subtree is a base file, the `_index.md` files included (so package-level local fields go in an overlay too). The label is free text naming the source (`reqif`, `dng`, `polarion`); it is shown as provenance and no rule depends on its value. `import-reqif --into <package>` sets it when it creates the package (§21.6.1); any other importer sets it the same way (§21.6.3). An empty or non-string label is `W572`; the field is then ignored and the subtree is not imported. Removing `importedFrom:` makes the subtree ordinary again, and every overlay that targets it then raises `E571`.
+
+#### 8.24.2 Source-owned and local fields
+
+| Field | Owner | Notes |
+|---|---|---|
+| `type`, `id`, `name` | source | `id` must stay stable across re-imports — overlays are keyed by it |
+| body | source | the source text |
+| `extRef` | source | the source's identifier (`reqif:<id>` for `import-reqif`) |
+| `sourceStatus` | source, optional | the source tool's status, a string; **no rule reads it** |
+| `origin` | source, optional | `{document, importedAt}`, both optional strings; informational only — only its shape is checked (`W572` for a non-map, an unknown key or a non-string value; the block is then ignored) |
+| `importedFrom` | source (package base only) | §8.24.1 |
+| every other field | **local** — overlay only | `status`, `reqClass`, `reqDomain`, `appliesWhen`, `derivedFrom`, `breakdownAdr`, `refines`, `links`, `tags`, safety classification, `custom_fields`, `traceBaselines`, `amendments`, … |
+
+A local field written into a base file is `E574`, judged on the keys actually written in the file. `origin` and `sourceStatus` are excluded from the suspect projection (§3.19), so a re-import that only re-stamps `origin.importedAt`, or a changed source status, never raises `W090`.
+
+`status` is local: it is this model's lifecycle and verification state, not the source tool's. When no overlay sets it, the merged element gets `status: draft`, marked as a default, so every draft check and the required-field check `E004` work unchanged and an importer never has to write overlays.
+
+#### 8.24.3 The overlay file (`type: Overlay`)
+
+<!-- syscribe-example: skip reason="an Overlay only attaches to a base file in an importedFrom: package, which a single snippet cannot show; examples/reqif-overlay/ is the validated example" -->
+```yaml
+---
+type: Overlay
+overlays: REQ-OEM-001          # required: the base's stable id (a package: its qualified name)
+baseHash: blake3:9f2c…         # written by Syscribe — never by hand
+status: approved               # local fields only
+reqClass: system
+reqDomain: software
+appliesWhen: FEAT-HEATED
+derivedFrom: [REQ-STK-001]
+breakdownAdr: ADR-SYS-001
+---
+
+Local notes: shown after the source text, never instead of it.
+```
+
+| Field | Required | Notes |
+|---|---|---|
+| `type` | yes | `Overlay` |
+| `overlays` | yes | The target, matched **exactly**: an imported requirement's stable id, or an imported package's qualified name. The resolver does not exist yet when overlays are merged, so there is no fuzzy or trailing-segment matching |
+| `baseHash` | no | `blake3:<hex>`, written by Syscribe (§8.24.5) |
+| any local field | no | §8.24.2. Setting a source-owned field (or `importedFrom`) is `E572`; that field is ignored and the rest is merged |
+
+An overlay is **not an element**: it has no qualified name of its own, appears in no listing or index, and cannot be referenced. It may live anywhere in the model outside an `importedFrom:` subtree (inside one it is `W571`, since a re-import could overwrite or delete it). Tools write it to `[overlays] dir` in `.syscribe.toml` (default `Overlays/`, relative to the model root) at the same relative path as the base: `Overlays/<package path>/<id>.md` for a requirement, the mirrored `Overlays/<package path>/_index.md` for a package. Because overlays are found by their `overlays:` field, moving one by hand changes nothing.
+
+The overlay body is **local notes**. It is shown in its own section after the source text (`show`, `export-html`, the web detail panel), never replaces or joins it, and is searched by `find`. It is not part of the suspect projection (editing it never raises `W090`), but it **is** part of a baseline seal (§8.19), and the baseline manifest records the overlay path next to the base path.
+
+Only a `Requirement` or `Package` base file can be overlaid. Any other target — a native element (edit it directly), another element type, or a `[repos]` peer element — is `E571`. Two overlays naming the same target are both `E573` and neither is merged. An overlay with no `overlays:` field, or one whose target matches nothing (including a requirement pruned from the source), is `E570` and is not merged.
+
+#### 8.24.4 Merge semantics
+
+Before any element is built, a pre-pass sets every `type: Overlay` file aside and remembers the base files. The merge works on the YAML mappings, before deserialization, so that an authored key can be told from a defaulted one: for each uniquely-claimed target it adds the overlay's local keys to the base mapping, records per field whether the value came from the base, the overlay or a default, computes `baseHash` from the base mapping as it was before the merge, strips `overlays:` and `baseHash:`, keeps the overlay body as the element's local notes and records the overlay path on the element. Overlays only **add** fields: they can never override or remove one, so there is no precedence rule. The merge runs before tagged values, `derive:` and Configuration inheritance.
+
+After validation, findings about an imported element are placed where they can be fixed: a finding about source-owned content (`E001`, `E002`, `E006`, `E012`, `E023`, `W042`, …) stays on the base file with the hint "fix in <label> and re-import"; every other finding (`W300`, `E209`, `E310`, …) moves to the overlay when there is one. Draft suppression uses the merged status. `W324` (amendments, §8.17.5) runs over the overlay file's history and local fields; a change to source-owned content never raises it — `W570` covers that.
+
+#### 8.24.5 `baseHash` and stale overlays
+
+`baseHash` is `blake3:<hex>` over the base file's own mapping and body (`type`, `id`, `name`, `extRef`, body; `origin` and `sourceStatus` excluded). Unlike the suspect projection it includes `name` and `extRef`: a renamed source requirement is something local decisions should be reviewed against. Syscribe records it when it creates an overlay (any write command, `import-reqif`, `import-reqif --adopt`) and when `overlay accept <id|qname> | --all` refreshes it after review; writing a local field to an existing overlay never refreshes it. An importer computes no hash.
+
+Any later change to the base — a re-import or a hand edit — makes the overlay **stale**: `W570`, draft-suppressed on the merged status, gate with `--deny W570`. An overlay with no `baseHash` (written by hand) is *unbaselined* and silent. `overlay list [--json]` shows each overlay as `current`, `stale`, `unbaselined`, `dangling`, `invalid` or `duplicate`; `overlay show <id|qname>` prints its fields and, with git, a diff of the base text since it last matched `baseHash`.
+
+#### 8.24.6 Writes
+
+Every writer of a local field — `set` (including `amendment.add` and list operations), `applies-when --set/--clear`, `suspect accept` (`traceBaselines`), `bind`, `params`, MCP `update_element` and the guarded MCP write tools, web `PUT`/`PATCH`, LSP code actions — writes the element's overlay, creating it (with `baseHash`) when there is none, and names the file it wrote. `--expect-hash` compares against the merged element's `contentHash`. A base file is refused to every writer except the built-in importer (an `fsio` guard installed in every process): `set` of a source-owned field is refused with "change it in <label> and re-import", and `move`, delete and create inside an `importedFrom:` subtree are refused; a refused write exits 1. `move` of a native element rewrites references in overlay files, never in base files. A text editor can still change a base file; the change surfaces as `W570`.
+
+#### 8.24.7 Configuration
+
+| `.syscribe.toml` | Default | Meaning |
+|---|---|---|
+| `[overlays] dir` | `"Overlays"` | Where tools create overlays, relative to the model root (an absolute path is used as is) |
+
+#### 8.24.8 Validation codes
+
+Emitted only when an `importedFrom:` package or a `type: Overlay` file exists.
+
+| Code | Condition |
+|---|---|
+| `E570` | An overlay has no `overlays:` field, or its target matches nothing (including a requirement pruned from the source). Not merged |
+| `E571` | An overlay's target is not a `Requirement` or `Package` base file in an `importedFrom:` package: a native element, another element type, or a `[repos]` peer element. Not merged |
+| `E572` | An overlay sets a source-owned field (`type`, `id`, `name`, `extRef`, `origin`, `sourceStatus`) or `importedFrom`; the field is ignored, the rest is merged |
+| `E573` | Two or more overlays name the same target; none of them is merged |
+| `E574` | A base file carries a local field |
+| `W570` | Stale overlay: the base changed since the overlay's `baseHash`. Draft-suppressed |
+| `W571` | An overlay sits inside an `importedFrom:` subtree |
+| `W572` | A malformed `importedFrom:` value (empty or not a string) or `origin:` block; ignored |
+
+Importing (`import-reqif`, `--update`, `--prune`, `--adopt`) and the contract any other importer follows are §21.6.1–§21.6.3. The model guide is `docs/model-guide/imported-requirements.md` (`syscribe spec import`); a worked example is `examples/reqif-overlay/`.
+
 ## 9 Variability and Variation Points
 
 ### 9.1 Variation Definitions
@@ -6882,6 +6982,7 @@ A finding code's first letter is its severity: `E` = error, `W` = warning, `I` =
 | `W540`–`W544` | Native SysML v2 submodel ingestion (`sysmlSubmodel:`) | `ADR-SYS-SYSMLV2-001`; catalogue |
 | `E550`–`E553`, `W550`–`W553` | Foreign-format stdio plugins (`foreignFormat:`) and results plugins | `ADR-SYS-PLUGIN-002`; `REQ-TRS-RESPLUG-001`; catalogue |
 | `E560`–`E561`, `W560`–`W563` | Annotated-source ingestion (`annotationFormat:`) | `ADR-SYS-ANNOTATE-001`; catalogue |
+| `E570`–`E574`, `W570`–`W572` | Imported requirements and overlays (`importedFrom:`, `type: Overlay`) | §8.24.8; `ADR-SYS-OVERLAY-001`; catalogue |
 | `E600`–`E608`, `W610`–`W617` | Native `TestPlan` | §8.12.6 |
 | `E800`–`E837`, `E859`–`E864`, `W809`, `W810` | Tier 2 HARA/TARA elements, their cross-references, GSN assumption targets, confirmation targets, `Asset` | §8.18.1, §8.18.2, §8.18.6, §8.18.10 |
 | `E900`–`E923`, `E927`, `E940`, `E941`, `W036`, `W037`, `W900`–`W905`, `W926`–`W928`, `W931`, `W932` | Tier 4 fault trees, FMEA, attack trees, TARA sheets | §8.18.3–§8.18.5 |
@@ -9357,7 +9458,9 @@ The Markdown body of each `Requirement` is converted to XHTML for `SPEC-OBJECT.D
 
 ### 21.6 Import
 
-**`syscribe import-reqif <file.reqif> [--into <package>] [--id-prefix <PFX>] [--class <reqClass>] [--domain <reqDomain>] [--update] [--dry-run]`**
+**`syscribe import-reqif <file.reqif> [--into <package>] [--id-prefix <PFX>] [--class <reqClass>] [--domain <reqDomain>] [--update] [--prune] [--dry-run]`**
+
+**`syscribe import-reqif --adopt <package> [--label <label>] [--dry-run]`**
 
 Reads the SPEC-OBJECTs of a ReqIF document (an OEM export, or a file written by `export-reqif`) and creates one native `Requirement` per object. Objects typed `Package` or `TestCase` are skipped.
 
@@ -9367,12 +9470,46 @@ Reads the SPEC-OBJECTs of a ReqIF document (an OEM export, or a file written by 
 | `--id-prefix PFX` | `REQ-IMP` | Stable-id prefix; ids are `<PFX>-NNN`, numbered after any existing id with that prefix |
 | `--class c` | `stakeholder` | `reqClass` of created requirements |
 | `--domain d` | `system` | `reqDomain` of created requirements |
-| `--update` | off | Rewrite name and body of already-imported requirements |
-| `--dry-run` | off | List what would be created or updated; write nothing |
+| `--update` | off | Rewrite already-imported requirements: name and body in a native package, the whole base file in an imported package (§21.6.1) |
+| `--prune` | off | Imported package only: delete the base files of requirements missing from the document (§21.6.1); refused on a native package |
+| `--adopt package` | — | Convert an earlier import to an imported package with overlays (§21.6.2); takes no file |
+| `--label l` | `reqif` | With `--adopt`: the `importedFrom:` label to set |
+| `--dry-run` | off | List what would be created, updated, pruned or adopted; write nothing |
 
 Each requirement is `status: draft`; its `name` comes from the `NAME` / `ReqIF.Name` / `ReqIF.ChapterName` / `Title` attribute (else the object's `LONG-NAME`) and its body from the `DESC` / `ReqIF.Text` / `Text` / `Description` attribute reduced to plain paragraphs (an object with no text gets a placeholder, since an empty body is `E012`). The OEM identifier (`ReqIF.ForeignID`, `ID` or `SYSCRIBE_ID`, else the object `IDENTIFIER`) is kept in `extRef: ["reqif:<id>"]`. Import is idempotent: an object whose `reqif:<id>` already exists is reported as `exists` and left alone; a `SYSCRIBE_ID` that is already a requirement id matches it, so an `export-reqif` file imports back onto its own model without creating anything. With `--update` the name and body are rewritten when they differ (every other frontmatter field is kept; a body the author has since extended with headings or code fences is kept and only the name refreshed). A changed text is then picked up by the suspect-link and baseline machinery. Exit 1 on an unreadable or malformed file, a document without requirement objects, or a write failure.
 
-No new element types. No new validation rules.
+The paragraph above describes an import into an existing package **without** `importedFrom:` (a native package); that behaviour is unchanged by `ADR-SYS-OVERLAY-001`. New ids skip every id named by an overlay's `overlays:` in either case (§21.6.1).
+
+#### 21.6.1 Import into an imported package
+
+When the `--into` package declares `importedFrom:` (or lies inside such a package), or does not exist yet — the import then creates it, with an `_index.md` carrying `importedFrom: reqif` — `import-reqif` writes read-only **base files** and **overlays** (`ADR-SYS-OVERLAY-001`, `REQ-TRS-OVERLAY-010`):
+
+- A base file holds only the source-owned fields: `type`, `id`, `name`, `extRef: ["reqif:<id>"]`, `origin: {document, importedAt}` (`document` the ReqIF file name, `importedAt` an RFC 3339 UTC time) and the source text as its body. ReqIF attribute enumerations are not mapped, so no `sourceStatus` is written.
+- A new requirement also gets a seeded overlay at the default location (`<[overlays] dir>/<package path>/<id>.md`): `type: Overlay`, `overlays: <id>`, the `baseHash` of the base just written, `status: draft` and the `--class`/`--domain` values. An existing overlay is never modified or deleted.
+- An existing requirement whose name or text differs is reported (`text differs, use --update`); `--update` rewrites the **whole** base file from the source — no partial rewrite, and a body extended by hand is not kept. A base whose content already equals the source is left untouched. When the rewrite changes the base under an overlay with a `baseHash`, the output says the overlay is now stale, and `validate` reports `W570` until `overlay accept`.
+- The `extRef` join that keeps ids stable is limited to the `--into` package's subtree: two imported documents with overlapping foreign ids never touch each other's base files.
+- New ids are numbered after the highest id with the prefix in use by an element **or named by an overlay** (dangling overlays included), so an orphaned overlay never attaches to a new requirement. `next-id` does the same.
+- A requirement of the package whose `reqif:` `extRef` is absent from the document is reported as `missing in source` and kept. `--prune` deletes such base files and leaves their overlays in place, which then raise `E570`. `--prune` on a native package is refused (exit 1, nothing written).
+
+The importer is the only writer exempt from the guard that makes base files read-only (§21.6.3), and only for the duration of each base-file write or removal; its overlay writes are ordinary writes.
+
+#### 21.6.2 Adopting an earlier import
+
+`import-reqif --adopt <package> [--label <label>] [--dry-run]` (`REQ-TRS-OVERLAY-011`) converts a package imported with the earlier tool, and edited since, in one step: it sets `importedFrom: <label>` (default `reqif`) on the package `_index.md` (creating one when the directory has none), moves every local field of each element file — nested package `_index.md` files included — into a new overlay at the default location with `baseHash` over the resulting base, and leaves the source-owned lines and every body unchanged. A body that `body_is_enriched` would have kept on `--update` (headings or code fences) is copied whole into the overlay's local notes and the file is listed, so the next full-rewrite `--update` loses nothing. Nothing is written unless the whole plan can be made: it refuses (exit 1) when the package is already imported, when an overlay it would create already exists or another overlay already names the target, or when an element other than a `Requirement` or a package carries local fields. `--dry-run` prints, per file, the fields that would move and whether the body is copied. `--commit`/`--by` commit the files written. There is no reverse command.
+
+#### 21.6.3 Importer contract
+
+Nothing in validation or in the write paths depends on which tool wrote a base file (`REQ-TRS-OVERLAY-012`). Any importer — a DNG/OSLC sync script, a Polarion exporter, a project's own tool — takes part by following five rules; it needs no Syscribe command and computes no hash:
+
+1. **Mark the package** with `importedFrom: <label>`.
+2. **Write only source-owned fields** in each file: `type`, `id`, `name`, the body, `extRef`, and optionally `sourceStatus` and `origin: {document, importedAt}` (`E574` otherwise).
+3. **Keep ids stable** across re-imports, since overlays are keyed by id.
+4. **Never reuse an id that an overlay names**, even a dangling one.
+5. **Write nothing outside its `importedFrom:` subtree.**
+
+`validate` checks rule 2, and `W570` reports the effect of every write to a base file. Inside Syscribe the base files are protected by an `fsio` guard that only the built-in importer is exempt from; an outside importer does not run inside Syscribe and needs no exemption. The same contract is printed by `syscribe spec import`.
+
+No new element types (an overlay is merged into its base and is not an element, §8.24.3). No new validation rules beyond `E570`–`E574`/`W570`–`W572` (§8.24.8, `ADR-SYS-OVERLAY-001`).
 
 ---
 
@@ -9874,6 +10011,7 @@ A malformed entry — `[planning]` not a table, an unknown key, or a value that 
 | `Baseline` | `date`, `approver`, `gitTag`, `gitCommit`, `frozenScope`, `seal`, `supersedes` | 8.19 |
 | Product-line engineering | `groupKind`, `mandatory`, `cardinality`, `parentFeature`, `excludes`, `contributesTo`, `featureModel`, `parameterBindings`, `parameterConstraints`, `subConfigurations`, `baselineRef`, `buildExports`, `buildOverrides`, `featureTree`, `crossTreeConstraints` | 9.6–9.10, 14.7 |
 | IEC 62443 | `targetSL`, `achievedSL`, `members`, `inZone`, `fromZone`, `toZone`, `protocols` | 13 |
+| Imported packages and overlays | `importedFrom` (package), `sourceStatus`, `origin` (base files), `overlays`, `baseHash` (`type: Overlay` files) | 8.24 |
 | Multi-repo, plugins, annotated source, SysMLv2 ingestion | `repoImports`, `foreignFormat`, `annotationFormat`, `marker`, `include`, `exclude`, `sysmlSubmodel` | 14.3; `docs/model-guide/stdio-plugins.md`, `annotated-source.md`, `sysmlv2-submodel.md` |
 | `TradeStudy` | `criteria`, `alternatives`, `scores`, `decision` | 15.2 |
 | `ReviewRecord` | `reviewType`, `reviewDate`, `reviewedBy`, `reviews`, `items`, `recordedAt` | 19.2 |

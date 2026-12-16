@@ -9,9 +9,20 @@ use std::fmt::Write as _;
 /// Commands that act on any element, whatever its type.
 const UNIVERSAL: &[&str] = &["show", "list", "find", "ls", "links", "trace", "impact", "set", "move", "validate"];
 
-/// The canonical spelling of an element-type name, matched case-insensitively.
+/// File kinds with a `type:` that are not elements of the model: an `Overlay` (ADR-SYS-OVERLAY-001) is
+/// the local half of an imported requirement or package, merged into its base at load time. They have a
+/// `help <Type>` page, a template and search hits, but are never listed, referenced or created as elements.
+pub const PSEUDO_TYPES: &[&str] = &["Overlay"];
+
+/// The commands that act on an overlay, in the order the `help Overlay` page lists them.
+const OVERLAY_COMMANDS: &[&str] = &["overlay", "set", "applies-when", "import-reqif", "suspect", "show", "next-id", "validate"];
+
+/// The canonical spelling of an element-type name (or a [`PSEUDO_TYPES`] name), matched case-insensitively.
 pub fn resolve_type(name: &str) -> Option<&'static str> {
-    crate::mcp::known_type_names().into_iter().find(|t| t.eq_ignore_ascii_case(name))
+    crate::mcp::known_type_names()
+        .into_iter()
+        .chain(PSEUDO_TYPES.iter().copied())
+        .find(|t| t.eq_ignore_ascii_case(name))
 }
 
 fn mentions(text: &str, word: &str) -> bool {
@@ -33,6 +44,14 @@ fn mentions(text: &str, word: &str) -> bool {
 /// The commands that read or mutate elements of type `ty`: the universal ones, plus every
 /// command whose man page names the type. `(command, one-line summary, specific?)`.
 pub fn commands_for(ty: &str) -> Vec<(&'static str, &'static str, bool)> {
+    if ty == "Overlay" {
+        // An overlay is written through the imported element it belongs to, so the commands that act on it
+        // are named rather than found by mention.
+        return OVERLAY_COMMANDS
+            .iter()
+            .filter_map(|c| help::entries().find(|(n, _)| n == c).map(|(n, body)| (n, help::summary(body), true)))
+            .collect();
+    }
     let mut out: Vec<(&'static str, &'static str, bool)> = Vec::new();
     for (name, body) in help::entries() {
         if name == "help" {
@@ -65,7 +84,9 @@ pub fn codes_for(ty: &str) -> Vec<(String, String)> {
         let is_code = code.len() >= 4
             && matches!(code.as_bytes()[0], b'E' | b'W' | b'I')
             && code[1..].bytes().all(|b| b.is_ascii_digit());
-        if is_code && mentions(line, ty) {
+        // The overlay family (E570–E574, W570–W572) is one code range; not every row spells "Overlay".
+        let in_family = ty == "Overlay" && code.len() == 4 && &code[1..3] == "57";
+        if is_code && (in_family || mentions(line, ty)) {
             let desc = cells.last().copied().unwrap_or("");
             let first = desc.split(". ").next().unwrap_or(desc);
             out.push((code.to_string(), truncate(first, 110)));
@@ -85,7 +106,11 @@ fn truncate(s: &str, n: usize) -> String {
 /// The `help <Type>` page.
 pub fn type_page(ty: &str) -> String {
     let mut o = String::new();
-    let _ = writeln!(o, "# {ty} — element type\n");
+    if PSEUDO_TYPES.contains(&ty) {
+        let _ = writeln!(o, "# {ty} — file type (not an element)\n");
+    } else {
+        let _ = writeln!(o, "# {ty} — element type\n");
+    }
     let _ = writeln!(o, "## FIELDS");
     let _ = writeln!(o, "Core fields (`syscribe spec fields` has the full reference):");
     for f in crate::mcp::type_field_specs(ty) {
@@ -130,7 +155,11 @@ pub fn type_page(ty: &str) -> String {
         let mark = if *specific { "" } else { "  (any element)" };
         let _ = writeln!(o, "    {name:<18} {summary}{mark}");
     }
-    let _ = writeln!(o, "    {:<18} list only {ty} elements", format!("list {ty}"));
+    if PSEUDO_TYPES.contains(&ty) {
+        let _ = writeln!(o, "    {:<18} every overlay with its state (it is not an element: `list` does not show it)", "overlay list");
+    } else {
+        let _ = writeln!(o, "    {:<18} list only {ty} elements", format!("list {ty}"));
+    }
     let _ = writeln!(o, "    {:<18} print the skeleton above", format!("template {ty}"));
     let _ = writeln!(o, "    {:<18} findings for one element's file", "validate --file");
     let _ = writeln!(o, "\nDetails: `syscribe help <command>`.");
@@ -167,6 +196,41 @@ fn type_notes(ty: &str) -> Option<&'static str> {
              [traceability] require_amendments = true): the body or normative fields changed since the commit\n\
              that set `accepted`, with no amendment dated on or after the change. show and export-html print\n\
              the history; to replace a decision instead, write a new ADR with `supersedes:`.",
+        ),
+        "Overlay" => Some(
+            "An overlay is the local half of an imported requirement or package (ADR-SYS-OVERLAY-001;\n\
+             `syscribe spec import`). A package whose `_index.md` declares `importedFrom: <label>` holds\n\
+             read-only base files written by an importer (`import-reqif`, or any tool following the importer\n\
+             contract). At load time each `type: Overlay` file is merged into the base its `overlays:` names\n\
+             (exactly: a requirement's stable id, a package's qualified name), so the rest of the model sees one\n\
+             ordinary Requirement or Package. It is not an element: no qualified name, never listed or referenced.\n\n\
+             Source-owned (base file only): `type`, `id`, `name`, `extRef`, the body, `sourceStatus` (the source\n\
+             tool's status, never read by a rule) and `origin: {document, importedAt}` (informational); on a\n\
+             package also `importedFrom`. Local (overlay only): everything else — `status` (draft when no overlay\n\
+             sets it), `reqClass`, `reqDomain`, `appliesWhen`, `derivedFrom`, `breakdownAdr`, `refines`, `links`,\n\
+             tags, safety fields, custom fields, `traceBaselines`, `amendments`. Overlays only add fields; the\n\
+             overlay body is local notes, shown after the source text and searched by `find`.\n\n\
+             `baseHash: blake3:<hex>` is written by Syscribe (never by hand) when the overlay is created and by\n\
+             `overlay accept`; it covers the base's type, id, name, extRef and body. When the base changes after\n\
+             it — a re-import or a hand edit — the overlay is stale (W570): re-review the local fields, then run\n\
+             `syscribe overlay accept <id>`. Default location `Overlays/<package path>/<id>.md` (`[overlays] dir`\n\
+             in `.syscribe.toml`); anywhere outside the imported subtree works, since it is found by `overlays:`.\n\n\
+             Never edit a file under an `importedFrom:` package: `set`, `applies-when`, `suspect accept`, `bind`,\n\
+             `amendment.add` and the MCP/web writes write the overlay (creating it with baseHash); a base file is\n\
+             refused to every writer except the importer, and `set` of a source-owned field says to change it in\n\
+             the source and re-import. Codes: E570 no/dangling target, E571 target is not an imported\n\
+             Requirement/Package, E572 a source-owned field in the overlay, E573 two overlays of one target, E574\n\
+             a local field in a base file, W570 stale overlay, W571 overlay inside the imported subtree, W572\n\
+             malformed `importedFrom:`/`origin:`.",
+        ),
+        "Package" => Some(
+            "Imported packages: `importedFrom: <label>` on a package `_index.md` (free text naming the source —\n\
+             `reqif`, `dng`, `polarion`; provenance only) makes every element file of the subtree a read-only base\n\
+             file written by an importer. Base files hold only `type`, `id`, `name`, `extRef`, the body and the\n\
+             optional `sourceStatus`/`origin:`; local fields go in an overlay (`syscribe help Overlay`). An empty\n\
+             or non-string label is W572 and the subtree is not imported; a local field in a base file is E574.\n\
+             `import-reqif --into <pkg>` sets it when it creates the package; `import-reqif --adopt <pkg>` converts\n\
+             an earlier import.",
         ),
         "PlanningItem" => Some(
             "Questions are citable from any element body as `PI-X#Q3`. validate: W092 the question does not\n\
@@ -267,7 +331,7 @@ pub fn search(keyword: &str) -> Vec<Hit> {
             hits.push(Hit { kind: "command", name: name.to_string(), line, score });
         }
     }
-    for t in crate::mcp::known_type_names() {
+    for t in crate::mcp::known_type_names().into_iter().chain(PSEUDO_TYPES.iter().copied()) {
         if all(t) {
             let score = if t.eq_ignore_ascii_case(keyword) { 90 } else { 50 };
             hits.push(Hit { kind: "type", name: t.to_string(), line: format!("element type — `syscribe help {t}`"), score });

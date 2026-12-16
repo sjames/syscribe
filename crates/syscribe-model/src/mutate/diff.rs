@@ -143,3 +143,11 @@ pub fn tree_unified_diff(old_root: &Path, new_root: &Path) -> String {
     }
     out
 }
+
+/// Model-root-relative paths of every file that differs between two model trees (added, changed or removed).
+pub fn tree_changed_files(old_root: &Path, new_root: &Path) -> Vec<String> {
+    let mut rels: BTreeSet<String> = BTreeSet::new();
+    collect_rel(old_root, &mut rels);
+    collect_rel(new_root, &mut rels);
+    rels.into_iter().filter(|rel| std::fs::read(old_root.join(rel)).ok() != std::fs::read(new_root.join(rel)).ok()).collect()
+}

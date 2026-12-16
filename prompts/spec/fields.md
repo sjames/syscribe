@@ -339,7 +339,23 @@ requirement lacks the W002/W305 verification bar. `W311`: two active items overl
 | `sysmlSubmodel` | Package `_index.md` | bool | Ingest the package's `.sysml` files as a native SysMLv2 submodel |
 | `foreignFormat` | Package `_index.md` | string | Hand the package subtree to the stdio plugin `[plugins.<alias>]` in `.syscribe.toml` |
 | `annotationFormat` / `marker` / `include` / `exclude` | Package `_index.md` | string / regex / globs / globs | Ingest elements from marker comment blocks in source files; mutually exclusive with `foreignFormat`/`sysmlSubmodel` (`W562`) |
+| `importedFrom` | Package `_index.md` | string | Imported package (`ADR-SYS-OVERLAY-001`, `syscribe spec import`): every element file of the subtree is a read-only **base file** written by an importer; local fields go in an overlay. The label (`reqif`, `dng`, `polarion`) is provenance only; empty or non-string is `W572` and the subtree is not imported. Not SysMLv2 |
 | `repoImports` | Package `_index.md` | list | Multi-repo composition (§14, opt-in): each `{repo, qname, as}` mounts a peer-repo subtree. `repo` is an alias from `[repos]` in `.syscribe.toml` (E513), `qname` the element/package in that repo (E514), `as` the local mount name. Inert unless `[repos]` is configured. |
+
+## Imported requirements and overlays (ADR-SYS-OVERLAY-001)
+
+A base file in an `importedFrom:` package holds only the source-owned fields `type`, `id`, `name`,
+`extRef`, the body, and the two optional fields below (a package base also `importedFrom`); any other
+field there is `E574`. Every local field lives in the element's overlay (`syscribe help Overlay`,
+`syscribe template Overlay`), which is merged into the base at load time.
+
+| Field | Applies to | Type | Notes |
+|---|---|---|---|
+| `sourceStatus` | Base file in an `importedFrom:` package | string | The source tool's status, kept for provenance. No rule reads it; excluded from the suspect projection and from `baseHash` |
+| `origin` | Base file in an `importedFrom:` package | map `{document?, importedAt?}` of strings | Informational import provenance (`import-reqif` writes the ReqIF file name and an RFC 3339 UTC time). Only its shape is checked (`W572`); excluded from the suspect projection and from `baseHash` |
+| `overlays` | `type: Overlay` file | string | **Required.** The base it adds to: an imported requirement's stable id, or an imported package's qualified name (exact match; `E570` when nothing matches, `E571` when the target is not an imported Requirement/Package, `E573` when two overlays name it) |
+| `baseHash` | `type: Overlay` file | string `blake3:<hex>` | Written by Syscribe when the overlay is created and by `overlay accept` — never by hand. Covers the base's `type`, `id`, `name`, `extRef` and body; a later change to them is `W570` (stale). Absent = unbaselined, silent |
+| *(any local field)* | `type: Overlay` file | — | `status` (draft when absent), `reqClass`, `reqDomain`, `appliesWhen`, `derivedFrom`, `breakdownAdr`, `refines`, `links`, `tags`, safety fields, `custom_fields`, `traceBaselines`, `amendments`, … A source-owned field (or `importedFrom`) here is `E572` and ignored. The overlay body is local notes |
 
 ## Miscellaneous
 
@@ -572,6 +588,7 @@ file at all) is always legal.
 | `[plantuml]` | `jar` | No | string | unset | Path to a PlantUML `.jar` for `plantuml render`. REQ-TRS-PUML-051. |
 | `[baselines]` | `element_dir` (alias `elementDir`) | No | string | `model/Baselines` | Output dir for the sealed `type: Baseline` element. REQ-TRS-BL-010. |
 | `[baselines]` | `manifest_dir` (alias `manifestDir`) | No | string | `<git-root>/baselines` | Output dir for the JSON manifest. |
+| `[overlays]` | `dir` | No | string | `"Overlays"` | Where tools create overlays (`ADR-SYS-OVERLAY-001`), relative to the model root (absolute used as is); an overlay is written at the base's relative path under it. Overlays are found by their `overlays:` field, so one moved elsewhere (outside an `importedFrom:` subtree, else `W571`) still attaches. |
 | `[users]` | `<username> = "<display name>"` | No | map | `{}` | Roster for `PlanningItem.assignedTo:` (§23.7). A key not matching the Unix-style username shape `^[a-z_][a-z0-9_-]{0,31}$` is `W309` and excluded from the roster. REQ-TRS-PLANITEM-008. |
 | `[results]` | `keep_run_records` | No | integer ≥ 0 | `20` | How many of the most recently ingested runs keep their records in `.syscribe/runs/` (GH #471); older runs keep their verdicts only, and ingest says which records it dropped. `0` keeps none. A malformed value is a warning and the default applies. |
 | `[results]` | `runs_dir` | No | path | `.syscribe/runs` | Where the run files live (GH #471): relative to the model root, or absolute; may be outside `.syscribe/` and the repository. The index `results-history.json` stays in `.syscribe/`. Not the model root or `.syscribe` itself (a warning, the default applies). The agent policy treats it as part of the evidence sidecar; protect it with its own `protected_paths` entry. |
@@ -637,6 +654,9 @@ base_url = "https://model.internal:3000"
 [baselines]
 element_dir = "model/Baselines"
 manifest_dir = "baselines"
+
+[overlays]
+dir = "Overlays"
 
 [users]
 alice = "Alice Nakamura"

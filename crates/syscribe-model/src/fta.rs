@@ -1656,6 +1656,7 @@ mod tests {
             derive_findings: vec![],
             locale_docs: Default::default(),
             about_notes: Default::default(),
+            imported: None,
         }
     }
 

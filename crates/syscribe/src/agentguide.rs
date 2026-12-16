@@ -62,6 +62,9 @@ pub struct Guide {
     pub gates: Vec<String>,
     /// The `[agents]` policy in plain words (empty when none is configured).
     pub policy: Vec<String>,
+    /// The `importedFrom:` labels of the model's imported packages (ADR-SYS-OVERLAY-001), sorted; empty when
+    /// there are none, and then the guide says nothing about overlays.
+    pub imported: Vec<String>,
 }
 
 /// How a command line should name the model root: relative to the git root when the model is
@@ -188,12 +191,35 @@ pub fn build(model_root: &Path, elements: &[RawElement]) -> Guide {
         validate.push((format!("syscribe -m {root} validate --profile {name}"), what));
     }
     let policy = syscribe_model::agent_policy::load(model_root).map(|p| p.describe()).unwrap_or_default();
-    Guide { root, ids, types, validate, gates, policy }
+    let imported: Vec<String> = elements
+        .iter()
+        .filter_map(syscribe_model::overlay::label)
+        .map(str::to_string)
+        .collect::<BTreeSet<String>>()
+        .into_iter()
+        .collect();
+    Guide { root, ids, types, validate, gates, policy, imported }
+}
+
+/// The rule for a model with imported packages (ADR-SYS-OVERLAY-001); `None` without one.
+fn imported_rule(g: &Guide) -> Option<String> {
+    if g.imported.is_empty() {
+        return None;
+    }
+    let root = &g.root;
+    let labels = g.imported.iter().map(|l| format!("`{l}`")).collect::<Vec<_>>().join(", ");
+    Some(format!(
+        "Never edit a file under an `importedFrom:` package (here: {labels}): its files are read-only base files owned by the source tool. \
+         Annotate an imported requirement with `syscribe -m {root} set <id> <field>=<value>` or `applies-when <id> --set <expr>`, which write its overlay \
+         (`syscribe help Overlay`); change its text or name in the source and re-import. A stale overlay (`W570`) means the source text changed: \
+         re-review the local fields against `syscribe -m {root} overlay show <id>`, then run `overlay accept <id>`."
+    ))
 }
 
 /// The safe-mutation rules. Every command named here exists (a test checks that).
-fn rules(root: &str) -> Vec<String> {
-    vec![
+fn rules(g: &Guide) -> Vec<String> {
+    let root = g.root.as_str();
+    let mut out = vec![
         format!("Never invent an id: `syscribe -m {root} next-id <PREFIX>-<AREA>` returns the next free one; start a new element from `syscribe template <Type>` (no model needed)."),
         format!("Change an existing field with `syscribe -m {root} set <id> status=<value>` (also `evidence.add`, `achieves.add`, `<list>.add`) rather than editing YAML: the value is checked before anything is written."),
         format!("When blocked on a decision, record it instead of guessing: `syscribe -m {root} set <PI> question.add text=\"…\" [recommended=…]`; list the open ones with `questions --open` and see a breakdown with `steps <PI>`. A question with `answerBy: human` (shown in `questions --json`, marked *(for a person)* in `questions`) is a person's to answer, never yours."),
@@ -207,7 +233,12 @@ fn rules(root: &str) -> Vec<String> {
         format!("Design before code: before adding a crate, module, script or test file, add the design element whose `implementedBy:` names it or the TestCase whose `sourceFile:` names it; `syscribe -m {root} trace-code` lists the code nothing names (with a `[traceCode]` table in `.syscribe.toml`)."),
         "Check a reference with `check-ref <ref>`; an unfamiliar finding with `syscribe explain <code>`; a type with `syscribe help <Type>`.".to_string(),
         "A task is not finished until every command under \"Before declaring work done\" exits 0.".to_string(),
-    ]
+    ];
+    if let Some(r) = imported_rule(g) {
+        // Before the closing "a task is not finished" rule.
+        out.insert(out.len() - 1, r);
+    }
+    out
 }
 
 fn want(sections: &[String], name: &str) -> bool {
@@ -262,7 +293,7 @@ pub fn markdown(g: &Guide, sections: &[String]) -> String {
     }
     if want(sections, "rules") {
         o.push_str("\n### Safe mutation\n\n");
-        for r in rules(&g.root) {
+        for r in rules(g) {
             o.push_str(&format!("- {r}\n"));
         }
     }
@@ -293,7 +324,7 @@ pub fn json(g: &Guide, sections: &[String]) -> Value {
         o.insert("gates".into(), json!(g.gates));
     }
     if want(sections, "rules") {
-        o.insert("rules".into(), json!(rules(&g.root)));
+        o.insert("rules".into(), json!(rules(g)));
     }
     if want(sections, "policy") {
         o.insert("policy".into(), json!(g.policy));
@@ -362,6 +393,9 @@ pub fn mcp_instructions(g: &Guide, read_only: bool) -> String {
     }
     o.push_str("cite one requirement item by its anchor (`{#slug}` after the item's number, cited as `REQ-X#slug`), not by number, and a question as `PI-X#Q3` (W092 flags a dangling one); ");
     o.push_str("write a design value as a value reference `{{Elem.attr}}` instead of copying the number (E331 flags an unresolvable one, W096 a stale copy of a previous value); ");
+    if !g.imported.is_empty() {
+        o.push_str("never edit a file under an `importedFrom:` package — its base files belong to the source tool; `update_element` on an imported requirement writes its overlay, and a source-owned field (`name`, the text) is changed in the source and re-imported; a stale overlay (W570) is re-reviewed, then accepted with the CLI `syscribe overlay accept <id>`; ");
+    }
     o.push_str("amend, never silently edit, an accepted ADR or approved Requirement — append an `amendments:` entry `{date, by, reason, kind: clarification|scope-change, ref?}` (a scope-change needs `ref` to the owner's answered question or ReviewRecord); ");
     o.push_str("a `status` outside the type's vocabulary is refused; pass `by`, `reason`, `commit` and `expect_hash` to a write tool to attribute it, commit just that change and refuse a stale edit (`log` reads the history).\n\n");
     o.push_str("Id prefixes: ");

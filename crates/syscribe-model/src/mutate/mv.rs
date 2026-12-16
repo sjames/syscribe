@@ -45,6 +45,10 @@ pub enum MoveError {
     SourceIsSynthesized { qname: String, file: String },
     #[error("'{0}' is built into the tool and read-only; specialise it in a package of your own project instead.")]
     SourceIsBuiltin(String),
+    /// ADR-SYS-OVERLAY-001 point 6: an imported element, a package holding one, or a destination inside an
+    /// `importedFrom:` subtree. The message names the label.
+    #[error("{0}")]
+    Imported(String),
     #[error("Invalid destination qualified name: '{0}'")]
     InvalidDestination(String),
     #[error("Destination equals source ('{0}') — nothing to do.")]
@@ -334,6 +338,12 @@ pub fn move_element(
         }
     }
 
+    // ADR-SYS-OVERLAY-001 point 6 (REQ-TRS-OVERLAY-008): an imported element's file is read-only — only the
+    // importer writes, moves or removes it.
+    if let Some(m) = resolved.and_then(|e| crate::overlay::imported_refusal(e, "move")) {
+        return Err(MoveError::Imported(m));
+    }
+
     let new = dest.replace('/', "::");
 
     // ── Validate destination ────────────────────────────────────────────────
@@ -372,6 +382,24 @@ pub fn move_element(
         return Err(MoveError::DestinationExists(new_fs.display().to_string()));
     }
 
+    let read_only = crate::overlay::ReadOnlyTree::from_elements(elements);
+    if !read_only.is_empty() {
+        if is_pkg && read_only.contains_imported(&old_fs) {
+            let label = read_only.subtree_label(&old_fs).map(str::to_string).or_else(|| {
+                elements.iter().find(|e| e.imported.is_some() && crate::fsio::lenient_abs(Path::new(&e.file_path)).starts_with(crate::fsio::lenient_abs(&old_fs))).and_then(|e| crate::overlay::label(e).map(str::to_string))
+            });
+            let label = label.unwrap_or_default();
+            return Err(MoveError::Imported(format!(
+                "Refusing to move {old}: it holds files imported from {label}, which are read-only — change them in {label} and re-import"
+            )));
+        }
+        if let Some(label) = read_only.subtree_label(&new_fs) {
+            return Err(MoveError::Imported(format!(
+                "Refusing to move {old} to {new}: the destination is inside the imported subtree of `importedFrom: {label}`, which only an importer writes"
+            )));
+        }
+    }
+
     // An element that is a plain `Name.md` with a `Name/` directory of children beside it owns
     // both: moving only the directory would strand the file under the old name while every
     // reference was rewritten to the new one.
@@ -402,10 +430,16 @@ pub fn move_element(
     }
 
     // ── Apply atomically: write edits, then relocate; roll back on any error ──
+    // Every path is checked against the write guards before anything is written, so a refused move writes nothing.
+    for p in edits.iter().map(|(p, _, _)| p.as_path()).chain([old_fs.as_path(), new_fs.as_path()]) {
+        if let Err(e) = crate::fsio::check(p) {
+            return Err(MoveError::WriteFailed { path: p.display().to_string(), io: e });
+        }
+    }
     let mut backups: Vec<(PathBuf, String)> = Vec::new();
     for (p, orig, updated) in &edits {
         backups.push((p.clone(), orig.clone()));
-        if let Err(e) = std::fs::write(p, updated) {
+        if let Err(e) = crate::fsio::write(p, updated) {
             rollback(&backups);
             return Err(MoveError::WriteFailed {
                 path: p.display().to_string(),
@@ -415,7 +449,7 @@ pub fn move_element(
     }
 
     if let Some(parent) = new_fs.parent() {
-        if let Err(e) = std::fs::create_dir_all(parent) {
+        if let Err(e) = crate::fsio::create_dir_all(parent) {
             rollback(&backups);
             return Err(MoveError::CreateDirFailed {
                 path: parent.display().to_string(),
@@ -424,12 +458,12 @@ pub fn move_element(
         }
     }
 
-    if let Err(e) = std::fs::rename(&old_fs, &new_fs) {
+    if let Err(e) = crate::fsio::rename(&old_fs, &new_fs) {
         rollback(&backups);
         return Err(MoveError::RelocationFailed { io: e });
     }
     if let Some((from, to)) = &sibling_file {
-        if let Err(e) = std::fs::rename(from, to) {
+        if let Err(e) = crate::fsio::rename(from, to) {
             let _ = std::fs::rename(&new_fs, &old_fs);
             rollback(&backups);
             return Err(MoveError::RelocationFailed { io: e });
@@ -454,6 +488,13 @@ pub fn move_element(
 pub fn reference_edits(model_root: &Path, elements: &[RawElement], old: &str, new: &str) -> Vec<(PathBuf, String, String)> {
     let mut edits: Vec<(PathBuf, String, String)> = Vec::new();
     let mut seen: HashSet<PathBuf> = HashSet::new();
+    // ADR-SYS-OVERLAY-001 point 6: a base file of an imported element is never rewritten — its text belongs to
+    // the source, and a reference there to a moved native element stays as the source wrote it. Its overlay is
+    // rewritten instead (below, with every other overlay file).
+    let read_only = crate::overlay::ReadOnlyTree::from_elements(elements);
+    for e in elements.iter().filter(|e| e.imported.is_some()) {
+        seen.insert(PathBuf::from(&e.file_path));
+    }
     // Element (.md) files: frontmatter (structural) + body (incl. inline SVG).
     for e in elements {
         let p = PathBuf::from(&e.file_path);
@@ -472,9 +513,23 @@ pub fn reference_edits(model_root: &Path, elements: &[RawElement], old: &str, ne
         .filter(|e| e.file_type().is_file())
     {
         let p = entry.path();
+        // Overlay files (`type: Overlay`) are not elements, so the loop above never sees them; a dangling one is
+        // rewritten too, so it still names the element once its target is restored.
+        if p.extension().is_some_and(|x| x == "md") && !seen.contains(p) && is_overlay_file(p) {
+            let pb = p.to_path_buf();
+            seen.insert(pb.clone());
+            if let Some((orig, updated)) = rewrite_file(&pb, old, new) {
+                edits.push((pb, orig, updated));
+            }
+            continue;
+        }
         if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("svg")) {
             let pb = p.to_path_buf();
             if !seen.insert(pb.clone()) {
+                continue;
+            }
+            // A companion file inside an imported subtree belongs to the source as well.
+            if read_only.subtree_label(p).is_some() {
                 continue;
             }
             if let Ok(content) = std::fs::read_to_string(p) {
@@ -487,12 +542,27 @@ pub fn reference_edits(model_root: &Path, elements: &[RawElement], old: &str, ne
     edits
 }
 
+/// True when the file at `p` is an overlay (`type: Overlay`, ADR-SYS-OVERLAY-001).
+fn is_overlay_file(p: &Path) -> bool {
+    let Ok(content) = std::fs::read_to_string(p) else { return false };
+    let (Some(fm), _) = split_frontmatter(&content) else { return false };
+    fm.contains(crate::overlay::OVERLAY_TYPE)
+        && serde_yaml::from_str::<serde_yaml::Mapping>(fm)
+            .ok()
+            .is_some_and(|m| m.get("type").and_then(serde_yaml::Value::as_str).map(str::trim) == Some(crate::overlay::OVERLAY_TYPE))
+}
+
 /// Write the edits of [`reference_edits`], restoring every file if one write fails.
 pub fn apply_edits(edits: &[(PathBuf, String, String)]) -> Result<(), MoveError> {
+    for (p, _, _) in edits {
+        if let Err(e) = crate::fsio::check(p) {
+            return Err(MoveError::WriteFailed { path: p.display().to_string(), io: e });
+        }
+    }
     let mut backups: Vec<(PathBuf, String)> = Vec::new();
     for (p, orig, updated) in edits {
         backups.push((p.clone(), orig.clone()));
-        if let Err(e) = std::fs::write(p, updated) {
+        if let Err(e) = crate::fsio::write(p, updated) {
             rollback(&backups);
             return Err(MoveError::WriteFailed { path: p.display().to_string(), io: e });
         }

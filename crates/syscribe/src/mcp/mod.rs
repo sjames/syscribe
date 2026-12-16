@@ -50,7 +50,7 @@ use crate::query::{fuzzy_score, next_id_value, tc_verdict, type_label, TcVerdict
 use crate::spec;
 use syscribe_model::results::{FnVerdict, ResultsData};
 use store::McpStore;
-use util::{elem_detail, elem_summary, finding_json, rel_file, severity_str};
+use util::{elem_detail, elem_summary, finding_json, rel_file, severity_str, with_imported};
 use write::{guarded_write, refuse};
 
 /// Schema for a free-form frontmatter map. `serde_json::Value` makes schemars
@@ -414,6 +414,9 @@ struct CoverageArgs {
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 struct LinkTypesArgs {}
+
+#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
+struct OverlayListArgs {}
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 struct TraceCodeArgs {
@@ -1301,6 +1304,19 @@ pub(crate) fn type_field_specs(type_name: &str) -> Vec<Value> {
             field_spec("verifies", false, "list<ref>", None),
             field_spec("sourceFile", false, "string", None),
         ],
+        // Not an element: the local half of an imported requirement or package (ADR-SYS-OVERLAY-001).
+        // Any other local field of the target type may follow; source-owned fields are E572.
+        "Overlay" => vec![
+            field_spec("type", true, "string", Some(&["Overlay"])),
+            field_spec("overlays", true, "ref (an imported requirement's stable id, or an imported package's qualified name)", None),
+            field_spec("baseHash", false, "string (blake3:<hex>, written by Syscribe on create and by `overlay accept`; never hand-edit)", None),
+            field_spec("status", false, "enum (the target's lifecycle; draft when absent)", Some(req_status)),
+            field_spec("reqClass", false, "enum", Some(req_class)),
+            field_spec("reqDomain", false, "enum", Some(domain)),
+            field_spec("appliesWhen", false, "expr", None),
+            field_spec("derivedFrom", false, "list<ref>", None),
+            field_spec("breakdownAdr", false, "ref", None),
+        ],
         other => {
             // Generic shape: id-identified types carry an id; everything carries
             // a type + name. Sufficient for type introspection of the long tail.
@@ -1455,6 +1471,26 @@ fn prov_precheck(p: &ProvArgs, target: Option<&Path>) -> Result<(), String> {
     Ok(())
 }
 
+/// [`prov_precheck`] against an element: `expect_hash` is compared with its `contentHash` as `get_element`
+/// returns it — for an overlaid imported element the hash of its base and overlay together.
+fn prov_precheck_elem(p: &ProvArgs, e: &syscribe_model::element::RawElement) -> Result<(), String> {
+    if p.expect_hash.is_none() {
+        return prov_precheck(p, None);
+    }
+    if let Some(by) = &p.by {
+        if !crate::provenance::valid_actor(by) {
+            return Err(format!("`by` '{by}' is not a valid actor id (letters, digits, '.', '_' and '-', at most 64)"));
+        }
+    }
+    if let Some(want) = &p.expect_hash {
+        let have = syscribe_model::overlay::content_hash(e).unwrap_or_else(|| "(unreadable)".to_string());
+        if &have != want {
+            return Err(format!("{} has changed since it was read (expected {want}, found {have}); re-read it and retry", e.file_path));
+        }
+    }
+    Ok(())
+}
+
 /// The project's agent policy as it applies to an MCP write (GH #442). Every MCP client is an agent, so the
 /// rules always apply; there is no `--as-human` here — a person edits the file or uses the CLI.
 struct PolicyCtx {
@@ -1590,6 +1626,9 @@ fn apply_op(root: &Path, op: &BatchOp, policy: Option<&PolicyCtx>) -> Result<(),
             let elems = walk_model(root).map_err(|e| e.to_string())?;
             let plan = plan_create_in(&elems, op.parent.as_deref(), op.qname.as_deref(), ty, op.fields.as_ref(), op.doc.as_deref())
                 .map_err(|e| e.to_string())?;
+            if let Some(m) = syscribe_model::overlay::create_refusal(&elems, root, &plan.rel) {
+                return Err(m);
+            }
             if let Some(ctx) = policy {
                 ctx.check_rel(&plan.rel)?;
                 if let Some(st) = fields_status(op.fields.as_ref()) {
@@ -1605,7 +1644,8 @@ fn apply_op(root: &Path, op: &BatchOp, policy: Option<&PolicyCtx>) -> Result<(),
             let resolver = Resolver::new(&elems);
             let target = resolver.resolve_ref(&elems, r).ok_or_else(|| format!("unresolved reference: {r}"))?;
             refuse_synthesized(root, target, r, "a field update here would patch the sheet's own top-level frontmatter, not this entry")?;
-            let file = target.file_path.clone();
+            // ADR-SYS-OVERLAY-001 point 6: an imported element's local fields go to its overlay.
+            let file = syscribe_model::overlay::write_view(target, root)?.file_path.clone();
             if let Some(ctx) = policy {
                 ctx.check_rel(&rel_in(root, Path::new(&file)))?;
                 if let Some(st) = fields_status(op.fields.as_ref()) {
@@ -1614,6 +1654,9 @@ fn apply_op(root: &Path, op: &BatchOp, policy: Option<&PolicyCtx>) -> Result<(),
                     let config = syscribe_model::config::ValidateConfig::with_model_root(root);
                     ctx.policy.check_before_done(&elems, &config, &target.qualified_name, &st).map_err(|e| e.to_string())?;
                 }
+            }
+            if target.imported.is_some() {
+                return syscribe_model::overlay::apply_update_to(target, root, op.fields.as_ref(), op.doc.as_deref()).map(|_| ());
             }
             apply_update(Path::new(&file), op.fields.as_ref(), op.doc.as_deref())
         }
@@ -1641,6 +1684,9 @@ fn apply_op(root: &Path, op: &BatchOp, policy: Option<&PolicyCtx>) -> Result<(),
             let resolver = Resolver::new(&elems);
             let target = resolver.resolve_ref(&elems, r).ok_or_else(|| format!("unresolved reference: {r}"))?;
             refuse_synthesized(root, target, r, "deleting it would delete every sibling entry in that file")?;
+            if let Some(m) = syscribe_model::overlay::imported_refusal(target, "delete") {
+                return Err(m);
+            }
             let file = target.file_path.clone();
             if let Some(ctx) = policy {
                 ctx.check_rel(&rel_in(root, Path::new(&file)))?;
@@ -1756,7 +1802,9 @@ impl SyscribeMcp {
         Summary by default; pass detail=true to include the Markdown body and frontmatter, \
         or fields=[..] to project a chosen subset of frontmatter keys. With detail, a body \
         holding value references ({{Elem.attr}}) also returns docRendered, the body with each \
-        reference replaced by its value and unit (doc stays raw).",
+        reference replaced by its value and unit (doc stays raw). An element imported from another \
+        tool (an importedFrom package) also returns imported {label, origin?}, overlay {path, baseHash, \
+        state} and fieldOrigins (base | overlay | default per field); file stays its read-only base file.",
         annotations(read_only_hint = true)
     )]
     async fn get_element(
@@ -1780,9 +1828,9 @@ impl SyscribeMcp {
                     if let Some(obj) = out.as_object_mut() {
                         obj.insert("frontmatter".into(), Value::Object(fm));
                     }
-                    ok(with_stereotypes(&store, e, out))
+                    ok(with_stereotypes(&store, e, with_imported(e, out)))
                 } else if args.detail {
-                    let mut d = elem_detail(e);
+                    let mut d = with_imported(e, elem_detail(e));
                     // Value references `{{Elem.attr}}` (GH #452): `doc` stays raw; the body with
                     // each reference replaced by its value and unit is added when it differs.
                     let rendered = syscribe_model::value_refs::render(&store.elements, &store.resolver, &e.doc);
@@ -1793,7 +1841,7 @@ impl SyscribeMcp {
                     }
                     ok(with_stereotypes(&store, e, d))
                 } else {
-                    ok(with_stereotypes(&store, e, elem_summary(e)))
+                    ok(with_stereotypes(&store, e, with_imported(e, elem_summary(e))))
                 }
             }
             // A reference only a peer element matches (REQ-TRS-REPO-008): that element,
@@ -2764,10 +2812,17 @@ impl SyscribeMcp {
             Ok(p) => p,
             Err(m) => return tool_error(m),
         };
-        if let Err(m) = prov_precheck(&args.prov, Some(Path::new(&target.file_path))) {
+        if let Err(m) = prov_precheck_elem(&args.prov, &target) {
             return tool_error(m);
         }
-        let rel = rel_file(&target.file_path, &store.model_root);
+        // ADR-SYS-OVERLAY-001 point 6: an imported element's questions go to its overlay.
+        let (rel, initial) = match syscribe_model::overlay::write_view(&target, &store.model_root) {
+            Ok(v) => {
+                let initial = (v.imported.is_some() && !Path::new(&v.file_path).exists()).then(|| syscribe_model::overlay::overlay_skeleton(&v));
+                (rel_file(&v.file_path, &store.model_root), initial)
+            }
+            Err(m) => return tool_error(m),
+        };
         if let Some(Err(m)) = PolicyCtx::load(&store.model_root).map(|ctx| ctx.check_rel(&rel)) {
             return tool_error(m);
         }
@@ -2775,7 +2830,16 @@ impl SyscribeMcp {
         let extra = extra_map(json!({ "item": args.item, "question": plan.id, "summary": plan.summary }));
         let apply = move |root: &Path| -> Result<(), String> {
             let path = root.join(&rel);
-            let content = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
+            let content = match (std::fs::read_to_string(&path), &initial) {
+                (Ok(c), _) => c,
+                (Err(_), Some(i)) => {
+                    if let Some(d) = path.parent() {
+                        std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+                    }
+                    i.clone()
+                }
+                (Err(e), None) => return Err(e.to_string()),
+            };
             let new_content = crate::qset::edit_content(&content, &path.to_string_lossy(), &plan)?;
             std::fs::write(&path, new_content).map_err(|e| e.to_string())
         };
@@ -3906,6 +3970,10 @@ impl SyscribeMcp {
             Ok(p) => p,
             Err(e) => return ok(refuse(extra, &e.to_string())),
         };
+        // ADR-SYS-OVERLAY-001 point 6: only an importer creates files in an `importedFrom:` package.
+        if let Some(m) = syscribe_model::overlay::create_refusal(&store.elements, &store.model_root, &plan.rel) {
+            return ok(refuse(extra, &m));
+        }
         if let Some(ctx) = &policy {
             let checked = ctx.check_rel(&plan.rel).and_then(|_| match fields_status(args.fields.as_ref()) {
                 Some(st) => ctx.check_status(&args.r#type, &st).and_then(|_| ctx.check_created(&args.r#type, &st, args.fields.as_ref())),
@@ -3959,9 +4027,21 @@ impl SyscribeMcp {
                 args.r#ref, target.file_path
             ));
         }
-        if let Err(m) = prov_precheck(&args.prov, Some(Path::new(&target.file_path))) {
+        if let Err(m) = prov_precheck_elem(&args.prov, &target) {
             return tool_error(m);
         }
+        // ADR-SYS-OVERLAY-001 point 6: an imported element's local fields go to its overlay; a change to a
+        // source-owned field or to its body is refused.
+        let imported = target.imported.is_some();
+        if imported {
+            if let Err(m) = syscribe_model::overlay::local_update_fields(&target, args.fields.as_ref(), args.doc.as_deref()) {
+                return tool_error(m);
+            }
+        }
+        let rel = match syscribe_model::overlay::write_view(&target, &store.model_root) {
+            Ok(v) => rel_file(&v.file_path, &store.model_root),
+            Err(m) => return tool_error(m),
+        };
         if let Some(ctx) = PolicyCtx::load(&store.model_root) {
             let checked = ctx.check_rel(&rel).and_then(|_| match fields_status(args.fields.as_ref()) {
                 Some(st) => {
@@ -3974,10 +4054,20 @@ impl SyscribeMcp {
                 return tool_error(m);
             }
         }
-        let extra = extra_map(json!({ "ref": args.r#ref }));
+        let extra = if imported {
+            extra_map(json!({ "ref": args.r#ref, "path": rel }))
+        } else {
+            extra_map(json!({ "ref": args.r#ref }))
+        };
         let fields = args.fields.clone();
         let doc = args.doc.clone();
+        let qname = target.qualified_name.clone();
         let apply = move |root: &Path| -> Result<(), String> {
+            if imported {
+                let elems = walk_model(root).map_err(|e| e.to_string())?;
+                let e = elems.iter().find(|e| e.qualified_name == qname).ok_or_else(|| format!("unresolved reference: {qname}"))?;
+                return syscribe_model::overlay::apply_update_to(e, root, fields.as_ref(), doc.as_deref()).map(|_| ());
+            }
             apply_update(&root.join(&rel), fields.as_ref(), doc.as_deref())
         };
         let snapshot = prov_snapshot(&store.model_root, &args.prov);
@@ -4025,6 +4115,9 @@ impl SyscribeMcp {
         peer: Peer<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
         let mut store = self.store.write().await;
+        if let Some(m) = store.resolver.resolve_ref(&store.elements, &args.r#ref).and_then(|e| syscribe_model::overlay::imported_refusal(e, "move")) {
+            return tool_error(m);
+        }
         let src_file = store.resolver.resolve_ref(&store.elements, &args.r#ref).map(|e| e.file_path.clone());
         if src_file.is_none() {
             if let Some(m) = syscribe_model::peer_view::read_only_refusal(&store.elements, &store.resolver, &store.config, &args.r#ref) {
@@ -4095,6 +4188,10 @@ impl SyscribeMcp {
                 args.r#ref, target.file_path
             ));
         }
+        // ADR-SYS-OVERLAY-001 point 6: an imported element is removed by its importer (`--prune`), not here.
+        if let Some(m) = syscribe_model::overlay::imported_refusal(&target, "delete") {
+            return tool_error(m);
+        }
 
         if !args.force {
             let refs = write::referrers(&store.elements, &target_qname);
@@ -4111,7 +4208,7 @@ impl SyscribeMcp {
             }
         }
 
-        if let Err(m) = prov_precheck(&args.prov, Some(Path::new(&target.file_path))) {
+        if let Err(m) = prov_precheck_elem(&args.prov, &target) {
             return tool_error(m);
         }
         if let Some(Err(m)) = PolicyCtx::load(&store.model_root).map(|ctx| ctx.check_rel(&rel)) {
@@ -4479,6 +4576,22 @@ impl SyscribeMcp {
     }
 
     #[tool(
+        description = "List every Overlay file of imported read-only requirements (ADR-SYS-OVERLAY-001): \
+        target (stable id or package qname), qname, path, state (current | stale | unbaselined | dangling | \
+        invalid | duplicate), import label, the overlay's baseHash and the base's current hash. A stale \
+        overlay's base changed since review (W570). Read-only; same data as `overlay list --json`. \
+        Refreshing baseHash after review stays a CLI action (`overlay accept`).",
+        annotations(read_only_hint = true)
+    )]
+    async fn overlay_list(
+        &self,
+        Parameters(_args): Parameters<OverlayListArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let store = self.store.read().await;
+        ok(json!({ "overlays": syscribe_model::overlay::list(&store.elements) }))
+    }
+
+    #[tool(
         description = "Baseline a reviewed trace link: capture the target's current content \
         hash into the source's traceBaselines, clearing its suspect flag (W090). Obeys the \
         write guard — dry_run defaults to true (returns a diff + validation delta, clearing \
@@ -4513,9 +4626,9 @@ impl SyscribeMcp {
             let resolver = Resolver::new(&elems);
             let plan =
                 crate::suspect::plan_accept(&elems, &resolver, &source_ref, &target_ref)?;
-            // plan.source_file is the absolute path under `root` produced by walk_model.
-            crate::suspect::write_baseline(Path::new(&plan.source_file), &plan.authored_key, &plan.hash)
-                .map_err(|e| e.to_string())
+            // plan.source_file is the absolute path under `root` produced by walk_model; an imported
+            // source's baselines go to its overlay (ADR-SYS-OVERLAY-001 point 6).
+            crate::suspect::write_plan(&elems, root, &plan).map(|_| ())
         };
         // gate=false: baselining never changes cross-references, so the referential-
         // integrity gate does not apply (like delete_element).
@@ -4680,7 +4793,7 @@ impl SyscribeMcp {
     fn instructions(&self) -> String {
         let guide = match self.store.try_read() {
             Ok(s) => crate::agentguide::build(&s.model_root, &s.elements),
-            Err(_) => crate::agentguide::Guide { root: String::new(), ids: vec![], types: vec![], validate: vec![], gates: vec![], policy: vec![] },
+            Err(_) => crate::agentguide::Guide { root: String::new(), ids: vec![], types: vec![], validate: vec![], gates: vec![], policy: vec![], imported: vec![] },
         };
         crate::agentguide::mcp_instructions(&guide, self.read_only)
     }
@@ -4797,7 +4910,7 @@ impl ServerHandler for SyscribeMcp {
         if let Some(qname) = uri.strip_prefix("syscribe://element/") {
             let store = self.store.read().await;
             if let Some(e) = store.resolver.resolve_ref(&store.elements, qname) {
-                let text = serde_json::to_string(&elem_detail(e))
+                let text = serde_json::to_string(&with_imported(e, elem_detail(e)))
                     .unwrap_or_else(|_| "{}".to_string());
                 return Ok(ReadResourceResult::new(vec![ResourceContents::text(
                     text,

@@ -49,6 +49,7 @@ pub fn write_confined(root: &Path, rel: &str, content: &str) -> Result<(), Write
         return Err(WriteConfinedError::Escapes);
     }
     let target = root.join(rel);
+    crate::fsio::check_model_guards(&target)?;
     let canon_root = std::fs::canonicalize(root)?;
     if let Some(parent) = target.parent() {
         std::fs::create_dir_all(parent)?;
@@ -481,6 +482,17 @@ where
 
     // Unified diff of the would-be change (real tree vs candidate tree).
     let diff = tree_unified_diff(model_root, &cand_root);
+    // ADR-SYS-OVERLAY-001 point 6: the `fsio` model guards (read-only base files of `importedFrom:` packages)
+    // see every file the commit would change, so no write tool can edit, delete or create one — refused in a
+    // dry run too, which must report what a real run would be refused.
+    let guard_refusal = if crate::fsio::has_model_guards() {
+        crate::mutate::diff::tree_changed_files(model_root, &cand_root)
+            .iter()
+            .find_map(|rel| crate::fsio::check_model_guards(&model_root.join(rel)).err())
+            .map(|e| format!("refused: {e}"))
+    } else {
+        None
+    };
     let _ = std::fs::remove_dir_all(&cand_root);
 
     let base_err_set: HashSet<Entry> = base_errs.iter().cloned().collect();
@@ -503,6 +515,11 @@ where
         diff,
         reason: None,
     };
+
+    if let Some(reason) = guard_refusal {
+        outcome.reason = Some(reason);
+        return (outcome, inspected, None);
+    }
 
     if dry_run || !proceed(&inspected) {
         return (outcome, inspected, None);
@@ -580,6 +597,7 @@ mod tests {
             derive_findings: Vec::new(),
             locale_docs: Default::default(),
             about_notes: Default::default(),
+            imported: None,
         }
     }
 

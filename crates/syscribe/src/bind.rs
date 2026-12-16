@@ -58,6 +58,11 @@ pub fn plan(elements: &[RawElement], req: &Request) -> Result<Plan, Fail> {
         .position(|e| e.frontmatter.element_type == Some(ElementType::Configuration) && (e.frontmatter.id.as_deref() == Some(&req.configuration) || e.qualified_name == req.configuration))
         .ok_or_else(|| (1, format!("Configuration not found: {}", req.configuration)))?;
     let cfg = &elements[cfg_idx];
+    // ADR-SYS-OVERLAY-001 point 6: a Configuration in an `importedFrom:` package is a read-only base file, and
+    // only a Requirement or Package can carry an overlay.
+    if let Some(m) = syscribe_model::overlay::imported_refusal(cfg, "bind into") {
+        return Err((1, m));
+    }
     let alias = syscribe_model::variability::feature_id_to_qname(elements);
     let canon = syscribe_model::variability::canon_feature_ref(&req.target, &alias);
 

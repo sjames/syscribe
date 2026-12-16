@@ -4,6 +4,7 @@ mod annotations;
 mod budgetcmd;
 mod changes;
 mod checkstaged;
+mod localwrite;
 mod designreportcmd;
 mod metacmd;
 mod audit;
@@ -93,6 +94,7 @@ mod agentguide;
 mod stats;
 mod summarize;
 mod suspect;
+mod overlaycmd;
 mod sysml_export;
 mod view_render;
 mod testplan;
@@ -892,7 +894,10 @@ fn main() {
         eprintln!("Error: {m}");
         std::process::exit(1);
     }
-    syscribe_model::fsio::enable_recording();
+    // A long-lived server (`mcp`, `lsp`) never records: it would accumulate every path it ever wrote.
+    if !matches!(subcommand_args.first().map(String::as_str), Some("mcp" | "lsp")) {
+        syscribe_model::fsio::enable_recording();
+    }
 
     // Model-free commands: re-check after -m stripping so `syscribe -m <root> spec`
     // and `syscribe -m <root> help` work even when the model flag precedes the subcommand.
@@ -1000,6 +1005,10 @@ fn main() {
             std::process::exit(1);
         }
     };
+
+    // ADR-SYS-OVERLAY-001 point 6: the base files of `importedFrom:` packages are read-only to every writer of
+    // this process (a no-op for a model without one).
+    syscribe_model::overlay::install_guard(model_root, &elems);
 
     // Validation config rooted at the model directory so on-disk references
     // (e.g. `sourceFile:`) resolve correctly per spec §11.12.
@@ -1756,22 +1765,41 @@ fn main() {
             "import-reqif" => {
                 let rest = subcommand_args.get(1..).unwrap_or(&[]);
                 let val = |k: &str| rest.windows(2).find(|w| w[0] == k).map(|w| w[1].as_str());
-                let Some(file) = first_positional(rest, &["--into", "--id-prefix", "--class", "--domain"]) else {
-                    eprintln!("Usage: syscribe --model <root> import-reqif <file.reqif> [--into <package>] [--id-prefix <PFX>] [--class <reqClass>] [--domain <reqDomain>] [--update] [--dry-run]");
-                    std::process::exit(1);
-                };
-                let opts = reqif_import::ImportOptions {
-                    file,
-                    into: val("--into").unwrap_or("Requirements"),
-                    id_prefix: val("--id-prefix").unwrap_or("REQ-IMP"),
-                    req_class: val("--class").unwrap_or("stakeholder"),
-                    req_domain: val("--domain").unwrap_or("system"),
-                    update: rest.iter().any(|a| a == "--update"),
-                    dry_run: rest.iter().any(|a| a == "--dry-run"),
-                };
-                let code = reqif_import::cmd_import_reqif(model_root, &elems, &opts);
-                if code != 0 {
-                    std::process::exit(code);
+                let usage = "Usage: syscribe --model <root> import-reqif <file.reqif> [--into <package>] [--id-prefix <PFX>] [--class <reqClass>] [--domain <reqDomain>] [--update] [--prune] [--dry-run]\n       syscribe --model <root> import-reqif --adopt <package> [--label <label>] [--dry-run]";
+                if let Some(package) = val("--adopt") {
+                    // ADR-SYS-OVERLAY-001 point 10: the one-time switch of an existing import to base files + overlays.
+                    if first_positional(rest, &["--adopt", "--label", "--into", "--id-prefix", "--class", "--domain"]).is_some() || ["--into", "--id-prefix", "--class", "--domain", "--update", "--prune"].iter().any(|f| rest.iter().any(|a| a == f)) {
+                        eprintln!("import-reqif: --adopt takes a package and optionally --label and --dry-run, not a ReqIF file or import options\n{usage}");
+                        std::process::exit(1);
+                    }
+                    let opts = reqif_import::AdoptOptions { package, label: val("--label").unwrap_or("reqif"), dry_run: rest.iter().any(|a| a == "--dry-run") };
+                    let code = reqif_import::cmd_adopt(model_root, &elems, &opts);
+                    if code != 0 {
+                        std::process::exit(code);
+                    }
+                } else {
+                    if val("--label").is_some() {
+                        eprintln!("import-reqif: --label applies only with --adopt\n{usage}");
+                        std::process::exit(1);
+                    }
+                    let Some(file) = first_positional(rest, &["--into", "--id-prefix", "--class", "--domain"]) else {
+                        eprintln!("{usage}");
+                        std::process::exit(1);
+                    };
+                    let opts = reqif_import::ImportOptions {
+                        file,
+                        into: val("--into").unwrap_or("Requirements"),
+                        id_prefix: val("--id-prefix").unwrap_or("REQ-IMP"),
+                        req_class: val("--class").unwrap_or("stakeholder"),
+                        req_domain: val("--domain").unwrap_or("system"),
+                        update: rest.iter().any(|a| a == "--update"),
+                        dry_run: rest.iter().any(|a| a == "--dry-run"),
+                        prune: rest.iter().any(|a| a == "--prune"),
+                    };
+                    let code = reqif_import::cmd_import_reqif(model_root, &elems, &opts);
+                    if code != 0 {
+                        std::process::exit(code);
+                    }
                 }
             }
             "results" => {
@@ -2928,6 +2956,15 @@ fn main() {
                     std::process::exit(code);
                 }
             }
+            "overlay" => {
+                // Overlays of imported read-only requirements (ADR-SYS-OVERLAY-001 point 5, REQ-TRS-OVERLAY-006).
+                let sub = subcommand_args.get(1).map(|s| s.as_str()).unwrap_or("");
+                let rest: Vec<String> = subcommand_args.get(2..).unwrap_or(&[]).to_vec();
+                let code = overlaycmd::cmd_overlay(&elems, &resolver, model_root, sub, &rest);
+                if code != 0 {
+                    std::process::exit(code);
+                }
+            }
             "baseline" => {
                 // Release-baseline management (ADR-SYS-BASELINE-001; REQ-TRS-BL-004/006/007/008).
                 let sub = subcommand_args.get(1).map(|s| s.as_str()).unwrap_or("");
@@ -3672,6 +3709,7 @@ mod cli_router_tests {
             derive_findings: vec![],
             locale_docs: Default::default(),
             about_notes: Default::default(),
+            imported: None,
         };
         let named = [elem("", "type: Package\nname: EngineECU\n"), elem("Sub", "type: Package\nname: Other\n")];
         assert_eq!(report_title(&named), "EngineECU Validation Report");

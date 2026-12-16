@@ -352,6 +352,9 @@ fn element_page(
     }
     if let Some(status) = &fm.status {
         body.push_str(&format!(" · status {}", esc(status)));
+        if let Some(o) = syscribe_model::overlay::field_origin(elem, "status") {
+            body.push_str(&format!(" <span class=\"origin\">({})</span>", o.as_str()));
+        }
     }
     if let Some(url) = config.hosted_url_for(
         &elem.file_path,
@@ -361,6 +364,27 @@ fn element_page(
         body.push_str(&format!(" · <a href=\"{}\">source</a>", esc(&url)));
     }
     body.push_str("</div>\n");
+
+    // An imported element (ADR-SYS-OVERLAY-001 point 8, REQ-TRS-OVERLAY-009): its source and its overlay.
+    if let Some(info) = elem.imported.as_deref() {
+        body.push_str(&format!("<div class=\"imported\">imported from <b>{}</b>", esc(&info.label)));
+        for (k, v) in info.origin_pairs() {
+            body.push_str(&format!(" · {} <code>{}</code>", esc(&k), esc(&v)));
+        }
+        match (info.overlay.as_ref(), info.overlay_state()) {
+            (Some(ov), Some(state)) => {
+                let path = config
+                    .model_root
+                    .as_deref()
+                    .and_then(|r| std::path::Path::new(&ov.path).strip_prefix(r).ok())
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| ov.path.clone());
+                body.push_str(&format!(" · overlay <code>{}</code> <span class=\"overlay-{state}\">{state}</span>", esc(&path)));
+            }
+            _ => body.push_str(" · no overlay"),
+        }
+        body.push_str("</div>\n");
+    }
 
     // Frontmatter table.
     let fm_json = strip_nulls(serde_json::to_value(fm).unwrap_or(serde_json::Value::Null));
@@ -383,6 +407,11 @@ fn element_page(
             if cell.is_empty() {
                 continue;
             }
+            // Where the field of an imported element came from: base, overlay or default.
+            let cell = match syscribe_model::overlay::field_origin(elem, key) {
+                Some(o) => format!("{cell} <span class=\"origin\">({})</span>", o.as_str()),
+                None => cell,
+            };
             rows.push_str(&format!(
                 "<tr><td>{}</td><td>{}</td></tr>\n",
                 esc(key),
@@ -477,6 +506,14 @@ fn element_page(
         let anchor_re = regex::Regex::new("\u{E000}([a-z][a-z0-9-]*)\u{E001}").unwrap();
         body.push_str(&anchor_re.replace_all(&html, "<a id=\"item-$1\"></a>"));
         body.push_str("</div>\n");
+    }
+
+    // The overlay body of an imported element: its local notes, after the source text (REQ-TRS-OVERLAY-009).
+    if let Some(notes) = syscribe_model::overlay::local_notes(elem) {
+        let notes = syscribe_model::value_refs::render(elements, resolver, notes);
+        body.push_str("<section id=\"local-notes\">\n<h2>Local notes</h2>\n<div class=\"doc\">\n");
+        body.push_str(&markdown_to_html(&notes));
+        body.push_str("</div>\n</section>\n");
     }
 
     // Members (REQ-TRS-PKG-001, GH #120) — the element's direct children, generated

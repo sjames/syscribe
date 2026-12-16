@@ -257,7 +257,7 @@ pub fn run(model_root: &Path, elem: &RawElement, op: &Op, dry_run: bool) {
             std::process::exit(1);
         }
     };
-    let content = std::fs::read_to_string(&elem.file_path).unwrap_or_default();
+    let content = syscribe_model::overlay::read_for_edit(elem);
     let new_content = match edit_content(&content, &elem.file_path, &plan) {
         Ok(c) => c,
         Err(m) => {

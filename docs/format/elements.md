@@ -104,6 +104,13 @@ is a dot-separated path relative to the sheet (`Platform.CortexM`), `id:` is opt
 `parameterConstraints:` sit on the same sheet. Codes `E231`–`E233`, `W048`. See
 [Variability](../model-guide/variability.md).
 
+**`Overlay`** is not an element type: it is the local half of a requirement (or package) in an
+imported package (`importedFrom: <label>` on the package `_index.md`, `ADR-SYS-OVERLAY-001`). Its
+`overlays:` names the read-only base file by stable id, `baseHash:` is written by Syscribe, every
+other field is local (`status`, `appliesWhen`, `derivedFrom`, …) and its body is local notes; it is
+merged into the base at load time. Codes `E570`–`E574`, `W570`–`W572`. See
+[Imported Requirements and Overlays](../model-guide/imported-requirements.md).
+
 **`Zone`** / **`Conduit`** (§13) model IEC 62443 industrial cybersecurity: a `Zone` (`ZN-*`)
 groups parts under a Security Level (`targetSL`/`achievedSL`, each `1`–`4`, else `E925`); a
 `Conduit` (`CD-*`) connects two zones. Both take `status:` `draft`/`review`/`approved`/`deprecated`

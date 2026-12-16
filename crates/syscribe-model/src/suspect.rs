@@ -43,6 +43,10 @@ const EXCLUDED_KEYS: &[&str] = &[
     // GH #454: the amendment record documents a change; it is not itself one. Adding an entry
     // must not flip links to the amended ADR or requirement suspect — the edit it records does.
     "amendments",
+    // ADR-SYS-OVERLAY-001: informational provenance of an imported base file. A re-import
+    // that only re-stamps `origin.importedAt`, or a changed source status, is no change.
+    "origin",
+    "sourceStatus",
 ];
 
 /// Statuses that retire or dispose of an element rather than progress it. A link to a
@@ -126,8 +130,22 @@ pub fn projection_hash(elem: &RawElement) -> String {
 /// Full-content hash of an element for release baselines (REQ-TRS-BL-002): freezes
 /// all frontmatter *and* body byte-exactly (editorial fields included). The only
 /// exclusion is a `Baseline`'s own `seal` block, which cannot hash itself.
+///
+/// An overlaid imported element's local notes (its overlay body, ADR-SYS-OVERLAY-001) are
+/// part of the seal: a baseline freezes everything the model says, editorial content
+/// included. An element without local notes hashes exactly as before.
 pub fn content_hash(elem: &RawElement) -> String {
-    element_hash(elem, &["seal"])
+    let h = element_hash(elem, &["seal"]);
+    match crate::overlay::local_notes(elem) {
+        None => h,
+        Some(notes) => {
+            let mut hasher = blake3::Hasher::new();
+            hasher.update(h.as_bytes());
+            hasher.update(b"\n\x1e\x1elocal-notes\n");
+            hasher.update(normalize_body(notes).as_bytes());
+            format!("blake3:{}", hasher.finalize().to_hex())
+        }
+    }
 }
 
 /// Canonical BLAKE3 hash of an element's projected content: serialize the

@@ -989,6 +989,7 @@ fn push_synth(
         derive_findings,
         locale_docs: Default::default(),
         about_notes: Default::default(),
+        imported: None,
     });
 }
 

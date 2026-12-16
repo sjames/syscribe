@@ -184,6 +184,20 @@ pub fn check_supported(command: Option<&str>) -> Result<(), String> {
 
 /// Refuse (exit 1) if `--expect-hash` was given and the file at `path` no longer has that content —
 /// the caller's view of it is stale.
+/// [`check_expect_hash`] for an element: compares with its `contentHash` as `show` prints it — for an overlaid
+/// imported element the hash of its base and overlay together (REQ-TRS-OVERLAY-008).
+pub fn check_expect_hash_elem(elem: &syscribe_model::element::RawElement) {
+    let Some(want) = &get().expect_hash else { return };
+    let have = syscribe_model::overlay::content_hash(elem).unwrap_or_else(|| "(unreadable)".to_string());
+    if &have != want {
+        eprintln!(
+            "Refusing: {} has changed since it was read (expected {want}, found {have}). Re-read it and retry.",
+            elem.file_path
+        );
+        std::process::exit(1);
+    }
+}
+
 pub fn check_expect_hash(path: &Path) {
     let Some(want) = &get().expect_hash else { return };
     let have = syscribe_model::fsio::file_hash(path).unwrap_or_else(|| "(unreadable)".to_string());

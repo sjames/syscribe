@@ -393,6 +393,7 @@ fn element_from_content(file: &str, content: &str) -> Option<RawElement> {
         derive_findings: Vec::new(),
         locale_docs: Default::default(),
         about_notes: Vec::new(),
+        imported: None,
     })
 }
 

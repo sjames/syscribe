@@ -725,6 +725,7 @@ pub fn finish_walk(elements: &mut Vec<crate::element::RawElement>, model_root: &
             derive_findings: Vec::new(),
             locale_docs: Default::default(),
             about_notes: Default::default(),
+            imported: None,
         });
     }
 }

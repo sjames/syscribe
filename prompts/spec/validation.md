@@ -1021,6 +1021,19 @@ Dormant unless `.syscribe.toml` declares `[bindingTimes]`; the built-in vocabula
 | `W552` | A plugin-emitted element was dropped because its frontmatter is not valid (bad qname or does not deserialize); sibling elements are kept |
 | `W553` | A plugin-emitted element was dropped because its `type` is not a recognised element type |
 
+## Imported requirements and overlays (E570–E574, W570–W572, ADR-SYS-OVERLAY-001)
+
+| Code | Condition |
+|---|---|
+| `E570` | A `type: Overlay` file has no `overlays:` field, or its target matches nothing (matched exactly by stable id, or by qualified name for a package; no trailing-segment matching) — including a requirement pruned from the source. The overlay is not merged |
+| `E571` | An overlay's target is not a `Requirement` or `Package` base file in an `importedFrom:` package: a native element (edit it directly), another element type, or a `[repos]` peer element (not supported in phase 1). The overlay is not merged |
+| `E572` | An overlay sets a source-owned field (`type`, `id`, `name`, `extRef`, `origin`, `sourceStatus`) or `importedFrom`; that field is ignored and the rest of the overlay is merged |
+| `E573` | Two or more overlays name the same target; each names the others and neither is merged |
+| `E574` | A base file (an element file in an `importedFrom:` package subtree) carries a local field, judged on the keys written in the file — move it into the element's overlay, or run `import-reqif --adopt <package>` |
+| `W570` | Stale overlay: the base (`type`, `id`, `name`, `extRef`, body) changed since the overlay's `baseHash` was recorded; review the local fields, then `overlay accept`. Draft-suppressed on the merged status; an overlay with no `baseHash` is silent; gate with `--deny W570` |
+| `W571` | An overlay sits inside an `importedFrom:` subtree, where a re-import could overwrite or delete it |
+| `W572` | A malformed `importedFrom:` value (empty or not a string — the field is ignored and the subtree is not imported) or `origin:` block (not a map, an unknown key, a non-string value — the block is ignored) |
+
 ## Annotated-source ingestion (E560, E561, W560–W563, ADR-SYS-ANNOTATE-001)
 
 | Code | Condition |

@@ -548,6 +548,10 @@ pub fn fuzzy_score(elem: &RawElement, pattern: &str) -> u32 {
     }
     let doc_slice = &elem.doc[..cap];
     if doc_slice.to_lowercase().contains(&pat_lc) { return 15; }
+    // An imported element's local notes (its overlay body, ADR-SYS-OVERLAY-001).
+    if syscribe_model::overlay::local_notes(elem).is_some_and(|n| n.to_lowercase().contains(&pat_lc)) {
+        return 15;
+    }
 
     0
 }
@@ -606,12 +610,36 @@ pub fn cmd_show(
     println!("| **type** | {} |", type_str);
     println!("| **file** | {} |", elem.file_path);
     // The hash to pass to a writing command's `--expect-hash` so an edit fails if the file changed since this read.
-    if let Some(h) = syscribe_model::fsio::file_hash(std::path::Path::new(&elem.file_path)) {
+    // For an overlaid imported element it covers the base and the overlay (REQ-TRS-OVERLAY-008).
+    if let Some(h) = syscribe_model::overlay::content_hash(elem) {
         println!("| **contentHash** | {} |", h);
+    }
+    // An imported element (ADR-SYS-OVERLAY-001 point 8, REQ-TRS-OVERLAY-009): its source, its overlay and
+    // where each field came from. Nothing is added for a native element.
+    let imported = elem.imported.as_deref();
+    if let Some(info) = imported {
+        let origin: Vec<String> = info.origin_pairs().into_iter().map(|(k, v)| format!("{k}: {v}")).collect();
+        let from = if origin.is_empty() { info.label.clone() } else { format!("{} ({})", info.label, origin.join(", ")) };
+        println!("| **importedFrom** | {} |", from.replace('|', "\\|"));
+        match (info.overlay.as_ref(), info.overlay_state()) {
+            (Some(ov), Some(syscribe_model::overlay::OverlayState::Stale)) => println!(
+                "| **overlay** | {} — stale: the base changed since its baseHash; review it, then `syscribe overlay accept {}` |",
+                ov.path,
+                syscribe_model::overlay::overlay_target_ref(elem)
+            ),
+            (Some(ov), Some(state)) => println!("| **overlay** | {} ({state}) |", ov.path),
+            _ => println!("| **overlay** | (none) |"),
+        }
+        println!("| **fieldOrigin** | {} |", info.field_origins_text());
     }
     if let Some(ref id) = fm.id { println!("| **id** | {} |", id); }
     if let Some(ref t) = fm.title { println!("| **title** | {} |", t); }
-    if let Some(ref s) = fm.status { println!("| **status** | {} |", s); }
+    if let Some(ref s) = fm.status {
+        match imported.and_then(|i| i.field_origins.get("status")) {
+            Some(o) => println!("| **status** | {} ({}) |", s, o.as_str()),
+            None => println!("| **status** | {} |", s),
+        }
+    }
     // Applied stereotypes (MetadataDef applications, REQ-TRS-META-001) as «Name» banners.
     {
         let apps = syscribe_model::tagged_values::effective_applications(elements, resolver, elem);
@@ -1195,6 +1223,14 @@ pub fn cmd_show(
         println!("## Documentation");
         println!();
         println!("{}", doc);
+    }
+    // The overlay body of an imported element: its local notes, after the source text (REQ-TRS-OVERLAY-009).
+    if let Some(notes) = syscribe_model::overlay::local_notes(elem) {
+        let shown = syscribe_model::value_refs::render(elements, resolver, notes);
+        println!();
+        println!("## Local notes");
+        println!();
+        println!("{}", shown.trim());
     }
     // §3.10 locale documentation variants (REQ-TRS-PARSE-010): one section per
     // attached locale, in sorted order.
@@ -4043,33 +4079,25 @@ pub fn cmd_check_ref(elements: &[RawElement], resolver: &Resolver, key: &str) {
 
 /// Next free stable id for `prefix`, e.g. `next_id_value(.., "REQ-FX")` → `REQ-FX-004`
 /// when `REQ-FX-001`/`REQ-FX-003` exist. Reused by the CLI `next-id` command and the
-/// MCP `next_id` tool so both compute identically.
+/// MCP `next_id` tool so both compute identically. An id named by an overlay's `overlays:` — even a dangling
+/// overlay whose requirement was pruned from the source — counts as taken (ADR-SYS-OVERLAY-001 point 4), so a
+/// new requirement never inherits an orphaned overlay.
 pub fn next_id_value(elements: &[RawElement], prefix: &str) -> String {
     let prefix_with_dash = format!("{}-", prefix.trim_end_matches('-'));
-    let mut max_n: u32 = 0;
-    for e in elements {
-        if let Some(id) = e.frontmatter.id.as_deref() {
-            if let Some(suffix) = id.strip_prefix(&prefix_with_dash) {
-                if let Ok(n) = suffix.parse::<u32>() {
-                    if n > max_n {
-                        max_n = n;
-                    }
-                }
-            }
-        }
-    }
+    let max_n = taken_ids(elements).iter().filter_map(|id| id.strip_prefix(&prefix_with_dash)?.parse::<u32>().ok()).max().unwrap_or(0);
     format!("{}{:03}", prefix_with_dash, max_n + 1)
+}
+
+/// Every stable id in use: the elements' own and those named by overlays.
+fn taken_ids(elements: &[RawElement]) -> Vec<String> {
+    let mut ids: Vec<String> = elements.iter().filter_map(|e| e.frontmatter.id.clone()).collect();
+    ids.extend(syscribe_model::overlay::named_ids(elements));
+    ids
 }
 
 pub fn cmd_next_id(elements: &[RawElement], prefix: &str) {
     let prefix_with_dash = format!("{}-", prefix.trim_end_matches('-'));
-    let found_any = elements.iter().any(|e| {
-        e.frontmatter
-            .id
-            .as_deref()
-            .and_then(|id| id.strip_prefix(&prefix_with_dash))
-            .is_some_and(|suffix| suffix.parse::<u32>().is_ok())
-    });
+    let found_any = taken_ids(elements).iter().any(|id| id.strip_prefix(&prefix_with_dash).is_some_and(|suffix| suffix.parse::<u32>().is_ok()));
 
     println!("{}", next_id_value(elements, prefix));
 
@@ -5060,6 +5088,32 @@ Release baseline. Prefer `syscribe baseline create --tag <tag> [--frozen-scope .
 which computes the seal and writes the manifest; this skeleton documents the fields
 it writes.
 "#,
+        // Not an element type: the local half of an imported requirement or package
+        // (ADR-SYS-OVERLAY-001), merged into its read-only base file at load time.
+        "overlay" => r#"---
+type: Overlay
+overlays: REQ-IMP-001         # the base: an imported requirement's stable id
+                              # (an imported package: its qualified name, file = mirrored _index.md)
+# baseHash: blake3:<hex>      # written by Syscribe (set / applies-when / import-reqif create the
+                              # overlay with it; `overlay accept` refreshes it) — never hand-edit;
+                              # without it the overlay is "unbaselined" and W570 never fires
+# Local fields only — the source owns type, id, name, extRef, origin, sourceStatus and the
+# body (setting one here is E572; a local field in the base file is E574):
+status: draft                 # this model's lifecycle; draft when no overlay sets it
+# reqClass: stakeholder       # stakeholder | system | derived
+# reqDomain: software         # system | hardware | software
+# appliesWhen: FEAT-PREFIX    # product-line condition
+# derivedFrom: [REQ-PARENT-001]
+# breakdownAdr: ADR-PREFIX-001
+# tags: [oem]
+---
+
+Local notes: shown after the source text, never instead of it, and searched by `find`.
+Not part of the suspect projection. Prefer writing the fields with
+`syscribe set REQ-IMP-001 status=approved` or `syscribe applies-when REQ-IMP-001 --set FEAT-X`,
+which create this file (default `Overlays/<package path>/<id>.md`, `[overlays] dir`)
+with its baseHash. Never edit a file under the `importedFrom:` package.
+"#,
         "occurrencedef" => r#"---
 type: OccurrenceDef
 name: MyOccurrenceDef
@@ -5631,6 +5685,7 @@ pub fn cmd_template(type_name: &str, model_root: &std::path::Path, prefix: Optio
                 eprintln!("{line}");
             }
             eprintln!("  (FMEAEntry rows are authored inside `template FMEASheet`.)");
+            eprintln!("  (The local half of an imported requirement is `template Overlay`.)");
             std::process::exit(1);
         }
     }
@@ -5702,6 +5757,7 @@ mod custom_where_tests {
             derive_findings: Vec::new(),
             locale_docs: Default::default(),
             about_notes: Default::default(),
+            imported: None,
         }
     }
 

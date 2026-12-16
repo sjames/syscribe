@@ -627,10 +627,13 @@ syscribe -m examples/stdio-plugins/toy-python/model/ plugins run toydsl --dry-ru
 ## ReqIF import (`import-reqif`)
 
 ```
-syscribe -m <root> import-reqif <file.reqif> [--into <package>] [--id-prefix <PFX>] [--class <reqClass>] [--domain <reqDomain>] [--update] [--dry-run]
+syscribe -m <root> import-reqif <file.reqif> [--into <package>] [--id-prefix <PFX>] [--class <reqClass>] [--domain <reqDomain>] [--update] [--prune] [--dry-run]
+syscribe -m <root> import-reqif --adopt <package> [--label <label>] [--dry-run]
 ```
 
-Creates one draft `Requirement` per SPEC-OBJECT (folders and test cases skipped), keeping the OEM identifier in `extRef: ["reqif:<id>"]`. Re-importing is idempotent; `--update` rewrites the name and body of already-imported requirements. A custom `--id-prefix` must be registered under `[ids.prefixes]`. CSV/Excel mapping is not implemented yet (GH #241). See `syscribe help import-reqif`.
+Creates one draft `Requirement` per SPEC-OBJECT (folders and test cases skipped), keeping the OEM identifier in `extRef: ["reqif:<id>"]`. Re-importing is idempotent; `--update` rewrites the name and body of already-imported requirements. A custom `--id-prefix` must be registered under `[ids.prefixes]`. CSV/Excel mapping is not implemented yet (GH #241).
+
+Into an `importedFrom:` package — or a new package, which the import creates with `importedFrom: reqif` — it writes read-only base files (`type`, `id`, `name`, `extRef`, `origin`, the source text) and seeds an overlay per new requirement (`status: draft`, `--class`, `--domain`, `baseHash`); `--update` rewrites the whole base file and never touches an overlay; the `extRef` join is limited to the package; new ids (and `next-id`) skip every id an overlay names; a requirement no longer in the document is reported as `missing in source`, and `--prune` deletes its base file, leaving its overlay dangling (`E570`). `--adopt <package> [--label <label>]` converts an earlier import: it sets `importedFrom:`, moves every local field into overlays and copies a locally extended body into the overlay's local notes (`--dry-run` shows the plan; refused if already imported or an overlay exists). See `syscribe help import-reqif` and `syscribe spec import` (which also gives the five-rule importer contract for other tools).
 
 ## ReqIF export (`export-reqif`)
 
@@ -1727,6 +1730,16 @@ A **suspect link** is a trace link whose target changed after the link was last 
 syscribe -m model/ suspect list
 syscribe -m model/ suspect accept TC-UAV-CARGO-001 REQ-UAV-CARGO-001
 ```
+
+## Overlays of imported requirements (`overlay`)
+
+```bash
+syscribe -m <root> overlay list [--json]
+syscribe -m <root> overlay accept <id|qname> | --all [--dry-run]
+syscribe -m <root> overlay show <id|qname>
+```
+
+An element of an `importedFrom:` package is a read-only base file; its local fields live in a `type: Overlay` file that records `baseHash:` (ADR-SYS-OVERLAY-001). `overlay list` shows every overlay with its target, path and state (`current`, `stale`, `unbaselined`, or `dangling`/`invalid`/`duplicate` for one that is not merged). After reviewing a stale overlay (`W570`), `overlay accept` records the base's current hash; `--all` accepts every stale or unbaselined overlay. `overlay show` prints the overlay's fields and local notes and, with git, a diff of the base text since `baseHash` was recorded. MCP: the read-only `overlay_list`. See `syscribe help overlay`.
 
 ## Release baselines (`baseline`)
 

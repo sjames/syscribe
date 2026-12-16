@@ -70,6 +70,7 @@ nav:
       - In-process Plants: model-guide/plant-models.md
       - Safety & Security Analysis: model-guide/safety-analysis.md
       - Variability & Product Lines: model-guide/variability.md
+      - Imported Requirements & Overlays: model-guide/imported-requirements.md
       - Build System Integration: model-guide/build-export.md
       - User-Defined Link Types: model-guide/link-types.md
       - Multi-Repository Composition: model-guide/multi-repo.md

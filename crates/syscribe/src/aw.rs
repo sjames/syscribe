@@ -130,16 +130,23 @@ pub fn cmd_applies_when(
         show_gate(elements, target, json);
     }
 
-    let file_path = target.file_path.clone();
     let qname = target.qualified_name.clone();
-    crate::provenance::check_expect_hash(std::path::Path::new(&file_path));
-    crate::policy_gate::check_path(target);
+    crate::provenance::check_expect_hash_elem(target);
+    // ADR-SYS-OVERLAY-001 point 6: an imported element's `appliesWhen:` is local and goes to its overlay.
+    let base_file = target.file_path.clone();
+    let view = crate::localwrite::view(model_root, target);
+    let file_path = view.file_path.clone();
+    crate::policy_gate::check_path(&view);
 
-    let content = match std::fs::read_to_string(&file_path) {
-        Ok(c) => c,
-        Err(e) => {
-            eprintln!("Cannot read {file_path}: {e}");
-            std::process::exit(1);
+    let content = if view.imported.is_some() {
+        syscribe_model::overlay::read_for_edit(&view)
+    } else {
+        match std::fs::read_to_string(&file_path) {
+            Ok(c) => c,
+            Err(e) => {
+                eprintln!("Cannot read {file_path}: {e}");
+                std::process::exit(1);
+            }
         }
     };
     let (yaml_opt, _body) = split_frontmatter(&content);
@@ -163,6 +170,7 @@ pub fn cmd_applies_when(
             crate::provenance::exit(0);
         }
         let new_content = splice_frontmatter(&content, yaml, &new_fm);
+        crate::localwrite::ensure_parent(Path::new(&file_path));
         if let Err(e) = syscribe_model::fsio::write(&file_path, new_content) {
             eprintln!("Write failed for {file_path}: {e}");
             std::process::exit(1);
@@ -198,7 +206,7 @@ pub fn cmd_applies_when(
     let result = validator::validate_with_config(&clones, &vcfg);
     let blockers: Vec<_> = result
         .errors()
-        .filter(|f| f.file == file_path && matches!(f.code, "E209" | "E228"))
+        .filter(|f| (f.file == file_path || f.file == base_file) && matches!(f.code, "E209" | "E228"))
         .collect();
     if !blockers.is_empty() {
         eprintln!("Refusing to set appliesWhen on {qname} — the gate would be invalid:");
@@ -221,6 +229,7 @@ pub fn cmd_applies_when(
     }
 
     let new_content = splice_frontmatter(&content, yaml, &new_fm);
+    crate::localwrite::ensure_parent(Path::new(&file_path));
     if let Err(e) = syscribe_model::fsio::write(&file_path, new_content) {
         eprintln!("Write failed for {file_path}: {e}");
         std::process::exit(1);

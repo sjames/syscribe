@@ -76,6 +76,7 @@ pub mod provenance;
 pub mod model_delta;
 pub mod questions;
 pub mod amendments;
+pub mod overlay;
 pub mod req_items;
 pub mod value_refs;
 pub mod view_table;

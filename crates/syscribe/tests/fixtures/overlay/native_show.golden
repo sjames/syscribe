@@ -1,0 +1,20 @@
+# Native::REQ-NAT-001
+
+| Field | Value |
+|---|---|
+| **type** | Requirement |
+| **file** | <MODEL>/Native/REQ-NAT-001.md |
+| **contentHash** | blake3:346a4c39d5a68492577e89eea6d951d8dd856ee596550cf63af8505e0587e28b |
+| **id** | REQ-NAT-001 |
+| **status** | approved |
+| **reqDomain** | software |
+
+## Documentation
+
+The system shall stay native.
+
+Related:
+  syscribe trace          REQ-NAT-001          full traceability slice
+  syscribe who-verifies   REQ-NAT-001          verifying TestCases
+  syscribe impact         REQ-NAT-001          downstream/upstream change impact
+  syscribe refs           REQ-NAT-001          inbound references

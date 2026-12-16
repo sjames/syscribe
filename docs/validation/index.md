@@ -60,6 +60,7 @@ Ranges are inclusive and name the codes actually in use; gaps inside a range are
 | W540–W544 | SysML v2 submodel ingestion | Stray `.md` in a submodel, unreadable/unparseable `.sysml`, truncated feature chains, unmapped constructs, reversed multiplicity bounds |
 | E550–E553, W550–W553 | Stdio plugins | Missing command or `[plugins]` entry, plugin kind mismatch, results-plugin failure, execution failure, bad envelope, dropped elements |
 | E560–E561, W560–W563 | Annotated source | Bad `annotationFormat:` config, invalid marker YAML, skipped blocks, conflicting ingestion modes, auto-filled `implementedBy:` |
+| E570–E574, W570–W572 | Imported requirements and overlays | Dangling, unsupported or duplicate overlays, source-owned field in an overlay, local field in a base file, stale `baseHash`, overlay inside an imported subtree, malformed `importedFrom:`/`origin:` |
 | W090 | Suspect links | A baselined trace-link target changed since review |
 | W092–W094 | Item and question references | A citation (`REQ-X#slug`, `REQ-X#5`, `PI-Y#Qn`) of a missing item/question or a duplicate anchor; an open question cited by a non-draft element; an answered question still cited as "to confirm" |
 | E331, W095, W096, W098 | Value references (§5.8) | An unresolvable value reference in an external `.tex`/`.typ`/`.adoc`/`.html`/`.txt` document, from `lint-docs` (W098); an unresolvable `{{Elem.attr}}` (E331); a literal copy of a linked attribute's current value (W095, opt-in `[references] copied_values`); a literal equal to a previous value from git history (W096) |

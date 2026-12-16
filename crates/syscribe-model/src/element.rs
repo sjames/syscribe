@@ -3062,6 +3062,13 @@ pub struct RawElement {
     /// become elements.
     #[serde(skip_serializing_if = "Vec::is_empty", default)]
     pub about_notes: Vec<AboutNote>,
+    /// ADR-SYS-OVERLAY-001: set when this element's file is a *base file* in an
+    /// `importedFrom:` package subtree — its import label, per-field origin, the
+    /// current `baseHash`, and the merged `type: Overlay` file (path and local
+    /// notes), if any. Filled by `overlay::apply` during the walk; `None` for every
+    /// native element, so a model without the feature is unchanged.
+    #[serde(skip)]
+    pub imported: Option<Box<crate::overlay::ImportedInfo>>,
 }
 
 /// One §3.10 `about:` comment attached to an element (REQ-TRS-PARSE-011).

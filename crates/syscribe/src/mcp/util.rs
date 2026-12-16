@@ -49,8 +49,19 @@ pub fn elem_detail(e: &RawElement) -> Value {
         serde_json::to_value(&e.frontmatter).unwrap_or(Value::Null),
     );
     // The hash a client passes back as `expect_hash` to make an edit fail if the file has since changed.
-    if let Some(h) = syscribe_model::fsio::file_hash(Path::new(&e.file_path)) {
+    // For an overlaid imported element it covers the base and the overlay (REQ-TRS-OVERLAY-008).
+    if let Some(h) = syscribe_model::overlay::content_hash(e) {
         obj.insert("contentHash".into(), Value::String(h));
+    }
+    v
+}
+
+/// `v` with the provenance of an imported element added (REQ-TRS-OVERLAY-009): `imported` `{label, origin?}`,
+/// `overlay` `{path, baseHash, state}` and `fieldOrigins`. `file` stays the base file. A native element's `v` is
+/// returned unchanged.
+pub fn with_imported(e: &RawElement, mut v: Value) -> Value {
+    if let (Some(p), Some(obj)) = (syscribe_model::overlay::provenance_json(e), v.as_object_mut()) {
+        obj.extend(p);
     }
     v
 }
