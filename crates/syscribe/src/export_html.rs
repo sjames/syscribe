@@ -395,6 +395,7 @@ fn element_page(
             // rendered per link type below.
             // `amendments` (GH #454) gets its own table below.
             if matches!(key.as_str(), "type" | "name" | "id" | "status" | "links")
+                || (key == "linkProvenance" && !syscribe_model::link_provenance::parse(fm).0.is_empty())
                 || (key == "amendments" && syscribe_model::amendments::hosts(fm.element_type.as_ref()))
             {
                 continue;
@@ -468,6 +469,17 @@ fn element_page(
         body.push_str("<h2>Computed references</h2>\n<table class=\"fm-table\">\n");
         body.push_str(&computed);
         body.push_str("</table>\n");
+    }
+
+    // Link provenance (ADR-SYS-LINKPROV-001).
+    let (provenance, _) = syscribe_model::link_provenance::parse(fm);
+    if !provenance.is_empty() {
+        body.push_str("<section id=\"link-provenance\">\n<h2>Link provenance</h2>\n<table class=\"fm-table\">\n<tr><th>Target</th><th>State</th><th>Provenance</th></tr>\n");
+        for (target, e) in &provenance {
+            let shown = if resolver.resolve_ref(elements, target).is_some() { render_refs(std::slice::from_ref(target), elements, resolver, rel_root) } else { format!("<code>{}</code>", esc(target)) };
+            body.push_str(&format!("<tr><td>{shown}</td><td>{}</td><td>{}</td></tr>\n", e.state(&[]).name(), esc(&crate::linkreview::describe(e))));
+        }
+        body.push_str("</table>\n</section>\n");
     }
 
     // Amendment history (GH #454): one row per well-formed entry, in authored order; a `ref` that

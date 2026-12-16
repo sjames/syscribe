@@ -1702,6 +1702,10 @@ pub struct ColdFrontmatter3 {
     /// or entry is reported (`E330`) rather than lost; parsed by [`crate::amendments`]. On any other
     /// type it is reported as an unrecognized field (`W047`).
     pub amendments: Option<serde_yaml::Value>,
+    /// How each trace link was asserted and who reviewed it, keyed by the target as authored
+    /// (`ADR-SYS-LINKPROV-001`). Raw YAML so a malformed map is reported (`E332`) rather than lost;
+    /// parsed by [`crate::link_provenance`].
+    pub link_provenance: Option<serde_yaml::Value>,
 }
 
 /// `include:`: a list (the members of a derived diagram's subject, or an annotated package's globs), or, on a
@@ -2482,6 +2486,10 @@ struct ColdWire {
     /// or entry is reported (`E330`) rather than lost; parsed by [`crate::amendments`]. On any other
     /// type it is reported as an unrecognized field (`W047`).
     pub amendments: Option<serde_yaml::Value>,
+    /// How each trace link was asserted and who reviewed it, keyed by the target as authored
+    /// (`ADR-SYS-LINKPROV-001`). Raw YAML so a malformed map is reported (`E332`) rather than lost;
+    /// parsed by [`crate::link_provenance`].
+    pub link_provenance: Option<serde_yaml::Value>,
 }
 
 impl ColdWire {
@@ -2805,6 +2813,7 @@ impl ColdWire {
                     rate_source: w.rate_source,
                     rate_status: w.rate_status,
                     amendments: w.amendments,
+                    link_provenance: w.link_provenance,
                 }),
             }),
         }

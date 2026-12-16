@@ -168,6 +168,12 @@ pub struct ValidateConfig {
     /// confirmed Requirement whose normative content changed since the commit that set that status needs
     /// an `amendments:` entry dated on or after the change, else `W324`. Off by default.
     pub require_amendments: bool,
+    /// `[traceability] require_reviewed_links = true` (`ADR-SYS-LINKPROV-001`): a link asserted by an
+    /// agent, inferred, or rejected by a check gives no coverage credit until a person reviews it.
+    pub require_reviewed_links: bool,
+    /// `[traceability] unattributed_links = "uncounted"`: under `require_reviewed_links`, a link of
+    /// unknown provenance gives no credit either.
+    pub uncount_unattributed_links: bool,
 
     /// Problems with the `[traceability]` table, reported as `W632`.
     pub traceability_problems: Vec<String>,
@@ -861,13 +867,15 @@ impl ValidateConfig {
         crate::binding_time::install(&binding_times);
         let audit = AuditConfig::load(&root);
         let root_for_cyber = root.clone();
-        let (breakdown_adr_optional, require_amendments, traceability_problems) = load_traceability(&root);
+        let Traceability { breakdown_adr_optional, require_amendments, require_reviewed_links, uncount_unattributed_links, problems: traceability_problems } = load_traceability(&root);
         let planning = PlanningPolicy::load(&root);
         let references = crate::req_items::ReferencesConfig::load(&root);
         Self {
             machine_config: None,
             breakdown_adr_optional,
             require_amendments,
+            require_reviewed_links,
+            uncount_unattributed_links,
             traceability_problems,
             planning,
             references,
@@ -1288,36 +1296,74 @@ fn resolve_id_max_digits(model_root: &Path) -> Option<usize> {
 
 /// Whether `[traceability] require_amendments = true` is set (GH #454) — `W324` is on.
 pub fn require_amendments(model_root: &Path) -> bool {
-    load_traceability(model_root).1
+    load_traceability(model_root).require_amendments
 }
 
-/// Read `[traceability]` (REQ-TRS-BADR-001, GH #454): `(breakdown ADR optional, require amendments, problems)`.
-fn load_traceability(model_root: &Path) -> (bool, bool, Vec<String>) {
-    let mut problems = Vec::new();
+/// `[traceability] require_reviewed_links` and whether unattributed links are uncounted too.
+pub fn reviewed_links(model_root: &Path) -> (bool, bool) {
+    let t = load_traceability(model_root);
+    (t.require_reviewed_links, t.uncount_unattributed_links)
+}
+
+/// The `[traceability]` table.
+#[derive(Debug, Default)]
+struct Traceability {
+    breakdown_adr_optional: bool,
+    require_amendments: bool,
+    require_reviewed_links: bool,
+    uncount_unattributed_links: bool,
+    problems: Vec<String>,
+}
+
+/// Read `[traceability]` (REQ-TRS-BADR-001, GH #454, REQ-TRS-EVCODE-003).
+fn load_traceability(model_root: &Path) -> Traceability {
+    let mut t = Traceability::default();
     let Some(root) = std::fs::read_to_string(model_root.join(".syscribe.toml")).ok().and_then(|t| toml::from_str::<toml::Value>(&t).ok()) else {
-        return (false, false, problems);
+        return t;
     };
-    let Some(tbl) = root.get("traceability") else { return (false, false, problems) };
+    let Some(tbl) = root.get("traceability") else { return t };
     let Some(tbl) = tbl.as_table() else {
-        problems.push("[traceability] must be a table".into());
-        return (false, false, problems);
+        t.problems.push("[traceability] must be a table".into());
+        return t;
     };
-    let mut optional = false;
-    let mut amendments = false;
     for (k, v) in tbl {
+        let flag = |problems: &mut Vec<String>| {
+            let b = v.as_bool();
+            if b.is_none() {
+                problems.push(format!("[traceability] {k} must be true or false, got {v}"));
+            }
+            b
+        };
         match k.as_str() {
-            "require_breakdown_adr" | "requireBreakdownAdr" => match v.as_bool() {
-                Some(b) => optional = !b,
-                None => problems.push(format!("[traceability] {k} must be true or false, got {v}")),
+            "require_breakdown_adr" | "requireBreakdownAdr" => {
+                if let Some(b) = flag(&mut t.problems) {
+                    t.breakdown_adr_optional = !b;
+                }
+            }
+            "require_amendments" | "requireAmendments" => {
+                if let Some(b) = flag(&mut t.problems) {
+                    t.require_amendments = b;
+                }
+            }
+            "require_reviewed_links" | "requireReviewedLinks" => {
+                if let Some(b) = flag(&mut t.problems) {
+                    t.require_reviewed_links = b;
+                }
+            }
+            "unattributed_links" | "unattributedLinks" => match v.as_str() {
+                Some("counted") => t.uncount_unattributed_links = false,
+                Some("uncounted") => t.uncount_unattributed_links = true,
+                _ => t.problems.push(format!("[traceability] {k} must be \"counted\" or \"uncounted\", got {v}")),
             },
-            "require_amendments" | "requireAmendments" => match v.as_bool() {
-                Some(b) => amendments = b,
-                None => problems.push(format!("[traceability] {k} must be true or false, got {v}")),
-            },
-            other => problems.push(format!("[traceability] unknown key '{other}' (known: require_breakdown_adr, require_amendments)")),
+            other => t.problems.push(format!(
+                "[traceability] unknown key '{other}' (known: require_breakdown_adr, require_amendments, require_reviewed_links, unattributed_links)"
+            )),
         }
     }
-    (optional, amendments, problems)
+    if t.uncount_unattributed_links && !t.require_reviewed_links {
+        t.problems.push("[traceability] unattributed_links = \"uncounted\" has no effect without require_reviewed_links = true".into());
+    }
+    t
 }
 
 /// `[planning]` (GH #455/#456, `REQ-TRS-PIEV-001`, `REQ-TRS-PICOMMIT-001`): opt-in PlanningItem

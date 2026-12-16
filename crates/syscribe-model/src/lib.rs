@@ -40,6 +40,7 @@ pub mod graph;
 pub mod ir;
 pub mod heat;
 pub mod late_safety;
+pub mod link_provenance;
 pub mod link_types;
 pub mod matchers;
 pub mod members;

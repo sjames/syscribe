@@ -155,6 +155,7 @@ Use these commands throughout the workflow. Run them in the project root.
 | `syscribe -m model/ why <qname>` | What requirements this element satisfies |
 | `syscribe -m model/ who-verifies <req-id>` | Which test cases cover a requirement |
 | `syscribe -m model/ suspect list` / `suspect accept <src> <tgt>` | Suspect links: trace links whose target changed since review (W090). `accept` writes the reviewed hash into the source's `traceBaselines:` — never hand-edit that map |
+| `syscribe -m model/ link-review list` / `link-review record <src> <tgt> --method agent --by <you>` | Who asserted each trace link and whether a person reviewed it (`linkProvenance:`). Record the links you add; never write `reviewedBy` — `link-review accept` is for a person |
 | `syscribe -m model/ overlay list` / `overlay show <id>` / `overlay accept <id>` | Overlays of imported read-only requirements (`importedFrom:` packages): state `current`/`stale`/`unbaselined`; `show` diffs the base since `baseHash`; `accept` records the reviewed base hash (clears `W570`) — never hand-edit `baseHash:` |
 | `syscribe -m model/ coverage tree <req> [--plan <TP-id>] [--config <C>]` | Roll test coverage up the derivation tree (parent coverage from its children) |
 | `syscribe -m model/ baseline create --tag <t> …` / `baseline verify\|diff\|list\|show` | Release baselines: frozen, git-anchored, content-hashed snapshots; `verify` recomputes the seal |
@@ -1388,6 +1389,9 @@ draft → review → approved → implemented → verified
 ### Pattern E2 — Amend an accepted ADR or approved Requirement
 **Edit:** the decision/requirement text. **Record:** `syscribe -m model/ set <id> amendment.add kind=clarification|scope-change reason="…" [ref=<PI-X#Qn | RR-id>] --by <you>` — a `scope-change` needs the owner's answered question or ReviewRecord as `ref` (`W325`). Keep `status:` as it is. Links to it go suspect only through the text edit (`W090`), never through the amendment entry.
 
+### Pattern E3 — Say that you asserted a trace link
+When you add a `satisfies:`, `verifies:`, `derivedFrom:` or `refines:`, it is your judgement until a person reviews it. Record it on the same element, keyed by the target as written on the link: `linkProvenance: {REQ-X-001: {method: agent, by: <you>, date: <today>}}` (or run `link-review record`). Never write `reviewedBy`, and never relabel your link `manual`. With `[traceability] require_reviewed_links = true` the link gives no coverage credit until a person runs `link-review accept`; leave that `W002`/`W300` standing and say so, rather than working around it.
+
 ### Pattern F — Supersede an ADR
 **Create:** new ADR (`status: accepted`) with `supersedes: <old ADR>` (one reference or a list). **Deprecate:** old ADR (`status: superseded`; `W313` if you forget). The reverse `supersededBy` is computed and shown by `show`/`links`; `E320` unresolved/non-ADR target, `E321` cycle, `W314` a `breakdownAdr:` that still cites the superseded ADR. **Update:** any Requirement with `breakdownAdr:` pointing to the old ADR — update to the new one.
 
@@ -1462,6 +1466,8 @@ draft → review → approved → implemented → verified
 | E572 | An overlay sets a source-owned field (`name`, `id`, `extRef`, …) | Remove it; change it in the source and re-import |
 | E574 | A local field (`status`, `appliesWhen`, …) written into an imported base file | Move it to the overlay (`set` writes it there); never edit the base |
 | W570 | Stale overlay: the imported text changed since `baseHash` | Re-review with `overlay show <id>`, then `overlay accept <id>` |
+| E332 | Malformed `linkProvenance:` entry | Use `{method: manual\|agent\|imported\|inferred\|unknown, by, date}` keyed by the link target |
+| W332 | An external check rejected this trace link | Correct or remove the link, or have a person run `link-review accept` |
 | E841 | `derivedFromSafetyGoal` source has an `asilLevel`/`silLevel`; this element has neither | Add `asilLevel` or `silLevel` (`plLevel` does not satisfy the check) |
 | E842 | `derivedFrom` parent has integrity level; this element has none | Add the same integrity level field |
 | E843 | `satisfies` target has integrity level; this element has none | Add the same integrity level field |

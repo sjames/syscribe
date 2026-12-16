@@ -43,6 +43,8 @@ const EXCLUDED_KEYS: &[&str] = &[
     // GH #454: the amendment record documents a change; it is not itself one. Adding an entry
     // must not flip links to the amended ADR or requirement suspect — the edit it records does.
     "amendments",
+    // ADR-SYS-LINKPROV-001: who asserted or reviewed a link is not the content it links.
+    "linkProvenance",
     // ADR-SYS-OVERLAY-001: informational provenance of an imported base file. A re-import
     // that only re-stamps `origin.importedAt`, or a changed source status, is no change.
     "origin",

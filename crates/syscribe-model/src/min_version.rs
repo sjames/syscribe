@@ -100,6 +100,11 @@ const FEATURES: &[Feature] = &[
         uses: |e| e.frontmatter.element_type == Some(ElementType::CalculationDef) && e.frontmatter.build_var.is_some(),
     },
     Feature {
+        since: [0, 67, 0],
+        what: "`linkProvenance:` (0.67.0)",
+        uses: |e| e.frontmatter.link_provenance.is_some(),
+    },
+    Feature {
         since: [0, 59, 0],
         what: "`amendments:` (0.59.0)",
         uses: |e| e.frontmatter.amendments.is_some(),

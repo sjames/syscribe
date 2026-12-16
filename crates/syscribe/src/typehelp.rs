@@ -255,14 +255,20 @@ fn value_ref_notes(ty: &str) -> Option<&'static str> {
              unresolvable reference (lists the attributes); W096 a literal equal to a previous value of an\n\
              attribute of a linked element (a stale copy, from git history); W095 (opt-in, [references]\n\
              copied_values = true) a literal equal to its current value. `refs Elem.attr` lists the uses,\n\
-             literal copies and stale copies.",
+             literal copies and stale copies.\n\n\
+             Link provenance: `linkProvenance: {REQ-X-001: {method: agent, by: agent-7, date: 2026-01-31}}`\n\
+             records how a `verifies:` link was asserted; `link-review list` shows the links no person has\n\
+             reviewed. Under [traceability] require_reviewed_links = true those give no coverage credit.",
         ),
         "PartDef" | "Part" | "AttributeDef" | "Attribute" | "InterfaceDef" | "ItemDef" | "PortDef" => Some(
             "Value references: an attribute with a single value — a `features:` entry's `value:` (else\n\
              `default:`) and `unit:`, an Attribute child's `value:`, a tagged value, or a budget field\n\
              (`ram`, `flash`, `period`, `wcet`, …) — is cited from any body as `{{Elem.attr}}` (dotted for\n\
              nested features, `{{Elem.Stereotype.key}}` for a tagged value) and rendered with its unit by\n\
-             show and export-html. `refs Elem.attr` lists every use, literal copy and stale copy.",
+             show and export-html. `refs Elem.attr` lists every use, literal copy and stale copy.\n\n\
+             Link provenance: `linkProvenance: {REQ-X-001: {method: agent, by: agent-7, date: 2026-01-31}}`\n\
+             records how a `satisfies:` (or other) link was asserted; `link-review list` shows the links\n\
+             no person has reviewed. E332 malformed, W330 no such link.",
         ),
         _ => None,
     }
