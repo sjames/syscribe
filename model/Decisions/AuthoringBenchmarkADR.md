@@ -18,6 +18,7 @@ amendments:
     by: claude
     reason: SysML v2 control arm (addendum point 7), for PI-BENCH-006
     kind: scope-change
+    ref: PI-BENCH-006#Q1
 ---
 
 ## Context
