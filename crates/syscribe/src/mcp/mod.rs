@@ -623,6 +623,17 @@ struct SuspectListArgs {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+struct LinkReviewListArgs {
+    /// Every link, not only those needing attention (rejected, unreviewed).
+    #[serde(default)]
+    all: bool,
+    /// Only links in this state: rejected, unreviewed, unattributed, asserted or reviewed.
+    state: Option<String>,
+    /// Only links asserted this way: manual, agent, imported, inferred or unknown.
+    method: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 struct SuspectAcceptArgs {
     /// The source element holding the link (stable id or qualified name).
     source: String,
@@ -4573,6 +4584,29 @@ impl SyscribeMcp {
             out["unbaselined"] = Value::Array(unbaselined);
         }
         ok(out)
+    }
+
+    #[tool(
+        description = "List trace links by how they were asserted and whether a person reviewed them \
+        (`linkProvenance:`): by default those needing attention — rejected by an external check, or asserted \
+        by an agent or inferred and not reviewed. Each entry gives source, target ref, kind, state and the \
+        recorded provenance. Read-only; same data as `link-review list --json`. When you add a trace link with \
+        a write tool, record it on the source as `linkProvenance: {<target>: {method: agent, by: <you>, date}}`; \
+        reviewing a link is a person's action (CLI `link-review accept`) and is refused here.",
+        annotations(read_only_hint = true)
+    )]
+    async fn link_review_list(
+        &self,
+        Parameters(args): Parameters<LinkReviewListArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        if let Err(m) = crate::linkreview::check_filters(args.state.as_deref(), args.method.as_deref()) {
+            return tool_error(m);
+        }
+        let store = self.store.read().await;
+        let actors = syscribe_model::link_provenance::actors(Some(&store.model_root));
+        let links = syscribe_model::link_provenance::scan(&store.elements, &store.resolver, &store.config.link_types, &actors);
+        let picked = crate::linkreview::select(links, args.all, args.state.as_deref(), args.method.as_deref());
+        ok(json!({ "links": picked.iter().map(crate::linkreview::link_json).collect::<Vec<_>>() }))
     }
 
     #[tool(

@@ -36,7 +36,7 @@ syscribe validate
 minVersion = ">=0.61.0"    # or "0.61.0"
 ```
 
-A model that uses newer features loads without complaint in an older syscribe, which ignores the fields it does not know: `validate` passes and `build-config` silently exports fewer variables. `minVersion` closes that. Every command that reads the model, `syscribe-server`, `syscribe mcp` and `syscribe lsp` refuse it when the running version is older, exit `1` and name both versions; a value that is neither a version nor `>=<version>` is also an error. Commands that need no model (`--version`, `help`, `spec`, `capabilities`) still run. `syscribe policy` reports the declared minimum (`minVersion` in `--json`), `capabilities -m <root>` reports it as `modelMinVersion`, and `validate` warns `W329` when the model uses a feature newer than the declared minimum (a parameter's `derivedFrom:`, `buildVar:` on a `CalculationDef`, `amendments:`), so the minimum is raised when a feature starts being used; gate with `--deny W329`. Versions older than the one that introduced the key cannot know it, so the refusal protects every raise from then on.
+A model that uses newer features loads without complaint in an older syscribe, which ignores the fields it does not know: `validate` passes and `build-config` silently exports fewer variables. `minVersion` closes that. Every command that reads the model, `syscribe-server`, `syscribe mcp` and `syscribe lsp` refuse it when the running version is older, exit `1` and name both versions; a value that is neither a version nor `>=<version>` is also an error. Commands that need no model (`--version`, `help`, `spec`, `capabilities`) still run. `syscribe policy` reports the declared minimum (`minVersion` in `--json`), `capabilities -m <root>` reports it as `modelMinVersion`, and `validate` warns `W329` when the model uses a feature newer than the declared minimum (a parameter's `derivedFrom:`, `buildVar:` on a `CalculationDef`, `amendments:`, `linkProvenance:`), so the minimum is raised when a feature starts being used; gate with `--deny W329`. Versions older than the one that introduced the key cannot know it, so the refusal protects every raise from then on.
 
 ## Getting help
 
@@ -1731,6 +1731,18 @@ syscribe -m model/ suspect list
 syscribe -m model/ suspect accept TC-UAV-CARGO-001 REQ-UAV-CARGO-001
 ```
 
+## Link provenance and review (`link-review`)
+
+```bash
+syscribe -m <root> link-review list [--all] [--state <s>] [--method <m>] [--json]
+syscribe -m <root> link-review record <source> <target> [--method <m>] [--note <text>] [--by <who>]
+syscribe -m <root> link-review accept <source> <target> --by <name> --as-human
+syscribe -m <root> link-review export [--all] [--kind <k>] [--out <file>]
+syscribe -m <root> link-review ingest <verdicts.json>
+```
+
+An element can record how each of its trace links was asserted, and who reviewed it, in `linkProvenance:` (`ADR-SYS-LINKPROV-001`). `list` shows the links needing attention: those an external check rejected, and those an agent asserted or a script inferred that nobody has reviewed. `record` writes how a link was asserted; `accept` records a person's review and baselines the target; `export` and `ingest` exchange candidate links and verdicts with an external validator. With `[traceability] require_reviewed_links = true`, a link needing review gives no coverage credit. See [Who asserted this link?](../model-guide/traceability.md#who-asserted-this-link-and-did-anyone-review-it).
+
 ## Overlays of imported requirements (`overlay`)
 
 ```bash
@@ -2042,7 +2054,7 @@ It exposes structured read tools and a small set of guarded-write tools; referen
 |---|---|
 | Navigate / query | `get_element`, `search`, `list_by_type`, `tree`, `neighbors`, `graph_query`, `trace`, `impact`, `link_types`, `follow`, `server_stats`, `sysml_submodels`, `export_sysml`, `validate`, `validate_element`, `reload` |
 | Large-model overview & search | `stats`, `digest`, `search_text`, `summarize`, `topics`, `clusters` |
-| Suspect links & baselines | `suspect_list`, `baseline_list`, `baseline_verify`, `baseline_diff` |
+| Suspect links & baselines | `suspect_list`, `link_review_list`, `baseline_list`, `baseline_verify`, `baseline_diff` |
 | Authoring helpers | `describe_type`, `template`, `explain_finding`, `check_ref`, `next_id`, `coverage` |
 | Variability | `features`, `feature_check`, `configure`, `project`, `diff_configs`, `why_active` |
 | Evidence & coverage | `coverage_matrix`, `coverage_gaps`, `evidence`, `requirement_coverage`, `exec_coverage`, `trace_export` |

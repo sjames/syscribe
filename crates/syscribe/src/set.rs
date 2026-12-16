@@ -823,6 +823,11 @@ fn cmd_set_generic(
         }
         splice_frontmatter(&content, yaml, &lines.join("\n"))
     };
+    let new_content = if matches!(field, "satisfies" | "verifies" | "derivedFrom" | "refines") {
+        link_provenance_after(model_root, &new_content, value, list_op)
+    } else {
+        new_content
+    };
     match validate_candidate(model_root, elements, elem, &new_content) {
         Err(errs) => {
             eprintln!("Refusing to edit {field} on {} — it would introduce:", elem.qualified_name);
@@ -845,6 +850,26 @@ fn cmd_set_generic(
             ListOp::None => crate::say!("Set {field} on {}", elem.qualified_name),
         }
     }
+}
+
+/// `linkProvenance:` follows the link (REQ-TRS-EVCODE-006): under `[traceability] require_reviewed_links` a link an
+/// agent adds is recorded as the agent's; removing the last link to a target removes its entry.
+fn link_provenance_after(model_root: &Path, content: &str, target: &str, op: ListOp) -> String {
+    use syscribe_model::link_provenance as lp;
+    let fm = split_frontmatter(content).0.and_then(|f| syscribe_model::frontmatter::parse_frontmatter(f).ok());
+    let Some(fm) = fm else { return content.to_string() };
+    let has = lp::parse(&fm).0.iter().any(|(t, _)| t == target);
+    let edited = match op {
+        ListOp::Add if !has && crate::policy_gate::agent_active() && syscribe_model::config::reviewed_links(model_root).0 => {
+            lp::with_entry(content, target, Some(&crate::linkreview::agent_entry()))
+        }
+        ListOp::Remove if has && !lp::links(&fm, &syscribe_model::link_types::active()).iter().any(|(_, t)| t == target) => lp::with_entry(content, target, None),
+        _ => return content.to_string(),
+    };
+    edited.unwrap_or_else(|m| {
+        eprintln!("note: `linkProvenance:` was not updated: {m}");
+        content.to_string()
+    })
 }
 
 /// Which list edit `cmd_set_generic` makes, if any.

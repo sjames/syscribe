@@ -580,9 +580,35 @@ fn via_suffix(
     target: &RawElement,
 ) -> String {
     let reg = syscribe_model::link_types::active();
-    syscribe_model::link_types::via_extension(elements, resolver, &reg, source, base, target)
+    let via = syscribe_model::link_types::via_extension(elements, resolver, &reg, source, base, target)
         .map(|n| format!(" (via {n})"))
-        .unwrap_or_default()
+        .unwrap_or_default();
+    format!("{via}{}", review_suffix(elements, resolver, &reg, source, target))
+}
+
+/// ` [unreviewed]` / ` [rejected]` when no link from `source` to `target` is trusted without a person's review
+/// (REQ-TRS-EVCODE-006); empty for every other link, so output is unchanged for a model without provenance.
+fn review_suffix(
+    elements: &[RawElement],
+    resolver: &Resolver,
+    reg: &syscribe_model::link_types::LinkTypeRegistry,
+    source: &RawElement,
+    target: &RawElement,
+) -> String {
+    use syscribe_model::link_provenance as lp;
+    if source.frontmatter.link_provenance.is_none() {
+        return String::new();
+    }
+    // A review by an agent is W331 in `validate`; here the policy is not at hand, and the claim is shown as made.
+    let states: Vec<lp::State> = lp::links_of(elements, resolver, source, reg, &[])
+        .into_iter()
+        .filter(|l| l.target.is_some_and(|t| t.qualified_name == target.qualified_name))
+        .map(|l| l.state)
+        .collect();
+    match states.iter().max() {
+        Some(s @ (lp::State::Rejected | lp::State::Unreviewed)) => format!(" [{}]", s.name()),
+        _ => String::new(),
+    }
 }
 
 // ── cmd: show ─────────────────────────────────────────────────────────────────
@@ -1209,6 +1235,22 @@ pub fn cmd_show(
                     cell(&a.reason),
                     a.reference.as_deref().map(cell).unwrap_or_default()
                 );
+            }
+        }
+    }
+
+    // Link provenance (ADR-SYS-LINKPROV-001): how each recorded link was asserted and whether it was reviewed.
+    {
+        let actors = syscribe_model::link_provenance::actors(config.model_root.as_deref());
+        let (entries, _) = syscribe_model::link_provenance::parse(fm);
+        if !entries.is_empty() {
+            println!();
+            println!("## Link provenance");
+            println!();
+            println!("| Target | State | Provenance |");
+            println!("|---|---|---|");
+            for (t, e) in &entries {
+                println!("| {t} | {} | {} |", e.state(&actors).name(), crate::linkreview::describe(e));
             }
         }
     }
@@ -4165,6 +4207,8 @@ testLevel: L5
 coverageTarget: statement
 verifies:
   - REQ-PREFIX-001
+# linkProvenance:   # how a link was asserted, keyed by its target (link-review record; needed for links an agent adds
+#   REQ-PREFIX-001: {method: agent, by: agent-7, date: 2026-01-31}   # under [traceability] require_reviewed_links)
 # Each testFunctions[].scenario MUST match a `Scenario:` title below 1:1 (E106).
 # sourceFile + function enable function-level traceability (W009).
 # testFunctions:
@@ -4375,6 +4419,9 @@ type: PartDef
 name: MyPartDef
 # supertype: SomePackage::SomeParent
 # domain: system
+# satisfies: [REQ-PREFIX-001]
+# linkProvenance:   # how a link was asserted, keyed by its target (link-review record; needed for links an agent adds
+#   REQ-PREFIX-001: {method: agent, by: agent-7, date: 2026-01-31}   # under [traceability] require_reviewed_links)
 # isAbstract: false
 # features:
 #   - name: myPort

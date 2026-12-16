@@ -47,6 +47,7 @@ mod params;
 mod preview;
 mod propagate;
 mod residual;
+mod linkreview;
 mod linktypes;
 mod lsp;
 mod matrix;
@@ -2942,6 +2943,15 @@ fn main() {
                     std::process::exit(1);
                 }
                 let code = lint_docs::cmd_lint_docs(&elems, Some(model_root), &paths, parsed.json, &parsed.deny);
+                if code != 0 {
+                    std::process::exit(code);
+                }
+            }
+            "link-review" => {
+                // Evidence codes on trace links (ADR-SYS-LINKPROV-001, REQ-TRS-EVCODE-004..006).
+                let sub = subcommand_args.get(1).map(|s| s.as_str()).unwrap_or("");
+                let rest: Vec<String> = subcommand_args.get(2..).unwrap_or(&[]).to_vec();
+                let code = linkreview::cmd(&elems, &resolver, model_root, sub, &rest);
                 if code != 0 {
                     std::process::exit(code);
                 }

@@ -32,6 +32,11 @@ or `syscribe help --search <keyword>` to find a command by what it does.
     Amend an accepted decision       edit the ADR text, then: syscribe -m model/ set <ADR-id> amendment.add kind=clarification|scope-change reason="…" [ref=<PI-id>#Q2] --by <you>
     Amend a confirmed requirement    same, on the REQ: set <REQ-id> amendment.add …  (a scope-change needs ref= to the owner's decision, W325)
     Flag edits made without one      [traceability] require_amendments = true  ->  validate raises W324
+    Record how a link was asserted   syscribe -m model/ link-review record <src> <tgt> --method agent --by <you>   (written to linkProvenance:)
+    List links nobody reviewed       syscribe -m model/ link-review list   (agent or inferred links, and rejected ones)
+    Review a trace link              syscribe -m model/ link-review accept <src> <tgt> --by <name> --as-human   (a person only)
+    Ignore unreviewed links          [traceability] require_reviewed_links = true  ->  they give no coverage credit (W002, W300, W305 …)
+    Check links with a language model  link-review export --out c.json, run your validator, then: link-review ingest verdicts.json
     Replace a decision instead       new ADR with supersedes: <old ADR>; set the old one status=superseded
 
 ## Imported requirements (importedFrom:, overlays)

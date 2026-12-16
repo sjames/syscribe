@@ -5547,6 +5547,33 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
     // Build verified_by and derived_children reverse indices, and check E102–E105
     let mut verified_by: HashMap<String, Vec<String>> = HashMap::new();
     let mut derived_children: HashMap<String, Vec<String>> = HashMap::new();
+    // REQ-TRS-EVCODE-003 — the links that give no coverage credit under `[traceability]
+    // require_reviewed_links` (empty without it). The reverse indices still hold them: only the
+    // coverage checks ask, so a report that lists links lists every link.
+    let link_actors = if config.require_reviewed_links || elements.iter().any(|e| e.frontmatter.link_provenance.is_some()) {
+        crate::link_provenance::actors(config.model_root.as_deref())
+    } else {
+        Vec::new()
+    };
+    let uncredited = if config.require_reviewed_links {
+        crate::link_provenance::uncredited(elements, &resolver, &config.link_types, &link_actors, !config.uncount_unattributed_links)
+    } else {
+        Default::default()
+    };
+    findings.extend(crate::link_provenance::findings(elements, &config.link_types, &link_actors));
+    // Does the `verifies` link from TestCase `tc_id` to requirement `req` count for coverage?
+    let verifier_counts = |tc_id: &str, req: &str| {
+        let q = |r: &str| resolver.get_by_id(elements, r).map(|e| e.qualified_name.as_str());
+        !matches!((q(tc_id), q(req)), (Some(t), Some(r)) if uncredited.contains(t, r))
+    };
+    // ` — not counted …`, naming the links withheld; empty when there are none.
+    let withheld = |sources: &[&str]| {
+        if sources.is_empty() {
+            String::new()
+        } else {
+            format!("; not counted, the link needs a person's review ([traceability] require_reviewed_links): {}", sources.join(", "))
+        }
+    };
     // REQ-TRS-PLANITEM-002 — children[parent_id] = ids of PlanningItems naming it
     // via `parent:`. Keyed by the parent's stable id (PlanningItem is always
     // id-identified, so unlike derived_children/verified_by there is no
@@ -6141,7 +6168,7 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
         !leaves.is_empty()
             && leaves.iter().all(|l| {
                 verified_by.get(l).is_some_and(|tcs| {
-                    tcs.iter().any(|t| resolver.get_by_id(elements, t).and_then(|e| e.frontmatter.status.as_deref()) == Some("active"))
+                    tcs.iter().any(|t| resolver.get_by_id(elements, t).and_then(|e| e.frontmatter.status.as_deref()) == Some("active") && verifier_counts(t, l))
                 })
             })
     };
@@ -6195,19 +6222,13 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
                 continue;
             }
             let req_id = target.frontmatter.id.as_deref().unwrap_or(a.as_str());
-            let active_tcs: Vec<&String> = verified_by
+            let (active_tcs, withheld_tcs): (Vec<&str>, Vec<&str>) = verified_by
                 .get(req_id)
-                .map(|tcs| {
-                    tcs.iter()
-                        .filter(|tc_id| {
-                            resolver
-                                .get_by_id(elements, tc_id)
-                                .and_then(|e| e.frontmatter.status.as_deref())
-                                == Some("active")
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
+                .into_iter()
+                .flatten()
+                .map(String::as_str)
+                .filter(|tc_id| resolver.get_by_id(elements, tc_id).and_then(|e| e.frontmatter.status.as_deref()) == Some("active"))
+                .partition(|tc_id| verifier_counts(tc_id, req_id));
             let is_parent = derived_children.get(req_id).is_some_and(|v| !v.is_empty());
             let covered = if is_parent {
                 active_tcs.iter().any(|tc_id| {
@@ -6230,8 +6251,8 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
                     "W310",
                     &elem.file_path,
                     &format!(
-                        "PlanningItem '{}' is 'done', but achieves '{}' which has no {} (see also W002/W305 on the requirement itself)",
-                        pi_id, req_id, need
+                        "PlanningItem '{}' is 'done', but achieves '{}' which has no {} (see also W002/W305 on the requirement itself){}",
+                        pi_id, req_id, need, withheld(&withheld_tcs)
                     ),
                 ));
             }
@@ -6422,24 +6443,28 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
             })
             .unwrap_or_default();
 
+        // `active_tcs` is every active verifier (a failing one is reported whatever its link's
+        // provenance); `counted_tcs` the ones whose link gives coverage credit.
+        let (counted_tcs, withheld_tcs): (Vec<&str>, Vec<&str>) = active_tcs.iter().map(String::as_str).partition(|t| verifier_counts(t, req_id));
+
         let is_parent = derived_children.get(req_id).is_some_and(|v| !v.is_empty());
         match status {
             // W002: leaf requirements at approved/implemented need an active TestCase.
             // Parent requirements (those with derivedChildren) are verified by
             // decomposition — all their leaf descendants carry the test coverage —
             // so W002 is suppressed for them.
-            "approved" | "implemented" if active_tcs.is_empty() && !is_parent => {
+            "approved" | "implemented" if counted_tcs.is_empty() && !is_parent => {
                 findings.push(warning(
                     "W002",
                     &elem.file_path,
-                    &format!("Requirement '{}' (status: {}) has no active TestCase", req_id, status),
+                    &format!("Requirement '{}' (status: {}) has no active TestCase{}", req_id, status, withheld(&withheld_tcs)),
                 ));
             }
-            "verified" if active_tcs.is_empty() => {
+            "verified" if counted_tcs.is_empty() => {
                 findings.push(warning(
                     "W003",
                     &elem.file_path,
-                    &format!("Requirement '{}' has status: verified but no active TestCase covers it", req_id),
+                    &format!("Requirement '{}' has status: verified but no active TestCase covers it{}", req_id, withheld(&withheld_tcs)),
                 ));
             }
             _ => {}
@@ -6657,7 +6682,7 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
                 cov_rule.as_str())));
         }
         if is_parent && matches!(status, "approved" | "implemented" | "verified") {
-            let has_integration_tc = active_tcs.iter().any(|tc_id| {
+            let has_integration_tc = counted_tcs.iter().any(|tc_id| {
                 resolver
                     .get_by_id(elements, tc_id)
                     .and_then(|e| e.frontmatter.test_level.as_deref())
@@ -6674,8 +6699,8 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
                     "W305",
                     &elem.file_path,
                     &format!(
-                        "parent Requirement '{}' (status: {}) has no active system integration TestCase (testLevel: L3, L4, or L5); coverage rule: {}",
-                        req_id, status, cov_rule.as_str()
+                        "parent Requirement '{}' (status: {}) has no active system integration TestCase (testLevel: L3, L4, or L5); coverage rule: {}{}",
+                        req_id, status, cov_rule.as_str(), withheld(&withheld_tcs)
                     ),
                 ));
             }
@@ -8606,12 +8631,14 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
             let req_id = fm.id.as_deref().unwrap_or(&elem.qualified_name);
             let is_parent = derived_children.get(req_id).is_some_and(|v| !v.is_empty());
 
-            let mut reasons: Vec<&str> = Vec::new();
+            let mut reasons: Vec<String> = Vec::new();
             if fm.status.as_deref() == Some("draft") {
-                reasons.push("status: draft");
+                reasons.push("status: draft".into());
             }
-            if !is_parent && !satisfied_reqs.contains_key(&elem.qualified_name) {
-                reasons.push("no element satisfies it");
+            let satisfiers: Vec<&str> = satisfied_reqs.get(&elem.qualified_name).into_iter().flatten().map(String::as_str).collect();
+            // Either none, or every one is withheld.
+            if !is_parent && satisfiers.iter().all(|s| uncredited.contains(s, &elem.qualified_name)) {
+                reasons.push(format!("no element satisfies it{}", withheld(&satisfiers)));
             }
             // all-N/A: a feature model is active, configurations exist, and the
             // requirement's effective appliesWhen is false in every one of them.
@@ -8621,7 +8648,7 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
                         .iter()
                         .any(|sel| expr.eval(&|q: &str| sel.get(q).copied().unwrap_or(false)));
                     if !active_somewhere {
-                        reasons.push("active in no configuration");
+                        reasons.push("active in no configuration".into());
                     }
                 }
             }
@@ -9259,14 +9286,20 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
             continue; // only check leaf requirements
         }
         let status = elem.frontmatter.status.as_deref().unwrap_or("");
-        let satisfiers = satisfied_reqs.get(&elem.qualified_name).map(|v| v.len()).unwrap_or(0);
+        let (counted_satisfiers, withheld_satisfiers): (Vec<&str>, Vec<&str>) = satisfied_reqs
+            .get(&elem.qualified_name)
+            .into_iter()
+            .flatten()
+            .map(String::as_str)
+            .partition(|s| !uncredited.contains(s, &elem.qualified_name));
+        let satisfiers = counted_satisfiers.len();
 
         let allocatable = !elem.frontmatter.is_non_allocatable_requirement();
         if matches!(status, "approved" | "implemented") && satisfiers == 0 && allocatable {
             findings.push(warning(
                 "W300",
                 &elem.file_path,
-                &format!("leaf Requirement '{}' (status: {}) has no satisfying architecture element", req_id, status),
+                &format!("leaf Requirement '{}' (status: {}) has no satisfying architecture element{}", req_id, status, withheld(&withheld_satisfiers)),
             ));
         }
 

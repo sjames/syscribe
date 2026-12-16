@@ -166,14 +166,21 @@ where
     let policy = syscribe_model::agent_policy::load(&store.model_root);
     let default_human = syscribe_model::agent_policy::default_human(policy.as_ref());
     let before = syscribe_model::questions::collect(&store.elements);
+    // Nor may it review a trace link, or lift one's need for review (ADR-SYS-LINKPROV-001). `move_element` (the
+    // only tool with a `dest`) renames owners and targets, so it is not compared by name; it edits no entry.
+    let links_before = (!extra.contains_key("dest")).then(|| syscribe_model::link_provenance::collect(&store.elements));
     let check = move |elems: &[syscribe_model::element::RawElement]| {
-        syscribe_model::agent_policy::check_answer_change(&before, &syscribe_model::questions::collect(elems), default_human).map_err(|r| r.to_string())
+        syscribe_model::agent_policy::check_answer_change(&before, &syscribe_model::questions::collect(elems), default_human).map_err(|r| ("human_only_answers", r.to_string()))?;
+        match &links_before {
+            Some(b) => syscribe_model::link_provenance::check_change(b, &syscribe_model::link_provenance::collect(elems)).map_err(|r| ("link review", r.to_string())),
+            None => Ok(()),
+        }
     };
-    let (outcome, checked, candidate) = run_guarded(store, dry_run, gate, allow_new_errors, apply, Some(&check), |c: &Option<Result<(), String>>| !matches!(c, Some(Err(_))));
+    let (outcome, checked, candidate) = run_guarded(store, dry_run, gate, allow_new_errors, apply, Some(&check), |c: &Option<Result<(), (&str, String)>>| !matches!(c, Some(Err(_))));
     let delta = delta_json(&outcome);
-    if let Some(Err(m)) = &checked {
+    if let Some(Err((rule, m))) = &checked {
         let mut extra = extra;
-        extra.insert("refusedBy".into(), Value::String("human_only_answers".into()));
+        extra.insert("refusedBy".into(), Value::String(rule.to_string()));
         return result(&extra, false, delta, &outcome.diff, Some(m));
     }
     if !outcome.written {

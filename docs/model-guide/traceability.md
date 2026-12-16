@@ -74,6 +74,9 @@ The same table holds the opt-in amendment check (see [Architecture Decisions](ad
 require_amendments = true       # default false: W324 on an accepted ADR / confirmed requirement edited without an amendment
 ```
 
+It also holds `require_reviewed_links`, described under
+[Who asserted this link?](#who-asserted-this-link-and-did-anyone-review-it).
+
 ## Rule 3 — Leaf assignment (§12.3)
 
 Requirements are decomposed until each leaf can be assigned to the architecture that fulfils it. Leaf requirements at `approved` or `implemented` status with no `satisfies:` link fire **W300**.
@@ -237,6 +240,75 @@ the guarded `suspect_accept`.
 
 Custom links declared under `[linkTypes]` take part in suspect-link detection too, unless a
 type opts out with `suspect = false` (see below).
+
+## Who asserted this link, and did anyone review it?
+
+A `satisfies:` an agent guessed looks exactly like one an engineer reviewed, and by default both
+count for coverage. The element that holds the link can record the difference in
+`linkProvenance:`, keyed by the target as written on the link:
+
+```yaml
+satisfies: [REQ-BRK-001]
+linkProvenance:
+  REQ-BRK-001:
+    method: agent              # manual | agent | imported | inferred | unknown
+    by: agent-7
+    date: 2026-12-16
+```
+
+On its own this changes nothing but the display: `show` and `export-html` print the entries, and
+`trace` marks the link `[unreviewed]`. To make coverage depend on review, switch it on in
+`.syscribe.toml`:
+
+```toml
+[traceability]
+require_reviewed_links = true
+# unattributed_links = "uncounted"   # also distrust links with no recorded provenance
+```
+
+Links asserted by an `agent` or `inferred` then give no credit until a person reviews them, and the
+finding names them:
+
+```text
+W300 leaf Requirement 'REQ-BRK-001' (status: approved) has no satisfying architecture element;
+     not counted, the link needs a person's review ([traceability] require_reviewed_links): Arch::Brake
+```
+
+A working sequence:
+
+```bash
+syscribe -m model/ set Arch::Brake satisfies.add REQ-BRK-001 --by agent-7   # recorded as method: agent
+syscribe -m model/ link-review list                                         # what needs a look
+syscribe -m model/ link-review accept Arch::Brake REQ-BRK-001 --by alice --as-human
+```
+
+`accept` also baselines the target, so a later change to the requirement raises `W090`. An agent
+cannot accept, and a review by an `[agents] actors` name or by whoever asserted the link is `W331`
+and does not count.
+
+Turning the setting on in an existing model changes nothing by itself, because links with no entry
+still count. Add `unattributed_links = "uncounted"` only when the existing links have been recorded.
+
+### Checking links with a language model
+
+Syscribe calls no model. It writes the candidates out and reads verdicts back:
+
+```bash
+syscribe -m model/ link-review export --out candidates.json   # text and hash of both ends
+#   … your validator reads candidates.json and writes verdicts.json …
+syscribe -m model/ link-review ingest verdicts.json
+```
+
+A verdict copies the two hashes, so one made against text that has since changed is refused:
+
+```json
+[{"source": "Arch::Brake", "target": "REQ-BRK-001", "verdict": "rejected", "by": "trace-checker",
+  "sourceHash": "blake3:…", "targetHash": "blake3:…", "confidence": 0.88,
+  "rationale": "The part holds the parking brake, not the service brake."}]
+```
+
+A `confirmed` verdict is not a review and adds no credit; it tells the reviewer where to look last.
+A `rejected` one raises `W332` and withholds credit until a person decides.
 
 **One item at a time.** When a requirement is a numbered list, a source usually relies on one
 item, not the whole requirement. Anchor that item (`1. {#grant-keys} …` in the requirement

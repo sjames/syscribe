@@ -151,6 +151,12 @@ pub fn build(model_root: &Path, elements: &[RawElement]) -> Guide {
     if syscribe_model::config::require_amendments(model_root) {
         gates.push(format!("traceability `require_amendments` — when you change an accepted ADR or an approved Requirement, record it (`syscribe -m {root} set <id> amendment.add kind=clarification|scope-change reason=\"…\" --by <you>`), or `W324` is raised"));
     }
+    // `[traceability] require_reviewed_links` (ADR-SYS-LINKPROV-001).
+    let (reviewed_links, uncounted) = syscribe_model::config::reviewed_links(model_root);
+    if reviewed_links {
+        let also = if uncounted { " A link with no recorded provenance does not count either." } else { "" };
+        gates.push(format!("traceability `require_reviewed_links` — a trace link you add gives no coverage credit until a person reviews it: add it with `syscribe -m {root} set <id> satisfies.add <REQ-id> --by <you>` (recorded as `method: agent`), or record a hand-written one with `link-review record <source> <target> --method agent --by <you>`; never write `reviewedBy`.{also}"));
+    }
     // `[references] copied_values` (GH #452): a warning, so `validate` alone does not fail on it.
     if syscribe_model::req_items::ReferencesConfig::load(model_root).copied_values {
         gates.push("references `copied_values` — write a design value as `{{Elem.attr}}`, not as the number, in the body of an element that links to it, or `W095` is raised".to_string());
@@ -396,6 +402,7 @@ pub fn mcp_instructions(g: &Guide, read_only: bool) -> String {
     if !g.imported.is_empty() {
         o.push_str("never edit a file under an `importedFrom:` package — its base files belong to the source tool; `update_element` on an imported requirement writes its overlay, and a source-owned field (`name`, the text) is changed in the source and re-imported; a stale overlay (W570) is re-reviewed, then accepted with the CLI `syscribe overlay accept <id>`; ");
     }
+    o.push_str("a trace link you add is your assertion, not a reviewed one — record it on the source as `linkProvenance: {<target>: {method: agent, by, date}}` and leave `reviewedBy` to a person (`link_review_list`); ");
     o.push_str("amend, never silently edit, an accepted ADR or approved Requirement — append an `amendments:` entry `{date, by, reason, kind: clarification|scope-change, ref?}` (a scope-change needs `ref` to the owner's answered question or ReviewRecord); ");
     o.push_str("a `status` outside the type's vocabulary is refused; pass `by`, `reason`, `commit` and `expect_hash` to a write tool to attribute it, commit just that change and refuse a stale edit (`log` reads the history).\n\n");
     o.push_str("Id prefixes: ");

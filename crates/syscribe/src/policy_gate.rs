@@ -33,6 +33,7 @@ pub fn is_model_write(command: &str, args: &[String]) -> bool {
         "scaffold-gherkin" => has("--fix"),
         "baseline" => args.first().map(String::as_str) == Some("create"),
         "suspect" | "overlay" => args.first().map(String::as_str) == Some("accept"),
+        "link-review" => matches!(args.first().map(String::as_str), Some("record" | "accept" | "ingest")),
         "trace-code" => has("--write-baseline"),
         _ => false,
     }
@@ -65,12 +66,18 @@ pub fn init(model_root: &Path, command: &str, args: &[String]) -> Result<(), Str
     // Questions reserved to a person (GH #457) are guarded in the write layer for an agent, policy or not:
     // a question's own `answerBy: human` reserves it without any `[agents]` table.
     if agent_active() {
-        syscribe_model::fsio::set_content_guard(|path, new| {
+        // A `move` carries an element's existing review to its new file; it changes none.
+        let moving = command == "move";
+        syscribe_model::fsio::set_content_guard(move |path, new| {
             if path.extension().is_none_or(|e| e != "md") {
                 return Ok(());
             }
             let old = std::fs::read_to_string(path).ok();
-            agent_policy::check_answer_content(policy_ref(), old.as_deref(), &String::from_utf8_lossy(new)).map_err(|r| r.to_string())
+            let new = String::from_utf8_lossy(new);
+            if !moving {
+                syscribe_model::link_provenance::check_content(old.as_deref(), &new).map_err(|r| r.to_string())?;
+            }
+            agent_policy::check_answer_content(policy_ref(), old.as_deref(), &new).map_err(|r| r.to_string())
         });
     }
     let Some(p) = policy_ref() else { return Ok(()) };
