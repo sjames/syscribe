@@ -2,7 +2,7 @@
 type: PlanningItem
 id: PI-BENCH-001
 name: "Syscribe authoring benchmark (GH #552)"
-status: todo
+status: in_progress
 itemType: task
 achieves: [REQ-TRS-BENCH-001]
 tags:

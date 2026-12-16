@@ -123,6 +123,8 @@ nav:
       - State Machine Execution Semantics: design/state-machine-execution-semantics.md
       - Static Typing: design/static-typing.md
       - System Composition: design/system-composition.md
+  - Research:
+      - Authoring Benchmark: research/authoring-benchmark.md
   - Releases: releases/index.md
   - JSON contract changelog: releases/json-contract.md
 

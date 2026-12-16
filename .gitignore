@@ -9,3 +9,7 @@ site/
 
 # Documents built by the worked example (`syscribe doc build`)
 examples/doc-render/doc/build/
+
+# Authoring benchmark runs (bench/run.py); publish a run by copying its summary into docs
+bench/results/
+__pycache__/

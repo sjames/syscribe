@@ -1,0 +1,36 @@
+Syscribe authoring benchmark: ported tasks (bench/tasks-epl/)
+
+The tasks in this folder are derived from example models of the SysML v2 Release
+repository, https://github.com/Systems-Modeling/SysML-v2-Release, distributed under the
+Eclipse Public License - v 2.0 (EPL-2.0). The full licence text is in the LICENSE file
+next to this notice.
+
+The upstream example files carry no per-file copyright header. The repository's README
+names the copyright holders of its KerML and SysML v2 models:
+
+  Copyright © 2019-2021 California Institute of Technology (Jet Propulsion Laboratory)
+  Copyright © 2019-2021 IncQuery Labs Ltd.
+  Copyright © 2019-2021 Itemis
+  Copyright © 2019-2026 DEKonsult
+  Copyright © 2019-2026 Intercax LLC
+  Copyright © 2019-2026 Mgnite Inc.
+  Copyright © 2019-2026 Model Driven Solutions, Inc.
+  Copyright © 2019-2026 SAF Consulting
+  Copyright © 2021-2025 Twingineer LLC
+  Copyright © 2022 Siemens AG
+
+Modifications: each source model was translated from SysML v2 textual notation into the
+Syscribe format (Markdown files with YAML frontmatter) as the task's reference/ model,
+keeping the upstream identifiers where the Syscribe name grammar allows. Each task.md
+holds a new natural-language description written for this benchmark; no upstream text
+is copied into it. The modified files are distributed under EPL-2.0.
+
+Task to source file (paths relative to the root of the upstream repository):
+
+  BENCH-EPL-001  sysml/src/examples/Flashlight Example/Flashlight Example.sysml
+  BENCH-EPL-002  sysml/src/examples/Camera Example/Camera.sysml
+                 sysml/src/examples/Camera Example/PictureTaking.sysml
+  BENCH-EPL-003  sysml/src/examples/Vehicle Example/VehicleDefinitions.sysml
+  BENCH-EPL-004  sysml/src/examples/Room Model/RoomModel.sysml
+  BENCH-EPL-005  sysml/src/examples/Mass Roll-up Example/Vehicles.sysml
+                 sysml/src/examples/Mass Roll-up Example/MassRollup.sysml
