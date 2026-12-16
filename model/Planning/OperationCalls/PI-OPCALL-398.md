@@ -2,7 +2,7 @@
 type: PlanningItem
 id: PI-OPCALL-398
 name: "Operation call sites, slice one (GH #398)"
-status: in_progress
+status: done
 itemType: feature
 achieves:
   - REQ-TRS-OPCALL-001

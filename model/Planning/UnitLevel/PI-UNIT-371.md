@@ -2,7 +2,7 @@
 type: PlanningItem
 id: PI-UNIT-371
 name: "Unit level and checks, slice one (GH #371)"
-status: in_progress
+status: done
 itemType: feature
 achieves:
   - REQ-TRS-UNIT-001

@@ -2,7 +2,7 @@
 type: PlanningItem
 id: PI-OPS-364
 name: "Operations: errors and behaviour binding (GH #364, items 1 and 2)"
-status: in_progress
+status: done
 itemType: feature
 achieves:
   - REQ-TRS-OPS-001

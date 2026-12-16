@@ -2,7 +2,7 @@
 type: PlanningItem
 id: PI-BUD-368
 name: "Resource budgets: memory (GH #368, items 1-3 for RAM/flash/NVM)"
-status: in_progress
+status: done
 itemType: feature
 achieves:
   - REQ-TRS-BUD-001

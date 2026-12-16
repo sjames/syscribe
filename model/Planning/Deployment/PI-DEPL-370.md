@@ -2,7 +2,7 @@
 type: PlanningItem
 id: PI-DEPL-370
 name: "Deployment structure, slice one: node kinds and checks (GH #370)"
-status: in_progress
+status: done
 itemType: feature
 achieves:
   - REQ-TRS-DEPL-001
