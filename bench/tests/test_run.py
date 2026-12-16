@@ -74,6 +74,32 @@ class RunTest(unittest.TestCase):
         self.assertIn(natural, prompt)
         self.assertNotIn(t["body"], prompt)
 
+    def test_sysml_arm_lays_out_submodel_and_flags_markdown_structure(self):
+        tid = first_ids(1)[0]
+        # An agent that writes its structure as Markdown instead of SysML v2.
+        tasks = self.harness(
+            "--agent-cmd", "cat > /dev/null; printf -- '---\\ntype: PartDef\\nname: Pump\\n---\\nP.\\n' > Pump.md",
+            "--arm", "sysml", "--tasks", tid)
+        self.assertEqual(tasks[0]["arm"], "sysml")
+        self.assertEqual(tasks[0]["markdownStructure"], ["Pump"])
+        model = os.path.join(self.tmp, "r", tid, "model")
+        with open(os.path.join(model, run.SYSML_DIR, "_index.md")) as f:
+            self.assertIn("sysmlSubmodel: true", f.read())
+        with open(os.path.join(self.tmp, "r", tid, "prompt.md")) as f:
+            self.assertIn("# Arm: SysML v2", f.read())
+        # The Markdown arm neither lays out a submodel nor checks for one.
+        tasks = self.harness("--agent-cmd", "cat > /dev/null", "--tasks", tid)
+        self.assertNotIn("markdownStructure", tasks[0])
+        self.assertFalse(os.path.exists(os.path.join(model, run.SYSML_DIR)))
+
+    def test_ceiling_reads_every_epl_tasks_upstream_files(self):
+        import sysml_ceiling
+        src = sysml_ceiling.sources(os.path.join(BENCH, "tasks-epl", "NOTICE"))
+        epl = [t["meta"]["id"] for t in run.discover(["tasks-epl"], None)]
+        self.assertEqual(sorted(src), sorted(epl))
+        for tid, files in src.items():
+            self.assertTrue(files and all(f.endswith(".sysml") for f in files), tid)
+
     def test_rescore_recomputes_from_saved_outputs(self):
         tid = first_ids(1)[0]
         self.harness("--agent-cmd", "cat > /dev/null", "--tasks", tid)

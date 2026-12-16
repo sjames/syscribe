@@ -1,0 +1,2420 @@
+{
+  "meta": {
+    "agentCmd": "bench/agents/claude-code.sh claude-sonnet-5-5",
+    "aligned": true,
+    "arm": "sysml",
+    "referenceAsOutput": false,
+    "run": "sonnet-5-5-sysml",
+    "syscribeVersion": "syscribe 0.66.0",
+    "tier": "natural",
+    "timeout": 1200.0
+  },
+  "tasks": [
+    {
+      "agentStatus": 0,
+      "arm": "sysml",
+      "contaminated": false,
+      "difficulty": 1,
+      "domain": "Vehicle Traffic",
+      "id": "BENCH-001",
+      "markdownStructure": [],
+      "score": {
+        "aligned": true,
+        "alignment": {
+          "feature": [
+            [
+              "signalPhase",
+              "phase"
+            ]
+          ]
+        },
+        "classes": {
+          "connection": {
+            "f1": 0.0,
+            "generated": 1,
+            "precision": 0.0,
+            "recall": 0.0,
+            "reference": 0,
+            "tp": 0
+          },
+          "element": {
+            "f1": 0.7273,
+            "generated": 7,
+            "precision": 0.5714,
+            "recall": 1.0,
+            "reference": 4,
+            "tp": 4
+          },
+          "feature": {
+            "f1": 0.2353,
+            "generated": 12,
+            "precision": 0.1667,
+            "recall": 0.4,
+            "reference": 5,
+            "tp": 2
+          },
+          "relation": {
+            "f1": 0.2105,
+            "generated": 13,
+            "precision": 0.1538,
+            "recall": 0.3333,
+            "reference": 6,
+            "tp": 2
+          },
+          "value": {
+            "f1": 0.5,
+            "generated": 2,
+            "precision": 0.5,
+            "recall": 0.5,
+            "reference": 2,
+            "tp": 1
+          }
+        },
+        "codes": {
+          "W005": 1,
+          "W007": 1,
+          "W058": 1,
+          "W104": 5
+        },
+        "errors": 0,
+        "f1": 0.3462,
+        "loaded": true,
+        "micro": {
+          "f1": 0.3462,
+          "generated": 35,
+          "precision": 0.2571,
+          "recall": 0.5294,
+          "reference": 17,
+          "tp": 9
+        },
+        "strict": {
+          "classes": {
+            "connection": {
+              "f1": 0.0,
+              "generated": 1,
+              "precision": 0.0,
+              "recall": 0.0,
+              "reference": 0,
+              "tp": 0
+            },
+            "element": {
+              "f1": 0.7273,
+              "generated": 7,
+              "precision": 0.5714,
+              "recall": 1.0,
+              "reference": 4,
+              "tp": 4
+            },
+            "feature": {
+              "f1": 0.1176,
+              "generated": 12,
+              "precision": 0.0833,
+              "recall": 0.2,
+              "reference": 5,
+              "tp": 1
+            },
+            "relation": {
+              "f1": 0.1053,
+              "generated": 13,
+              "precision": 0.0769,
+              "recall": 0.1667,
+              "reference": 6,
+              "tp": 1
+            },
+            "value": {
+              "f1": 0.5,
+              "generated": 2,
+              "precision": 0.5,
+              "recall": 0.5,
+              "reference": 2,
+              "tp": 1
+            }
+          },
+          "f1": 0.2692,
+          "micro": {
+            "f1": 0.2692,
+            "generated": 35,
+            "precision": 0.2,
+            "recall": 0.4118,
+            "reference": 17,
+            "tp": 7
+          },
+          "validF1": 0.2692
+        },
+        "valid": true,
+        "validF1": 0.3462,
+        "warnings": 8
+      },
+      "seconds": 30.36,
+      "set": "tasks",
+      "tier": "natural",
+      "timedOut": false
+    },
+    {
+      "agentStatus": 0,
+      "arm": "sysml",
+      "contaminated": false,
+      "difficulty": 1,
+      "domain": "Photography Technique",
+      "id": "BENCH-002",
+      "markdownStructure": [],
+      "score": {
+        "aligned": true,
+        "alignment": {},
+        "classes": {
+          "connection": {
+            "f1": 1.0,
+            "generated": 0,
+            "precision": 1.0,
+            "recall": 1.0,
+            "reference": 0,
+            "tp": 0
+          },
+          "element": {
+            "f1": 1.0,
+            "generated": 4,
+            "precision": 1.0,
+            "recall": 1.0,
+            "reference": 4,
+            "tp": 4
+          },
+          "feature": {
+            "f1": 1.0,
+            "generated": 6,
+            "precision": 1.0,
+            "recall": 1.0,
+            "reference": 6,
+            "tp": 6
+          },
+          "relation": {
+            "f1": 0.5714,
+            "generated": 7,
+            "precision": 0.5714,
+            "recall": 0.5714,
+            "reference": 7,
+            "tp": 4
+          },
+          "value": {
+            "f1": 1.0,
+            "generated": 4,
+            "precision": 1.0,
+            "recall": 1.0,
+            "reference": 4,
+            "tp": 4
+          }
+        },
+        "codes": {
+          "W005": 1,
+          "W007": 1,
+          "W058": 1,
+          "W104": 3
+        },
+        "errors": 0,
+        "f1": 0.8571,
+        "loaded": true,
+        "micro": {
+          "f1": 0.8571,
+          "generated": 21,
+          "precision": 0.8571,
+          "recall": 0.8571,
+          "reference": 21,
+          "tp": 18
+        },
+        "strict": {
+          "classes": {
+            "connection": {
+              "f1": 1.0,
+              "generated": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "reference": 0,
+              "tp": 0
+            },
+            "element": {
+              "f1": 1.0,
+              "generated": 4,
+              "precision": 1.0,
+              "recall": 1.0,
+              "reference": 4,
+              "tp": 4
+            },
+            "feature": {
+              "f1": 1.0,
+              "generated": 6,
+              "precision": 1.0,
+              "recall": 1.0,
+              "reference": 6,
+              "tp": 6
+            },
+            "relation": {
+              "f1": 0.5714,
+              "generated": 7,
+              "precision": 0.5714,
+              "recall": 0.5714,
+              "reference": 7,
+              "tp": 4
+            },
+            "value": {
+              "f1": 1.0,
+              "generated": 4,
+              "precision": 1.0,
+              "recall": 1.0,
+              "reference": 4,
+              "tp": 4
+            }
+          },
+          "f1": 0.8571,
+          "micro": {
+            "f1": 0.8571,
+            "generated": 21,
+            "precision": 0.8571,
+            "recall": 0.8571,
+            "reference": 21,
+            "tp": 18
+          },
+          "validF1": 0.8571
+        },
+        "valid": true,
+        "validF1": 0.8571,
+        "warnings": 6
+      },
+      "seconds": 28.36,
+      "set": "tasks",
+      "tier": "natural",
+      "timedOut": false
+    },
+    {
+      "agentStatus": 0,
+      "arm": "sysml",
+      "contaminated": false,
+      "difficulty": 2,
+      "domain": "Vehicle Traffic",
+      "id": "BENCH-003",
+      "markdownStructure": [],
+      "score": {
+        "aligned": true,
+        "alignment": {
+          "feature": [
+            [
+              "baySensor",
+              "sensor"
+            ],
+            [
+              "guidanceDisplay",
+              "display"
+            ]
+          ]
+        },
+        "classes": {
+          "connection": {
+            "f1": 1.0,
+            "generated": 1,
+            "precision": 1.0,
+            "recall": 1.0,
+            "reference": 1,
+            "tp": 1
+          },
+          "element": {
+            "f1": 0.9231,
+            "generated": 7,
+            "precision": 0.8571,
+            "recall": 1.0,
+            "reference": 6,
+            "tp": 6
+          },
+          "feature": {
+            "f1": 0.8235,
+            "generated": 9,
+            "precision": 0.7778,
+            "recall": 0.875,
+            "reference": 8,
+            "tp": 7
+          },
+          "relation": {
+            "f1": 0.7619,
+            "generated": 11,
+            "precision": 0.7273,
+            "recall": 0.8,
+            "reference": 10,
+            "tp": 8
+          },
+          "value": {
+            "f1": 1.0,
+            "generated": 3,
+            "precision": 1.0,
+            "recall": 1.0,
+            "reference": 3,
+            "tp": 3
+          }
+        },
+        "codes": {
+          "W005": 1,
+          "W007": 1,
+          "W058": 1,
+          "W104": 3
+        },
+        "errors": 0,
+        "f1": 0.8475,
+        "loaded": true,
+        "micro": {
+          "f1": 0.8475,
+          "generated": 31,
+          "precision": 0.8065,
+          "recall": 0.8929,
+          "reference": 28,
+          "tp": 25
+        },
+        "strict": {
+          "classes": {
+            "connection": {
+              "f1": 0.0,
+              "generated": 1,
+              "precision": 0.0,
+              "recall": 0.0,
+              "reference": 1,
+              "tp": 0
+            },
+            "element": {
+              "f1": 0.9231,
+              "generated": 7,
+              "precision": 0.8571,
+              "recall": 1.0,
+              "reference": 6,
+              "tp": 6
+            },
+            "feature": {
+              "f1": 0.5882,
+              "generated": 9,
+              "precision": 0.5556,
+              "recall": 0.625,
+              "reference": 8,
+              "tp": 5
+            },
+            "relation": {
+              "f1": 0.5714,
+              "generated": 11,
+              "precision": 0.5455,
+              "recall": 0.6,
+              "reference": 10,
+              "tp": 6
+            },
+            "value": {
+              "f1": 1.0,
+              "generated": 3,
+              "precision": 1.0,
+              "recall": 1.0,
+              "reference": 3,
+              "tp": 3
+            }
+          },
+          "f1": 0.678,
+          "micro": {
+            "f1": 0.678,
+            "generated": 31,
+            "precision": 0.6452,
+            "recall": 0.7143,
+            "reference": 28,
+            "tp": 20
+          },
+          "validF1": 0.678
+        },
+        "valid": true,
+        "validF1": 0.8475,
+        "warnings": 6
+      },
+      "seconds": 33.36,
+      "set": "tasks",
+      "tier": "natural",
+      "timedOut": false
+    },
+    {
+      "agentStatus": 0,
+      "arm": "sysml",
+      "contaminated": false,
+      "difficulty": 2,
+      "domain": "Information Management",
+      "id": "BENCH-004",
+      "markdownStructure": [],
+      "score": {
+        "aligned": true,
+        "alignment": {
+          "feature": [
+            [
+              "indexService",
+              "index"
+            ],
+            [
+              "ingestGateway",
+              "gateway"
+            ],
+            [
+              "recordStore",
+              "store"
+            ]
+          ]
+        },
+        "classes": {
+          "connection": {
+            "f1": 1.0,
+            "generated": 1,
+            "precision": 1.0,
+            "recall": 1.0,
+            "reference": 1,
+            "tp": 1
+          },
+          "element": {
+            "f1": 0.875,
+            "generated": 9,
+            "precision": 0.7778,
+            "recall": 1.0,
+            "reference": 7,
+            "tp": 7
+          },
+          "feature": {
+            "f1": 0.6957,
+            "generated": 13,
+            "precision": 0.6154,
+            "recall": 0.8,
+            "reference": 10,
+            "tp": 8
+          },
+          "relation": {
+            "f1": 0.7407,
+            "generated": 15,
+            "precision": 0.6667,
+            "recall": 0.8333,
+            "reference": 12,
+            "tp": 10
+          },
+          "value": {
+            "f1": 0.75,
+            "generated": 4,
+            "precision": 0.75,
+            "recall": 0.75,
+            "reference": 4,
+            "tp": 3
+          }
+        },
+        "codes": {
+          "W005": 2,
+          "W007": 1,
+          "W058": 1,
+          "W104": 5
+        },
+        "errors": 0,
+        "f1": 0.7632,
+        "loaded": true,
+        "micro": {
+          "f1": 0.7632,
+          "generated": 42,
+          "precision": 0.6905,
+          "recall": 0.8529,
+          "reference": 34,
+          "tp": 29
+        },
+        "strict": {
+          "classes": {
+            "connection": {
+              "f1": 0.0,
+              "generated": 1,
+              "precision": 0.0,
+              "recall": 0.0,
+              "reference": 1,
+              "tp": 0
+            },
+            "element": {
+              "f1": 0.875,
+              "generated": 9,
+              "precision": 0.7778,
+              "recall": 1.0,
+              "reference": 7,
+              "tp": 7
+            },
+            "feature": {
+              "f1": 0.4348,
+              "generated": 13,
+              "precision": 0.3846,
+              "recall": 0.5,
+              "reference": 10,
+              "tp": 5
+            },
+            "relation": {
+              "f1": 0.5185,
+              "generated": 15,
+              "precision": 0.4667,
+              "recall": 0.5833,
+              "reference": 12,
+              "tp": 7
+            },
+            "value": {
+              "f1": 0.75,
+              "generated": 4,
+              "precision": 0.75,
+              "recall": 0.75,
+              "reference": 4,
+              "tp": 3
+            }
+          },
+          "f1": 0.5789,
+          "micro": {
+            "f1": 0.5789,
+            "generated": 42,
+            "precision": 0.5238,
+            "recall": 0.6471,
+            "reference": 34,
+            "tp": 22
+          },
+          "validF1": 0.5789
+        },
+        "valid": true,
+        "validF1": 0.7632,
+        "warnings": 9
+      },
+      "seconds": 40.13,
+      "set": "tasks",
+      "tier": "natural",
+      "timedOut": false
+    },
+    {
+      "agentStatus": 0,
+      "arm": "sysml",
+      "contaminated": false,
+      "difficulty": 3,
+      "domain": "Energy Materials",
+      "id": "BENCH-005",
+      "markdownStructure": [],
+      "score": {
+        "aligned": true,
+        "alignment": {
+          "feature": [
+            [
+              "thermalPad",
+              "pad"
+            ]
+          ]
+        },
+        "classes": {
+          "connection": {
+            "f1": 1.0,
+            "generated": 0,
+            "precision": 1.0,
+            "recall": 1.0,
+            "reference": 0,
+            "tp": 0
+          },
+          "element": {
+            "f1": 1.0,
+            "generated": 10,
+            "precision": 1.0,
+            "recall": 1.0,
+            "reference": 10,
+            "tp": 10
+          },
+          "feature": {
+            "f1": 1.0,
+            "generated": 12,
+            "precision": 1.0,
+            "recall": 1.0,
+            "reference": 12,
+            "tp": 12
+          },
+          "relation": {
+            "f1": 0.5294,
+            "generated": 17,
+            "precision": 0.5294,
+            "recall": 0.5294,
+            "reference": 17,
+            "tp": 9
+          },
+          "value": {
+            "f1": 1.0,
+            "generated": 7,
+            "precision": 1.0,
+            "recall": 1.0,
+            "reference": 7,
+            "tp": 7
+          }
+        },
+        "codes": {
+          "W007": 2,
+          "W058": 1,
+          "W104": 5,
+          "W305": 1
+        },
+        "errors": 0,
+        "f1": 0.8261,
+        "loaded": true,
+        "micro": {
+          "f1": 0.8261,
+          "generated": 46,
+          "precision": 0.8261,
+          "recall": 0.8261,
+          "reference": 46,
+          "tp": 38
+        },
+        "strict": {
+          "classes": {
+            "connection": {
+              "f1": 1.0,
+              "generated": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "reference": 0,
+              "tp": 0
+            },
+            "element": {
+              "f1": 1.0,
+              "generated": 10,
+              "precision": 1.0,
+              "recall": 1.0,
+              "reference": 10,
+              "tp": 10
+            },
+            "feature": {
+              "f1": 0.9167,
+              "generated": 12,
+              "precision": 0.9167,
+              "recall": 0.9167,
+              "reference": 12,
+              "tp": 11
+            },
+            "relation": {
+              "f1": 0.4706,
+              "generated": 17,
+              "precision": 0.4706,
+              "recall": 0.4706,
+              "reference": 17,
+              "tp": 8
+            },
+            "value": {
+              "f1": 1.0,
+              "generated": 7,
+              "precision": 1.0,
+              "recall": 1.0,
+              "reference": 7,
+              "tp": 7
+            }
+          },
+          "f1": 0.7826,
+          "micro": {
+            "f1": 0.7826,
+            "generated": 46,
+            "precision": 0.7826,
+            "recall": 0.7826,
+            "reference": 46,
+            "tp": 36
+          },
+          "validF1": 0.7826
+        },
+        "valid": true,
+        "validF1": 0.8261,
+        "warnings": 9
+      },
+      "seconds": 79.94,
+      "set": "tasks",
+      "tier": "natural",
+      "timedOut": false
+    },
+    {
+      "agentStatus": 0,
+      "arm": "sysml",
+      "contaminated": false,
+      "difficulty": 3,
+      "domain": "Network Communication",
+      "id": "BENCH-006",
+      "markdownStructure": [],
+      "score": {
+        "aligned": true,
+        "alignment": {},
+        "classes": {
+          "connection": {
+            "f1": 1.0,
+            "generated": 2,
+            "precision": 1.0,
+            "recall": 1.0,
+            "reference": 2,
+            "tp": 2
+          },
+          "element": {
+            "f1": 0.9474,
+            "generated": 10,
+            "precision": 0.9,
+            "recall": 1.0,
+            "reference": 9,
+            "tp": 9
+          },
+          "feature": {
+            "f1": 0.7857,
+            "generated": 14,
+            "precision": 0.7857,
+            "recall": 0.7857,
+            "reference": 14,
+            "tp": 11
+          },
+          "relation": {
+            "f1": 0.7647,
+            "generated": 17,
+            "precision": 0.7647,
+            "recall": 0.7647,
+            "reference": 17,
+            "tp": 13
+          },
+          "value": {
+            "f1": 0.25,
+            "generated": 4,
+            "precision": 0.25,
+            "recall": 0.25,
+            "reference": 4,
+            "tp": 1
+          }
+        },
+        "codes": {
+          "W005": 2,
+          "W007": 1,
+          "W058": 1,
+          "W104": 5
+        },
+        "errors": 0,
+        "f1": 0.7742,
+        "loaded": true,
+        "micro": {
+          "f1": 0.7742,
+          "generated": 47,
+          "precision": 0.766,
+          "recall": 0.7826,
+          "reference": 46,
+          "tp": 36
+        },
+        "strict": {
+          "classes": {
+            "connection": {
+              "f1": 1.0,
+              "generated": 2,
+              "precision": 1.0,
+              "recall": 1.0,
+              "reference": 2,
+              "tp": 2
+            },
+            "element": {
+              "f1": 0.9474,
+              "generated": 10,
+              "precision": 0.9,
+              "recall": 1.0,
+              "reference": 9,
+              "tp": 9
+            },
+            "feature": {
+              "f1": 0.7857,
+              "generated": 14,
+              "precision": 0.7857,
+              "recall": 0.7857,
+              "reference": 14,
+              "tp": 11
+            },
+            "relation": {
+              "f1": 0.7647,
+              "generated": 17,
+              "precision": 0.7647,
+              "recall": 0.7647,
+              "reference": 17,
+              "tp": 13
+            },
+            "value": {
+              "f1": 0.25,
+              "generated": 4,
+              "precision": 0.25,
+              "recall": 0.25,
+              "reference": 4,
+              "tp": 1
+            }
+          },
+          "f1": 0.7742,
+          "micro": {
+            "f1": 0.7742,
+            "generated": 47,
+            "precision": 0.766,
+            "recall": 0.7826,
+            "reference": 46,
+            "tp": 36
+          },
+          "validF1": 0.7742
+        },
+        "valid": true,
+        "validF1": 0.7742,
+        "warnings": 9
+      },
+      "seconds": 47.75,
+      "set": "tasks",
+      "tier": "natural",
+      "timedOut": false
+    },
+    {
+      "agentStatus": 0,
+      "arm": "sysml",
+      "contaminated": false,
+      "difficulty": 3,
+      "domain": "Fault Diagnosis",
+      "id": "BENCH-007",
+      "markdownStructure": [],
+      "score": {
+        "aligned": true,
+        "alignment": {},
+        "classes": {
+          "connection": {
+            "f1": 0.0,
+            "generated": 2,
+            "precision": 0.0,
+            "recall": 0.0,
+            "reference": 2,
+            "tp": 0
+          },
+          "element": {
+            "f1": 0.9,
+            "generated": 11,
+            "precision": 0.8182,
+            "recall": 1.0,
+            "reference": 9,
+            "tp": 9
+          },
+          "feature": {
+            "f1": 0.3226,
+            "generated": 18,
+            "precision": 0.2778,
+            "recall": 0.3846,
+            "reference": 13,
+            "tp": 5
+          },
+          "relation": {
+            "f1": 0.2286,
+            "generated": 20,
+            "precision": 0.2,
+            "recall": 0.2667,
+            "reference": 15,
+            "tp": 4
+          },
+          "value": {
+            "f1": 0.6667,
+            "generated": 3,
+            "precision": 0.6667,
+            "recall": 0.6667,
+            "reference": 3,
+            "tp": 2
+          }
+        },
+        "codes": {
+          "W005": 1,
+          "W007": 1,
+          "W058": 1,
+          "W104": 6
+        },
+        "errors": 0,
+        "f1": 0.4167,
+        "loaded": true,
+        "micro": {
+          "f1": 0.4167,
+          "generated": 54,
+          "precision": 0.3704,
+          "recall": 0.4762,
+          "reference": 42,
+          "tp": 20
+        },
+        "strict": {
+          "classes": {
+            "connection": {
+              "f1": 0.0,
+              "generated": 2,
+              "precision": 0.0,
+              "recall": 0.0,
+              "reference": 2,
+              "tp": 0
+            },
+            "element": {
+              "f1": 0.9,
+              "generated": 11,
+              "precision": 0.8182,
+              "recall": 1.0,
+              "reference": 9,
+              "tp": 9
+            },
+            "feature": {
+              "f1": 0.3226,
+              "generated": 18,
+              "precision": 0.2778,
+              "recall": 0.3846,
+              "reference": 13,
+              "tp": 5
+            },
+            "relation": {
+              "f1": 0.2286,
+              "generated": 20,
+              "precision": 0.2,
+              "recall": 0.2667,
+              "reference": 15,
+              "tp": 4
+            },
+            "value": {
+              "f1": 0.6667,
+              "generated": 3,
+              "precision": 0.6667,
+              "recall": 0.6667,
+              "reference": 3,
+              "tp": 2
+            }
+          },
+          "f1": 0.4167,
+          "micro": {
+            "f1": 0.4167,
+            "generated": 54,
+            "precision": 0.3704,
+            "recall": 0.4762,
+            "reference": 42,
+            "tp": 20
+          },
+          "validF1": 0.4167
+        },
+        "valid": true,
+        "validF1": 0.4167,
+        "warnings": 9
+      },
+      "seconds": 53.72,
+      "set": "tasks",
+      "tier": "natural",
+      "timedOut": false
+    },
+    {
+      "agentStatus": 0,
+      "arm": "sysml",
+      "contaminated": false,
+      "difficulty": 4,
+      "domain": "Vehicle Traffic",
+      "id": "BENCH-008",
+      "markdownStructure": [],
+      "score": {
+        "aligned": true,
+        "alignment": {
+          "element": [
+            [
+              "speed",
+              "SpeedPort"
+            ]
+          ],
+          "feature": [
+            [
+              "range",
+              "rangeIn"
+            ],
+            [
+              "throttleActuator",
+              "actuator"
+            ],
+            [
+              "wheelSpeedSensor",
+              "wheelSensor"
+            ]
+          ]
+        },
+        "classes": {
+          "connection": {
+            "f1": 0.0,
+            "generated": 3,
+            "precision": 0.0,
+            "recall": 0.0,
+            "reference": 3,
+            "tp": 0
+          },
+          "element": {
+            "f1": 0.8667,
+            "generated": 14,
+            "precision": 0.9286,
+            "recall": 0.8125,
+            "reference": 16,
+            "tp": 13
+          },
+          "feature": {
+            "f1": 0.5161,
+            "generated": 15,
+            "precision": 0.5333,
+            "recall": 0.5,
+            "reference": 16,
+            "tp": 8
+          },
+          "relation": {
+            "f1": 0.5641,
+            "generated": 19,
+            "precision": 0.5789,
+            "recall": 0.55,
+            "reference": 20,
+            "tp": 11
+          },
+          "value": {
+            "f1": 0.0,
+            "generated": 3,
+            "precision": 0.0,
+            "recall": 0.0,
+            "reference": 3,
+            "tp": 0
+          }
+        },
+        "codes": {
+          "W005": 2,
+          "W007": 1,
+          "W058": 1,
+          "W104": 6
+        },
+        "errors": 0,
+        "f1": 0.5714,
+        "loaded": true,
+        "micro": {
+          "f1": 0.5714,
+          "generated": 54,
+          "precision": 0.5926,
+          "recall": 0.5517,
+          "reference": 58,
+          "tp": 32
+        },
+        "strict": {
+          "classes": {
+            "connection": {
+              "f1": 0.0,
+              "generated": 3,
+              "precision": 0.0,
+              "recall": 0.0,
+              "reference": 3,
+              "tp": 0
+            },
+            "element": {
+              "f1": 0.8667,
+              "generated": 14,
+              "precision": 0.9286,
+              "recall": 0.8125,
+              "reference": 16,
+              "tp": 13
+            },
+            "feature": {
+              "f1": 0.3226,
+              "generated": 15,
+              "precision": 0.3333,
+              "recall": 0.3125,
+              "reference": 16,
+              "tp": 5
+            },
+            "relation": {
+              "f1": 0.4615,
+              "generated": 19,
+              "precision": 0.4737,
+              "recall": 0.45,
+              "reference": 20,
+              "tp": 9
+            },
+            "value": {
+              "f1": 0.0,
+              "generated": 3,
+              "precision": 0.0,
+              "recall": 0.0,
+              "reference": 3,
+              "tp": 0
+            }
+          },
+          "f1": 0.4821,
+          "micro": {
+            "f1": 0.4821,
+            "generated": 54,
+            "precision": 0.5,
+            "recall": 0.4655,
+            "reference": 58,
+            "tp": 27
+          },
+          "validF1": 0.4821
+        },
+        "valid": true,
+        "validF1": 0.5714,
+        "warnings": 10
+      },
+      "seconds": 42.14,
+      "set": "tasks",
+      "tier": "natural",
+      "timedOut": false
+    },
+    {
+      "agentStatus": 0,
+      "arm": "sysml",
+      "contaminated": false,
+      "difficulty": 4,
+      "domain": "Medical Health",
+      "id": "BENCH-009",
+      "markdownStructure": [],
+      "score": {
+        "aligned": true,
+        "alignment": {
+          "element": [
+            [
+              "VolumetricInfusionPump",
+              "InfusionPump"
+            ]
+          ],
+          "feature": [
+            [
+              "maximumRate",
+              "rate"
+            ],
+            [
+              "pressure",
+              "pressureIn"
+            ],
+            [
+              "pressureSensor",
+              "sensor"
+            ],
+            [
+              "userPanel",
+              "panel"
+            ]
+          ]
+        },
+        "classes": {
+          "connection": {
+            "f1": 0.0,
+            "generated": 2,
+            "precision": 0.0,
+            "recall": 0.0,
+            "reference": 2,
+            "tp": 0
+          },
+          "element": {
+            "f1": 0.6316,
+            "generated": 21,
+            "precision": 0.5714,
+            "recall": 0.7059,
+            "reference": 17,
+            "tp": 12
+          },
+          "feature": {
+            "f1": 0.4,
+            "generated": 20,
+            "precision": 0.35,
+            "recall": 0.4667,
+            "reference": 15,
+            "tp": 7
+          },
+          "relation": {
+            "f1": 0.381,
+            "generated": 21,
+            "precision": 0.381,
+            "recall": 0.381,
+            "reference": 21,
+            "tp": 8
+          },
+          "value": {
+            "f1": 0.6,
+            "generated": 5,
+            "precision": 0.6,
+            "recall": 0.6,
+            "reference": 5,
+            "tp": 3
+          }
+        },
+        "codes": {
+          "W007": 1,
+          "W058": 1,
+          "W071": 1,
+          "W104": 6,
+          "W305": 1
+        },
+        "errors": 0,
+        "f1": 0.4651,
+        "loaded": true,
+        "micro": {
+          "f1": 0.4651,
+          "generated": 69,
+          "precision": 0.4348,
+          "recall": 0.5,
+          "reference": 60,
+          "tp": 30
+        },
+        "strict": {
+          "classes": {
+            "connection": {
+              "f1": 0.0,
+              "generated": 2,
+              "precision": 0.0,
+              "recall": 0.0,
+              "reference": 2,
+              "tp": 0
+            },
+            "element": {
+              "f1": 0.5789,
+              "generated": 21,
+              "precision": 0.5238,
+              "recall": 0.6471,
+              "reference": 17,
+              "tp": 11
+            },
+            "feature": {
+              "f1": 0.1143,
+              "generated": 20,
+              "precision": 0.1,
+              "recall": 0.1333,
+              "reference": 15,
+              "tp": 2
+            },
+            "relation": {
+              "f1": 0.2381,
+              "generated": 21,
+              "precision": 0.2381,
+              "recall": 0.2381,
+              "reference": 21,
+              "tp": 5
+            },
+            "value": {
+              "f1": 0.4,
+              "generated": 5,
+              "precision": 0.4,
+              "recall": 0.4,
+              "reference": 5,
+              "tp": 2
+            }
+          },
+          "f1": 0.3101,
+          "micro": {
+            "f1": 0.3101,
+            "generated": 69,
+            "precision": 0.2899,
+            "recall": 0.3333,
+            "reference": 60,
+            "tp": 20
+          },
+          "validF1": 0.3101
+        },
+        "valid": true,
+        "validF1": 0.4651,
+        "warnings": 10
+      },
+      "seconds": 54.17,
+      "set": "tasks",
+      "tier": "natural",
+      "timedOut": false
+    },
+    {
+      "agentStatus": 0,
+      "arm": "sysml",
+      "contaminated": false,
+      "difficulty": 4,
+      "domain": "Embedded Device",
+      "id": "BENCH-010",
+      "markdownStructure": [],
+      "score": {
+        "aligned": true,
+        "alignment": {
+          "feature": [
+            [
+              "relayDriver",
+              "relay"
+            ],
+            [
+              "sensorDriver",
+              "sensor"
+            ]
+          ]
+        },
+        "classes": {
+          "connection": {
+            "f1": 0.5,
+            "generated": 2,
+            "precision": 0.5,
+            "recall": 0.5,
+            "reference": 2,
+            "tp": 1
+          },
+          "element": {
+            "f1": 0.8276,
+            "generated": 17,
+            "precision": 0.7059,
+            "recall": 1.0,
+            "reference": 12,
+            "tp": 12
+          },
+          "feature": {
+            "f1": 0.875,
+            "generated": 16,
+            "precision": 0.875,
+            "recall": 0.875,
+            "reference": 16,
+            "tp": 14
+          },
+          "relation": {
+            "f1": 0.5532,
+            "generated": 25,
+            "precision": 0.52,
+            "recall": 0.5909,
+            "reference": 22,
+            "tp": 13
+          },
+          "value": {
+            "f1": 1.0,
+            "generated": 7,
+            "precision": 1.0,
+            "recall": 1.0,
+            "reference": 7,
+            "tp": 7
+          }
+        },
+        "codes": {
+          "W005": 2,
+          "W058": 1,
+          "W104": 6
+        },
+        "errors": 0,
+        "f1": 0.746,
+        "loaded": true,
+        "micro": {
+          "f1": 0.746,
+          "generated": 67,
+          "precision": 0.7015,
+          "recall": 0.7966,
+          "reference": 59,
+          "tp": 47
+        },
+        "strict": {
+          "classes": {
+            "connection": {
+              "f1": 0.0,
+              "generated": 2,
+              "precision": 0.0,
+              "recall": 0.0,
+              "reference": 2,
+              "tp": 0
+            },
+            "element": {
+              "f1": 0.8276,
+              "generated": 17,
+              "precision": 0.7059,
+              "recall": 1.0,
+              "reference": 12,
+              "tp": 12
+            },
+            "feature": {
+              "f1": 0.8125,
+              "generated": 16,
+              "precision": 0.8125,
+              "recall": 0.8125,
+              "reference": 16,
+              "tp": 13
+            },
+            "relation": {
+              "f1": 0.5106,
+              "generated": 25,
+              "precision": 0.48,
+              "recall": 0.5455,
+              "reference": 22,
+              "tp": 12
+            },
+            "value": {
+              "f1": 1.0,
+              "generated": 7,
+              "precision": 1.0,
+              "recall": 1.0,
+              "reference": 7,
+              "tp": 7
+            }
+          },
+          "f1": 0.6984,
+          "micro": {
+            "f1": 0.6984,
+            "generated": 67,
+            "precision": 0.6567,
+            "recall": 0.7458,
+            "reference": 59,
+            "tp": 44
+          },
+          "validF1": 0.6984
+        },
+        "valid": true,
+        "validF1": 0.746,
+        "warnings": 9
+      },
+      "seconds": 48.06,
+      "set": "tasks",
+      "tier": "natural",
+      "timedOut": false
+    },
+    {
+      "agentStatus": 0,
+      "arm": "sysml",
+      "contaminated": false,
+      "difficulty": 5,
+      "domain": "Aerospace",
+      "id": "BENCH-011",
+      "markdownStructure": [],
+      "score": {
+        "aligned": true,
+        "alignment": {
+          "element": [
+            [
+              "power",
+              "PowerUnit"
+            ],
+            [
+              "PowerBus",
+              "PowerBusPort"
+            ]
+          ],
+          "feature": [
+            [
+              "reactionWheels",
+              "wheels"
+            ],
+            [
+              "solarArray",
+              "array"
+            ]
+          ]
+        },
+        "classes": {
+          "connection": {
+            "f1": 0.5,
+            "generated": 6,
+            "precision": 0.5,
+            "recall": 0.5,
+            "reference": 6,
+            "tp": 3
+          },
+          "element": {
+            "f1": 0.5882,
+            "generated": 30,
+            "precision": 0.5,
+            "recall": 0.7143,
+            "reference": 21,
+            "tp": 15
+          },
+          "feature": {
+            "f1": 0.6316,
+            "generated": 32,
+            "precision": 0.5625,
+            "recall": 0.72,
+            "reference": 25,
+            "tp": 18
+          },
+          "relation": {
+            "f1": 0.381,
+            "generated": 46,
+            "precision": 0.3478,
+            "recall": 0.4211,
+            "reference": 38,
+            "tp": 16
+          },
+          "value": {
+            "f1": 0.8333,
+            "generated": 6,
+            "precision": 0.8333,
+            "recall": 0.8333,
+            "reference": 6,
+            "tp": 5
+          }
+        },
+        "codes": {
+          "W058": 1,
+          "W104": 13,
+          "W600": 9
+        },
+        "errors": 0,
+        "f1": 0.5278,
+        "loaded": true,
+        "micro": {
+          "f1": 0.5278,
+          "generated": 120,
+          "precision": 0.475,
+          "recall": 0.5938,
+          "reference": 96,
+          "tp": 57
+        },
+        "strict": {
+          "classes": {
+            "connection": {
+              "f1": 0.1667,
+              "generated": 6,
+              "precision": 0.1667,
+              "recall": 0.1667,
+              "reference": 6,
+              "tp": 1
+            },
+            "element": {
+              "f1": 0.5882,
+              "generated": 30,
+              "precision": 0.5,
+              "recall": 0.7143,
+              "reference": 21,
+              "tp": 15
+            },
+            "feature": {
+              "f1": 0.5263,
+              "generated": 32,
+              "precision": 0.4688,
+              "recall": 0.6,
+              "reference": 25,
+              "tp": 15
+            },
+            "relation": {
+              "f1": 0.3333,
+              "generated": 46,
+              "precision": 0.3043,
+              "recall": 0.3684,
+              "reference": 38,
+              "tp": 14
+            },
+            "value": {
+              "f1": 0.8333,
+              "generated": 6,
+              "precision": 0.8333,
+              "recall": 0.8333,
+              "reference": 6,
+              "tp": 5
+            }
+          },
+          "f1": 0.463,
+          "micro": {
+            "f1": 0.463,
+            "generated": 120,
+            "precision": 0.4167,
+            "recall": 0.5208,
+            "reference": 96,
+            "tp": 50
+          },
+          "validF1": 0.463
+        },
+        "valid": true,
+        "validF1": 0.5278,
+        "warnings": 23
+      },
+      "seconds": 69.41,
+      "set": "tasks",
+      "tier": "natural",
+      "timedOut": false
+    },
+    {
+      "agentStatus": 0,
+      "arm": "sysml",
+      "contaminated": false,
+      "difficulty": 5,
+      "domain": "Vehicle Traffic",
+      "id": "BENCH-012",
+      "markdownStructure": [],
+      "score": {
+        "aligned": true,
+        "alignment": {
+          "feature": [
+            [
+              "allRedInterval",
+              "allRed"
+            ],
+            [
+              "buttonPresence",
+              "buttons"
+            ],
+            [
+              "loopDetectors",
+              "loops"
+            ],
+            [
+              "preemptionReceiver",
+              "receiver"
+            ]
+          ]
+        },
+        "classes": {
+          "connection": {
+            "f1": 0.2,
+            "generated": 5,
+            "precision": 0.2,
+            "recall": 0.2,
+            "reference": 5,
+            "tp": 1
+          },
+          "element": {
+            "f1": 0.8627,
+            "generated": 28,
+            "precision": 0.7857,
+            "recall": 0.9565,
+            "reference": 23,
+            "tp": 22
+          },
+          "feature": {
+            "f1": 0.566,
+            "generated": 28,
+            "precision": 0.5357,
+            "recall": 0.6,
+            "reference": 25,
+            "tp": 15
+          },
+          "relation": {
+            "f1": 0.507,
+            "generated": 37,
+            "precision": 0.4865,
+            "recall": 0.5294,
+            "reference": 34,
+            "tp": 18
+          },
+          "value": {
+            "f1": 1.0,
+            "generated": 7,
+            "precision": 1.0,
+            "recall": 1.0,
+            "reference": 7,
+            "tp": 7
+          }
+        },
+        "codes": {
+          "W007": 1,
+          "W058": 1,
+          "W104": 10,
+          "W600": 14
+        },
+        "errors": 0,
+        "f1": 0.6332,
+        "loaded": true,
+        "micro": {
+          "f1": 0.6332,
+          "generated": 105,
+          "precision": 0.6,
+          "recall": 0.6702,
+          "reference": 94,
+          "tp": 63
+        },
+        "strict": {
+          "classes": {
+            "connection": {
+              "f1": 0.0,
+              "generated": 5,
+              "precision": 0.0,
+              "recall": 0.0,
+              "reference": 5,
+              "tp": 0
+            },
+            "element": {
+              "f1": 0.8627,
+              "generated": 28,
+              "precision": 0.7857,
+              "recall": 0.9565,
+              "reference": 23,
+              "tp": 22
+            },
+            "feature": {
+              "f1": 0.4528,
+              "generated": 28,
+              "precision": 0.4286,
+              "recall": 0.48,
+              "reference": 25,
+              "tp": 12
+            },
+            "relation": {
+              "f1": 0.4507,
+              "generated": 37,
+              "precision": 0.4324,
+              "recall": 0.4706,
+              "reference": 34,
+              "tp": 16
+            },
+            "value": {
+              "f1": 0.8571,
+              "generated": 7,
+              "precision": 0.8571,
+              "recall": 0.8571,
+              "reference": 7,
+              "tp": 6
+            }
+          },
+          "f1": 0.5628,
+          "micro": {
+            "f1": 0.5628,
+            "generated": 105,
+            "precision": 0.5333,
+            "recall": 0.5957,
+            "reference": 94,
+            "tp": 56
+          },
+          "validF1": 0.5628
+        },
+        "valid": true,
+        "validF1": 0.6332,
+        "warnings": 26
+      },
+      "seconds": 73.92,
+      "set": "tasks",
+      "tier": "natural",
+      "timedOut": false
+    },
+    {
+      "agentStatus": 0,
+      "arm": "sysml",
+      "contaminated": false,
+      "difficulty": 3,
+      "domain": "Embedded Device",
+      "id": "BENCH-EPL-001",
+      "markdownStructure": [],
+      "score": {
+        "aligned": true,
+        "alignment": {
+          "element": [
+            [
+              "OnOffCmdInterface",
+              "OnOffCmdPort"
+            ]
+          ],
+          "feature": [
+            [
+              "onOffCmdInterface",
+              "onOffCmdPort"
+            ]
+          ]
+        },
+        "classes": {
+          "connection": {
+            "f1": 0.5,
+            "generated": 1,
+            "precision": 1.0,
+            "recall": 0.3333,
+            "reference": 3,
+            "tp": 1
+          },
+          "element": {
+            "f1": 0.5,
+            "generated": 6,
+            "precision": 0.5,
+            "recall": 0.5,
+            "reference": 6,
+            "tp": 3
+          },
+          "feature": {
+            "f1": 0.6667,
+            "generated": 9,
+            "precision": 0.6667,
+            "recall": 0.6667,
+            "reference": 9,
+            "tp": 6
+          },
+          "relation": {
+            "f1": 0.5,
+            "generated": 6,
+            "precision": 0.5,
+            "recall": 0.5,
+            "reference": 6,
+            "tp": 3
+          },
+          "value": {
+            "f1": 1.0,
+            "generated": 0,
+            "precision": 1.0,
+            "recall": 1.0,
+            "reference": 0,
+            "tp": 0
+          }
+        },
+        "codes": {
+          "W058": 1
+        },
+        "errors": 0,
+        "f1": 0.5652,
+        "loaded": true,
+        "micro": {
+          "f1": 0.5652,
+          "generated": 22,
+          "precision": 0.5909,
+          "recall": 0.5417,
+          "reference": 24,
+          "tp": 13
+        },
+        "strict": {
+          "classes": {
+            "connection": {
+              "f1": 0.0,
+              "generated": 1,
+              "precision": 0.0,
+              "recall": 0.0,
+              "reference": 3,
+              "tp": 0
+            },
+            "element": {
+              "f1": 0.3333,
+              "generated": 6,
+              "precision": 0.3333,
+              "recall": 0.3333,
+              "reference": 6,
+              "tp": 2
+            },
+            "feature": {
+              "f1": 0.3333,
+              "generated": 9,
+              "precision": 0.3333,
+              "recall": 0.3333,
+              "reference": 9,
+              "tp": 3
+            },
+            "relation": {
+              "f1": 0.0,
+              "generated": 6,
+              "precision": 0.0,
+              "recall": 0.0,
+              "reference": 6,
+              "tp": 0
+            },
+            "value": {
+              "f1": 1.0,
+              "generated": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "reference": 0,
+              "tp": 0
+            }
+          },
+          "f1": 0.2174,
+          "micro": {
+            "f1": 0.2174,
+            "generated": 22,
+            "precision": 0.2273,
+            "recall": 0.2083,
+            "reference": 24,
+            "tp": 5
+          },
+          "validF1": 0.2174
+        },
+        "valid": true,
+        "validF1": 0.5652,
+        "warnings": 1
+      },
+      "seconds": 43.24,
+      "set": "tasks-epl",
+      "tier": "natural",
+      "timedOut": false
+    },
+    {
+      "agentStatus": 0,
+      "arm": "sysml",
+      "contaminated": false,
+      "difficulty": 2,
+      "domain": "Photography Technique",
+      "id": "BENCH-EPL-002",
+      "markdownStructure": [],
+      "score": {
+        "aligned": true,
+        "alignment": {},
+        "classes": {
+          "connection": {
+            "f1": 0.0,
+            "generated": 0,
+            "precision": 0.0,
+            "recall": 0.0,
+            "reference": 1,
+            "tp": 0
+          },
+          "element": {
+            "f1": 0.8,
+            "generated": 5,
+            "precision": 0.8,
+            "recall": 0.8,
+            "reference": 5,
+            "tp": 4
+          },
+          "feature": {
+            "f1": 0.5714,
+            "generated": 4,
+            "precision": 0.5,
+            "recall": 0.6667,
+            "reference": 3,
+            "tp": 2
+          },
+          "relation": {
+            "f1": 0.0,
+            "generated": 2,
+            "precision": 0.0,
+            "recall": 0.0,
+            "reference": 1,
+            "tp": 0
+          },
+          "value": {
+            "f1": 1.0,
+            "generated": 0,
+            "precision": 1.0,
+            "recall": 1.0,
+            "reference": 0,
+            "tp": 0
+          }
+        },
+        "codes": {
+          "W007": 1,
+          "W058": 1,
+          "W104": 3,
+          "W600": 3,
+          "W601": 3
+        },
+        "errors": 0,
+        "f1": 0.5714,
+        "loaded": true,
+        "micro": {
+          "f1": 0.5714,
+          "generated": 11,
+          "precision": 0.5455,
+          "recall": 0.6,
+          "reference": 10,
+          "tp": 6
+        },
+        "strict": {
+          "classes": {
+            "connection": {
+              "f1": 0.0,
+              "generated": 0,
+              "precision": 0.0,
+              "recall": 0.0,
+              "reference": 1,
+              "tp": 0
+            },
+            "element": {
+              "f1": 0.8,
+              "generated": 5,
+              "precision": 0.8,
+              "recall": 0.8,
+              "reference": 5,
+              "tp": 4
+            },
+            "feature": {
+              "f1": 0.5714,
+              "generated": 4,
+              "precision": 0.5,
+              "recall": 0.6667,
+              "reference": 3,
+              "tp": 2
+            },
+            "relation": {
+              "f1": 0.0,
+              "generated": 2,
+              "precision": 0.0,
+              "recall": 0.0,
+              "reference": 1,
+              "tp": 0
+            },
+            "value": {
+              "f1": 1.0,
+              "generated": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "reference": 0,
+              "tp": 0
+            }
+          },
+          "f1": 0.5714,
+          "micro": {
+            "f1": 0.5714,
+            "generated": 11,
+            "precision": 0.5455,
+            "recall": 0.6,
+            "reference": 10,
+            "tp": 6
+          },
+          "validF1": 0.5714
+        },
+        "valid": true,
+        "validF1": 0.5714,
+        "warnings": 11
+      },
+      "seconds": 34.88,
+      "set": "tasks-epl",
+      "tier": "natural",
+      "timedOut": false
+    },
+    {
+      "agentStatus": 0,
+      "arm": "sysml",
+      "contaminated": false,
+      "difficulty": 2,
+      "domain": "Vehicle Traffic",
+      "id": "BENCH-EPL-003",
+      "markdownStructure": [],
+      "score": {
+        "aligned": true,
+        "alignment": {},
+        "classes": {
+          "connection": {
+            "f1": 0.0,
+            "generated": 0,
+            "precision": 0.0,
+            "recall": 0.0,
+            "reference": 1,
+            "tp": 0
+          },
+          "element": {
+            "f1": 1.0,
+            "generated": 10,
+            "precision": 1.0,
+            "recall": 1.0,
+            "reference": 10,
+            "tp": 10
+          },
+          "feature": {
+            "f1": 0.8889,
+            "generated": 10,
+            "precision": 0.8,
+            "recall": 1.0,
+            "reference": 8,
+            "tp": 8
+          },
+          "relation": {
+            "f1": 0.8889,
+            "generated": 10,
+            "precision": 0.8,
+            "recall": 1.0,
+            "reference": 8,
+            "tp": 8
+          },
+          "value": {
+            "f1": 1.0,
+            "generated": 0,
+            "precision": 1.0,
+            "recall": 1.0,
+            "reference": 0,
+            "tp": 0
+          }
+        },
+        "codes": {
+          "W007": 8,
+          "W058": 1,
+          "W104": 7,
+          "W543": 1,
+          "W600": 6
+        },
+        "errors": 0,
+        "f1": 0.9123,
+        "loaded": true,
+        "micro": {
+          "f1": 0.9123,
+          "generated": 30,
+          "precision": 0.8667,
+          "recall": 0.963,
+          "reference": 27,
+          "tp": 26
+        },
+        "strict": {
+          "classes": {
+            "connection": {
+              "f1": 0.0,
+              "generated": 0,
+              "precision": 0.0,
+              "recall": 0.0,
+              "reference": 1,
+              "tp": 0
+            },
+            "element": {
+              "f1": 1.0,
+              "generated": 10,
+              "precision": 1.0,
+              "recall": 1.0,
+              "reference": 10,
+              "tp": 10
+            },
+            "feature": {
+              "f1": 0.8889,
+              "generated": 10,
+              "precision": 0.8,
+              "recall": 1.0,
+              "reference": 8,
+              "tp": 8
+            },
+            "relation": {
+              "f1": 0.8889,
+              "generated": 10,
+              "precision": 0.8,
+              "recall": 1.0,
+              "reference": 8,
+              "tp": 8
+            },
+            "value": {
+              "f1": 1.0,
+              "generated": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "reference": 0,
+              "tp": 0
+            }
+          },
+          "f1": 0.9123,
+          "micro": {
+            "f1": 0.9123,
+            "generated": 30,
+            "precision": 0.8667,
+            "recall": 0.963,
+            "reference": 27,
+            "tp": 26
+          },
+          "validF1": 0.9123
+        },
+        "valid": true,
+        "validF1": 0.9123,
+        "warnings": 23
+      },
+      "seconds": 45.85,
+      "set": "tasks-epl",
+      "tier": "natural",
+      "timedOut": false
+    },
+    {
+      "agentStatus": 0,
+      "arm": "sysml",
+      "contaminated": false,
+      "difficulty": 4,
+      "domain": "Building Services",
+      "id": "BENCH-EPL-004",
+      "markdownStructure": [],
+      "score": {
+        "aligned": true,
+        "alignment": {},
+        "classes": {
+          "connection": {
+            "f1": 1.0,
+            "generated": 6,
+            "precision": 1.0,
+            "recall": 1.0,
+            "reference": 6,
+            "tp": 6
+          },
+          "element": {
+            "f1": 0.6,
+            "generated": 10,
+            "precision": 0.6,
+            "recall": 0.6,
+            "reference": 10,
+            "tp": 6
+          },
+          "feature": {
+            "f1": 1.0,
+            "generated": 13,
+            "precision": 1.0,
+            "recall": 1.0,
+            "reference": 13,
+            "tp": 13
+          },
+          "relation": {
+            "f1": 1.0,
+            "generated": 13,
+            "precision": 1.0,
+            "recall": 1.0,
+            "reference": 13,
+            "tp": 13
+          },
+          "value": {
+            "f1": 1.0,
+            "generated": 0,
+            "precision": 1.0,
+            "recall": 1.0,
+            "reference": 0,
+            "tp": 0
+          }
+        },
+        "codes": {
+          "W058": 1,
+          "W104": 3,
+          "W600": 7
+        },
+        "errors": 0,
+        "f1": 0.9048,
+        "loaded": true,
+        "micro": {
+          "f1": 0.9048,
+          "generated": 42,
+          "precision": 0.9048,
+          "recall": 0.9048,
+          "reference": 42,
+          "tp": 38
+        },
+        "strict": {
+          "classes": {
+            "connection": {
+              "f1": 1.0,
+              "generated": 6,
+              "precision": 1.0,
+              "recall": 1.0,
+              "reference": 6,
+              "tp": 6
+            },
+            "element": {
+              "f1": 0.6,
+              "generated": 10,
+              "precision": 0.6,
+              "recall": 0.6,
+              "reference": 10,
+              "tp": 6
+            },
+            "feature": {
+              "f1": 1.0,
+              "generated": 13,
+              "precision": 1.0,
+              "recall": 1.0,
+              "reference": 13,
+              "tp": 13
+            },
+            "relation": {
+              "f1": 1.0,
+              "generated": 13,
+              "precision": 1.0,
+              "recall": 1.0,
+              "reference": 13,
+              "tp": 13
+            },
+            "value": {
+              "f1": 1.0,
+              "generated": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "reference": 0,
+              "tp": 0
+            }
+          },
+          "f1": 0.9048,
+          "micro": {
+            "f1": 0.9048,
+            "generated": 42,
+            "precision": 0.9048,
+            "recall": 0.9048,
+            "reference": 42,
+            "tp": 38
+          },
+          "validF1": 0.9048
+        },
+        "valid": true,
+        "validF1": 0.9048,
+        "warnings": 11
+      },
+      "seconds": 29.31,
+      "set": "tasks-epl",
+      "tier": "natural",
+      "timedOut": false
+    },
+    {
+      "agentStatus": 0,
+      "arm": "sysml",
+      "contaminated": false,
+      "difficulty": 5,
+      "domain": "Vehicle Traffic",
+      "id": "BENCH-EPL-005",
+      "markdownStructure": [],
+      "score": {
+        "aligned": true,
+        "alignment": {},
+        "classes": {
+          "connection": {
+            "f1": 1.0,
+            "generated": 0,
+            "precision": 1.0,
+            "recall": 1.0,
+            "reference": 0,
+            "tp": 0
+          },
+          "element": {
+            "f1": 1.0,
+            "generated": 7,
+            "precision": 1.0,
+            "recall": 1.0,
+            "reference": 7,
+            "tp": 7
+          },
+          "feature": {
+            "f1": 1.0,
+            "generated": 17,
+            "precision": 1.0,
+            "recall": 1.0,
+            "reference": 17,
+            "tp": 17
+          },
+          "relation": {
+            "f1": 0.8,
+            "generated": 27,
+            "precision": 0.8889,
+            "recall": 0.7273,
+            "reference": 33,
+            "tp": 24
+          },
+          "value": {
+            "f1": 0.6667,
+            "generated": 3,
+            "precision": 1.0,
+            "recall": 0.5,
+            "reference": 6,
+            "tp": 3
+          }
+        },
+        "codes": {
+          "W058": 1,
+          "W104": 2
+        },
+        "errors": 0,
+        "f1": 0.8718,
+        "loaded": true,
+        "micro": {
+          "f1": 0.8718,
+          "generated": 54,
+          "precision": 0.9444,
+          "recall": 0.8095,
+          "reference": 63,
+          "tp": 51
+        },
+        "strict": {
+          "classes": {
+            "connection": {
+              "f1": 1.0,
+              "generated": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "reference": 0,
+              "tp": 0
+            },
+            "element": {
+              "f1": 1.0,
+              "generated": 7,
+              "precision": 1.0,
+              "recall": 1.0,
+              "reference": 7,
+              "tp": 7
+            },
+            "feature": {
+              "f1": 1.0,
+              "generated": 17,
+              "precision": 1.0,
+              "recall": 1.0,
+              "reference": 17,
+              "tp": 17
+            },
+            "relation": {
+              "f1": 0.8,
+              "generated": 27,
+              "precision": 0.8889,
+              "recall": 0.7273,
+              "reference": 33,
+              "tp": 24
+            },
+            "value": {
+              "f1": 0.6667,
+              "generated": 3,
+              "precision": 1.0,
+              "recall": 0.5,
+              "reference": 6,
+              "tp": 3
+            }
+          },
+          "f1": 0.8718,
+          "micro": {
+            "f1": 0.8718,
+            "generated": 54,
+            "precision": 0.9444,
+            "recall": 0.8095,
+            "reference": 63,
+            "tp": 51
+          },
+          "validF1": 0.8718
+        },
+        "valid": true,
+        "validF1": 0.8718,
+        "warnings": 3
+      },
+      "seconds": 56.29,
+      "set": "tasks-epl",
+      "tier": "natural",
+      "timedOut": false
+    }
+  ]
+}

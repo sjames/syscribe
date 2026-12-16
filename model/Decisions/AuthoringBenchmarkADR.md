@@ -14,6 +14,10 @@ amendments:
     reason: Natural description tier, scorer name alignment and isolated agent, added after the first baseline at the owner's request (2026-12-16 session)
     kind: scope-change
     ref: PI-BENCH-001#Q1
+  - date: 2026-12-16
+    by: claude
+    reason: SysML v2 control arm (addendum point 7), for PI-BENCH-006
+    kind: scope-change
 ---
 
 ## Context
@@ -130,3 +134,17 @@ the benchmark to be made harder.
    isolates the agent: `syscribe` is copied out of the repository, the file tools are denied the
    repository, and every tool call is logged. `run.py` flags a task as `contaminated` when its
    log names a task folder. `run.py --rescore` re-scores saved outputs after a scorer change.
+
+## Addendum (2026-12-16): SysML v2 control arm
+
+7. **A SysML v2 control arm isolates the format.** The baseline differs from SysMBench in tasks,
+   models, agent loop and matching, so it cannot say whether the format is easier than SysML v2.
+   `run.py --arm sysml` gives the same agent the same prompt and description, but it writes the
+   structure and behaviour as SysML v2 text in a `sysml/` directory marked `sysmlSubmodel: true`.
+   Syscribe reads that text, and the same scorer scores it. Only `Requirement`, `TestCase` and
+   `ADR`, which have no SysML v2 form here, stay Markdown. This is how a project mixes the two
+   (`docs/model-guide/sysmlv2-submodel.md`). A task that writes a structural element as Markdown
+   is flagged (`markdownStructure`), because it would score the Markdown format.
+   The SysML v2 reader does not keep everything: on the five EPL tasks, the upstream SysML they
+   were ported from scores about 0.79 (`bench/sysml_ceiling.py`). That ceiling is reported
+   beside the arm, so a loss in the reader is not read as a loss in the format.

@@ -90,6 +90,13 @@ python3 bench/run.py --results /tmp/bench-results --run sonnet --timeout 900 \
 python3 bench/run.py --tier natural --results /tmp/bench-results --run sonnet-natural \
     --agent-cmd "$PWD/bench/agents/claude-code.sh claude-sonnet-5-5"
 
+# The SysML v2 control arm: structure and behaviour as SysML v2 text
+python3 bench/run.py --tier natural --arm sysml --results /tmp/bench-results --run sonnet-sysml \
+    --agent-cmd "$PWD/bench/agents/claude-code.sh claude-sonnet-5-5"
+
+# The SysML v2 reader's ceiling: upstream SysML of the EPL tasks against their references
+python3 bench/sysml_ceiling.py /path/to/SysML-v2-Release
+
 # Re-score a finished run with the current scorer (after a scorer change)
 python3 bench/run.py --rescore /tmp/bench-results/sonnet-natural
 
@@ -174,10 +181,87 @@ SysMBench's best SysMEval-F1 is 62% (Qwen3-32B, single-shot SysML). Sonnet's nat
 - the matching differs: exact names with alignment here, an LLM judge there.
 
 So the results are consistent with Markdown plus YAML being easy to write, but they do not
-isolate the format. Isolating it needs a **SysML v2 arm**: the same agents, the same natural
-descriptions and the same scorer, writing SysML v2 text instead. That text would be scored
-after ingesting it through `sysmlSubmodel:`. The five EPL tasks already have their upstream
-SysML as a check.
+isolate the format. The SysML v2 control arm below does.
+
+## SysML v2 control arm (2026-12-16)
+
+`run.py --arm sysml` (`REQ-TRS-BENCH-006`, `ADR-SYS-BENCH-001` point 7) keeps everything but the
+format: the same agents, prompt, natural descriptions, validator loop and scorer. The agent
+writes structure and behaviour as SysML v2 text in `sysml/`, a package marked
+`sysmlSubmodel: true`, so Syscribe reads it and the scorer sees the same export it sees for
+Markdown. `Requirement`, `TestCase` and `ADR` have no SysML v2 form here and stay Markdown, as in
+a project that mixes the two. No task wrote structure as Markdown, and none was contaminated.
+
+### The reader's ceiling
+
+The SysML v2 reader does not keep everything. `bench/sysml_ceiling.py` reads the upstream SysML
+of each EPL task and scores it against the reference it was ported from:
+
+| Task | F1 | Lost |
+|---|---|---|
+| BENCH-EPL-001 | 0.857 | keyword-less port features, action flows |
+| BENCH-EPL-002 | 0.824 | `perform action … :>`, an action flow |
+| BENCH-EPL-003 | 0.766 | keyword-less port features, an interface flow; `:> ISQ::mass` against `typedBy: MassValue` in the port |
+| BENCH-EPL-004 | 0.833 | the items a connection def carries |
+| BENCH-EPL-005 | 0.653 | redefinition shorthand (`redefines mass = 1000 [kg]`) |
+| **mean** | **0.787** | |
+
+These are reader defects, filed as GitHub #555 to #558 (`PI-SYSMLV2-READ-001`). They cap the
+arm on the EPL tasks. The agents rarely used the affected forms: the 34 outputs carry one
+`W543` and no `W541`, and every connection written with `connect` was read. The flows the agents
+wrote inside actions and interface defs (BENCH-EPL-001 to -003) were lost.
+
+### Results
+
+Natural tier, mean `validF1` (strict F1 in brackets). Every model in both arms was valid.
+
+| Model | Markdown | SysML v2 | Difference | Cost Markdown / SysML | Time |
+|---|---|---|---|---|---|
+| Haiku 5.5 | 0.637 (0.539) | 0.581 (0.502) | −0.056 | $1.41 / $1.37 | 26 / 26 min |
+| Sonnet 5.5 | 0.757 (0.671) | 0.682 (0.609) | −0.075 | $8.33 / $7.61 | 17 / 14 min |
+
+By task set:
+
+| Model | Own tasks: Markdown / SysML | EPL tasks: Markdown / SysML |
+|---|---|---|
+| Haiku 5.5 | 0.648 / 0.589 | 0.611 / 0.561 |
+| Sonnet 5.5 | 0.759 / 0.648 | 0.751 / 0.765 |
+
+Pooled over the 17 tasks, recall (precision):
+
+| Class | Haiku Markdown | Haiku SysML | Sonnet Markdown | Sonnet SysML |
+|---|---|---|---|---|
+| element | 0.81 (0.78) | 0.78 (0.61) | 0.91 (0.86) | 0.87 (0.74) |
+| feature | 0.66 (0.57) | 0.69 (0.49) | 0.74 (0.72) | 0.74 (0.64) |
+| relation | 0.54 (0.47) | 0.54 (0.42) | 0.70 (0.67) | 0.59 (0.54) |
+| connection | 0.37 (0.22) | 0.43 (0.24) | 0.66 (0.66) | 0.46 (0.50) |
+| value | 0.82 (0.89) | 0.51 (0.60) | 0.85 (0.90) | 0.75 (0.79) |
+
+Per task, SysML scored higher on 5 of 17 tasks for Haiku and 3 of 17 for Sonnet. Raw scores:
+`benchmark-runs/2026-12-16/{haiku,sonnet}-5-5-sysml.*`.
+
+### What the arm shows
+
+- **The format effect is real but small: 6 to 8 points.** The same agent on the same
+  descriptions scores 0.056 (Haiku) and 0.075 (Sonnet) lower writing SysML v2. Most of the
+  distance between these runs and SysMBench's 62% is therefore the setup (stronger models, an
+  agent loop with a validator), not the format.
+- **Units are where SysML v2 costs most.** A SysML v2 value takes a library unit
+  (`200 [SI::m]`); Markdown takes free text (`unit: m`). Agents often typed the value `Real`
+  and put the unit in a comment, or dropped a unit the tool did not know (`Mbit/s`). Ignoring
+  units, value recall rises from 0.51 to 0.74 (Haiku) and from 0.75 to 0.82 (Sonnet); with
+  Markdown it barely moves (0.82 to 0.84, 0.85 to 0.85).
+- **SysML v2 invites more definitions.** Element precision falls (0.78 to 0.61, 0.86 to 0.74)
+  because agents add `item def`, `interface def` and `attribute def` (`LinePressure` rather than
+  `Real`) that the references do not have. That is SysML idiom, and it costs relation and
+  connection precision too, as ports and links are named after the extra types.
+- **Part of the gap is the references' idiom.** The own tasks' references were written in
+  Syscribe; the EPL references were ported from SysML. On the EPL tasks Sonnet scores slightly
+  higher in SysML (0.765 against 0.751) despite the reader's losses, while on the own tasks it is
+  11 points lower. Haiku is lower on both sets. A fair reading: Markdown plus YAML helps the
+  weaker model throughout, and helps the stronger one where the expected model is written in
+  the Syscribe idiom.
+- **Cost and time do not differ.**
 
 ### Limits
 
@@ -187,8 +271,18 @@ SysML as a check.
 - The natural descriptions still give most element names as words.
 - Only the fields listed under Scoring are scored. Gherkin, transitions, action steps and bodies
   are not.
+- In the SysML arm the agent has Syscribe's authoring guide (it still writes the requirements in
+  Markdown) but no SysML v2 guide, so it writes SysML v2 from what it already knows. That is
+  SysMBench's premise, but the Markdown arm's guide is the product's own.
+- The SysML arm is capped by the reader (about 0.79 on the EPL tasks) and judged against
+  references written in Syscribe's idiom for the own tasks.
 
 ### Defects the runs exposed
 
+- The SysML v2 reader drops redefinition shorthand, keyword-less directed features, action
+  parameters and flows, and the subsetting of `perform action` (GitHub #555 to #558,
+  `PI-SYSMLV2-READ-001`).
+
 - A `connections:` list nested inside a `features:` entry is silently ignored. `validate`
-  reports nothing (Haiku, BENCH-EPL-001), so the agent believes its model is complete.
+  reports nothing (Haiku, BENCH-EPL-001), so the agent believes its model is complete
+  (GitHub #553, `PI-VAL-001`).

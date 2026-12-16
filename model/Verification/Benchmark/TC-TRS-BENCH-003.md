@@ -7,6 +7,7 @@ testLevel: L2
 sourceFile: repo:bench/tests/test_run.py
 verifies:
   - REQ-TRS-BENCH-004
+  - REQ-TRS-BENCH-006
 tags:
   - benchmark
 ---
@@ -39,6 +40,19 @@ Feature: Benchmark run harness
   Scenario: The natural tier shows natural.md
     When run.py runs with --tier natural on one task
     Then the saved prompt holds that task's natural.md and not its task.md body
+
+  Scenario: The SysML arm lays out a submodel and flags Markdown structure
+    Given an agent command that writes a PartDef as Markdown
+    When run.py runs with --arm sysml on one task
+    Then the output holds sysml/_index.md with sysmlSubmodel: true
+    And the saved prompt holds the SysML v2 arm section
+    And the task's markdownStructure names the PartDef
+    When run.py runs with the default arm
+    Then no sysml/ directory is laid out and no markdownStructure is recorded
+
+  Scenario: The ceiling script reads every EPL task's upstream files
+    When sysml_ceiling.py reads tasks-epl/NOTICE
+    Then every BENCH-EPL task has at least one upstream .sysml file
 
   Scenario: A run can be re-scored
     Given a finished run whose output directory is replaced by the reference

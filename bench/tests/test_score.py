@@ -222,6 +222,70 @@ The system.
         self.assertTrue(rep["valid"], rep["codes"])
         self.assertEqual(rep["strict"]["f1"], 1.0, rep["strict"]["classes"])
 
+    def test_sysml_v2_structure_scores_like_markdown(self):
+        # PI-BENCH-006: the SysML arm writes structure as SysML v2, read through a
+        # `sysmlSubmodel:` package; the native Requirement and TestCase stay Markdown.
+        files = {k: v for k, v in BASE.items() if not k.startswith("Structure/")}
+        files["sysml/_index.md"] = "---\ntype: Package\nname: SysML\nsysmlSubmodel: true\n---\n"
+        files["sysml/demo.sysml"] = """package Demo {
+    private import ScalarValues::*;
+    port def FluidPort;
+    part def Pump {
+        attribute flowRate : Real = 12 [L/min];
+        port inlet : FluidPort;
+    }
+    satisfy 'REQ-DEMO-001' by Pump;
+    part def Tank {
+        attribute capacity : Real = 200 [L];
+        port outlet : FluidPort;
+    }
+    part def System {
+        part pump : Pump;
+        part tank : Tank;
+        connect tank.outlet to pump.inlet;
+    }
+}
+"""
+        rep = self.score(self.variant("sysml", files))
+        self.assertTrue(rep["valid"], rep["codes"])
+        self.assertEqual(rep["strict"]["f1"], 1.0, rep["strict"]["classes"])
+
+    def test_owner_qualified_connection_end_is_relative(self):
+        files = dict(BASE)
+        files["Structure/System.md"] = BASE["Structure/System.md"].replace(
+            "from: tank.outlet", "from: Structure::System::tank::outlet")
+        rep = self.score(self.variant("qualifiedend", files))
+        self.assertEqual(rep["classes"]["connection"]["f1"], 1.0)
+
+    def test_owned_attribute_file_value_equals_feature_value(self):
+        files = dict(BASE)
+        files.pop("Structure/Tank.md")
+        files["Structure/Tank/_index.md"] = """---
+type: PartDef
+name: Tank
+features:
+  - name: outlet
+    type: FluidPort
+---
+A tank.
+"""
+        files["Structure/Tank/capacity.md"] = (
+            "---\ntype: Attribute\nname: capacity\ntypedBy: ScalarValues::Real\n"
+            "value: 200\nunit: L\n---\nC.\n")
+        rep = self.score(self.variant("attrfile", files))
+        self.assertTrue(rep["valid"], rep["codes"])
+        self.assertEqual(rep["strict"]["f1"], 1.0, rep["strict"]["classes"])
+
+    def test_named_connection_usage_is_one_connection(self):
+        files = dict(BASE)
+        files.pop("Structure/System.md")
+        files["Structure/System/_index.md"] = BASE["Structure/System.md"].replace(
+            "  - from: tank.outlet", "  - name: feed\n    from: tank.outlet")
+        files["Structure/System/feed.md"] = "---\ntype: Connection\nname: feed\n---\nF.\n"
+        rep = self.score(self.variant("namedconn", files))
+        self.assertEqual(rep["classes"]["feature"]["precision"], 1.0, rep["classes"]["feature"])
+        self.assertEqual(rep["classes"]["connection"]["f1"], 1.0)
+
     def test_value_implies_scalar_type(self):
         files = dict(BASE)
         files["Structure/Tank.md"] = BASE["Structure/Tank.md"].replace(

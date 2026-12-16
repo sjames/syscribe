@@ -74,10 +74,32 @@ def value_key(v):
         return norm(v)
 
 
-def endpoint(ref):
-    """A connection end `a::b.c` → `a.b.c`, each segment normalised."""
-    parts = re.split(r"::|\.", str(ref).strip())
+def endpoint(ref, owner=""):
+    """A connection end `a::b.c` → `a.b.c`, each segment normalised.
+
+    An end qualified by its owner's own qualified name (`::Pkg::Owner::a::b`, as SysML v2
+    ingestion writes it) is made relative to the owner first, so it reads `a.b` like a
+    hand-written end.
+    """
+    s = str(ref).strip().lstrip(":")
+    owner = owner.lstrip(":")
+    for sep in ("::", "."):
+        if owner and s.startswith(owner + sep):
+            s = s[len(owner) + len(sep):]
+            break
+    parts = re.split(r"::|\.", s)
     return ".".join(norm(p) for p in parts if p)
+
+
+# Usage types a `connections:`/`flowConnections:` entry can also stand for.
+CONNECTION_USAGES = {"Connection", "Interface", "Flow"}
+
+
+def connection_names(e):
+    """Normalised names of an element's named `connections:`/`flowConnections:` entries."""
+    fm = e.get("frontmatter") or {}
+    return {norm(c["name"]) for c in as_list(fm.get("connections")) + as_list(fm.get("flowConnections"))
+            if isinstance(c, dict) and c.get("name")}
 
 
 def as_list(v):
@@ -186,8 +208,17 @@ def extract(elements):
         owner = by_qname.get(qn.rsplit("::", 1)[0]) if "::" in qn else None
         if (etype in USAGE_TYPES and not fm.get("id") and owner is not None
                 and owner.get("type") not in CONTAINER_TYPES):
+            # A named connection usage that is also its owner's `connections:` entry is one
+            # connection, scored as the connection claim alone.
+            if etype in CONNECTION_USAGES and norm(e.get("name") or key) in connection_names(owner):
+                continue
             claims["feature"].add((element_key(owner), key))
             subject = element_key(owner) + "." + key
+            # An owned attribute with a value scores like a `features:` entry with one.
+            val = fm.get("value", fm.get("default"))
+            if val is not None and not isinstance(val, (dict, list)):
+                claims["value"].add((element_key(owner), key, value_key(val),
+                                     leaf(fm.get("unit", ""))))
         else:
             claims["element"].add((etype, key))
 
@@ -231,9 +262,10 @@ def extract(elements):
             if not isinstance(c, dict):
                 continue
             if "from" in c and "to" in c:
-                claims["connection"].add((endpoint(c["from"]), endpoint(c["to"])))
+                claims["connection"].add((endpoint(c["from"], qn), endpoint(c["to"], qn)))
             elif isinstance(c.get("ends"), list):
-                ends = [endpoint(x.get("binds", "")) for x in c["ends"] if isinstance(x, dict)]
+                ends = [endpoint(x.get("binds", ""), qn) for x in c["ends"]
+                        if isinstance(x, dict)]
                 if len(ends) == 2:
                     claims["connection"].add((ends[0], ends[1]))
     return claims

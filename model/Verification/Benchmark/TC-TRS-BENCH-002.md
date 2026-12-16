@@ -7,6 +7,7 @@ testLevel: L2
 sourceFile: repo:bench/tests/test_score.py
 verifies:
   - REQ-TRS-BENCH-003
+  - REQ-TRS-BENCH-006
 tags:
   - benchmark
 ---
@@ -74,4 +75,22 @@ Feature: Benchmark scorer
   Scenario: Output is deterministic
     When the same pair is scored twice with --json
     Then both outputs are byte-identical
+
+  Scenario: SysML v2 structure scores like the same structure in Markdown
+    Given the small model with its part defs written as SysML v2 under a sysmlSubmodel package
+    And its requirement and test case kept as Markdown
+    When it is scored against the Markdown model
+    Then the strict F1 is 1.0
+
+  Scenario: A connection end qualified by its owner is compared relative to the owner
+    Given a connection end written Structure::System::tank::outlet on System
+    Then the connection F1 is 1.0
+
+  Scenario: An owned attribute file's value is the owner's value
+    Given the tank's capacity written as an Attribute file with value 200 and unit L
+    Then the strict F1 is 1.0
+
+  Scenario: A named connection usage and its connections entry are one connection
+    Given a connections entry named feed and a Connection file named feed under the same owner
+    Then feature precision is 1.0 and the connection F1 is 1.0
 ```
