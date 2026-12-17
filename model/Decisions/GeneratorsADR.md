@@ -2,7 +2,7 @@
 type: ADR
 id: ADR-SYS-GEN-001
 name: "Generators as stdio plugins: Syscribe writes the files and a hash manifest, and checks them for drift"
-status: proposed
+status: accepted
 tags:
   - plugins
   - stdio
