@@ -17,6 +17,7 @@ pub mod allocation;
 pub mod analysis;
 pub mod attack_tree;
 pub mod bdd;
+pub mod class;
 pub mod component;
 pub mod context;
 pub mod deployment;
@@ -184,6 +185,8 @@ pub fn generate_into(
         DiagramKind::Deployment => deployment::generate(graph, subject, elements, resolver, filters, issues),
         // GH #367: provided and required interfaces.
         DiagramKind::Component => component::generate(graph, subject, elements, resolver, filters, issues),
+        // GH #366: classes and data types with associations and end multiplicities.
+        DiagramKind::Class => class::generate(graph, subject, elements, resolver, filters, issues),
         // UseCase and Custom have no generator.
         DiagramKind::UseCase | DiagramKind::Custom => {}
     }
@@ -238,6 +241,16 @@ pub(crate) fn port_element_flow(e: &RawElement, elements: &[RawElement], resolve
     }
 }
 
+/// A scalar YAML value as text (`25`, `on`, `true`); `None` for a mapping, a sequence or null.
+pub(crate) fn scalar_text(v: &serde_yaml::Value) -> Option<String> {
+    match v {
+        serde_yaml::Value::String(s) => Some(s.clone()),
+        serde_yaml::Value::Number(n) => Some(n.to_string()),
+        serde_yaml::Value::Bool(b) => Some(b.to_string()),
+        _ => None,
+    }
+}
+
 /// An `appliesWhen:` value as one line of text: a string as written, anything else as compact YAML.
 pub(crate) fn applies_when_text(v: &serde_yaml::Value) -> String {
     match v {
@@ -270,6 +283,12 @@ pub(crate) struct Feature {
     pub usage_role: Option<String>,
     /// A port's `isConjugated: true` (GH #367); a `~` type is read from `typed_by`.
     pub conjugated: bool,
+    /// `isReference: true` or `isComposite: false`: a referential usage (GH #366).
+    pub is_reference: bool,
+    /// The entry's `value:` as text (GH #366).
+    pub value: Option<String>,
+    /// The entry's `type:` (the usage kind) as written (GH #366).
+    pub declared: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -318,6 +337,10 @@ pub(crate) fn features_of(e: &RawElement, elements: &[RawElement], resolver: &Re
             applies_when: m.get(serde_yaml::Value::String("appliesWhen".into())).map(applies_when_text),
             usage_role: map_str(m, "role").map(str::to_string),
             conjugated: m.get(serde_yaml::Value::String("isConjugated".into())).and_then(|v| v.as_bool()) == Some(true),
+            is_reference: m.get(serde_yaml::Value::String("isReference".into())).and_then(|v| v.as_bool()) == Some(true)
+                || m.get(serde_yaml::Value::String("isComposite".into())).and_then(|v| v.as_bool()) == Some(false),
+            value: m.get(serde_yaml::Value::String("value".into())).and_then(scalar_text),
+            declared: declared.map(str::to_string),
         });
     }
     out

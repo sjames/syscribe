@@ -17,6 +17,7 @@ Diagrams are `type: Diagram` elements. The `diagramKind:` field selects the rend
 | `Sequence` | SVG (PlantUML) | Sequence diagram — lifelines, messages, returns |
 | `Deployment` | SVG (server / Mermaid / PlantUML) | Deployment diagram — deployment nodes (SoC, core, partition, container, process, thread) nested by composition, with the components allocated to each drawn inside it; derived only |
 | `Component` | SVG (server / Mermaid / PlantUML) | Component diagram — parts as components; a port typed by a `PortDef`/`InterfaceDef` is a lollipop when the part provides the interface and a socket when it requires it (conjugated, or `direction: in`); connections labelled with the interface; derived only |
+| `Class` | SVG (server / Mermaid / PlantUML) | Class and data diagram — part, item, attribute, enumeration, port and interface definitions as classes with attribute (`name: Type [unit] {range}`), literal and operation compartments; specialisation, composition, aggregation (`isReference`) and association (`ConnectionDef`) with the multiplicity at each end; derived only |
 | `Mermaid` | Mermaid.js (client) | Any diagram expressible in Mermaid graph syntax |
 
 ## Structured diagrams (BDD, IBD, StateMachine, Action, Requirement, Sequence)
@@ -69,7 +70,7 @@ layout:
 
 `layout:` is optional. It holds pinned positions: a manifest diagram without it is laid out automatically (ELK) on export, and a `layout:` block only pins the shapes it names, leaving the rest to the auto-layout.
 
-## Derived diagrams (BDD, IBD, StateMachine, Action, Sequence, Requirement, Allocation, FeatureModel, Deployment, Component)
+## Derived diagrams (BDD, IBD, StateMachine, Action, Sequence, Requirement, Allocation, FeatureModel, Deployment, Component, Class)
 
 A `FeatureModel` diagram takes a `FeatureDef`, a `FeatureModel` sheet or a package of features as its `subject:` and draws the feature tree in FODA notation (spec §8.16.8.9); the same graph is the browser's `/features` page. A `BDD`, `IBD`, `StateMachine`, `Action` or `Sequence` diagram needs no manifest at all. Declare the kind
 and the subject, and the generator reads the content from the model every time the diagram is
@@ -275,6 +276,47 @@ type: Diagram
 name: GtiComponents
 diagramKind: Component
 subject: System
+---
+```
+
+**Class** — subject: a `Package` (its definitions; `include:` may add one elsewhere by
+qualified name) or one definition (`PartDef`, `ItemDef`, `AttributeDef`, `EnumerationDef`,
+`PortDef`, `InterfaceDef`) (`REQ-TRS-VIS-034`, GH #366; spec §8.16.8.14; worked example:
+`model` `Diagrams::InterfaceDataClass`). Nothing new is stored; it reads the fields you already
+write:
+
+- **Classes**: `PartDef`, `ItemDef`, `AttributeDef`, `EnumerationDef`, `PortDef`,
+  `InterfaceDef`. The types the drawn classes compose are pulled in `depth:` levels (default 1)
+  and marked *external*, as in the BDD.
+- **Specialisation**: `supertype:` between two drawn classes. An `AttributeDef` whose supertype
+  is not drawn (a typedef of `ScalarValues::Real`, say) shows `:> Real` instead.
+- **Composition** (filled diamond): a part or item usage without `direction:`. The owner end
+  reads `1`, the part end the usage's `multiplicity:` (default `1`).
+- **Aggregation** (hollow diamond): the same usage with `isReference: true` (or
+  `isComposite: false`), or owned by a `PortDef`/`InterfaceDef`/`AttributeDef`, whose features
+  are referential in SysML v2. The owner end is left blank.
+- **Association** (plain line): a `ConnectionDef` whose first two `ends:` type drawn classes,
+  each end showing its `multiplicity:` (default `1`).
+- **Attribute compartment**: `name: Type[m] [unit] = value {range}`. The unit is the
+  feature's `unit:` or else its `AttributeDef`'s, and `{range}` is the `range:` of the
+  `AttributeDef` (or the nearest supertype that declares one; `{pattern: …}` for a `pattern:`).
+  Directed features read `in name: Type`, ports `port name: Type`, and a part whose type is not
+  drawn `part name: Type` (`ref part` when referential). An `AttributeDef` lists its own
+  `unit:`/`range:`/`pattern:`/`default:`; an `EnumerationDef` its literals (`name = value [unit]`).
+- **Operation compartment**: `operations:` as `name(p: Type, out q: Type): Return {query}`
+  (`{async}` for `isAsync: true`).
+- The editor and the static SVG write the multiplicities beside the ends of each edge; PlantUML
+  writes `class`/`enum` blocks and `Car "1" *-- "4" Wheel : wheels`; Mermaid a `classDiagram`
+  with the same cardinalities.
+
+```yaml
+---
+type: Diagram
+name: InterfaceDataClass
+diagramKind: Class
+subject: Interfaces
+include: [TelemetryPortDef, TelemetryPortReceiverDef, TelemetryConnectionDef, ControlPortDef,
+          Items::TelemetryPacket, Items::ControlCommand, Items::GPSFix, Enumerations::FlightMode]
 ---
 ```
 
@@ -485,7 +527,7 @@ grid-tie inverter's renders.
 | Code | Condition |
 |---|---|
 | W417 | `include:`/`exclude:` on a manifest diagram (ignored), or an entry that names no member of the subject |
-| W418 | A derived diagram's `subject:` type is not valid for its `diagramKind:` (BDD: `Package`/`PartDef`/`ItemDef`; IBD: `PartDef`/`Part`; StateMachine: `StateDef`/`State`/`ExhibitState`; Action: `ActionDef`/`Action`; Requirement: `Package`/`RequirementDef`/`Requirement`; Allocation: `Package`/`AllocationDef`/`Allocation`; Sequence: `ActionDef`/`Action`/`UseCaseDef`/`UseCase`, or a `PartDef`/`Part` with `performs:`; Deployment: a `Package` covering a deployment node, or a `PartDef`/`Part` with a `deploymentKind`; Component: a `PartDef`/`Part`, or a `Package` with a `PartDef` that has an interface port); the diagram is drawn empty |
+| W418 | A derived diagram's `subject:` type is not valid for its `diagramKind:` (BDD: `Package`/`PartDef`/`ItemDef`; IBD: `PartDef`/`Part`; StateMachine: `StateDef`/`State`/`ExhibitState`; Action: `ActionDef`/`Action`; Requirement: `Package`/`RequirementDef`/`Requirement`; Allocation: `Package`/`AllocationDef`/`Allocation`; Sequence: `ActionDef`/`Action`/`UseCaseDef`/`UseCase`, or a `PartDef`/`Part` with `performs:`; Deployment: a `Package` covering a deployment node, or a `PartDef`/`Part` with a `deploymentKind`; Component: a `PartDef`/`Part`, or a `Package` with a `PartDef` that has an interface port; Class: a `Package` or a `PartDef`/`ItemDef`/`AttributeDef`/`EnumerationDef`/`PortDef`/`InterfaceDef`); the diagram is drawn empty |
 | W419 | A `flowKind:` or `side:` names no flow kind or side, or a `[diagram]` entry is malformed; the value is ignored |
 | W420 | `groupBy:` is not `domain` (on a Component diagram, `domain` or `package`), or is set on a diagram that is not an IBD or a Component diagram; ignored |
 | W421 | A view is malformed: an unknown `include:` key or a value of the wrong shape, a kind, domain or feature that is none, the mapping form on a diagram that is not a derived IBD, a `style:` that names no style or sits on an element that is not a `Diagram`, a bad `layout:` hint; ignored |
@@ -594,6 +636,7 @@ theme = "spacelab"                    # any PlantUML built-in theme
 | `Allocation` | Allocation diagram — allocated elements and their targets |
 | `Deployment` | Deployment diagram — `node "…" <<soc>>` nesting nodes and the `component`s allocated to them |
 | `Component` | Component diagram — `component`s in `rectangle` frames, `() "port"` lollipops, sockets as `--(` labelled with the interface |
+| `Class` | Class diagram — `class`/`abstract class`/`enum` blocks with `{field}` and `{method}` members, `*--`/`o--`/`--`/`<|--` edges with the end multiplicities as cardinalities |
 | `UseCase` | Use-case diagram — `usecase` nodes, actors (manifest-sourced; there is no derived generator) |
 
 `Mermaid` and unknown kinds are skipped with a warning.

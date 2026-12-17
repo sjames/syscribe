@@ -68,7 +68,9 @@
 //! `side` (`north|east|south|west|null` — the IR's side, else derived from the
 //! direction: in → west, out → east, inout → south); every `edge` carries
 //! `style: { stroke, dash|null, width, arrowTarget, arrowSource, keyword|null }`
-//! with [`super::style::ArrowHead`] values spelled camelCase. The client's
+//! with [`super::style::ArrowHead`] values spelled camelCase, and, when the
+//! IR has text for its ends ([`DiagramGraph::edge_ends`], GH #366),
+//! `sourceEnd`/`targetEnd`. The client's
 //! views read these and hold no colour table of their own.
 //!
 //! ## Safety diagrams (GH #223)
@@ -339,6 +341,12 @@ pub struct SEdge {
     /// sprotty's own `cssClasses`, omitted when empty: `faded` outside a view's `include:` (GH #338).
     #[serde(rename = "cssClasses", skip_serializing_if = "Vec::is_empty")]
     pub css_classes: Vec<&'static str>,
+    /// The text at the source and target ends (GH #366: a Class diagram's multiplicities), drawn by the client
+    /// beside the ends of the route (`frontend/src/edge-ends.ts`); omitted when absent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_end: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub target_end: Option<String>,
     /// The `«keyword»` and label as sized `label:edge` children; omitted
     /// when the edge has neither.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -481,6 +489,8 @@ fn build_edge(graph: &DiagramGraph, edge: &Edge, sizes: &Sizes, overlay_kinds: &
         style: edge_style_in(edge, graph),
         flow: edge.flow.map(|f| f.as_str()),
         css_classes: if edge.faded { vec!["faded"] } else { Vec::new() },
+        source_end: graph.edge_ends.get(&edge.id).and_then(|e| e.source.clone()),
+        target_end: graph.edge_ends.get(&edge.id).and_then(|e| e.target.clone()),
     }
 }
 
@@ -713,6 +723,21 @@ mod tests {
         assert_eq!(engine["position"], json!({ "x": 1.0, "y": 2.0 }));
         assert_eq!(engine["size"]["width"], engine_w, "w without h is not a carried size");
         assert_eq!(j["pinned"], json!(["engine", "motor"]));
+    }
+
+    #[test]
+    fn an_edge_carries_the_text_at_its_ends_only_when_the_ir_has_some() {
+        // GH #366: a Class diagram's end multiplicities
+        let mut g = ibd();
+        assert!(to_sgraph_json(&g)["children"][1].get("sourceEnd").is_none());
+        g.edge_ends.insert("e1".into(), crate::vis::ir::EdgeEnds { source: Some("1".into()), target: Some("0..*".into()) });
+        let e = &to_sgraph_json(&g)["children"][1];
+        assert_eq!(e["sourceEnd"], "1");
+        assert_eq!(e["targetEnd"], "0..*");
+        g.edge_ends.insert("e1".into(), crate::vis::ir::EdgeEnds { source: None, target: Some("4".into()) });
+        let e = &to_sgraph_json(&g)["children"][1];
+        assert!(e.get("sourceEnd").is_none());
+        assert_eq!(e["targetEnd"], "4");
     }
 
     #[test]

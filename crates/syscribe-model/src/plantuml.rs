@@ -116,6 +116,7 @@ fn render_graph(element: &RawElement, graph: vis::DiagramGraph, cfg: Option<&Pla
         }
         DiagramKind::Deployment => Some(render_deployment(&graph, &file_stem, cfg)),
         DiagramKind::Component => Some(render_component(&graph, &file_stem, cfg)),
+        DiagramKind::Class => Some(render_class_diagram(&graph, &file_stem, cfg)),
         DiagramKind::Custom => None,
     }
 }
@@ -646,6 +647,75 @@ fn render_component(graph: &DiagramGraph, id: &str, cfg: Option<&PlantumlConfig>
     for s in graph.nodes.iter().filter(|n| role(&n.id) == Some("required") && !joined.contains(n.id.as_str())) {
         out.push_str(&format!("() \"{}\" as {} #transparent;line:transparent\n", s.label.replace('"', "'"), sanitize_id(&s.id)));
         out.push_str(&format!("{} --( {} : {}\n", sanitize_id(&owner(&s.id)), sanitize_id(&s.id), iface(&s.id)));
+    }
+    out.push_str("\n@enduml\n");
+    out
+}
+
+// ── Class (GH #366) ───────────────────────────────────────────────────────────
+
+/// Classes as `class` (`abstract class` when abstract) and enumerations as `enum` blocks; attribute lines as
+/// `{field}` members and operation lines as `{method}` members, so PlantUML never reclassifies a line by its
+/// parentheses; edges with the text at each end as cardinalities (`owner "1" *-- "0..*" Part : name`).
+fn render_class_diagram(graph: &DiagramGraph, id: &str, cfg: Option<&PlantumlConfig>) -> String {
+    let mut out = format!("@startuml {id}\n");
+    out.push_str(&style_preamble(cfg));
+    out.push_str("hide empty members\n\n");
+    for n in graph.nodes.iter().filter(|n| n.kind == NodeKind::Block) {
+        let is_enum = n.element_type.as_deref() == Some("EnumerationDef");
+        let keyword = if is_enum {
+            "enum"
+        } else if n.is_abstract {
+            "abstract class"
+        } else {
+            "class"
+        };
+        let external = if n.mark.as_ref().and_then(|m| m.status.as_deref()) == Some("external") { " <<external>>" } else { "" };
+        let url = element_url(&n.element_ref, cfg);
+        let head = format!("{keyword} \"{}\" as {} <<{}>>{external} {url}", n.label.replace('"', "'"), sanitize_id(&n.id), class_stereotype(n));
+        let head = head.trim_end();
+        let mut members: Vec<String> = Vec::new();
+        for c in graph.children_of(&n.id).filter(|c| c.kind == NodeKind::Compartment) {
+            let ops = c.id.ends_with("-operations");
+            for l in &c.lines {
+                members.push(if is_enum && !ops {
+                    l.clone()
+                } else if ops {
+                    format!("{{method}} {l}")
+                } else {
+                    format!("{{field}} {l}")
+                });
+            }
+        }
+        if members.is_empty() {
+            out.push_str(&format!("{head}\n"));
+        } else {
+            out.push_str(&format!("{head} {{\n"));
+            for m in members {
+                out.push_str(&format!("  {m}\n"));
+            }
+            out.push_str("}\n");
+        }
+    }
+    out.push('\n');
+    for e in &graph.edges {
+        let (s, t) = (sanitize_id(&e.source), sanitize_id(&e.target));
+        if e.kind == EdgeKind::Inheritance {
+            out.push_str(&format!("{t} <|-- {s}\n"));
+            continue;
+        }
+        let connector = match e.kind {
+            EdgeKind::Composition => "*--",
+            EdgeKind::Aggregation => "o--",
+            _ => "--",
+        };
+        let ends = graph.edge_ends.get(&e.id);
+        let end = |x: Option<&String>| x.map(|m| format!(" \"{m}\"")).unwrap_or_default();
+        out.push_str(&format!("{s}{} {connector}{} {t}", end(ends.and_then(|x| x.source.as_ref())), end(ends.and_then(|x| x.target.as_ref()))));
+        if let Some(l) = &e.label {
+            out.push_str(&format!(" : {l}"));
+        }
+        out.push('\n');
     }
     out.push_str("\n@enduml\n");
     out

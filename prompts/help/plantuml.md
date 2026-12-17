@@ -29,6 +29,7 @@ PlantUML is resolved in order: `--jar` flag → `[plantuml] jar` in
 | `StateMachine` | State diagram — `[*]` initial, `state "Name" as id`, transition arrows |
 | `Sequence` | Sequence diagram — `actor`/`participant`, `->` message, `-->` return |
 | `Requirement` | Class diagram — `<<requirement>>` stereotype, `..>` derivedFrom/verifies |
+| `Class` | Class diagram — `class`/`enum` blocks with `{field}`/`{method}` members; `*--`, `o--`, `--`, `<|--` with end multiplicities (`"1" *-- "0..*"`) |
 
 `Mermaid` and unknown kinds are skipped with a warning to stderr.
 

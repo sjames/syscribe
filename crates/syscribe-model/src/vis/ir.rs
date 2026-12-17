@@ -55,6 +55,10 @@ pub enum DiagramKind {
     /// (`REQ-TRS-VIS-033`, GH #367). Such a port is a `Port` node whose stereotype is `provided` or `required` and
     /// whose only line is the interface's name.
     Component,
+    /// `diagramKind: Class` — a class and data diagram (`REQ-TRS-VIS-034`, GH #366): definitions as classes with
+    /// attribute, literal and operation compartments; specialisation, composition, aggregation and association
+    /// edges, the text at each edge end in [`DiagramGraph::edge_ends`].
+    Class,
     /// `diagramKind: Custom`, the legacy `SVG` default, or no `diagramKind` at
     /// all: a manifest with no kind-specific conventions.
     Custom,
@@ -83,6 +87,7 @@ impl DiagramKind {
             Some("ThreatGraph") | Some("TARA") => Some(DiagramKind::ThreatGraph),
             Some("Deployment") => Some(DiagramKind::Deployment),
             Some("Component") => Some(DiagramKind::Component),
+            Some("Class") => Some(DiagramKind::Class),
             _ => None,
         }
     }
@@ -107,6 +112,7 @@ impl DiagramKind {
             DiagramKind::ThreatGraph => "ThreatGraph",
             DiagramKind::Deployment => "Deployment",
             DiagramKind::Component => "Component",
+            DiagramKind::Class => "Class",
             DiagramKind::Custom => "Custom",
         }
     }
@@ -830,7 +836,8 @@ pub struct LayoutHints {
 impl LayoutHints {
     pub fn for_kind(kind: DiagramKind) -> LayoutHints {
         match kind {
-            DiagramKind::Bdd => LayoutHints {
+            // A Class diagram is laid out as a BDD: supertypes above, owners above their parts (GH #366).
+            DiagramKind::Bdd | DiagramKind::Class => LayoutHints {
                 algorithm: LayoutAlgorithm::Layered,
                 direction: LayoutDirection::Down,
                 hierarchical: false,
@@ -1024,6 +1031,21 @@ pub struct DiagramGraph {
     /// Presentation the project's `[diagram.stereotypes]` gives an edge, keyed by edge id (`REQ-TRS-META-042`).
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub edge_stereo: std::collections::BTreeMap<String, StereoStyle>,
+    /// The text written at each end of an edge, keyed by edge id (GH #366): a Class diagram's association-end
+    /// multiplicities. Empty for every other kind, so their graphs serialise exactly as before.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub edge_ends: std::collections::BTreeMap<String, EdgeEnds>,
+}
+
+/// The text at the two ends of an edge (GH #366), drawn beside the route where it meets the end's shape
+/// ([`super::shape::end_label`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EdgeEnds {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
 }
 
 impl DiagramGraph {
@@ -1045,6 +1067,7 @@ impl DiagramGraph {
             node_defs: Default::default(),
             edge_meta: Default::default(),
             edge_stereo: Default::default(),
+            edge_ends: Default::default(),
         }
     }
 

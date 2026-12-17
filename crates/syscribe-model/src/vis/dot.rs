@@ -178,6 +178,15 @@ fn edge_attrs(graph: &DiagramGraph, edge: &Edge) -> String {
     if let Some(l) = edge.label.clone().or(s.keyword) {
         attrs.push(format!("label=\"{}\"", quote(&l)));
     }
+    // the text at each end (GH #366): a Class diagram's multiplicities
+    if let Some(ends) = graph.edge_ends.get(&edge.id) {
+        if let Some(t) = &ends.source {
+            attrs.push(format!("taillabel=\"{}\"", quote(t)));
+        }
+        if let Some(t) = &ends.target {
+            attrs.push(format!("headlabel=\"{}\"", quote(t)));
+        }
+    }
     attrs.join(", ")
 }
 

@@ -17,4 +17,4 @@ tags:
   - data-types
 ---
 
-Done: `range:`, `pattern:` and `default:` on an `AttributeDef` (`E680`), a default and a subtype within them (`E681`, `E683`), and bound values checked against the effective constraints with unit conversion (`E682`), in `crates/syscribe-model/src/data_types.rs`. Still to do in #366: the derived Class diagram with attribute and enumeration compartments (items 1 and 3), `EnumerationDef` literals carrying values, and checking payload values in machine expressions and scenarios against the ranges.
+Done: `range:`, `pattern:` and `default:` on an `AttributeDef` (`E680`), a default and a subtype within them (`E681`, `E683`), and bound values checked against the effective constraints with unit conversion (`E682`), in `crates/syscribe-model/src/data_types.rs`. The derived Class diagram with attribute, enumeration and operation compartments (items 1 and 3) is `REQ-TRS-VIS-034` / `TC-TRS-VIS-034`. Still to do in #366: checking payload values in machine expressions and scenarios against the ranges.

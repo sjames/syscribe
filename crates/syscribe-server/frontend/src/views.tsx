@@ -35,6 +35,7 @@ import { isContainerKind, PORT_SIZE } from './layout';
 import { ArrowHead, ConfigState, EdgeStyle, FeatureMark, FeatureState, LabelRole, NodeMark, NodeStyle, PortStyle } from './types';
 import { safetySymbol } from './safety-shape';
 import { interfaceGlyph } from './interface-shape';
+import { endLabel } from './edge-ends';
 
 /** Extra fields sprotty's `SModelFactory` copies onto the instance verbatim
  * from the schemas in `types.ts` — not part of the `S*Impl` classes
@@ -62,7 +63,7 @@ type SysmlNode = SNodeImpl &
     };
 type SysmlPort = SPortImpl & WithShapeFields & { style?: PortStyle };
 type SysmlLabel = SLabelImpl & { role?: LabelRole };
-type SysmlEdge = SEdgeImpl & { kind: string; style?: EdgeStyle; ref?: string; label?: string; overlay?: boolean };
+type SysmlEdge = SEdgeImpl & { kind: string; style?: EdgeStyle; ref?: string; label?: string; overlay?: boolean; sourceEnd?: string; targetEnd?: string };
 
 // ---------------------------------------------------------------------------
 // Fallback tables (used only when the server sent no `style`)
@@ -916,6 +917,44 @@ export class SysmlEdgeView extends PolylineEdgeView {
                 )}
             </g>
         );
+    }
+
+    /** The text at each end of the route (GH #366: a Class diagram's
+     * multiplicities), placed by `endLabel`, the mirror of `vis::shape::end_label`. */
+    protected override renderAdditionals(edge: SEdgeImpl, segments: Point[], context: RenderingContext): VNode[] {
+        const out = super.renderAdditionals(edge, segments, context);
+        const e = edge as unknown as Readonly<SysmlEdge>;
+        if (segments.length < 2 || (!e.sourceEnd && !e.targetEnd)) {
+            return out;
+        }
+        const stroke = edgeStyleOf(e).stroke;
+        const last = segments.length - 1;
+        for (const [text, at, next] of [
+            [e.sourceEnd, segments[0], segments[1]],
+            [e.targetEnd, segments[last], segments[last - 1]],
+        ] as [string | undefined, Point, Point][]) {
+            if (!text) {
+                continue;
+            }
+            const p = endLabel(at, next);
+            out.push(
+                <text
+                    class-end-label={true}
+                    x={p.x}
+                    y={p.y}
+                    text-anchor={p.anchor}
+                    font-size={10}
+                    font-family="Helvetica, Arial, 'Liberation Sans', 'DejaVu Sans', sans-serif"
+                    fill={stroke}
+                    stroke="#fff"
+                    stroke-width={3}
+                    paint-order="stroke"
+                >
+                    {text}
+                </text>,
+            );
+        }
+        return out;
     }
 
     protected override renderLine(

@@ -134,6 +134,35 @@ pub fn interface_glyph(glyph: &str, side: &str, x: f64, y: f64, size: f64) -> Op
     }
 }
 
+/// Where the text at one end of an edge is written (GH #366: a Class diagram's association-end multiplicity).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EndLabel {
+    /// The text's anchor point: `x` and the baseline `y`.
+    pub x: f64,
+    pub y: f64,
+    /// SVG `text-anchor`: `start` or `end`.
+    pub anchor: &'static str,
+}
+
+/// The place of an end label for the route point `end` on the end's shape, `next` being the route's following
+/// point. On a mostly horizontal segment the text sits above the line, 8 along it, running away from the shape;
+/// on a mostly vertical one it sits right of the line, clear of a diamond or arrowhead (8 along it going up,
+/// 18 going down so the text's height is below the shape). A degenerate segment counts as horizontal, rightward.
+/// `frontend/src/edge-ends.ts` mirrors this value for value.
+pub fn end_label(end: (f64, f64), next: (f64, f64)) -> EndLabel {
+    let r = |v: f64| {
+        let x = (v * 100.0).round() / 100.0;
+        if x == 0.0 { 0.0 } else { x }
+    };
+    let (dx, dy) = (next.0 - end.0, next.1 - end.1);
+    if dx.abs() >= dy.abs() {
+        let s = if dx >= 0.0 { 1.0 } else { -1.0 };
+        EndLabel { x: r(end.0 + s * 8.0), y: r(end.1 - 6.0), anchor: if dx >= 0.0 { "start" } else { "end" } }
+    } else {
+        EndLabel { x: r(end.0 + 6.0), y: r(if dy > 0.0 { end.1 + 18.0 } else { end.1 - 8.0 }), anchor: "start" }
+    }
+}
+
 /// The `(width, height)` of the event symbol hung under an event's box.
 fn event_symbol(kind: NodeKind) -> Option<(f64, f64)> {
     match kind {
@@ -422,6 +451,16 @@ mod tests {
         let s = interface_glyph("required", "south", 0.0, 0.0, 12.0).unwrap();
         assert_eq!(s.cup.as_deref(), Some("M 2,12 A 4,4 0 0 1 10,12"));
         assert!(interface_glyph("in", "west", 0.0, 0.0, 12.0).is_none());
+    }
+
+    #[test]
+    fn an_end_label_sits_beside_the_end_of_the_route() {
+        // pinned identically by `frontend/test/edge-ends.test.mjs`
+        assert_eq!(end_label((10.0, 20.0), (100.0, 20.0)), EndLabel { x: 18.0, y: 14.0, anchor: "start" });
+        assert_eq!(end_label((100.0, 20.0), (10.0, 25.0)), EndLabel { x: 92.0, y: 14.0, anchor: "end" });
+        assert_eq!(end_label((50.0, 40.0), (52.0, 140.0)), EndLabel { x: 56.0, y: 58.0, anchor: "start" });
+        assert_eq!(end_label((50.0, 140.0), (50.0, 40.0)), EndLabel { x: 56.0, y: 132.0, anchor: "start" });
+        assert_eq!(end_label((1.5, 2.25), (1.5, 2.25)), EndLabel { x: 9.5, y: -3.75, anchor: "start" });
     }
 
     #[test]

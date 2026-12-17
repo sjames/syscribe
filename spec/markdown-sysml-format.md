@@ -1964,7 +1964,7 @@ A thermodynamic temperature value defaulting to Kelvin.
 | `default` | any | The value taken when none is given; it must satisfy the constraints (`E681`) |
 | `unit` | string | The unit `range` is stated in; a bound value written with a unit is converted to it |
 
-A specialising `AttributeDef` (a *typedef*) inherits `range` and `pattern` and may narrow the range, never widen it (`E683`); an `ItemDef` whose features are attributes is a *struct*. A `value:` bound to an inline feature or an `Attribute` typed by a constrained type must satisfy the effective constraints (`E682`). A type that declares none of the fields adds no check, and the three fields on any other element type are `W047`.
+A specialising `AttributeDef` (a *typedef*) inherits `range` and `pattern` and may narrow the range, never widen it (`E683`); an `ItemDef` whose features are attributes is a *struct*. A `value:` bound to an inline feature or an `Attribute` typed by a constrained type must satisfy the effective constraints (`E682`). A type that declares none of the fields adds no check, and the three fields on any other element type are `W047`. A derived `Class` diagram (§8.16.8.14) shows the effective range and unit after every attribute typed by such a type (`speed: Speed [m_per_s] {0..70}`).
 
 ```yaml
 ---
@@ -3757,7 +3757,7 @@ A `Diagram` file (`type: Diagram`) depicts part of the model. Its `diagramKind:`
 
 A `shapes:` key with a null value does not select the manifest. Only kinds that build an IR (everything but `Mermaid` and `PlantUML`) have a source at all.
 
-**Derived diagrams.** A derived diagram is two lines of frontmatter — `diagramKind:` and `subject:` — and follows the model: adding a part, a port or a `supertype:` changes the picture without editing the diagram. Generators exist for `BDD` (§8.16.8.1), `IBD` (§8.16.8.2), `Sequence` (§8.16.8.3), `StateMachine` (§8.16.8.4), `Requirement` (§8.16.8.5), `Allocation` (§8.16.8.6), `Action` (§8.16.8.8), `FeatureModel` (§8.16.8.9), the safety diagrams `FaultTree`, `AttackTree` and `SafetyCase` (§8.16.8.10) and the analysis graphs `Traceability`, `ZoneConduit` and `ThreatGraph` (§8.16.8.11), `Deployment` (§8.16.8.12) and `Component` (§8.16.8.13); a derived `UseCase` or `Custom` diagram yields an empty picture (`REQ-TRS-VIS-015`). Every generated shape has a **deterministic id** — `s-` followed by the depicted element's qualified name lower-cased with `::` and every other non-alphanumeric run replaced by `-` (`UAV::Power::PowerSystem::pdu` → `s-uav-power-powersystem-pdu`; a compartment is `<block id>-compartment`) — so `layout:` pins (§8.16.2) apply to a derived diagram unchanged, survive regeneration, and a renamed element merely loses its pin. `include:`/`exclude:` (§8.16.2) narrow the content; `W417`/`W418` (§8.16.7) report a filter that names nothing and a subject of the wrong type.
+**Derived diagrams.** A derived diagram is two lines of frontmatter — `diagramKind:` and `subject:` — and follows the model: adding a part, a port or a `supertype:` changes the picture without editing the diagram. Generators exist for `BDD` (§8.16.8.1), `IBD` (§8.16.8.2), `Sequence` (§8.16.8.3), `StateMachine` (§8.16.8.4), `Requirement` (§8.16.8.5), `Allocation` (§8.16.8.6), `Action` (§8.16.8.8), `FeatureModel` (§8.16.8.9), the safety diagrams `FaultTree`, `AttackTree` and `SafetyCase` (§8.16.8.10) and the analysis graphs `Traceability`, `ZoneConduit` and `ThreatGraph` (§8.16.8.11), `Deployment` (§8.16.8.12), `Component` (§8.16.8.13) and `Class` (§8.16.8.14); a derived `UseCase` or `Custom` diagram yields an empty picture (`REQ-TRS-VIS-015`). Every generated shape has a **deterministic id** — `s-` followed by the depicted element's qualified name lower-cased with `::` and every other non-alphanumeric run replaced by `-` (`UAV::Power::PowerSystem::pdu` → `s-uav-power-powersystem-pdu`; a compartment is `<block id>-compartment`) — so `layout:` pins (§8.16.2) apply to a derived diagram unchanged, survive regeneration, and a renamed element merely loses its pin. `include:`/`exclude:` (§8.16.2) narrow the content; `W417`/`W418` (§8.16.7) report a filter that names nothing and a subject of the wrong type.
 
 The rest of this section specifies the manifest and the hand-authored SVG conventions. In the manifest the frontmatter is the canonical source of traceability and the SVG is the visual geometry, so a parser can validate the diagram from the frontmatter without touching the SVG. The SVG uses a `sysml:` XML namespace (`urn:syscribe:1.0`) on shapes for redundant inline traceability, so the SVG can be opened standalone in any viewer.
 
@@ -3778,7 +3778,7 @@ Choose **inline** when GitHub rendering is not required and keeping everything i
 |---|---|---|---|---|
 | `type` | string | **Required** | — | `Diagram` |
 | `name` | string | optional | filename stem | Display name for the diagram |
-| `diagramKind` | string | recommended | — | Diagram kind: `BDD`, `IBD`, `StateMachine`, `Action`, `Sequence`, `Requirement`, `FeatureModel`, `FaultTree`, `AttackTree`, `SafetyCase` (alias `GSN`), `Traceability` (alias `HazardTrace`), `ZoneConduit` (alias `Zones`), `ThreatGraph` (alias `TARA`), `Deployment` (derived only, §8.16.8.12), `Component` (derived only, §8.16.8.13), `Mermaid`, `PlantUML`; `Allocation`, `UseCase` and `Custom` are accepted for hand-authored SVG (no generator). Absent → warning `W400` (suppressed when `svgMode: companion`). The field is `diagramKind`, not `kind` (an unknown `kind:` key is `W047`). |
+| `diagramKind` | string | recommended | — | Diagram kind: `BDD`, `IBD`, `StateMachine`, `Action`, `Sequence`, `Requirement`, `FeatureModel`, `FaultTree`, `AttackTree`, `SafetyCase` (alias `GSN`), `Traceability` (alias `HazardTrace`), `ZoneConduit` (alias `Zones`), `ThreatGraph` (alias `TARA`), `Deployment` (derived only, §8.16.8.12), `Component` (derived only, §8.16.8.13), `Class` (derived only, §8.16.8.14), `Mermaid`, `PlantUML`; `Allocation`, `UseCase` and `Custom` are accepted for hand-authored SVG (no generator). Absent → warning `W400` (suppressed when `svgMode: companion`). The field is `diagramKind`, not `kind` (an unknown `kind:` key is `W047`). |
 | `subject` | string | recommended | — | Qualified name of the model element this diagram depicts. An unresolved subject is warning `W401`. |
 | `svgMode` | string | optional | `inline` | Storage mode: `inline` (fenced block in body) or `companion` (separate `.svg` file) |
 | `svgFile` | string | optional | `<stem>.svg` | Companion file path relative to the `.md` file; only used when `svgMode: companion` |
@@ -4913,6 +4913,40 @@ type: Diagram
 diagramKind: Component
 name: GtiComponents
 subject: System
+```
+
+##### 8.16.8.14 Class (GH #366)
+
+`REQ-TRS-VIS-034`. A derive-only class and data diagram: definitions as classes with attribute, literal and operation compartments, and specialisation, composition, aggregation and association between them with the multiplicity at each end. Everything is read from fields the format already has (§3.2, §3.6.1, §8.5, `operations:`); nothing is stored.
+
+**Classes.** `PartDef`, `ItemDef`, `AttributeDef`, `EnumerationDef`, `PortDef` and `InterfaceDef`, each a `Block` labelled with its name and stereotyped by its type (`«part def»`, `«enumeration def»`, …), italic when `isAbstract: true`. A `ConnectionDef` is an association, never a class.
+
+**Valid `subject:` types (otherwise `W418`):** a `Package` (`LibraryPackage` and `Namespace` count) — its direct class-kind members, plus an `include:` entry naming a definition elsewhere by a name relative to the subject, a qualified name or an id — or a definition of a class kind — itself and the class-kind definitions directly under it. The types of the part and item usages of a drawn class are drawn too, `depth:` levels deep (default 1; `0` keeps the subject's own), marked `external`, as in the BDD (§8.16.8.1). `include:`/`exclude:` filter the classes and the `ConnectionDef`s (`W417` for an entry naming none).
+
+**Derived content.**
+
+- **Inheritance** from `supertype:` when both classes are drawn. An `AttributeDef` (a typedef) whose supertype is not drawn shows it as a first compartment line `:> Base`.
+- **Composition** from a part or item usage with no `direction:` — an inline `features:` entry whose `typedBy:` is a `PartDef`/`ItemDef` (or whose `type:` is `Part`/`Item`), or a child `Part`/`Item` element — typed by a drawn class: from the owner to the type, labelled with the usage's name; the owner end reads `1` and the part end the usage's `multiplicity:` (default `1`).
+- **Aggregation** for the same usage when it is referential: `isReference: true` or `isComposite: false` (§3.2), or owned by a `PortDef`, `InterfaceDef`, `AttributeDef` or `EnumerationDef`, whose non-port features SysML v2 makes referential. It is drawn as SysML v2 draws a non-composite feature membership, a hollow diamond at the owner, and the owner end shows nothing, since the model does not state it.
+- **Association** from a `ConnectionDef` whose first two `ends:` are typed by drawn classes, between those classes, labelled with the `ConnectionDef`'s name; each end shows that end's `multiplicity:` (default `1`).
+- **Attribute compartment** (`<id>-compartment`): one line per usage that is not an edge, inline `features:` first, then child usage elements, in declaration order:
+  - an attribute: `name: Type[m] [unit] = value {range}` — `[m]` when the multiplicity is not `1`; `[unit]` the usage's `unit:`, else the effective `unit:` of its `AttributeDef` type; `= value` its `value:`; `{range}` the effective `range:` (§8.5.1) of its `AttributeDef` type as written, and `{pattern: …}` for an effective `pattern:`;
+  - a directed (flow) feature: `in name: Type[m]` (`out`, `inout`);
+  - a port: `port name: Type`, with `(direction)` when it has one;
+  - a part or item usage whose type is not drawn: `part name: Type[m]` or `item …`, with `ref ` before it when referential.
+  An `AttributeDef` then adds its own `unit:`, `range:`, `pattern:` and `default:` as `key: value` lines; an `EnumerationDef`'s compartment lists its `values:` literals instead, `name` or `name = value [unit]`.
+- **Operation compartment** (`<id>-operations`): one line per `operations:` entry, `name(p: Type[m] [unit], out q: Type): Return`, the direction written when it is not `in`, with ` {query}` for `isQuery: true` and ` {async}` for `isAsync: true`.
+- **Ends.** The text at each end of an edge is carried by the IR's `edgeEnds` (keyed by edge id, `{source, target}`) and by the sprotty edge as `sourceEnd`/`targetEnd`; the static SVG and the editor write it beside the end of the route, above a mostly horizontal segment and right of a mostly vertical one, clear of the diamond (`vis::shape::end_label`, mirrored by the client).
+- **Ids.** A class is `derived_shape_id(<qualified name>)`; an edge `e-<inheritance|composition|aggregation|association>-<source>-<target>`, suffixed `-<usage name>` or `-<connection name>` lower-cased.
+- **Writers.** Laid out as a BDD (layered, supertypes and owners above). PlantUML writes `class` (`abstract class`) and `enum` blocks with `{field}` and `{method}` members and the ends as cardinalities (`Car "1" *-- "4" Wheel : wheels`, `o--`, `--`, `Vehicle <|-- Car`); Mermaid a `classDiagram` with the same cardinalities; DOT `taillabel`/`headlabel`.
+- The BDD of the same subject is unchanged.
+
+```yaml
+type: Diagram
+diagramKind: Class
+name: InterfaceDataClass
+subject: Interfaces
+include: [TelemetryPortDef, TelemetryPortReceiverDef, TelemetryConnectionDef, Items::TelemetryPacket, Enumerations::FlightMode]
 ```
 
 #### 8.16.9 Flow Kinds and Port Sides

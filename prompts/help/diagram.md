@@ -14,8 +14,9 @@ is ELK, in the browser and embedded in this executable alike.
 
     plantuml   PlantUML source (the default) — the same text `syscribe plantuml`
                writes to a companion `.puml`, with `[plantuml] base_url` links.
-    mermaid    Mermaid text: BDD and Requirement diagrams become a
-               `classDiagram`, IBD/Allocation/UseCase/Custom a `flowchart` with
+    mermaid    Mermaid text: BDD, Class and Requirement diagrams become a
+               `classDiagram` (Class with the end multiplicities as
+               cardinalities), IBD/Allocation/UseCase/Custom a `flowchart` with
                a `subgraph` per boundary and nested block (Deployment a
                top-down `flowchart`, a `subgraph` per deployment node; Component
                a `flowchart LR`, a lollipop a circle and a socket a flag node), StateMachine a
@@ -92,6 +93,7 @@ same bytes on every machine and checkout.
     syscribe -m model_auto/ diagram export Diagrams::ThreatGraphEngine --format svg --out threats.svg
     syscribe -m model_gti/ diagram export Diagrams::GtiDeployment --format plantuml
     syscribe -m model_gti/ diagram export Diagrams::GtiComponents --format plantuml
+    syscribe -m model/ diagram export Diagrams::InterfaceDataClass --format plantuml
     syscribe -m model_gti/ diagram export --all --check
 
 ## NOTES
@@ -120,6 +122,17 @@ port is required when conjugated (`isConjugated: true`, a `~Type`, or a type wit
 stay plain ports. A connection touching an interface port is labelled with the interface;
 a socket nothing reaches and nothing on the diagram provides is W422. PlantUML writes
 `() "port"` lollipops and `consumer --( provider : Interface`.
+
+`diagramKind: Class` (GH #366, spec §8.16.8.14) is derived from a `subject:` that is a
+package (its definitions; `include:` adds one elsewhere by qualified name) or one
+`PartDef`/`ItemDef`/`AttributeDef`/`EnumerationDef`/`PortDef`/`InterfaceDef`. Classes carry
+an attribute compartment (`name: Type[m] [unit] = value {range}`, the unit and range from
+the attribute's `AttributeDef`), an enumeration's literals, and an operation compartment
+from `operations:`. Edges: `supertype:` (inheritance), a part/item usage (composition,
+`1` at the owner, its multiplicity at the part), the same usage with `isReference: true`
+(aggregation, a hollow diamond), and a `ConnectionDef` between two classes (association,
+each end's multiplicity). A wrong subject is W418. PlantUML writes `class`/`enum` blocks
+and `Car "1" *-- "4" Wheel : wheels`.
 
 ## SEE ALSO
     plantuml, render, export-html, zones, hara, cyber-risk, budgets

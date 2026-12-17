@@ -107,7 +107,8 @@ fn click_lines(out: &mut String, nodes: &[&Node], links: &dyn Fn(&str) -> Option
 /// (the PlantUML writer declines some kinds).
 pub fn render_mermaid(graph: &DiagramGraph, links: &dyn Fn(&str) -> Option<String>) -> Option<String> {
     Some(match graph.kind {
-        DiagramKind::Bdd | DiagramKind::Requirement => render_class(graph, links),
+        // a Class diagram (GH #366): the BDD's classDiagram with the end multiplicities as cardinalities
+        DiagramKind::Bdd | DiagramKind::Requirement | DiagramKind::Class => render_class(graph, links),
         // an IBD follows its layout direction (left to right unless `layout.flow` says otherwise, GH #338)
         DiagramKind::Ibd => render_flowchart(graph, if graph.layout_hints.direction == super::ir::LayoutDirection::Down { "TD" } else { "LR" }, links),
         DiagramKind::StateMachine => render_state(graph),
@@ -179,7 +180,11 @@ fn render_class(graph: &DiagramGraph, links: &dyn Fn(&str) -> Option<String>) ->
             }
             _ => (&s, "-->", &t),
         };
-        out.push_str(&format!("  {a} {connector} {b}"));
+        // the text at each end (GH #366): `A "1" *-- "0..*" B`
+        let ends = graph.edge_ends.get(&e.id).filter(|_| e.kind != EdgeKind::Inheritance);
+        let card = |x: Option<&String>| x.map(|m| format!("\"{}\" ", text(m))).unwrap_or_default();
+        let (ca, cb) = (card(ends.and_then(|x| x.source.as_ref())), card(ends.and_then(|x| x.target.as_ref())));
+        out.push_str(&format!("  {a} {ca}{connector} {cb}{b}"));
         if let Some(l) = label {
             out.push_str(&format!(" : {}", text(&l)));
         }

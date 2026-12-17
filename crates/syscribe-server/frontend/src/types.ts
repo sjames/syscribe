@@ -206,6 +206,10 @@ export interface SysmlEdgeSchema extends SEdge {
     overlay?: boolean;
     /** `keyword`/`label` as label children (`prepareEdge`) so ELK places them. */
     children?: SysmlLabelSchema[];
+    /** The text at the source and target ends (GH #366: a Class diagram's
+     * multiplicities), drawn by the edge view beside the ends of the route. */
+    sourceEnd?: string;
+    targetEnd?: string;
 }
 
 /** A root child: a top-level IR node (of any sprotty type) or an edge. */

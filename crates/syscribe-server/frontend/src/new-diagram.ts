@@ -32,6 +32,7 @@ export const DIAGRAM_KINDS: DiagramKindInfo[] = [
     { kind: 'AttackTree', label: 'Attack tree', subjectTypes: ['AttackTree', 'ThreatScenario'], hint: 'an attack tree, or the threat scenario it substantiates', deriveOnly: true },
     { kind: 'Deployment', label: 'Deployment', subjectTypes: ['Package', 'PartDef', 'Part'], hint: 'a package of deployment nodes, or one node', deriveOnly: true },
     { kind: 'Component', label: 'Component (provided/required interfaces)', subjectTypes: ['Package', 'PartDef', 'Part'], hint: 'a package of part definitions with interface ports, or one part', deriveOnly: true },
+    { kind: 'Class', label: 'Class / data types', subjectTypes: ['Package', 'PartDef', 'ItemDef', 'AttributeDef', 'EnumerationDef', 'PortDef', 'InterfaceDef'], hint: 'a package of definitions and data types, or one definition', deriveOnly: true },
     { kind: 'SafetyCase', label: 'Safety case (GSN)', subjectTypes: ['SafetyGoal', 'Argument', 'Package'], hint: 'a safety goal, an argument, or a package of goals', deriveOnly: true },
     { kind: 'Traceability', label: 'Hazard-to-test traceability', subjectTypes: ['SafetyGoal', 'HazardousEvent', 'Requirement', 'Package'], hint: 'a safety goal, a hazardous event, a requirement, or a package of goals', deriveOnly: true },
     { kind: 'ZoneConduit', label: 'Zones and conduits (IEC 62443)', subjectTypes: ['Package', 'Zone', 'Conduit'], hint: 'a package of zones, a zone, or a conduit', deriveOnly: true },

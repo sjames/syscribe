@@ -112,6 +112,9 @@ fn ports_of(owner: &RawElement, elements: &[RawElement], resolver: &Resolver) ->
             applies_when: None,
             usage_role: None,
             conjugated: p.frontmatter.is_conjugated == Some(true),
+            is_reference: false,
+            value: None,
+            declared: None,
         });
     }
     out

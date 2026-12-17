@@ -115224,6 +115224,21 @@ Trying to resolve bindings for "${k2(e3.serviceIdentifier)}"`), new Error(s4);
     return void 0;
   }
 
+  // src/edge-ends.ts
+  function endRound(v3) {
+    const r3 = Math.round(v3 * 100) / 100;
+    return r3 === 0 ? 0 : r3;
+  }
+  function endLabel(end, next) {
+    const dx = next.x - end.x;
+    const dy = next.y - end.y;
+    if (Math.abs(dx) >= Math.abs(dy)) {
+      const s3 = dx >= 0 ? 1 : -1;
+      return { x: endRound(end.x + s3 * 8), y: endRound(end.y - 6), anchor: dx >= 0 ? "start" : "end" };
+    }
+    return { x: endRound(end.x + 6), y: endRound(dy > 0 ? end.y + 18 : end.y - 8), anchor: "start" };
+  }
+
   // src/views.tsx
   function fallbackNodeStyle(elementType, kind) {
     switch (elementType) {
@@ -115822,6 +115837,45 @@ Trying to resolve bindings for "${k2(e3.serviceIdentifier)}"`), new Error(s4);
       const arrowStart = style.arrowSource && style.arrowSource !== "none" ? `url(#${markerId(style.arrowSource, style.stroke)})` : void 0;
       const keyword = e2.style?.keyword;
       return /* @__PURE__ */ (0, import_sprotty.svg)("g", { "class-sprotty-edge": true, "class-mouseover": e2.hoverFeedback }, /* @__PURE__ */ (0, import_sprotty.svg)("path", { d: c3.d, fill: "none", stroke: style.stroke, "stroke-width": style.width ?? 1.4, "stroke-dasharray": style.dash ?? void 0, "marker-end": arrowEnd, "marker-start": arrowStart }), keyword && /* @__PURE__ */ (0, import_sprotty.svg)("text", { x: c3.mid.x, y: c3.mid.y - 4, "text-anchor": "middle", "font-size": 10, "font-style": "italic", fill: style.stroke, "class-fm-edge-keyword": true }, keyword));
+    }
+    /** The text at each end of the route (GH #366: a Class diagram's
+     * multiplicities), placed by `endLabel`, the mirror of `vis::shape::end_label`. */
+    renderAdditionals(edge, segments, context) {
+      const out = super.renderAdditionals(edge, segments, context);
+      const e2 = edge;
+      if (segments.length < 2 || !e2.sourceEnd && !e2.targetEnd) {
+        return out;
+      }
+      const stroke = edgeStyleOf(e2).stroke;
+      const last = segments.length - 1;
+      for (const [text, at2, next] of [
+        [e2.sourceEnd, segments[0], segments[1]],
+        [e2.targetEnd, segments[last], segments[last - 1]]
+      ]) {
+        if (!text) {
+          continue;
+        }
+        const p3 = endLabel(at2, next);
+        out.push(
+          /* @__PURE__ */ (0, import_sprotty.svg)(
+            "text",
+            {
+              "class-end-label": true,
+              x: p3.x,
+              y: p3.y,
+              "text-anchor": p3.anchor,
+              "font-size": 10,
+              "font-family": "Helvetica, Arial, 'Liberation Sans', 'DejaVu Sans', sans-serif",
+              fill: stroke,
+              stroke: "#fff",
+              "stroke-width": 3,
+              "paint-order": "stroke"
+            },
+            text
+          )
+        );
+      }
+      return out;
     }
     renderLine(edge, segments, context, args) {
       const vnode = super.renderLine(edge, segments, context, args);
@@ -116721,6 +116775,7 @@ Trying to resolve bindings for "${k2(e3.serviceIdentifier)}"`), new Error(s4);
     { kind: "AttackTree", label: "Attack tree", subjectTypes: ["AttackTree", "ThreatScenario"], hint: "an attack tree, or the threat scenario it substantiates", deriveOnly: true },
     { kind: "Deployment", label: "Deployment", subjectTypes: ["Package", "PartDef", "Part"], hint: "a package of deployment nodes, or one node", deriveOnly: true },
     { kind: "Component", label: "Component (provided/required interfaces)", subjectTypes: ["Package", "PartDef", "Part"], hint: "a package of part definitions with interface ports, or one part", deriveOnly: true },
+    { kind: "Class", label: "Class / data types", subjectTypes: ["Package", "PartDef", "ItemDef", "AttributeDef", "EnumerationDef", "PortDef", "InterfaceDef"], hint: "a package of definitions and data types, or one definition", deriveOnly: true },
     { kind: "SafetyCase", label: "Safety case (GSN)", subjectTypes: ["SafetyGoal", "Argument", "Package"], hint: "a safety goal, an argument, or a package of goals", deriveOnly: true },
     { kind: "Traceability", label: "Hazard-to-test traceability", subjectTypes: ["SafetyGoal", "HazardousEvent", "Requirement", "Package"], hint: "a safety goal, a hazardous event, a requirement, or a package of goals", deriveOnly: true },
     { kind: "ZoneConduit", label: "Zones and conduits (IEC 62443)", subjectTypes: ["Package", "Zone", "Conduit"], hint: "a package of zones, a zone, or a conduit", deriveOnly: true },

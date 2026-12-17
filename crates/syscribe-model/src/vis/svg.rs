@@ -784,6 +784,16 @@ impl Drawer<'_> {
                 out.push_str(&label_el(&b, &l.text, l.role, &style.stroke, false, false, true));
             }
         }
+        // the text at each end (GH #366), beside where the route meets the end's shape
+        if let Some(ends) = graph.edge_ends.get(&edge.id) {
+            let last = pts.len() - 1;
+            for (text, at, next) in [(&ends.source, pts[0], pts[1]), (&ends.target, pts[last], pts[last - 1])] {
+                let Some(text) = text else { continue };
+                let p = shape::end_label((at.x, at.y), (next.x, next.y));
+                let extra = format!(" class=\"end-label\" fill=\"{}\" stroke=\"#fff\" stroke-width=\"3\" paint-order=\"stroke\"", style.stroke);
+                out.push_str(&text_el(p.x, p.y, p.anchor, 10.0, &extra, text));
+            }
+        }
         if edge.faded {
             out.push_str("  </g>\n");
         }

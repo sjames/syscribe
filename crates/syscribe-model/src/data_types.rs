@@ -104,6 +104,16 @@ fn effective(def: &RawElement, elements: &[RawElement], resolver: &Resolver) -> 
     out
 }
 
+/// The effective constraints of an `AttributeDef` as written, nearest up its supertype chain: `(range, pattern,
+/// unit)`. What the Class diagram shows after a feature typed by it (`REQ-TRS-VIS-034`, GH #366).
+pub(crate) fn effective_text(def: &RawElement, elements: &[RawElement], resolver: &Resolver) -> (Option<String>, Option<String>, Option<String>) {
+    if def.frontmatter.element_type != Some(ElementType::AttributeDef) {
+        return (None, None, None);
+    }
+    let e = effective(def, elements, resolver);
+    (e.range.map(|(_, _, raw)| raw), e.pattern.map(|(p, _)| p), e.unit)
+}
+
 /// A value as a number in the constraint's unit, or why it is not one.
 fn number_of(v: &Yaml, unit: Option<&str>) -> Result<f64, String> {
     let text = match v {

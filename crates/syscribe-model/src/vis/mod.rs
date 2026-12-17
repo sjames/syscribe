@@ -33,7 +33,7 @@ pub mod svg;
 use crate::element::{ElementType, RawElement, RawFrontmatter};
 use crate::resolver::Resolver;
 
-pub use ir::{DiagramGraph, DiagramKind, Edge, EdgeKind, LayoutDirection, LayoutHints, Node, NodeKind, NodeMark, Point, PortDirection, Rect, Side, Tone};
+pub use ir::{DiagramGraph, DiagramKind, Edge, EdgeEnds, EdgeKind, LayoutDirection, LayoutHints, Node, NodeKind, NodeMark, Point, PortDirection, Rect, Side, Tone};
 pub use layout::{layout, Layout, LayoutError};
 pub use manifest::Issue;
 pub use dot::render_dot;

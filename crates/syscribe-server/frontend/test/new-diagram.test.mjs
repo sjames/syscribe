@@ -42,7 +42,7 @@ const form = (over) => ({
 scenario('every offered kind has a generator-valid subject type list', () => {
     assert.deepEqual(
         DIAGRAM_KINDS.map(k => k.kind),
-        ['BDD', 'IBD', 'StateMachine', 'Action', 'Sequence', 'Requirement', 'FeatureModel', 'Allocation', 'FaultTree', 'AttackTree', 'Deployment', 'Component', 'SafetyCase', 'Traceability', 'ZoneConduit', 'ThreatGraph'],
+        ['BDD', 'IBD', 'StateMachine', 'Action', 'Sequence', 'Requirement', 'FeatureModel', 'Allocation', 'FaultTree', 'AttackTree', 'Deployment', 'Component', 'Class', 'SafetyCase', 'Traceability', 'ZoneConduit', 'ThreatGraph'],
     );
     assert.deepEqual(kindInfo('IBD').subjectTypes, ['PartDef', 'Part', 'ItemDef', 'Item']);
     assert.ok(kindInfo('Requirement').subjectTypes.includes('Package'));
@@ -60,7 +60,9 @@ scenario('the safety kinds take their subjects from the safety elements and are 
     assert.deepEqual(kindInfo('Deployment').subjectTypes, ['Package', 'PartDef', 'Part']);
     // GH #367: provided and required interfaces, derived from conjugation
     assert.deepEqual(kindInfo('Component').subjectTypes, ['Package', 'PartDef', 'Part']);
-    for (const k of ['FaultTree', 'AttackTree', 'SafetyCase', 'Deployment', 'Component']) {
+    // GH #366: classes and data types with associations and end multiplicities
+    assert.deepEqual(kindInfo('Class').subjectTypes, ['Package', 'PartDef', 'ItemDef', 'AttributeDef', 'EnumerationDef', 'PortDef', 'InterfaceDef']);
+    for (const k of ['FaultTree', 'AttackTree', 'SafetyCase', 'Deployment', 'Component', 'Class']) {
         assert.equal(kindInfo(k).deriveOnly, true, k);
     }
     assert.equal(kindInfo('IBD').deriveOnly, undefined);
