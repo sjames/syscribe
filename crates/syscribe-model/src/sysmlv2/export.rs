@@ -1948,7 +1948,7 @@ fn ref_list(v: Option<&serde_yaml::Value>) -> Vec<String> {
 /// A unit expression inside `[...]`: a bare/qualified name, or a compound of such names joined by
 /// `*`, `/` and `^N` (`N*m`, `m/s`, `m^2`; REQ-TRS-SYSMLV2-065), stays as is; anything else is
 /// single-quoted as a restricted name.
-fn sysml_unit(u: &str) -> String {
+pub(super) fn sysml_unit(u: &str) -> String {
     let name = |seg: &str| {
         let mut c = seg.chars();
         c.next().is_some_and(|f| f.is_ascii_alphabetic() || f == '_') && seg.chars().all(|x| x.is_ascii_alphanumeric() || x == '_')

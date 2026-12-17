@@ -37,10 +37,15 @@ fn find_model_dirs(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-fn roots() -> Vec<PathBuf> {
+/// `(root, actions only)`. GH #572 (`REQ-TRS-SYSMLV2-109`): `model_gti` holds the GH #365 worked
+/// example (`Behavior::ReportFault`: operation calls, `after:`, loops), so its actions are gated too;
+/// its state machines are not yet (their transitions use fields the export does not write).
+fn roots() -> Vec<(PathBuf, bool)> {
     let r = repo_root();
     let mut v: Vec<PathBuf> = ["model", "model_auto", "model_mg", "model_sil"].iter().map(|d| r.join(d)).filter(|p| p.is_dir()).collect();
     find_model_dirs(&r.join("examples"), &mut v);
+    let mut v: Vec<(PathBuf, bool)> = v.into_iter().map(|p| (p, false)).collect();
+    v.push((r.join("model_gti"), true));
     v
 }
 
@@ -49,10 +54,19 @@ fn behaviour_export_degradations_do_not_exceed_the_budget() {
     let mut total = 0usize;
     let mut behavioural = 0usize;
     let mut detail = Vec::new();
-    for root in roots() {
+    let mut calls = 0usize;
+    for (root, actions_only) in roots() {
         let mut els = walk_model(&root).unwrap();
         // Only `.md`-native elements: a `.sysml`-ingested one is the export's input form already.
         els.retain(|e| !e.file_path.ends_with(".sysml") && !e.file_path.ends_with(".kerml"));
+        if actions_only {
+            els.retain(|e| matches!(e.frontmatter.element_type, Some(ElementType::ActionDef | ElementType::Action)));
+        }
+        calls += els
+            .iter()
+            .filter_map(|e| serde_yaml::to_string(&e.frontmatter.sub_actions).ok())
+            .map(|y| y.matches("operation:").count())
+            .sum::<usize>();
         behavioural += els
             .iter()
             .filter(|e| {
@@ -71,6 +85,7 @@ fn behaviour_export_degradations_do_not_exceed_the_budget() {
         total += out.report.degraded_behaviour;
     }
     assert!(behavioural >= 8, "the ratchet must see the repository's behavioural elements (saw {behavioural})");
+    assert!(calls >= 4, "the ratchet must see the GH #365 operation calls (saw {calls})");
     assert!(total <= BUDGET, "behaviour export regressed: {total} degraded entries, budget {BUDGET}\n{}", detail.join("\n"));
     assert!(total >= BUDGET, "behaviour export improved to {total}: lower BUDGET in this file from {BUDGET}\n{}", detail.join("\n"));
 }

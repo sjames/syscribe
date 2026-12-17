@@ -3550,6 +3550,9 @@ fn handle_nested_action_usage(b: &mut ActionBodyBuilder, au: &sysml_v2_parser::A
     let type_name = au_type(au);
     push_perform_entry(b, &au_name(au), (!type_name.is_empty()).then_some(type_name.as_str()), au_step(au));
     set_sub_action_parameters(b, au);
+    // GH #572 (`REQ-TRS-SYSMLV2-109`): an operation call is a typed action usage carrying its
+    // `operation:` (and `to`/`via`/`timeout`) in `@SyscribeStep`.
+    apply_step_annotation(b, au_body_elements(au));
 }
 
 /// `REQ-TRS-SYSMLV2-060`: `action <name> { <one control statement> }` with no typing, subsetting,
@@ -3601,6 +3604,8 @@ fn handle_named_step(b: &mut ActionBodyBuilder, au: &sysml_v2_parser::ActionUsag
 /// triggerCondition = '…'; loopKind = 'until'; condition = '…'; }` metadata annotation inside the
 /// step's own body. This folds it into the entry just pushed (the last `subActions:` item).
 /// `loopKind`/`condition` only ever turn an unconditioned `loop` into an `until` loop.
+/// GH #572 (`REQ-TRS-SYSMLV2-109`) adds the step fields SysML v2 has no syntax for: `after` on an
+/// accept, `operation`/`timeout` (and `to`/`via` on a perform) on a call, `isParallel` on a loop.
 fn apply_step_annotation(b: &mut ActionBodyBuilder, elements: &[sysml_v2_parser::Node<sysml_v2_parser::ActionUsageBodyElement>]) {
     let Some(ann) = elements.iter().rev().find_map(|e| match &e.value {
         sysml_v2_parser::ActionUsageBodyElement::Annotating(a) => {
@@ -3638,6 +3643,58 @@ fn apply_step_annotation(b: &mut ActionBodyBuilder, elements: &[sysml_v2_parser:
             }
         }
     }
+    // GH #572 (`REQ-TRS-SYSMLV2-109`): the Syscribe-only step fields with no SysML v2 syntax.
+    if kind == "AcceptAction" {
+        if let Some(v) = get("after") {
+            // `action n accept after <e> { @SyscribeStep { after = '…'; } }`: the annotation keeps
+            // the duration as authored; the native time trigger it restates is not a second field.
+            if entry.get(ykey("trigger")).and_then(|t| t.get(ykey("kind"))).and_then(|k| k.as_str()) == Some("timeOut") {
+                entry.remove(ykey("trigger"));
+            }
+            set(entry, "after", v);
+        }
+    }
+    if matches!(kind.as_str(), "SendAction" | "PerformAction") {
+        if let Some(op) = get("operation") {
+            // The typing (a perform) or payload type (a send) restates the operation called.
+            let restated = if kind == "PerformAction" { "typedBy" } else { "payload" };
+            if entry.get(ykey(restated)).and_then(|v| v.as_str()) == Some(op.as_str()) {
+                entry.remove(ykey(restated));
+            }
+            if kind == "SendAction" && entry.get(ykey("parameters")).is_none() {
+                let params = action_usage_parameters(elements);
+                if !params.is_empty() {
+                    entry.insert(ykey("parameters"), serde_yaml::Value::Sequence(params));
+                }
+            }
+            // The arguments are `{name, value}`: `in` is the only direction a call argument is
+            // written with, and a quantity `2 [s]` is the format's `2 s`.
+            if let Some(serde_yaml::Value::Sequence(ps)) = entry.get_mut(ykey("parameters")) {
+                for p in ps.iter_mut().filter_map(serde_yaml::Value::as_mapping_mut) {
+                    if p.get(ykey("direction")).and_then(|d| d.as_str()) == Some("in") {
+                        p.remove(ykey("direction"));
+                    }
+                    if let Some(v) = p.get(ykey("value")).and_then(|v| v.as_str()).and_then(format_quantity) {
+                        p.insert(ykey("value"), serde_yaml::Value::String(v));
+                    }
+                }
+            }
+            set(entry, "operation", op);
+        }
+        for k in ["to", "via"] {
+            if kind == "PerformAction" {
+                if let Some(v) = get(k) {
+                    set(entry, k, v);
+                }
+            }
+        }
+        if let Some(v) = get("timeout") {
+            set(entry, "timeout", v);
+        }
+    }
+    if kind == "LoopAction" && get("isParallel").as_deref() == Some("true") {
+        entry.insert(ykey("isParallel"), serde_yaml::Value::Bool(true));
+    }
     if kind == "LoopAction"
         && entry.get(ykey("loopKind")).and_then(|v| v.as_str()) == Some("loop")
         && get("loopKind").as_deref() == Some("until")
@@ -3647,6 +3704,15 @@ fn apply_step_annotation(b: &mut ActionBodyBuilder, elements: &[sysml_v2_parser:
             set(entry, "condition", c);
         }
     }
+}
+
+/// GH #572: a SysML quantity `2 [s]` (`2.5 [ms]`, `-1 [m/s]`) as the format's `2 s`; `None` for
+/// anything else.
+pub(crate) fn format_quantity(text: &str) -> Option<String> {
+    let (num, rest) = text.trim().split_once(' ')?;
+    let unit = rest.trim().strip_prefix('[')?.strip_suffix(']')?.trim();
+    let numeric = num.parse::<f64>().is_ok();
+    (numeric && !unit.is_empty() && !unit.contains(['[', ']', '\''])).then(|| format!("{num} {unit}"))
 }
 
 /// Build and push one `AcceptAction`/`SendAction` `subActions:` entry —

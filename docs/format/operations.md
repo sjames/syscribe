@@ -147,6 +147,8 @@ subActions:
 
 A derived Sequence diagram labels the call `fetch(): Packet {timeout 50 ms}` (`REQ-TRS-SEQ-005`). A value that is not a non-negative duration is `E887`, as a malformed `after:` is, and is checked on every `ActionDef`. `timeout:` on a sub-action with no `operation:` is ignored and raises `W938`. The action executor (`simulate`) does not honour it yet: a call completes at once, so there is nothing for the limit to cut short.
 
+`export-sysml` writes a call as the step typed by its operation, the arguments as `in` bindings and `operation:`/`timeout:` in a `@SyscribeStep` annotation (`action latch : Sup::enterFault { in reason = 7; @SyscribeStep { operation = 'Sup::enterFault'; } }`), which ingestion reads back into the same fields (`REQ-TRS-SYSMLV2-109`; [SysML v2 submodels §36](../model-guide/sysmlv2-submodel.md)).
+
 A `SendAction` with a `payload:` and no `operation:` sends a signal, which a derived Sequence diagram draws asynchronously (an open arrowhead), as it does a call of an `isAsync` operation.
 
 ## Validation

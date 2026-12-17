@@ -1081,9 +1081,11 @@ entry is re-parsed through the real ingestion converters and emitted only if it 
 | Native | SysML v2 text |
 |---|---|
 | `subActions:` `PerformAction` | `action n [: T];` |
+| `PerformAction` / `SendAction` with `operation:` (a call, §36) | `action n : Op { in arg = v; @SyscribeStep { operation = 'Op'; } }` / `send n : Op [to t] { in arg = v; @SyscribeStep { … } }` |
 | `AcceptAction` / `SendAction` | `accept n [: payload];` / `send n [: payload];` |
+| `AcceptAction` with `after:` (§36) | `action n accept after 2 [s] { @SyscribeStep { 'after' = '2 s'; } }`; beside a payload, the annotation alone |
 | `AssignmentAction` | `assign target := value;` |
-| `LoopAction` (`while`/`loop`/`for`) | `while c { … }` / `loop { … }` / `for v in seq { … }` |
+| `LoopAction` (`while`/`loop`/`for`; no `loopKind` is `while`, §36) | `while c { … }` / `loop { … }` / `for v in seq { … }` |
 | `IfAction` (`then`/`else`) | `if c { … } else { … }` |
 | `TerminateAction` | `terminate [target];` |
 | `controlNodes:` | `fork n;` `join n;` `decide n;` `merge n;` |
@@ -1183,6 +1185,10 @@ accept awaitArrival : Items::GPSFix { @SyscribeStep { triggerKind = 'change'; tr
 | `referent` | `feature` (the 0.54 lexer drops an attribute spelled `referent`) | `AssignmentAction` |
 | `valueKind` | `valueKind` | `AssignmentAction` |
 | `loopKind: until` + `condition` | `loopKind = 'until'`, `condition` | an unconditioned `loop { … }` |
+| `after` (GH #572, §36) | `'after'` (a reserved word, so quoted) | `AcceptAction` |
+| `operation`, `timeout` (GH #572, §36) | `operation`, `timeout` | `SendAction`, `PerformAction` |
+| `to`, `via` (GH #572, §36) | `'to'`, `'via'` | `PerformAction` with `operation:` |
+| `isParallel: true` (GH #572, §36) | `isParallel = 'true'` | `LoopAction` (on the named-step wrapper) |
 
 Ingestion reads the annotation back into the same entry fields; a statement that carries one is written
 as the named-step wrapper (§27), which owns the annotation, and so never takes a synthesized name. Other
@@ -1194,7 +1200,8 @@ degrades to a comment.
 **Reporting.** The summary line ends `behaviour entries degraded to comments: N` (stderr and the trailing
 `// ---- export summary ----` block). A repository test (`crates/syscribe-model/tests/sysmlv2_export_ratchet.rs`)
 exports every `.md`-native `ActionDef`/`Action`/`StateDef`/`State` in `model/`, `model_auto/`, `model_mg/`,
-`model_sil/` and the `examples/*/model` roots and compares the total with a recorded budget, failing when
+`model_sil/` and the `examples/*/model` roots, plus the `ActionDef`/`Action` elements of `model_gti/` (the
+GH #365 worked example, §36), and compares the total with a recorded budget, failing when
 it grows or shrinks (lower the budget to lock in the gain). Over those roots the budget is 0 since
 `REQ-TRS-SYSMLV2-074`: the four guarded `successionConnections:` entries of `model_sil` were the last
 degradations, and the 0.57 parser reads `first a if g then b;`.
@@ -1215,9 +1222,10 @@ sections listed as unmapped.
 | `loop { ... } until c;` | `LoopAction` `{loopKind: until, condition: c}` |
 
 `@SyscribeStep` (§28) is still read, so existing exports ingest unchanged, but it is **deprecated**:
-export writes it only for `valueKind` of an assign (no syntax: SysML's `assign` is always `:=`) and for
+export writes it only for `valueKind` of an assign (no syntax: SysML's `assign` is always `:=`), for
 an `AcceptAction` that has both a `payload` and a `trigger` (the SysML accept carries one or the
-other). A `message` trigger kind or any other trigger shape with no payload still degrades to a
+other), and for the step fields of §36 (`operation`, `timeout`, `after`, `isParallel`), which have no
+SysML syntax either. A `message` trigger kind or any other trigger shape with no payload still degrades to a
 comment. The repository export ratchet stays at 0.
 
 **Nested kinds and successions (`-080`..`-082`).** A `view`, `viewpoint`, `rendering`, `constraint def`,
@@ -1505,3 +1513,36 @@ a non-public import is `private import`; a verification case's `verifies:` is wr
 **Now a parse error.** An `import` without a visibility keyword (`import X::*;`) and a reserved keyword
 used as an unquoted name raise `W541` on 0.62; write `private import` / `public import` and quote the
 name (`'state'`).
+
+## 36. Operation calls, `after:`, call timeouts and loops in export — `REQ-TRS-SYSMLV2-109` (GH #572)
+
+`export-sysml` writes four step forms that used to degrade to comments, so `model_gti`'s
+`Behavior::ReportFault` (the GH #365 sequence-diagram example) exports with no comment and the export
+ratchet covers it at a budget of 0. Each is written as native SysML as far as SysML v2 goes; the rest
+travels in the step's `@SyscribeStep` annotation (§28), which ingestion folds back. Every form is
+checked by re-parsing, as in §26: one that would not read back identically is still a comment.
+
+| Native entry | SysML v2 text | Read back |
+|---|---|---|
+| `{name: latch, kind: PerformAction, operation: Sup::enterFault, parameters: [{name: reason, value: "7"}]}` | `action latch : Sup::enterFault { in reason = 7; @SyscribeStep { operation = 'Sup::enterFault'; } }` | the same entry: the typing restates the operation and is dropped, the `in` bindings are the arguments |
+| `{name: logFault, kind: SendAction, operation: EventLog::record, to: Logger, parameters: [{name: code, value: "7"}]}` | `send logFault : EventLog::record to Logger { in code = 7; @SyscribeStep { operation = 'EventLog::record'; } }` | the same entry (a `payload:` that restates the operation is dropped; a real `payload:` is the send's type and kept) |
+| a call's `timeout: "50 ms"` | `timeout = '50 ms';` in the annotation | `timeout: "50 ms"` |
+| a perform call's `to:`/`via:` | `'to' = '…';` / `'via' = '…';` in the annotation | `to:`/`via:` |
+| an argument `value: "2 s"` | `in hold = 2 [s];` | `value: "2 s"` |
+| `{name: settle, kind: AcceptAction, after: "500 ms"}` | `action settle accept after 500 [ms] { @SyscribeStep { 'after' = '500 ms'; } }` | `after: "500 ms"`, no `trigger:` |
+| `{kind: AcceptAction, payload: Rearm, via: comms, after: "2 s"}` | `accept awaitRearm : Rearm via comms { @SyscribeStep { 'after' = '2 s'; } }` | the same entry |
+| `{kind: LoopAction, condition: "pending > 0", body: […]}` (no `loopKind`) | `while pending > 0 { … }` | `loopKind: while` spelled out — the format's default, the one difference |
+| `{kind: LoopAction, body: […]}` (no `loopKind`, no condition) | `loop { … }` | `loopKind: loop` |
+| `isParallel: true` on a loop | `action fanOut { while n < 4 { … } @SyscribeStep { isParallel = 'true'; } }` | `isParallel: true` |
+
+**Why typed actions.** SysML v2 has no operation: the export writes `operations:` nowhere (they are not
+a SysML-semantic field), so the call is the step typed by the operation it calls, which is the form a
+SysML tool reads as "perform this behaviour". Another tool sees a valid typed action or send with its
+input bindings and ignores the annotation; Syscribe reads the annotation and gets the call back. A
+`SysML v2` text authored by hand may use the same form: an `action n : X { in a = 1; @SyscribeStep {
+operation = 'X'; } }` ingests as a call.
+
+**What still degrades.** An argument with fields other than `name`/`value`, a payload-less `after:`
+beside a `trigger:` or `via:`, a non-boolean `isParallel`, or a value that does not read back as written
+(a duration in another notation than `<number> <unit>` or an expression) stays a comment.
+

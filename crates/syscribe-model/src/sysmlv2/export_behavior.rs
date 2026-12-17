@@ -235,8 +235,8 @@ fn action_entry(v: &Value, c: &mut Counters, pad: &str, r: Refs) -> Result<(Stri
     // (REQ-TRS-SYSMLV2-060/-061), which leaves the synthesized-name counters untouched.
     // An entry with `@SyscribeStep` extras is always written as the wrapper, which owns the annotation.
     // `REQ-TRS-SYSMLV2-079`: `referent` and `until` are native statements now; only `valueKind` of an
-    // assign still travels in the (deprecated) annotation.
-    let has_extras = get(m, "valueKind").is_some();
+    // assign still travels in the (deprecated) annotation; GH #572 adds a loop's `isParallel`.
+    let has_extras = get(m, "valueKind").is_some() || (kind == "LoopAction" && get(m, "isParallel") == Some(&Value::Bool(true)));
     let bare_for = |c: &Counters, k: &'static str| !has_extras && name == c.expected(k);
     let inner_pad = |bare: bool| if bare { pad.to_string() } else { format!("{pad}    ") };
     let wrap = |bare: bool, stmt: String, ann: String| -> String {
@@ -248,6 +248,11 @@ fn action_entry(v: &Value, c: &mut Counters, pad: &str, r: Refs) -> Result<(Stri
     };
 
     match kind {
+        // GH #572 (`REQ-TRS-SYSMLV2-109`): a call of an operation.
+        "PerformAction" | "SendAction" if get(m, "operation").is_some() => {
+            let s = call_entry(m, name, kind, &mut base, pad, r)?;
+            Ok((s, Value::Mapping(base)))
+        }
         "PerformAction" => {
             if !only_keys(m, &["name", "kind", "typedBy", "multiplicity", "subsets", "parameters"]) {
                 return Err("unsupported fields".into());
@@ -327,15 +332,27 @@ fn action_entry(v: &Value, c: &mut Counters, pad: &str, r: Refs) -> Result<(Stri
         "AcceptAction" | "SendAction" => {
             let accept = kind == "AcceptAction";
             let allowed: &[&str] = if accept {
-                &["name", "kind", "payload", "via", "trigger"]
+                &["name", "kind", "payload", "via", "trigger", "after"]
             } else {
-                &["name", "kind", "payload", "via", "to"]
+                &["name", "kind", "payload", "via", "to", "timeout"]
             };
             if !only_keys(m, allowed) {
                 return Err("unsupported fields".into());
             }
             // `REQ-TRS-SYSMLV2-078`: a payload-less accept with a time/change trigger is
             // `accept after|when|at <e>;` (or `action <n> accept ...;` for a hand-chosen name).
+            // GH #572 (`REQ-TRS-SYSMLV2-109`): `after:` with no payload is the native time trigger
+            // `action <n> accept after <d>`, the duration as authored kept in `@SyscribeStep`.
+            if accept && get(m, "payload").is_none() && get(m, "after").is_some() {
+                if get(m, "trigger").is_some() || get(m, "via").is_some() {
+                    return Err("`after` beside a trigger or `via` with no payload".into());
+                }
+                let after = scalar(m, "after").ok_or("`after` is not a duration")?;
+                base.insert(key("after"), key(&after));
+                let ann = step_annotation(&[("after", after.clone())], &format!("{pad}    "));
+                let s = format!("{pad}action {} accept after {} {{\n{ann}{pad}}}\n", sysml_ident(name), sysml_quantity(&after));
+                return Ok((s, Value::Mapping(base)));
+            }
             if accept && get(m, "payload").is_none() {
                 let tm = get(m, "trigger").and_then(Value::as_mapping).ok_or("no payload")?;
                 let (kw, field) = match text(tm, "kind") {
@@ -386,6 +403,15 @@ fn action_entry(v: &Value, c: &mut Counters, pad: &str, r: Refs) -> Result<(Stri
                 tv.insert(key("kind"), key(k));
                 tv.insert(key("condition"), key(&c));
                 base.insert(key("trigger"), Value::Mapping(tv));
+            }
+            // GH #572: an accept's time limit (`after:`) and a signal send's `timeout:` (ignored by
+            // the format without `operation:`, `W938`, but kept) have no SysML syntax beside a payload.
+            for k in ["after", "timeout"] {
+                if get(m, k).is_some() {
+                    let x = scalar(m, k).ok_or_else(|| format!("`{k}` is not a duration"))?;
+                    extras.push((k, x.clone()));
+                    base.insert(key(k), key(&x));
+                }
             }
             let kw = if accept { "accept" } else { "send" };
             let mut s = format!("{pad}{kw} ");
@@ -453,7 +479,14 @@ fn action_entry(v: &Value, c: &mut Counters, pad: &str, r: Refs) -> Result<(Stri
             }
         }
         "LoopAction" => {
-            let loop_kind = text(m, "loopKind").ok_or("no loopKind")?;
+            // GH #572 (`REQ-TRS-SYSMLV2-109`): no `loopKind` is the format's default, `while`; it is
+            // written as `while c { }` (or `loop { }` with no condition), read back with the kind spelled out.
+            let loop_kind = match text(m, "loopKind") {
+                Some(k) => k,
+                None if get(m, "loopKind").is_some() => return Err("`loopKind` is not text".into()),
+                None if get(m, "condition").is_some() => "while",
+                None => "loop",
+            };
             let (allowed, kind_key, head): (&[&str], &'static str, String) = match loop_kind {
                 // `REQ-TRS-SYSMLV2-089`: `while c { } until d;` keeps both conditions.
                 "while" => (
@@ -475,9 +508,18 @@ fn action_entry(v: &Value, c: &mut Counters, pad: &str, r: Refs) -> Result<(Stri
                 ),
                 other => return Err(format!("unknown loopKind '{other}'")),
             };
-            if !only_keys(m, allowed) {
+            if !m.keys().all(|k| k.as_str().is_some_and(|k| allowed.contains(&k) || k == "isParallel")) {
                 return Err("unsupported fields".into());
             }
+            // `isParallel: true` has no SysML syntax: `@SyscribeStep` on the named-step wrapper.
+            let ann_fields: Vec<(&str, String)> = match get(m, "isParallel") {
+                None | Some(Value::Bool(false)) => Vec::new(),
+                Some(Value::Bool(true)) => {
+                    base.insert(key("isParallel"), Value::Bool(true));
+                    vec![("isParallel", "true".to_string())]
+                }
+                Some(_) => return Err("`isParallel` is not a boolean".into()),
+            };
             let bare = bare_for(c, kind_key);
             let ip = inner_pad(bare);
             base.insert(key("loopKind"), key(loop_kind));
@@ -495,7 +537,8 @@ fn action_entry(v: &Value, c: &mut Counters, pad: &str, r: Refs) -> Result<(Stri
                 "while" => scalar(m, "untilCondition").map(|u| format!(" until {u};")).unwrap_or_default(),
                 _ => String::new(),
             };
-            Ok((wrap(bare, format!("{ip}{head} {{\n{body}{ip}}}{until}\n"), String::new()), with_list(base, "body", kept)))
+            let ann = step_annotation(&ann_fields, &ip);
+            Ok((wrap(bare, format!("{ip}{head} {{\n{body}{ip}}}{until}\n"), ann), with_list(base, "body", kept)))
         }
         "IfAction" => {
             if !only_keys(m, &["name", "kind", "condition", "then", "else"]) {
@@ -525,6 +568,97 @@ fn action_entry(v: &Value, c: &mut Counters, pad: &str, r: Refs) -> Result<(Stri
         }
         other => Err(format!("unsupported kind '{other}'")),
     }
+}
+
+/// GH #572: the format's quantity `2 s` as SysML's `2 [s]`; any other text unchanged.
+fn sysml_quantity(t: &str) -> String {
+    match t.trim().split_once(' ') {
+        Some((num, unit)) if num.parse::<f64>().is_ok() && !unit.trim().is_empty() && !unit.trim().contains(char::is_whitespace) => {
+            format!("{num} [{}]", super::export::sysml_unit(unit.trim()))
+        }
+        _ => t.to_string(),
+    }
+}
+
+/// GH #572 (`REQ-TRS-SYSMLV2-109`): a `SendAction`/`PerformAction` that calls an operation. A perform is
+/// `action <n> : <op> { in <arg> = <v>; … }`, a send `send <n> : <op|payload> [via p] [to t] { … }`; the
+/// `operation:` itself, a perform's `to`/`via` and `timeout:` travel in `@SyscribeStep`, which ingestion
+/// folds back (it drops the typing/payload type that restates the operation and the arguments' `in`).
+fn call_entry(m: &Mapping, name: &str, kind: &str, base: &mut Mapping, pad: &str, r: Refs) -> Result<String, String> {
+    let send = kind == "SendAction";
+    let allowed: &[&str] = if send {
+        &["name", "kind", "operation", "parameters", "payload", "via", "to", "timeout"]
+    } else {
+        &["name", "kind", "operation", "parameters", "typedBy", "via", "to", "timeout"]
+    };
+    if !only_keys(m, allowed) {
+        return Err("unsupported fields".into());
+    }
+    let op = text(m, "operation").filter(|o| !o.trim().is_empty()).ok_or("`operation` is not a name")?;
+    base.insert(key("operation"), key(op));
+    let mut extras: Vec<(&str, String)> = vec![("operation", op.to_string())];
+    let mut s = if send {
+        let payload = text(m, "payload");
+        let mut s = format!("{pad}send {} : {}", sysml_ident(name), r(payload.unwrap_or(op)));
+        if let Some(p) = payload {
+            base.insert(key("payload"), key(p));
+        }
+        for k in ["via", "to"] {
+            if let Some(v) = get(m, k) {
+                let v = v.as_str().ok_or_else(|| format!("`{k}` is not text"))?;
+                s.push_str(&format!(" {k} {}", chain(v)));
+                base.insert(key(k), key(v));
+            }
+        }
+        s
+    } else {
+        let typed = text(m, "typedBy");
+        if let Some(t) = typed {
+            base.insert(key("typedBy"), key(t));
+        }
+        for k in ["to", "via"] {
+            if let Some(v) = get(m, k) {
+                let v = v.as_str().ok_or_else(|| format!("`{k}` is not text"))?;
+                extras.push((k, v.to_string()));
+                base.insert(key(k), key(v));
+            }
+        }
+        format!("{pad}action {} : {}", sysml_ident(name), r(typed.unwrap_or(op)))
+    };
+    if get(m, "timeout").is_some() {
+        let t = scalar(m, "timeout").ok_or("`timeout` is not a duration")?;
+        extras.push(("timeout", t.clone()));
+        base.insert(key("timeout"), key(&t));
+    }
+    s.push_str(" {\n");
+    match get(m, "parameters") {
+        None => {}
+        Some(Value::Sequence(ps)) => {
+            let mut norm = Vec::new();
+            for p in ps {
+                let pm = p.as_mapping().ok_or("argument is not a mapping")?;
+                if !only_keys(pm, &["name", "value"]) {
+                    return Err("unsupported argument fields".into());
+                }
+                let an = text(pm, "name").ok_or("argument has no name")?;
+                let mut nm = Mapping::new();
+                nm.insert(key("name"), key(an));
+                s.push_str(&format!("{pad}    in {}", sysml_ident(an)));
+                if get(pm, "value").is_some() {
+                    let v = scalar(pm, "value").ok_or("argument value is not a scalar")?;
+                    s.push_str(&format!(" = {}", sysml_quantity(&v)));
+                    nm.insert(key("value"), key(&v));
+                }
+                s.push_str(";\n");
+                norm.push(Value::Mapping(nm));
+            }
+            base.insert(key("parameters"), Value::Sequence(norm));
+        }
+        Some(_) => return Err("`parameters` is not a list".into()),
+    }
+    s.push_str(&step_annotation(&extras, &format!("{pad}    ")));
+    s.push_str(&format!("{pad}}}\n"));
+    Ok(s)
 }
 
 /// `subActions:`/`controlNodes:`/`successionConnections:` of an `ActionDef`/`Action`.

@@ -12,6 +12,10 @@ amendments:
     by: sjames
     reason: Records the migration to sysml-v2-parser 0.62.0 (owner request) and its parser-driven differences; no decision changed
     kind: clarification
+  - date: 2026-12-17
+    by: claude
+    reason: 'Records the GH #572 export forms for operation calls, after:, timeout: and loops (REQ-TRS-SYSMLV2-109); widens the @SyscribeStep keys, no earlier decision reversed'
+    kind: clarification
 ---
 
 ## Context
@@ -1139,3 +1143,27 @@ plus a per-element comparison of the 0.57 and 0.62 ingest of the SysML-v2-Releas
   in definition bodies (GH #569); `respell_bare_redefines` also matches 0.62's
   `recovered_attribute_body_element` diagnostic. It goes when an upstream release accepts the form.
 
+
+## Addendum: operation calls, `after:`, call timeouts and loops with no `loopKind` in export (REQ-TRS-SYSMLV2-109)
+
+GitHub #572: `export-sysml` degraded four step forms to comments, so the GH #365 worked example
+(`model_gti`'s `Behavior::ReportFault`) sat outside the export ratchet. Each is now written in the
+most native form the 0.62 parser reads back identically, and the Syscribe-only remainder travels in
+the step's `@SyscribeStep` annotation — the channel the 0.57 addendum kept for fields with no syntax,
+widened by four keys rather than a second annotation type:
+
+- **Operation call.** SysML v2 has no operation; a call is the step typed by the operation it calls
+  (`action latch : Supervisor::enterFault { in reason = 7; }`, a send `send logFault : EventLog::record
+  { in code = 7; }`), the arguments as `in` bindings, plus `operation = '…'` (and a perform's `to`/`via`)
+  in the annotation. Ingestion takes `operation:` from the annotation and drops the typing or payload
+  type that only restates it, so a SysML-only tool sees an ordinary typed action and Syscribe gets the
+  call back. Operations themselves (`operations:`) are still not exported.
+- **`after:`.** A payload-less accept is the native `accept after <d>` time trigger with the duration as
+  authored in the annotation (read back as `after:`, not as a `trigger:`); beside a payload there is no
+  syntax, so the annotation alone carries it, as it already did for a trigger beside a payload.
+- **`timeout:`.** No SysML v2 counterpart; the annotation carries it. It is not dropped.
+- **Loops.** No `loopKind` is the format's `while` default and is written `while c { }` (`loop { }`
+  without a condition); the read-back spells the kind out, the one difference from the authored entry,
+  and an equal value. `isParallel` has no syntax and travels in the annotation.
+
+The ratchet now also exports `model_gti`'s actions (its state machines still degrade and stay out).
