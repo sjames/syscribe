@@ -15,6 +15,7 @@ Diagrams are `type: Diagram` elements. The `diagramKind:` field selects the rend
 | `FeatureModel` | SVG (server / Mermaid / PlantUML) | Feature diagram in FODA notation — the feature tree with mandatory/optional marks, XOR and OR groups and `requires`/`excludes` constraints; derived from `FeatureDef`s |
 | `Requirement` | SVG (server / PlantUML) | Requirement diagram — requirements, derivation, and verification links |
 | `Sequence` | SVG (PlantUML) | Sequence diagram — lifelines, messages, returns |
+| `Deployment` | SVG (server / Mermaid / PlantUML) | Deployment diagram — deployment nodes (SoC, core, partition, container, process, thread) nested by composition, with the components allocated to each drawn inside it; derived only |
 | `Mermaid` | Mermaid.js (client) | Any diagram expressible in Mermaid graph syntax |
 
 ## Structured diagrams (BDD, IBD, StateMachine, Action, Requirement, Sequence)
@@ -67,7 +68,7 @@ layout:
 
 `layout:` is optional. It holds pinned positions: a manifest diagram without it is laid out automatically (ELK) on export, and a `layout:` block only pins the shapes it names, leaving the rest to the auto-layout.
 
-## Derived diagrams (BDD, IBD, StateMachine, Action, Sequence, Requirement, Allocation, FeatureModel)
+## Derived diagrams (BDD, IBD, StateMachine, Action, Sequence, Requirement, Allocation, FeatureModel, Deployment)
 
 A `FeatureModel` diagram takes a `FeatureDef`, a `FeatureModel` sheet or a package of features as its `subject:` and draws the feature tree in FODA notation (spec §8.16.8.9); the same graph is the browser's `/features` page. A `BDD`, `IBD`, `StateMachine`, `Action` or `Sequence` diagram needs no manifest at all. Declare the kind
 and the subject, and the generator reads the content from the model every time the diagram is
@@ -209,6 +210,36 @@ hand-listed `Diagrams::MissionExecutionSeq`).
 - `include:`/`exclude:` name participants (qualified or short name; never the subject); a
   dropped participant takes its messages with it. `W080` (manifest completeness) is never raised
   on a derived Sequence diagram.
+
+**Deployment** — subject: a `Package` (every deployment node under it that no node contains
+is a root) or a `PartDef`/`Part` with a `deploymentKind` (that node) (`REQ-TRS-DEPL-005`,
+GH #567; spec §8.16.8.12; worked example: `model_gti` `Diagrams::GtiDeployment`).
+
+- Each deployment node (§8.22, a part with `deploymentKind:`) is a block stereotyped by its
+  kind (`«soc»`, `«core»`, `«partition»`, `«container»`, `«process»`, `«thread»`), labelled by
+  its name, or `usage : Definition` when it is contained; a declared `asilLevel`/`silLevel`
+  is shown under the name.
+- Inside it: the nodes it contains, through `features:` (typedBy) and child `Part` elements,
+  recursively; and the components allocated to it in any §12.9 form (`allocatedTo:`, an
+  `Allocation` element, a legacy `allocatedFrom:` on the node) — allocation to a `Part` usage
+  or to its definition both count.
+- A component shows its `asilLevel`/`silLevel`, a `[replicated]` badge when
+  `replicated: true`, and a compartment listing the parts it contains (`name : Type`), so a
+  firmware image shows its tasks. A replicated component is drawn in each of its hosts.
+- A component allocated to no node is **not drawn**; `W734` reports it.
+- Ids: `s-` + the node's usage path (`s-hw-soc-core0`); a component is the node path followed
+  by its qualified name (`s-hw-soc-core0-sw-control`). `include:`/`exclude:` filter components.
+- PlantUML draws `node "…" <<kind>>` blocks nesting `component`s; Mermaid a `flowchart TD` with a
+  `subgraph` per node.
+
+```yaml
+---
+type: Diagram
+name: GtiDeployment
+diagramKind: Deployment
+subject: System
+---
+```
 
 `UseCase` and `Custom` have no generator; a derived diagram of such a kind is drawn empty, so
 keep using a manifest for them.
@@ -417,7 +448,7 @@ grid-tie inverter's renders.
 | Code | Condition |
 |---|---|
 | W417 | `include:`/`exclude:` on a manifest diagram (ignored), or an entry that names no member of the subject |
-| W418 | A derived diagram's `subject:` type is not valid for its `diagramKind:` (BDD: `Package`/`PartDef`/`ItemDef`; IBD: `PartDef`/`Part`; StateMachine: `StateDef`/`State`/`ExhibitState`; Action: `ActionDef`/`Action`; Requirement: `Package`/`RequirementDef`/`Requirement`; Allocation: `Package`/`AllocationDef`/`Allocation`; Sequence: `ActionDef`/`Action`/`UseCaseDef`/`UseCase`, or a `PartDef`/`Part` with `performs:`); the diagram is drawn empty |
+| W418 | A derived diagram's `subject:` type is not valid for its `diagramKind:` (BDD: `Package`/`PartDef`/`ItemDef`; IBD: `PartDef`/`Part`; StateMachine: `StateDef`/`State`/`ExhibitState`; Action: `ActionDef`/`Action`; Requirement: `Package`/`RequirementDef`/`Requirement`; Allocation: `Package`/`AllocationDef`/`Allocation`; Sequence: `ActionDef`/`Action`/`UseCaseDef`/`UseCase`, or a `PartDef`/`Part` with `performs:`; Deployment: a `Package` covering a deployment node, or a `PartDef`/`Part` with a `deploymentKind`); the diagram is drawn empty |
 | W419 | A `flowKind:` or `side:` names no flow kind or side, or a `[diagram]` entry is malformed; the value is ignored |
 | W420 | `groupBy:` is not `domain`, or is set on a diagram that is not an IBD; ignored |
 | W421 | A view is malformed: an unknown `include:` key or a value of the wrong shape, a kind, domain or feature that is none, the mapping form on a diagram that is not a derived IBD, a `style:` that names no style or sits on an element that is not a `Diagram`, a bad `layout:` hint; ignored |
@@ -523,6 +554,7 @@ theme = "spacelab"                    # any PlantUML built-in theme
 | `Requirement` | Class diagram — `<<requirement>>` stereotype, `..>` edges |
 | `Action` | Activity-style diagram of the action's steps and flows |
 | `Allocation` | Allocation diagram — allocated elements and their targets |
+| `Deployment` | Deployment diagram — `node "…" <<soc>>` nesting nodes and the `component`s allocated to them |
 | `UseCase` | Use-case diagram — `usecase` nodes, actors (manifest-sourced; there is no derived generator) |
 
 `Mermaid` and unknown kinds are skipped with a warning.

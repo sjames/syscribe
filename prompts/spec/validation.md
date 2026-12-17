@@ -399,7 +399,7 @@ Level ranking: `asilLevel` A < B < C < D; `silLevel` 1 < 2 < 3 < 4.
 | `W415` | `[plantuml] style_file` path in `.syscribe.toml` does not exist (REQ-TRS-PUML-042) |
 | `W416` | A `layout:` key names no shape or edge of the diagram (stale pin) (REQ-TRS-VIS-002) |
 | `W417` | `include:`/`exclude:` on a manifest diagram (ignored), or an entry that names no member of the subject (REQ-TRS-VIS-003) |
-| `W418` | A derived diagram's `subject:` type is not valid for its `diagramKind:` (§8.16.8 valid subject types, incl. `FaultTree`/`AttackTree`/`SafetyCase` and `Traceability`/`ZoneConduit`/`ThreatGraph`, GH #223); the diagram is drawn empty (REQ-TRS-VIS-003) |
+| `W418` | A derived diagram's `subject:` type is not valid for its `diagramKind:` (§8.16.8 valid subject types, incl. `FaultTree`/`AttackTree`/`SafetyCase` and `Traceability`/`ZoneConduit`/`ThreatGraph`, GH #223, and `Deployment`: a `Package` covering a deployment node or a part with a `deploymentKind`, GH #567); the diagram is drawn empty (REQ-TRS-VIS-003) |
 | `W419` | A `flowKind:` or `side:` names no flow kind (`power`, `signal`, `command`, `data`, `protection`, `mechanical`) or side, or a `[diagram]` entry in `.syscribe.toml` (including a `[diagram.stereotypes.<Def>]` one) is malformed; the value is ignored (REQ-TRS-VIS-028, REQ-TRS-META-040) |
 | `W420` | `groupBy:` on a derived diagram names no grouping (the groupings are `domain` and `stereotype`), or is set on a diagram kind other than `IBD`, on a manifest diagram or on an element that is not a `Diagram`; the field is ignored (REQ-TRS-VIS-029) |
 | `W421` | the mapping form of `include:` is malformed or not on a derived IBD (an unknown key, a `kinds` entry that is no flow kind, a `domains` entry that is no domain, a `features` entry that is no feature), a `style:` names no `[diagram.style.<name>]` or is set on an element that is not a `Diagram`, or a `layout:` hint is malformed (`flow` other than left-to-right/top-to-bottom, `layers` not a list or an entry matching no part); ignored (REQ-TRS-VIS-031) |
@@ -919,6 +919,7 @@ A stereotype is a `MetadataDef` applied via an element's `metadata:` field (SysM
 | `E731` | error | A deployment node contains (through `features:`) a node that is not of a later kind than its own, outermost first: `soc` > `core` > `partition` > `container` > `process` > `thread` (REQ-TRS-DEPL-001). |
 | `E732` | error | A component is allocated to two or more distinct parts that declare a `deploymentKind`, and is not marked `replicated: true` (REQ-TRS-DEPL-002). |
 | `E733` | error | A component is allocated to a deployment node that declares a lower `asilLevel` (QM < A < B < C < D) or `silLevel` than the component; nodes or components that declare none are not checked (REQ-TRS-DEPL-003). |
+| `W734` | warning | A software component (`domain: software`, no `deploymentKind`) is deployed on no node: neither it, a part containing it, nor a part it contains is allocated to a part with a `deploymentKind`. Raised only when the model declares a deployment node (REQ-TRS-DEPL-004). |
 | `E740` | error | A part's `level` is not `component` or `unit` (REQ-TRS-UNIT-001). |
 | `E741` | error | A non-`draft` `level: unit` part has no `implementedBy:` code link (REQ-TRS-UNIT-002). |
 | `E742` | error | A non-`draft` `level: unit` part satisfies no requirement (REQ-TRS-UNIT-002). |

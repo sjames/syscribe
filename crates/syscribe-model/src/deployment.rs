@@ -1,9 +1,11 @@
-//! Deployment structure (`REQ-TRS-DEPL-001`..`-003`, GH #370): `deploymentKind:` on parts, nesting order, a
-//! component deployed once unless `replicated`, and the integrity of a host against what it hosts.
+//! Deployment structure (`REQ-TRS-DEPL-001`..`-004`, GH #370, GH #567): `deploymentKind:` on parts, nesting
+//! order, a component deployed once unless `replicated`, the integrity of a host against what it hosts, and a
+//! software component deployed nowhere. The derived `Deployment` diagram (`REQ-TRS-DEPL-005`) reads the same
+//! allocations through [`hosted`].
 //!
 //! Opt-in: a part that declares no `deploymentKind` is not a node, and nothing is checked about it.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use crate::arch_rules::{build_graph, Via};
 use crate::element::{ElementType, RawElement};
@@ -13,13 +15,14 @@ use crate::resolver::Resolver;
 pub type Finding = (bool, &'static str, String, String);
 
 /// Outermost first.
-const KINDS: [&str; 6] = ["soc", "core", "partition", "container", "process", "thread"];
+pub(crate) const KINDS: [&str; 6] = ["soc", "core", "partition", "container", "process", "thread"];
 
-fn is_part(e: &RawElement) -> bool {
+pub(crate) fn is_part(e: &RawElement) -> bool {
     matches!(e.frontmatter.element_type, Some(ElementType::PartDef | ElementType::Part))
 }
 
-fn rank(e: &RawElement) -> Option<usize> {
+/// The position of `e`'s `deploymentKind` in [`KINDS`]: `Some` exactly when `e` is a deployment node.
+pub(crate) fn rank(e: &RawElement) -> Option<usize> {
     let k = e.frontmatter.deployment_kind.as_deref()?;
     KINDS.iter().position(|x| *x == k)
 }
@@ -94,6 +97,78 @@ pub fn check(elements: &[RawElement], resolver: &Resolver) -> Vec<Finding> {
                 out.push((true, "E733", comp.file_path.clone(), format!("{} is allocated to {}, which has a lower integrity level ({why})", comp.qualified_name, n.qualified_name)));
             }
         }
+    }
+
+    // W734: a software component deployed on no node — neither it, a part containing it, nor a part it
+    // contains is allocated to one (REQ-TRS-DEPL-004). `ga` and `gc` index the same parts in the same order.
+    let direct: Vec<usize> = (0..ga.names.len())
+        .filter(|&x| ga.deps[x].keys().any(|&y| by_name(&ga.names[y]).is_some_and(|n| rank(n).is_some())))
+        .collect();
+    let mut deployed: BTreeSet<usize> = direct.iter().copied().collect();
+    let mut contained_by: Vec<Vec<usize>> = vec![Vec::new(); gc.names.len()];
+    for (x, deps) in gc.deps.iter().enumerate() {
+        for &y in deps.keys() {
+            contained_by[y].push(x);
+        }
+    }
+    // down (what a deployed part contains) and up (what contains a deployed part)
+    for step in [Direction::Down, Direction::Up] {
+        let mut q: VecDeque<usize> = direct.iter().copied().collect();
+        let mut seen: BTreeSet<usize> = direct.iter().copied().collect();
+        while let Some(x) = q.pop_front() {
+            let next: Vec<usize> = match step {
+                Direction::Down => gc.deps[x].keys().copied().collect(),
+                Direction::Up => contained_by[x].clone(),
+            };
+            for y in next {
+                if seen.insert(y) {
+                    deployed.insert(y);
+                    q.push_back(y);
+                }
+            }
+        }
+    }
+    for (x, name) in gc.names.iter().enumerate() {
+        let Some(e) = by_name(name) else { continue };
+        if e.frontmatter.domain.as_deref() != Some("software") || rank(e).is_some() || deployed.contains(&x) {
+            continue;
+        }
+        out.push((
+            false,
+            "W734",
+            e.file_path.clone(),
+            format!("{} is a software component deployed on no node: neither it, a part containing it, nor a part it contains is allocated to a part with a `deploymentKind`", e.qualified_name),
+        ));
+    }
+    out
+}
+
+#[derive(Clone, Copy)]
+enum Direction {
+    Down,
+    Up,
+}
+
+/// The components allocated to each deployment node, in any §12.9 form, resolved as `E732`/`E733` and the budget
+/// roll-up resolve them: node qualified name → component qualified names, sorted.
+pub(crate) fn hosted(elements: &[RawElement], resolver: &Resolver) -> BTreeMap<String, Vec<String>> {
+    let mut out: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    if !elements.iter().any(|e| is_part(e) && rank(e).is_some()) {
+        return out;
+    }
+    let is_node: BTreeSet<&str> = elements.iter().filter(|e| is_part(e) && rank(e).is_some()).map(|e| e.qualified_name.as_str()).collect();
+    let alloc: BTreeSet<Via> = [Via::Allocations].into();
+    let (ga, _) = build_graph(elements, resolver, &alloc);
+    for (x, deps) in ga.deps.iter().enumerate() {
+        for &y in deps.keys() {
+            if is_node.contains(ga.names[y].as_str()) {
+                out.entry(ga.names[y].clone()).or_default().push(ga.names[x].clone());
+            }
+        }
+    }
+    for v in out.values_mut() {
+        v.sort();
+        v.dedup();
     }
     out
 }

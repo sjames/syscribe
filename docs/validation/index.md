@@ -94,7 +94,7 @@ Ranges are inclusive and name the codes actually in use; gaps inside a range are
 | E670–E672 | Operations (GH #364) | An operation's `errors:` or `realizedBy:` is wrong, or its signature differs from the realising `ActionDef`'s |
 | E680–E683 | Data types (GH #366) | An `AttributeDef`'s `range`/`pattern` is malformed, its `default` or a bound value violates them, or a subtype widens them |
 | E740–E744, W740 | Software unit level (GH #371) | A part's `level` is unknown, or a `level: unit` part lacks a code link (or symbol), a requirement, a unit test or a containing component |
-| E730–E733 | Deployment (GH #370) | A part's `deploymentKind` is unknown, nodes nest out of order, a component sits on two nodes without `replicated`, or a node has lower integrity than its component |
+| E730–E733, W734 | Deployment (GH #370, GH #567) | A part's `deploymentKind` is unknown, nodes nest out of order, a component sits on two nodes without `replicated`, a node has lower integrity than its component, or a software component is deployed on no node |
 | E690–E694, W694 | Resource budgets (GH #368, #565) | Software memory or CPU allocated to a hardware part exceeds its capacity and margin; a malformed size or margin; a requirement's `budgetChecks:` malformed (E694) or failing (W694) |
 | E660–E663, W660–W664 | Architecture rules (GH #369) | An `ArchitectureRule`: a forbidden dependency (with its path), a shared element where independence is claimed, a malformed rule, or a selector that chooses nothing |
 | E640, E641, W640–W642 | Cyber risk configuration (GH #222) | `[cyber]` method/tables in `.syscribe.toml`, per-category impact ratings, attack-potential factors |

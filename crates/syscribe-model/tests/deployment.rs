@@ -152,3 +152,43 @@ fn sil_is_compared_by_number_and_undeclared_levels_are_not_checked() {
     assert!(codes(&run(&none, &[("Sw/App.md", "domain: software\nasilLevel: D\nallocatedTo: [Hw::P1]\n")]), "E733").is_empty(), "node declares none");
     assert!(codes(&run(&n, &[("Sw/App.md", "domain: software\nallocatedTo: [Hw::P1]\n")]), "E733").is_empty(), "component declares none");
 }
+
+// ── REQ-TRS-DEPL-004 (GH #567) ─────────────────────────────────────────────
+
+#[test]
+fn a_software_component_on_no_node_is_w734() {
+    let nodes = [node("Hw/Soc.md", "soc")];
+    let els = run(&nodes, &[("Sw/App.md", "domain: software\nallocatedTo: [Hw::Soc]\n"), ("Sw/Orphan.md", "domain: software\n")]);
+    let w = codes(&els, "W734");
+    assert_eq!(w.len(), 1, "{w:?}");
+    assert!(w[0].0.ends_with("Orphan.md") && w[0].1.contains("Sw::Orphan"), "{w:?}");
+}
+
+#[test]
+fn a_component_contained_by_a_deployed_image_or_containing_a_deployed_task_is_deployed() {
+    let nodes = [node("Hw/Soc.md", "soc")];
+    // the image is allocated; the task it contains is deployed with it
+    let down = run(
+        &nodes,
+        &[("Sw/Image.md", "domain: software\nallocatedTo: [Hw::Soc]\nfeatures:\n  - {name: t, typedBy: Sw::Task}\n"), ("Sw/Task.md", "domain: software\n")],
+    );
+    assert!(codes(&down, "W734").is_empty(), "{:?}", codes(&down, "W734"));
+    // the task is allocated (legacy allocatedFrom: on the node); the image containing it is deployed too
+    let nodes = [("Hw/Soc.md", "domain: hardware\ndeploymentKind: soc\nallocatedFrom: [Sw::Task]\n".to_string())];
+    let up = run(&nodes, &[("Sw/Image.md", "domain: software\nfeatures:\n  - {name: t, typedBy: Sw::Task}\n"), ("Sw/Task.md", "domain: software\n")]);
+    assert!(codes(&up, "W734").is_empty(), "{:?}", codes(&up, "W734"));
+}
+
+#[test]
+fn allocation_to_a_part_that_is_not_a_node_does_not_deploy() {
+    let nodes = [node("Hw/Soc.md", "soc"), ("Hw/Board.md", "domain: hardware\n".to_string())];
+    let els = run(&nodes, &[("Sw/App.md", "domain: software\nallocatedTo: [Hw::Board]\n")]);
+    assert_eq!(codes(&els, "W734").len(), 1);
+}
+
+#[test]
+fn without_deployment_nodes_nothing_is_w734() {
+    let nodes = [("Hw/Board.md", "domain: hardware\n".to_string())];
+    let els = run(&nodes, &[("Sw/Orphan.md", "domain: software\n")]);
+    assert!(codes(&els, "W734").is_empty());
+}

@@ -114,6 +114,7 @@ fn render_graph(element: &RawElement, graph: vis::DiagramGraph, cfg: Option<&Pla
         DiagramKind::Traceability | DiagramKind::ZoneConduit | DiagramKind::ThreatGraph => {
             Some(render_analysis(&graph, &file_stem, cfg))
         }
+        DiagramKind::Deployment => Some(render_deployment(&graph, &file_stem, cfg)),
         DiagramKind::Custom => None,
     }
 }
@@ -523,6 +524,62 @@ fn render_generic(graph: &DiagramGraph, id: &str, cfg: Option<&PlantumlConfig>) 
             k => k.as_str().to_string(),
         });
         out.push_str(&format!("{} {} {} : {}\n", sanitize_id(&e.source), connector, sanitize_id(&e.target), label.replace('\n', " ")));
+    }
+    out.push_str("\n@enduml\n");
+    out
+}
+
+// ── Deployment (GH #567) ──────────────────────────────────────────────────────
+
+/// A deployment node is a PlantUML `node` stereotyped by its `deploymentKind`, nesting the nodes it contains and
+/// the `component`s allocated to it; a component's mark (integrity level, `[replicated]`) and its compartment lines
+/// (the parts it contains) follow its name, one per line.
+fn render_deployment(graph: &DiagramGraph, id: &str, cfg: Option<&PlantumlConfig>) -> String {
+    fn text_lines(n: &vis::Node, graph: &DiagramGraph) -> String {
+        let mut lines = vec![n.label.clone()];
+        if let Some(m) = &n.mark {
+            lines.extend(m.value.clone());
+            if !m.badges.is_empty() {
+                lines.push(m.badges.iter().map(|b| format!("[{b}]")).collect::<Vec<_>>().join(" "));
+            }
+        }
+        for c in graph.children_of(&n.id).filter(|c| c.kind == NodeKind::Compartment) {
+            lines.extend(c.lines.iter().cloned());
+        }
+        lines.iter().map(|l| l.replace('"', "'")).collect::<Vec<_>>().join("\\n")
+    }
+    fn decl(graph: &DiagramGraph, n: &vis::Node, depth: usize, cfg: Option<&PlantumlConfig>, out: &mut String) {
+        if n.kind == NodeKind::Compartment {
+            return;
+        }
+        let pad = "  ".repeat(depth);
+        let nid = sanitize_id(&n.id);
+        let url = element_url(&n.element_ref, cfg);
+        let label = text_lines(n, graph);
+        let kids: Vec<&vis::Node> = graph.children_of(&n.id).filter(|c| c.kind != NodeKind::Compartment).collect();
+        let is_node = n.stereotype.as_deref().is_some_and(|s| crate::deployment::KINDS.contains(&s));
+        if is_node {
+            let st = n.stereotype.as_deref().unwrap_or_default();
+            if kids.is_empty() || depth >= graph.nodes.len() {
+                out.push_str(format!("{pad}node \"{label}\" <<{st}>> as {nid} {url}").trim_end());
+                out.push('\n');
+            } else {
+                out.push_str(&format!("{pad}node \"{label}\" <<{st}>> as {nid} {url}{{\n"));
+                for k in kids {
+                    decl(graph, k, depth + 1, cfg, out);
+                }
+                out.push_str(&format!("{pad}}}\n"));
+            }
+        } else {
+            out.push_str(format!("{pad}component \"{label}\" as {nid} {url}").trim_end());
+            out.push('\n');
+        }
+    }
+    let mut out = format!("@startuml {id}\n");
+    out.push_str(&style_preamble(cfg));
+    out.push('\n');
+    for n in graph.roots() {
+        decl(graph, n, 0, cfg, &mut out);
     }
     out.push_str("\n@enduml\n");
     out

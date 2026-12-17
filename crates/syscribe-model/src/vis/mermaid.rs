@@ -117,6 +117,7 @@ pub fn render_mermaid(graph: &DiagramGraph, links: &dyn Fn(&str) -> Option<Strin
         | DiagramKind::Traceability
         | DiagramKind::ZoneConduit
         | DiagramKind::ThreatGraph => render_flowchart(graph, "LR", links),
+        DiagramKind::Deployment => render_flowchart(graph, "TD", links),
         DiagramKind::Action
         | DiagramKind::Custom
         | DiagramKind::FeatureModel
@@ -196,7 +197,10 @@ fn render_class(graph: &DiagramGraph, links: &dyn Fn(&str) -> Option<String>) ->
 fn flow_label(node: &Node) -> String {
     let mut label = text(&node.label);
     // an actor or a part of the test set-up in an IBD (GH #337): its stereotype above the name
-    if let (NodeKind::Block, Some(st @ ("actor" | "environment"))) = (node.kind, node.stereotype.as_deref()) {
+    // a deployment node (GH #567): its `deploymentKind` likewise
+    if let (NodeKind::Block, Some(st @ ("actor" | "environment" | "soc" | "core" | "partition" | "container" | "process" | "thread"))) =
+        (node.kind, node.stereotype.as_deref())
+    {
         label = format!("«{st}»<br/>{label}");
     }
     if let Some(m) = &node.mark {

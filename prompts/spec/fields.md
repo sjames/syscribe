@@ -60,7 +60,7 @@ computed by the tool and never authored.
 | `waivers` | ArchitectureRule | list | none | `{element, rationale, expires}`; suppresses findings on `element` until `expires` (YYYY-MM-DD) |
 | `layer` | PartDef/Part | string | absent | The architecture layer of the part; also a selector key (GH #369) |
 | `level` | PartDef/Part | enum | absent | Design level of a software part: `component` or `unit`; a non-draft unit must be traced to code, a requirement, an L1 test and a component (GH #371) |
-| `deploymentKind` | PartDef/Part | enum | absent | Makes the part a deployment node: `soc`, `core`, `partition`, `container`, `process`, `thread` (GH #370) |
+| `deploymentKind` | PartDef/Part | enum | absent | Makes the part a deployment node: `soc`, `core`, `partition`, `container`, `process`, `thread` (GH #370); drawn by `diagramKind: Deployment` (GH #567) |
 | `replicated` | PartDef/Part | bool | false | A software part deliberately deployed on several nodes (GH #370) |
 | `from` | ArchitectureRule | map | required except for `layering`, `max-depth` | Selector of the components the rule starts from: `package` (qname prefix), `tag`, `domain`, `stereotype`, ANDed |
 | `to` | ArchitectureRule | map | required for `forbid-dependency`, `independence`, `allow-only` | Selector of the components the rule is about (same keys as `from`) |
@@ -330,7 +330,7 @@ requirement lacks the W002/W305 verification bar. `W311`: two active items overl
 
 | Field | Applies to | Type | Notes |
 |---|---|---|---|
-| `diagramKind` | Diagram | string | `BDD` · `IBD` · `StateMachine` · `Sequence` · `Requirement` · `FeatureModel` · `FaultTree` · `AttackTree` · `SafetyCase` · `Traceability` · `ZoneConduit` · `ThreatGraph` · `Mermaid` · `PlantUML` |
+| `diagramKind` | Diagram | string | `BDD` · `IBD` · `StateMachine` · `Sequence` · `Requirement` · `FeatureModel` · `FaultTree` · `AttackTree` · `SafetyCase` · `Traceability` · `ZoneConduit` · `ThreatGraph` · `Deployment` · `Mermaid` · `PlantUML` |
 | `subject` | Diagram | string | QName of the element the diagram depicts (W401 if unresolved) |
 | `pumlMode` | Diagram | string | Only value: `companion` (E403 otherwise). Generates a `.puml` via `syscribe plantuml`, rendered to SVG by `syscribe plantuml render`. Requires `diagramKind` (E404) and an `<img>` tag in the body (W413); `.puml` must exist (W414). |
 | `pumlFile` | Diagram | string | Path to the `.puml` companion source |

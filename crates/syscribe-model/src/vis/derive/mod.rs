@@ -18,6 +18,7 @@ pub mod analysis;
 pub mod attack_tree;
 pub mod bdd;
 pub mod context;
+pub mod deployment;
 pub mod fault_tree;
 pub mod feature;
 pub mod ibd;
@@ -174,6 +175,8 @@ pub fn generate_into(
         DiagramKind::Traceability => traceability::generate(graph, subject, elements, resolver, filters, issues),
         DiagramKind::ZoneConduit => zone_conduit::generate(graph, subject, elements, resolver, filters, issues),
         DiagramKind::ThreatGraph => threat_graph::generate(graph, subject, elements, resolver, filters, issues),
+        // GH #567: deployment nodes and what runs on them.
+        DiagramKind::Deployment => deployment::generate(graph, subject, elements, resolver, filters, issues),
         // UseCase and Custom have no generator.
         DiagramKind::UseCase | DiagramKind::Custom => {}
     }

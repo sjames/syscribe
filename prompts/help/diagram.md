@@ -16,7 +16,8 @@ is ELK, in the browser and embedded in this executable alike.
                writes to a companion `.puml`, with `[plantuml] base_url` links.
     mermaid    Mermaid text: BDD and Requirement diagrams become a
                `classDiagram`, IBD/Allocation/UseCase/Custom a `flowchart` with
-               a `subgraph` per boundary and nested block, StateMachine a
+               a `subgraph` per boundary and nested block (Deployment a
+               top-down `flowchart`, a `subgraph` per deployment node), StateMachine a
                `stateDiagram-v2`, Sequence a `sequenceDiagram`. Every node is
                preceded by `%% ref: <QualifiedName>`, so the `W408`/`W409`
                lints apply to the generated text exactly as to a hand-written
@@ -88,6 +89,7 @@ same bytes on every machine and checkout.
     syscribe -m model_auto/ diagram export Diagrams::ZoneConduitEngine --format dot
     syscribe -m model_auto/ diagram export Diagrams::TraceabilityEngine --format mermaid
     syscribe -m model_auto/ diagram export Diagrams::ThreatGraphEngine --format svg --out threats.svg
+    syscribe -m model_gti/ diagram export Diagrams::GtiDeployment --format plantuml
     syscribe -m model_gti/ diagram export --all --check
 
 ## NOTES
@@ -97,5 +99,14 @@ Requirements, TestCases), the IEC 62443 zones (compound nodes) and conduits (edg
 the TARA chain (threat, damage, asset, goal, control). The threat graph's risk colours
 follow the `[cyber]` method of `.syscribe.toml`.
 
+`diagramKind: Deployment` (GH #567, spec §8.16.8.12) is derived from a `subject:` that is
+a package or a deployment node (a part with `deploymentKind:`): the nodes nested by
+composition (SoC > core > partition > container > process > thread, `«kind»` as the
+stereotype), and inside each node the components allocated to it in any form
+(`allocatedTo:`, an `Allocation` element, `allocatedFrom:` on the node) with their
+ASIL/SIL, a `[replicated]` badge and the parts they contain. A replicated component is
+drawn in each host; a software component deployed nowhere is not drawn — `validate`
+reports it as W734. PlantUML writes `node "…" <<soc>> { component "…" }`.
+
 ## SEE ALSO
-    plantuml, render, export-html, zones, hara, cyber-risk
+    plantuml, render, export-html, zones, hara, cyber-risk, budgets

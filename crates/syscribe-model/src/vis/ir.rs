@@ -47,6 +47,9 @@ pub enum DiagramKind {
     /// `diagramKind: ThreatGraph` (alias `TARA`) — ThreatScenario → DamageScenario
     /// → Asset → CybersecurityGoal → SecurityControl (GH #223).
     ThreatGraph,
+    /// `diagramKind: Deployment` — deployment nodes nested by composition, with the components allocated to each
+    /// drawn inside it (`REQ-TRS-DEPL-005`, GH #567).
+    Deployment,
     /// `diagramKind: Custom`, the legacy `SVG` default, or no `diagramKind` at
     /// all: a manifest with no kind-specific conventions.
     Custom,
@@ -73,6 +76,7 @@ impl DiagramKind {
             Some("Traceability") | Some("HazardTrace") => Some(DiagramKind::Traceability),
             Some("ZoneConduit") | Some("Zones") => Some(DiagramKind::ZoneConduit),
             Some("ThreatGraph") | Some("TARA") => Some(DiagramKind::ThreatGraph),
+            Some("Deployment") => Some(DiagramKind::Deployment),
             _ => None,
         }
     }
@@ -95,6 +99,7 @@ impl DiagramKind {
             DiagramKind::Traceability => "Traceability",
             DiagramKind::ZoneConduit => "ZoneConduit",
             DiagramKind::ThreatGraph => "ThreatGraph",
+            DiagramKind::Deployment => "Deployment",
             DiagramKind::Custom => "Custom",
         }
     }
@@ -934,6 +939,16 @@ impl LayoutHints {
                 algorithm: LayoutAlgorithm::Layered,
                 direction: LayoutDirection::Right,
                 hierarchical: false,
+                port_constraints: PortConstraints::Free,
+                reversed_kinds: vec![],
+                overlay_kinds: vec![],
+                model_order: false,
+            },
+            // Nested nodes, components inside: a compound layout, top down.
+            DiagramKind::Deployment => LayoutHints {
+                algorithm: LayoutAlgorithm::Layered,
+                direction: LayoutDirection::Down,
+                hierarchical: true,
                 port_constraints: PortConstraints::Free,
                 reversed_kinds: vec![],
                 overlay_kinds: vec![],

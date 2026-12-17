@@ -42,7 +42,7 @@ const form = (over) => ({
 scenario('every offered kind has a generator-valid subject type list', () => {
     assert.deepEqual(
         DIAGRAM_KINDS.map(k => k.kind),
-        ['BDD', 'IBD', 'StateMachine', 'Action', 'Sequence', 'Requirement', 'FeatureModel', 'Allocation', 'FaultTree', 'AttackTree', 'SafetyCase', 'Traceability', 'ZoneConduit', 'ThreatGraph'],
+        ['BDD', 'IBD', 'StateMachine', 'Action', 'Sequence', 'Requirement', 'FeatureModel', 'Allocation', 'FaultTree', 'AttackTree', 'Deployment', 'SafetyCase', 'Traceability', 'ZoneConduit', 'ThreatGraph'],
     );
     assert.deepEqual(kindInfo('IBD').subjectTypes, ['PartDef', 'Part', 'ItemDef', 'Item']);
     assert.ok(kindInfo('Requirement').subjectTypes.includes('Package'));
@@ -57,7 +57,8 @@ scenario('the safety kinds take their subjects from the safety elements and are 
     assert.deepEqual(kindInfo('FaultTree').subjectTypes, ['FaultTree', 'SafetyGoal']);
     assert.deepEqual(kindInfo('AttackTree').subjectTypes, ['AttackTree', 'ThreatScenario']);
     assert.deepEqual(kindInfo('SafetyCase').subjectTypes, ['SafetyGoal', 'Argument', 'Package']);
-    for (const k of ['FaultTree', 'AttackTree', 'SafetyCase']) {
+    assert.deepEqual(kindInfo('Deployment').subjectTypes, ['Package', 'PartDef', 'Part']);
+    for (const k of ['FaultTree', 'AttackTree', 'SafetyCase', 'Deployment']) {
         assert.equal(kindInfo(k).deriveOnly, true, k);
     }
     assert.equal(kindInfo('IBD').deriveOnly, undefined);

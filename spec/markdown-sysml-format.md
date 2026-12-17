@@ -3756,7 +3756,7 @@ A `Diagram` file (`type: Diagram`) depicts part of the model. Its `diagramKind:`
 
 A `shapes:` key with a null value does not select the manifest. Only kinds that build an IR (everything but `Mermaid` and `PlantUML`) have a source at all.
 
-**Derived diagrams.** A derived diagram is two lines of frontmatter — `diagramKind:` and `subject:` — and follows the model: adding a part, a port or a `supertype:` changes the picture without editing the diagram. Generators exist for `BDD` (§8.16.8.1), `IBD` (§8.16.8.2), `Sequence` (§8.16.8.3), `StateMachine` (§8.16.8.4), `Requirement` (§8.16.8.5), `Allocation` (§8.16.8.6), `Action` (§8.16.8.8), `FeatureModel` (§8.16.8.9), the safety diagrams `FaultTree`, `AttackTree` and `SafetyCase` (§8.16.8.10) and the analysis graphs `Traceability`, `ZoneConduit` and `ThreatGraph` (§8.16.8.11); a derived `UseCase` or `Custom` diagram yields an empty picture (`REQ-TRS-VIS-015`). Every generated shape has a **deterministic id** — `s-` followed by the depicted element's qualified name lower-cased with `::` and every other non-alphanumeric run replaced by `-` (`UAV::Power::PowerSystem::pdu` → `s-uav-power-powersystem-pdu`; a compartment is `<block id>-compartment`) — so `layout:` pins (§8.16.2) apply to a derived diagram unchanged, survive regeneration, and a renamed element merely loses its pin. `include:`/`exclude:` (§8.16.2) narrow the content; `W417`/`W418` (§8.16.7) report a filter that names nothing and a subject of the wrong type.
+**Derived diagrams.** A derived diagram is two lines of frontmatter — `diagramKind:` and `subject:` — and follows the model: adding a part, a port or a `supertype:` changes the picture without editing the diagram. Generators exist for `BDD` (§8.16.8.1), `IBD` (§8.16.8.2), `Sequence` (§8.16.8.3), `StateMachine` (§8.16.8.4), `Requirement` (§8.16.8.5), `Allocation` (§8.16.8.6), `Action` (§8.16.8.8), `FeatureModel` (§8.16.8.9), the safety diagrams `FaultTree`, `AttackTree` and `SafetyCase` (§8.16.8.10) and the analysis graphs `Traceability`, `ZoneConduit` and `ThreatGraph` (§8.16.8.11) and `Deployment` (§8.16.8.12); a derived `UseCase` or `Custom` diagram yields an empty picture (`REQ-TRS-VIS-015`). Every generated shape has a **deterministic id** — `s-` followed by the depicted element's qualified name lower-cased with `::` and every other non-alphanumeric run replaced by `-` (`UAV::Power::PowerSystem::pdu` → `s-uav-power-powersystem-pdu`; a compartment is `<block id>-compartment`) — so `layout:` pins (§8.16.2) apply to a derived diagram unchanged, survive regeneration, and a renamed element merely loses its pin. `include:`/`exclude:` (§8.16.2) narrow the content; `W417`/`W418` (§8.16.7) report a filter that names nothing and a subject of the wrong type.
 
 The rest of this section specifies the manifest and the hand-authored SVG conventions. In the manifest the frontmatter is the canonical source of traceability and the SVG is the visual geometry, so a parser can validate the diagram from the frontmatter without touching the SVG. The SVG uses a `sysml:` XML namespace (`urn:syscribe:1.0`) on shapes for redundant inline traceability, so the SVG can be opened standalone in any viewer.
 
@@ -3777,7 +3777,7 @@ Choose **inline** when GitHub rendering is not required and keeping everything i
 |---|---|---|---|---|
 | `type` | string | **Required** | — | `Diagram` |
 | `name` | string | optional | filename stem | Display name for the diagram |
-| `diagramKind` | string | recommended | — | Diagram kind: `BDD`, `IBD`, `StateMachine`, `Action`, `Sequence`, `Requirement`, `FeatureModel`, `FaultTree`, `AttackTree`, `SafetyCase` (alias `GSN`), `Traceability` (alias `HazardTrace`), `ZoneConduit` (alias `Zones`), `ThreatGraph` (alias `TARA`), `Mermaid`, `PlantUML`; `Allocation`, `UseCase` and `Custom` are accepted for hand-authored SVG (no generator). Absent → warning `W400` (suppressed when `svgMode: companion`). The field is `diagramKind`, not `kind` (an unknown `kind:` key is `W047`). |
+| `diagramKind` | string | recommended | — | Diagram kind: `BDD`, `IBD`, `StateMachine`, `Action`, `Sequence`, `Requirement`, `FeatureModel`, `FaultTree`, `AttackTree`, `SafetyCase` (alias `GSN`), `Traceability` (alias `HazardTrace`), `ZoneConduit` (alias `Zones`), `ThreatGraph` (alias `TARA`), `Deployment` (derived only, §8.16.8.12), `Mermaid`, `PlantUML`; `Allocation`, `UseCase` and `Custom` are accepted for hand-authored SVG (no generator). Absent → warning `W400` (suppressed when `svgMode: companion`). The field is `diagramKind`, not `kind` (an unknown `kind:` key is `W047`). |
 | `subject` | string | recommended | — | Qualified name of the model element this diagram depicts. An unresolved subject is warning `W401`. |
 | `svgMode` | string | optional | `inline` | Storage mode: `inline` (fenced block in body) or `companion` (separate `.svg` file) |
 | `svgFile` | string | optional | `<stem>.svg` | Companion file path relative to the `.md` file; only used when `svgMode: companion` |
@@ -4867,6 +4867,26 @@ subject: Security::Zones
 The web detail panel of a hazardous event, safety goal (and a requirement that traces to one), zone, conduit, threat, damage scenario, asset, cybersecurity goal or security control embeds the same diagram, each node linking to its element; `GET /api/diagrams/model/<qname>[?kind=…]` serves it to the editor without a `Diagram` element. `syscribe zones --format`, `cyber-risk --format dot|mermaid|plantuml|svg` and `hara trace` draw the whole-model graphs without one.
 
 
+##### 8.16.8.12 Deployment (GH #567)
+
+`REQ-TRS-DEPL-005`. A derive-only kind that draws the deployment structure of §8.22: deployment nodes nested in one another, and the software components allocated to each node inside it. It reuses the generic **mark** (value, badges) and adds no validation codes beyond `W417`/`W418`; a component deployed nowhere is `W734` (§8.22), reported by the validator, not drawn.
+
+**Valid `subject:` types (otherwise `W418`):** a `Package` (`LibraryPackage` and `Namespace` count; every deployment node under it that no deployment node contains is a root; a package with no node under it is `W418`) or a `PartDef`/`Part` that declares a `deploymentKind` (that node is the one root).
+
+**Derived content.**
+
+- **Nodes.** Each node is a `Block` whose stereotype is its `deploymentKind` (`soc`, `core`, `partition`, `container`, `process`, `thread`), labelled by its name for a root and `usage : Definition` for a contained node; a declared `asilLevel`/`silLevel` is its mark value (`ASIL D`, `SIL 2`). A node holds, as child shapes, the nodes it contains — inline `features:` whose `typedBy:` resolves to a node, and direct child `Part` elements that declare a `deploymentKind` or are typed by a node — recursively, in declaration order then by name. A containment cycle (`E731`) is cut where it closes.
+- **Components.** Inside each node usage: the parts allocated to it, or to its definition, in any §12.9 form (`allocatedTo:`, an `Allocation` element top-level or per `features:` entry, a legacy `allocatedFrom:` on the node), resolved the way `E732`/`E733` and the budget roll-up (§8.21) resolve them. Each is a `Block` with its type's stereotype, its `asilLevel`/`silLevel` as the mark value, a `replicated` badge when `replicated: true`, and a compartment listing the parts it contains through `features:` (`name : Type`). A component allocated to several nodes is drawn in each; one allocated to none is not drawn.
+- **Ids.** A node is `derived_shape_id(<usage path>)`, the path being the root's qualified name followed by the usage names (`Hw::Soc::core0` → `s-hw-soc-core0`); a component is `derived_shape_id(<node path>::<component qualified name>)` (`s-hw-soc-core0-sw-control`), its compartment that id suffixed `-compartment`. `include:`/`exclude:` filter components by qualified or short name; an entry naming no component met is `W417`.
+- **Writers.** The layout is hierarchical, top down. PlantUML draws each node as `node "<label>" <<kind>> as <id> { … }` and each component as `component "<label>\n<integrity>\n[replicated]\n<parts>"`; Mermaid a `flowchart TD` with a `subgraph` per node (its kind as `«kind»` above the name). There are no edges.
+
+```yaml
+type: Diagram
+diagramKind: Deployment
+name: GtiDeployment
+subject: System
+```
+
 #### 8.16.9 Flow Kinds and Port Sides
 
 An engineer reads an architecture picture by what the lines carry: power, control commands, measurements. A connection, a port or a port definition may say so with **`flowKind:`**, one of `power`, `signal`, `command`, `data`, `protection` or `mechanical` (`REQ-TRS-VIS-028`).
@@ -5468,7 +5488,7 @@ budgetChecks:
 
 ### 8.22 Deployment Structure
 
-`REQ-TRS-DEPL-001`..`-003` (GH #370). A `PartDef`/`Part` is a *deployment node* when it declares a `deploymentKind`; software components are deployed on nodes by the usual allocations (`allocatedTo:`, `allocatedFrom:` or an `Allocation` element).
+`REQ-TRS-DEPL-001`..`-005` (GH #370, GH #567). A `PartDef`/`Part` is a *deployment node* when it declares a `deploymentKind`; software components are deployed on nodes by the usual allocations (`allocatedTo:`, `allocatedFrom:` or an `Allocation` element).
 
 | Field | On | Description |
 |---|---|---|
@@ -5476,6 +5496,10 @@ budgetChecks:
 | `replicated` | software part | `true` accepts a deliberate deployment on several nodes |
 
 A node contains other nodes through `features:` (typedBy), and only of a *later* kind: a `process` inside a `partition` is valid, a `partition` inside a `process`, or a node inside one of its own kind, is **`E731`**. A component allocated to two or more nodes is **`E732`** unless it is `replicated: true`; allocation to a part with no `deploymentKind` is not counted. A component allocated to a node whose declared `asilLevel` (QM < A < B < C < D) or `silLevel` is lower than its own is **`E733`**; a node or component that declares none is not checked. A part with no `deploymentKind` is outside all of this.
+
+When the model declares at least one node, a **software component** — a `PartDef`/`Part` with `domain: software` and no `deploymentKind` — must be deployed: it, a part that contains it, or a part it contains (through `features:` typedBy or child `Part` elements, transitively) is allocated to a node. Otherwise it is **`W734`**. A firmware image allocated to a SoC therefore deploys every task it contains, and an image whose tasks are allocated one by one is deployed through them. Allocation to a part with no `deploymentKind` does not count. A model with no deployment node raises nothing.
+
+The derived **`Deployment`** diagram (§8.16.8.12) draws the nodes nested and the components allocated to each inside it.
 
 ```yaml
 ---
@@ -7284,6 +7308,7 @@ The remaining subsections tabulate the core codes; a few families (`W060`, `E865
 | `W663` | The same violation under `severity: warning`. |
 | `W664` | An `ArchitectureRule` waiver is expired (`expires` is today or earlier, so it no longer suppresses anything) or suppresses nothing (REQ-TRS-ARCH-008). |
 | `W694` | A `budgetChecks:` entry of a `Requirement` fails: the utilisation of the resource on the element is above the limit (`maxUtilisation`, else the part's margin or CPU bound × `cpuMargin`). Names the requirement, the element, the resource, the utilisation and the limit (REQ-TRS-BUD-007). |
+| `W734` | A software component (`domain: software`, no `deploymentKind`) is deployed on no node: neither it, a part containing it, nor a part it contains is allocated to a part with a `deploymentKind`. Raised only when the model declares a deployment node (REQ-TRS-DEPL-004). |
 | `W740` | A `level: unit` part has an `implementedBy:` local path that names no symbol (`path#symbol`); remote URIs and package references are not judged (REQ-TRS-UNIT-002). |
 | `W312` | Results-gated: `Requirement` at `approved`/`implemented` has an active verifying `TestCase` whose ingested verdict is Fail |
 | `W306` | **Unsatisfied safety mechanism** — a high-integrity `Requirement` (`silLevel >= 4` or `asilLevel: D`) that is `status: draft`, (for a **leaf**) satisfied by no element, or (with a feature model) active in no `Configuration`. The "satisfied by no element" sub-condition applies to leaf requirements only — a **parent** (has `derivedChildren`) is satisfied transitively and may not be satisfied directly (`E312`). Message names the triggering sub-condition(s). Gateable with `--deny W306`; promotable via `[profiles]` |
