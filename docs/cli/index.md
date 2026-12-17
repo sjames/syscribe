@@ -2,6 +2,26 @@
 
 The `syscribe` binary is a command-line tool for validating, browsing, and querying Syscribe models. Most examples on this page use the **Engine ECU** demo model (`model_auto/`); where a section uses another model (for example `model_gti/` for the executable-evidence and safety-analysis commands, or `model/` for the UAV demo) the example says so. Example output is abridged: long tables are trimmed, but column headers and values are real.
 
+## Starting a model (`init`)
+
+```bash
+syscribe init                                   # in the project root: creates model/
+syscribe init --agent-policy --agent-guide AGENTS.md
+syscribe init my-project --name RateLimiter --dry-run
+```
+
+`syscribe init [<dir>] [--name <name>] [--agent-policy] [--agent-guide <file>]` needs no model and no `-m`. In `<dir>` (default: the current directory, created when absent) it writes `model/_index.md`, the root package (`type: Package`), and `model/.syscribe.toml`, the root marker, so every command run inside `model/` finds the model without `-m`. The result validates with 0 errors and 0 warnings and `syscribe -m model mcp` serves it. No other packages are created. `-m <path>` (without `<dir>`) creates the model at `<path>` instead.
+
+- **Name.** `--name` sets the root package's `name:`. Without it the name comes from the directory: a basic name (`^[A-Za-z_][A-Za-z0-9_]*$`) is kept; otherwise each run of ASCII letters and digits becomes a capitalised word and the words are joined (`my-project` → `MyProject`, `2024 plan` → `_2024Plan`, nothing usable → `Model`), so the model never raises `W042`.
+- **Never overwrites.** A non-empty `model/` directory, or a `.syscribe.toml` in `<dir>` or above it, is refused: nothing is written and the exit status is `1`. Running `init` twice therefore changes nothing.
+- **`--agent-policy`** (opt-in) appends an `[agents]` table: `require_by = true`, `require_before_done = ["evidence", "validate"]`, `human_only_status = { Requirement = ["approved"], ADR = ["accepted"] }` and `human_only_answers = true` ([agent policy](#the-agent-policy-agents-and-policy)). `syscribe policy` reports it with no ignored entries.
+- **`--agent-guide <file>`** writes the agent-guide region of `<file>` (relative to `<dir>`) exactly as `agent-guide --write` does, leaving the rest of an existing file alone.
+- **`--dry-run`** lists the files that would be written and writes nothing.
+
+After writing, `init` prints the next steps: `validate`, the `claude mcp add syscribe -- <syscribe> -m <model> mcp` line with both absolute paths filled in (printed, never run, because it changes your client's configuration), `agent-guide --write`, the `[agents]` policy, and `check-staged --install-hook`.
+
+---
+
 ## Pointing at a model
 
 Every command needs to know where the model root is. Four ways, in priority order:
@@ -24,7 +44,7 @@ cd model_auto/System/Software && syscribe validate
 syscribe validate
 ```
 
-**`.syscribe.toml` as the root marker.** Auto-discovery reuses the existing config file ([repo_root / matchers / remote hook](../format/spec.md)); an **empty** `.syscribe.toml` at the model root is a valid "mark this as the root" file. The marker is a locator only — it never changes qualified-name resolution. For CI, prefer the explicit `-m` for reproducibility.
+**`.syscribe.toml` as the root marker.** Auto-discovery reuses the existing config file ([repo_root / matchers / remote hook](../format/spec.md)); an **empty** `.syscribe.toml` at the model root is a valid "mark this as the root" file. `syscribe init` writes one. The marker is a locator only — it never changes qualified-name resolution. For CI, prefer the explicit `-m` for reproducibility.
 
 ---
 

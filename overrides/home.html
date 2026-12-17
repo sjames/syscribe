@@ -209,9 +209,9 @@ command with --as-human.</pre>
     <h2>Set it up</h2>
     <p>Install the binary on Linux or macOS. Windows builds are on the <a href="{{ gh }}/releases">releases page</a>.</p>
 <pre>curl -fsSL https://raw.githubusercontent.com/sjames/syscribe/main/install.sh | sh</pre>
-    <p>In your project, create an empty model and connect Claude Code to it.</p>
-<pre>mkdir model
-printf -- '---\ntype: Package\nname: MyProject\n---\n' &gt; model/_index.md
+    <p>In your project, create an empty model and connect Claude Code to it. <code>syscribe init</code>
+      prints the second line for you, with the paths filled in.</p>
+<pre>syscribe init
 claude mcp add syscribe -- "$HOME/.local/bin/syscribe" -m "$PWD/model" mcp</pre>
     <p>Then tell the agent what you want to build. The rate limiter session opened with this:</p>
     <p>

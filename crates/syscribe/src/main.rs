@@ -6,6 +6,7 @@ mod changes;
 mod checkstaged;
 mod localwrite;
 mod nextid;
+mod init;
 mod designreportcmd;
 mod metacmd;
 mod audit;
@@ -880,6 +881,8 @@ fn main() {
 
     // Priority (REQ-TRS-CLI-004): --model flag > SYSCRIBE_MODEL env > walk-up to
     // the nearest ancestor `.syscribe.toml` > the literal "model" default.
+    // `init` creates a model, so only an explicit `-m` (never the environment or discovery) names it.
+    let explicit_model = model_flag.clone();
     let model_root_arg = model_flag
         .or_else(|| std::env::var("SYSCRIBE_MODEL").ok())
         .or_else(discover_model_root)
@@ -929,6 +932,11 @@ fn main() {
     // error is the same with or without a valid model directory.
     if let Some(cmd) = subcommand_args.first() {
         cliargs::or_exit(cliargs::check_known_options(cmd, &subcommand_args[1..]));
+    }
+
+    // `init` (GH #576) starts a model, so it runs before any model is looked for.
+    if subcommand_args.first().map(String::as_str) == Some("init") {
+        std::process::exit(init::cmd_init(&subcommand_args[1..], explicit_model.as_deref()));
     }
 
     let model_root = std::path::Path::new(&model_root_arg);

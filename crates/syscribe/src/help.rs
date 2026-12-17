@@ -156,6 +156,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
     (
         "Authoring helpers",
         &[
+            ("init", include_str!("../../../prompts/help/init.md")),
             ("template", include_str!("../../../prompts/help/template.md")),
             ("next-id", include_str!("../../../prompts/help/next-id.md")),
             ("check-ref", include_str!("../../../prompts/help/check-ref.md")),

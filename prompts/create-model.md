@@ -226,6 +226,7 @@ Use these commands throughout the workflow. Run them in the project root.
 
 | Command | Purpose |
 |---|---|
+| `syscribe init [<dir>] [--name <Name>] [--agent-policy] [--agent-guide AGENTS.md]` | Start a new model when there is none: writes `model/_index.md` (root package) and `model/.syscribe.toml` (root marker), validates clean, prints the next steps; never overwrites (exit 1 on an existing model) |
 | `syscribe -m model/ validate` | Validation findings only — errors and warnings |
 | `syscribe -m model/ validate --json` | Same, machine-readable JSON |
 | `syscribe -m model/ validate --file <path>` | Findings for a single file only |
@@ -297,7 +298,7 @@ syscribe -m model/ validate --json
 Work in this order, validating after each batch:
 
 **Batch 1 — Skeleton**
-Write all `_index.md` package files. Validate. There should be 0 errors.
+If there is no model yet, run `syscribe init` in the project root first: it creates the root package `model/_index.md` and `model/.syscribe.toml`; never hand-write those two files. Then write the other `_index.md` package files. Validate. There should be 0 errors.
 
 **Batch 2 — Architecture elements**
 Write PartDef / ItemDef / PortDef / InterfaceDef / ActionDef elements, then Part / Port / Connection instances. Validate and fix before continuing.
@@ -404,7 +405,7 @@ Running: syscribe -m model/ validate
 
 ## Part 1 — Directory and Namespace Conventions
 
-The model root is `model/`. Every directory corresponds to a package. The file path encodes the qualified name.
+The model root is `model/` (`syscribe init` creates it with its root `_index.md` and `.syscribe.toml`). Every directory corresponds to a package. The file path encodes the qualified name.
 
 ```
 model/

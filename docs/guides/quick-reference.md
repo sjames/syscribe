@@ -26,6 +26,9 @@ Security (TARA)       Asset (ASSET-*) · DamageScenario (DS-*)
 ### Command cheat sheet
 
 ```bash
+# Start
+syscribe init                            # new model/ in the project root (--agent-policy, --agent-guide AGENTS.md)
+
 # Model exploration
 syscribe -m model ls                     # list root packages
 syscribe -m model tree                   # full namespace tree

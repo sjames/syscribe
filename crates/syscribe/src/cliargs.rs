@@ -126,6 +126,7 @@ fn spec_for(cmd: &str) -> Option<Spec> {
         "next" => &[("--limit", Value), ("--json", Switch)],
         "done" => &[("--json", Switch)],
         "steps" => &[("--open", Switch), ("--depth", Value), ("--json", Switch)],
+        "init" => &[("--name", Value), ("--agent-policy", Switch), ("--agent-guide", Value)],
         "agent-guide" => &[("--format", Value), ("--sections", Value), ("--write", Value), ("--check", Value)],
         "generate" => &[("--config", Value), ("--out", Value), ("--check", Switch), ("--dry-run", Switch)],
         "trace-code" => &[("--root", Value), ("--json", Switch), ("--all", Switch), ("--write-baseline", Switch)],

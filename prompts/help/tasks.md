@@ -3,6 +3,10 @@
 Run `syscribe help <command>` for any of these, `syscribe help <Type>` for an element type,
 or `syscribe help --search <keyword>` to find a command by what it does.
 
+## Start a new model
+    Start a new model                syscribe init [<dir>] [--name <Name>]    (model/_index.md + model/.syscribe.toml; no model needed, never overwrites)
+    ... with agent rules and guide   syscribe init --agent-policy --agent-guide AGENTS.md   (then: claude mcp add …, printed by init)
+
 ## Create and edit safely
     Find the next free id            syscribe -m model/ next-id REQ-FX
     Reserve ids (concurrent agents)  syscribe -m <root> next-id REQ-FX --reserve [--count 3] --by <agent>   (--release <id>, --list-reserved)

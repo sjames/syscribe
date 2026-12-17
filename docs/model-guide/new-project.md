@@ -23,16 +23,21 @@ directories and building from source.
 In the root of your project:
 
 ```bash
-mkdir model
-printf -- '---\ntype: Package\nname: MyProject\n---\n' > model/_index.md
+syscribe init
 syscribe -m model validate
 ```
 
-The last command should report `0 errors, 0 warnings`. One file is enough. You or the agent add
-packages such as `Requirements/` and `Plan/` when there is something to put in them.
+`init` writes two files, `model/_index.md` (the root package, named after the directory:
+`my-project` becomes `MyProject`; pass `--name` to choose) and `model/.syscribe.toml`, which
+marks the model root so that commands run inside `model/` find it without `-m`. The second
+command should report `0 errors, 0 warnings`. You or the agent add packages such as
+`Requirements/` and `Plan/` when there is something to put in them.
 
-There is no `init` command yet. It is planned in
-[issue #576](https://github.com/sjames/syscribe/issues/576).
+`init` never overwrites: in a directory that already has a model it writes nothing and exits 1.
+Add `--dry-run` to see what it would write. Two options do steps 3 and 4 below in the same
+command: `--agent-guide AGENTS.md` writes the agent instructions, and `--agent-policy` writes the
+`[agents]` table shown in step 4. `init` ends by printing the next steps, including the
+`claude mcp add` line below with the absolute paths filled in.
 
 ## 3. Connect the agent
 
@@ -77,7 +82,8 @@ Add `--read-only` after `mcp` if the agent should look at the model but not chan
 ## 4. Decide what the agent may do alone
 
 Without any settings, an agent can mark its own work done and approve its own requirements. To
-change that, create `model/.syscribe.toml`:
+change that, run `syscribe init --agent-policy` when you create the model, or add an `[agents]`
+table to `model/.syscribe.toml` yourself. `--agent-policy` writes these rules, without `actors`:
 
 ```toml
 [agents]

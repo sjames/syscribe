@@ -47,7 +47,15 @@ claude mcp add syscribe -- "$HOME/.local/bin/syscribe" -m "$PWD/syscribe/model_a
 
 Other MCP clients (Claude Desktop, …): [connect with a JSON block](#agent-native--the-mcp-server).
 
-That serves a demo model. To use Syscribe on your own project, follow [Start a project with an agent](https://sjames.github.io/syscribe/model-guide/new-project/).
+That serves a demo model. To use Syscribe on your own project, start a model in its root and register that instead:
+
+```bash
+syscribe init                     # model/_index.md + model/.syscribe.toml; validates clean
+# init prints the next steps, including this line with the absolute paths filled in:
+claude mcp add syscribe -- "$HOME/.local/bin/syscribe" -m "$PWD/model" mcp
+```
+
+`syscribe init --agent-policy --agent-guide AGENTS.md` also writes the agent rules and instructions; [Start a project with an agent](https://sjames.github.io/syscribe/model-guide/new-project/) walks through the rest.
 
 **Ways to use it:**
 - **MCP server:** let an LLM agent read, analyze and safely edit the model with `syscribe -m model/ mcp` ([setup](#agent-native--the-mcp-server)).
