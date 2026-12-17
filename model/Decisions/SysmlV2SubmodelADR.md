@@ -7,6 +7,11 @@ tags:
   - sysmlv2
   - interop
   - traceability
+amendments:
+  - date: 2026-12-17
+    by: sjames
+    reason: Records the migration to sysml-v2-parser 0.62.0 (owner request) and its parser-driven differences; no decision changed
+    kind: clarification
 ---
 
 ## Context
@@ -1096,3 +1101,41 @@ Every other §6 line checked out: `actor` keeps only its identification in the A
 `filter` scopes imports, KerML declarations are below SysML structure, an unresolved `about`/
 `satisfy`/`include` target has nothing to attach to, a `rep` has no native field, and the
 `other package member` relationship kinds have no package-level owner in the format.
+
+## Addendum: parser migration to 0.62.0 (REQ-TRS-SYSMLV2-073)
+
+The pin moved from 0.57.0 to 0.62.0 (commit 2daa0a4f, owner request), porting the breaking AST
+changes of 0.58–0.62 (`docs/MIGRATION_0_62.md` upstream): usage typing as `TypingRelationship`,
+`StateActionUsage` (`Perform`/`Reference`) for entry/do/exit, required multiplicity `upper`,
+`ConnectorPart::{Binary, Nary}` (an n-ary `connect (a, b, c);` becomes one `connections:` entry with
+three `ends:`), `NamedTimeTrigger`, `then while/loop/for`, per-clause `references`/`crosses`, and new
+body-enum variants. The gate was the same as for 0.57: every `sysmlv2*` suite and export round trip,
+plus a per-element comparison of the 0.57 and 0.62 ingest of the SysML-v2-Release corpus.
+
+- **Measured.** The release corpus loads 249 of 252 files without `W541` (221 on 0.57; `W541` 62 →
+  5); 4408 elements (4387), none of the 0.57 elements lost; the authoring-benchmark ceiling is
+  unchanged at 0.882; `examples/sysmlv2-submodel` is unchanged.
+- **Newly read, mapped as the older form is:** `perform` in action usages, `return <expr>;` in calc
+  and constraint definitions, loops after `then`, more members of interface, action, connection and
+  view bodies, cases and concerns in parts.
+- **Newly parsed, not mapped, counted in `W543`:** reference/cross subsetting (no format field;
+  `subsets:` would export back as `:>`), packages nested in bodies, extended (user-keyword) usages,
+  structure members of state bodies, action statements in case and constraint bodies, and the rest
+  listed in GH #577. `W543` rose from 169 to 189 on the corpus for this reason.
+- **Documented behaviour differences (parser-driven):**
+  1. An allocation's ends are the subsetted elements (`torqueGenerator`/`powerTrain`), not the
+     end-feature names, which named no element.
+  2. A namespace-level `calc ms : MassSum;` is a `Calculation` typed by `MassSum` (0.57: a
+     `CalculationDef`).
+  3. Junk text 0.57 left in some constraint expressions and bodies is gone.
+  4. A named `terminate` node keeps its declared name (0.57: a `PerformAction` plus an anonymous
+     `terminate_1`).
+- **Export changes (0.62 rejects what was written before):** a final sub-state is
+  `transition first s then done;` (0.59 removed `final x;`; the reader maps exactly that anonymous,
+  unguarded transition back to `isFinal: true`); a qualified behaviour reference is `entry M::Open;`;
+  a non-public import is `private import`; `verifies:` sits inside `objective { verify X; }`; a
+  reserved word used as a name (`via`, `state`, `derived`, `standard`) is quoted.
+- **The bare-`redefines` respelling stays.** 0.62 still rejects a keyword `redefines x = …;` member
+  in definition bodies (GH #569); `respell_bare_redefines` also matches 0.62's
+  `recovered_attribute_body_element` diagnostic. It goes when an upstream release accepts the form.
+
