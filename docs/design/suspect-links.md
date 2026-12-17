@@ -120,6 +120,12 @@ digest dependency to `crates/syscribe-model/Cargo.toml`.
 
 > **Resolved (§8, decision 3):** BLAKE3 (the `blake3` crate). The same
 > `element_hash` is reused by release baselines for their full-content seal.
+>
+> **Decided (owner, 2026-12-17):** the release seal excludes only `seal`, so it
+> covers review state: `traceBaselines:`, `elementBaselines:` and
+> `linkProvenance:` are sealed like `status:`. Accepting a link on a released
+> element changes its hash and the release reports drift (`E520`); re-reviewing
+> released material means cutting a baseline that `supersedes:` it.
 
 Store as `blake3:<hex>` (algorithm-prefixed) so the digest can be migrated later
 without ambiguity.
