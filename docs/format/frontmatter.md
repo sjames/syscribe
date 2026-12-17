@@ -62,6 +62,23 @@ A list of inline owned features. Each entry is a mapping:
 | `unit` | Unit string (e.g. `SI::kg`, `SI::V`) |
 | `isDerived` | `true` if the value is computed |
 | `isConstant` | `true` if the value cannot change after initialisation |
+| `value` | Literal value or expression |
+| `redefines` | The inherited feature this one redefines, when the name changes |
+| `doc` | Documentation of the entry (not `description:`) |
+
+There is one way to say each thing (ADR-SYS-FMT-001):
+
+- **`type:` is the kind, `typedBy:` the type.** Write `{name: mass, typedBy: ISQ::MassValue}`. `type: ISQ::MassValue` is warning `W066`; it is still read as `typedBy:`.
+- **A value types itself.** An entry with a value and no type is `ScalarValues::Real` with a `unit:`, otherwise `Integer`, `Real` or `Boolean` by the literal. A string value stays untyped. `show` marks the type "(inferred)".
+- **The same name redefines.** In a specialization, `{name: capacity, value: 100, unit: Ah}` redefines the inherited `capacity` and takes its type; `export-sysml` writes `:>> capacity`. Use `redefines:` only to rename. A restated type that is not the inherited type or a specialization of it is `W069`.
+- **Units are checked loosely.** `kg`, `SI::kg` and `W/(m*K)` are known. A near miss such as `kgg` is `W057` with a suggestion; other domain units (`USD`, `percent`) are accepted. Declare a project unit in `.syscribe.toml`:
+
+  ```toml
+  [units]
+  kWhr = "kilowatt-hour"
+  ```
+
+- **Unknown keys are flagged.** A key the format does not know is `W047`, since it would otherwise be dropped.
 
 ## Ports (`features:` with `type: Port`)
 

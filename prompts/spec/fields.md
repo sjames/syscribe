@@ -98,6 +98,16 @@ computed by the tool and never authored.
 | `timeSlices` | OccurrenceDef | list | Time slices |
 | `snapshots` | OccurrenceDef | list | Snapshots |
 
+### Writing a `features:` entry (ADR-SYS-FMT-001)
+
+One way to say each thing:
+
+- **Kind and type.** `type:` names the usage kind (`Part`, `Port`, `Attribute`, `Item`, `Action`, …; default `Attribute`); `typedBy:` names the definition or value type (`ISQ::MassValue`, `Battery`). `type: <a type>` is W066 and is read as `typedBy:` — write `typedBy:`.
+- **Inferred value type.** A valued entry with no type takes one from its value: `ScalarValues::Real` with a `unit:`, else `Integer`, `Real` or `Boolean` by the literal. A string value (expression or text) stays untyped. `show` marks it "(inferred)"; `export-sysml` writes it (REQ-TRS-FMT-001).
+- **Redefinition by name.** An entry with the same `name` as a feature inherited through `supertype:`, `typedBy:` or `subsets:` redefines it and inherits its type: in a specialization, write `{name: capacity, value: 100, unit: Ah}`. Write `redefines:` only when the name changes. A restated type that is not the inherited type or a specialization of it is W069; narrowing multiplicity wrongly is W068. `show` marks the type "(inherited from …)"; `export-sysml` writes `:>> capacity` (REQ-TRS-FMT-004).
+- **Units.** `unit:` takes a symbol (`kg`, `SI::kg`, `W/(m*K)`). A near miss of a known unit (`kgg`) is W057 with a did-you-mean hint; other domain units (`USD`, `percent`) stay permissive. Declare project units in `.syscribe.toml`: `[units]` `kWhr = "kilowatt-hour"` (REQ-TRS-FMT-002).
+- **Keys.** An unknown key in an entry is W047 (it would be dropped silently); documentation is `doc:`, not `description:` (REQ-TRS-SCHEMA-003).
+
 ## Behavior and calculation
 
 | Field | Applies to | Type | Notes |

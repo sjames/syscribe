@@ -38,6 +38,10 @@ or `syscribe help --search <keyword>` to find a command by what it does.
     Ignore unreviewed links          [traceability] require_reviewed_links = true  ->  they give no coverage credit (W002, W300, W305 …)
     Check links with a language model  link-review export --out c.json, run your validator, then: link-review ingest verdicts.json
     Replace a decision instead       new ADR with supersedes: <old ADR>; set the old one status=superseded
+    Type a feature                   features: entry {name: mass, typedBy: ISQ::MassValue}  (type: is the kind — Part, Port, Attribute; type: <a type> is W066)
+    Set an inherited value           in the specialization: {name: capacity, value: 100, unit: Ah}  (same name redefines; W069 on a conflicting type)
+    See a feature's effective type   syscribe -m model/ show <elem>   (typedBy shows "(inferred)" or "(inherited from …)")
+    Declare a project unit           [units] kWhr = "kilowatt-hour" in .syscribe.toml  (a near miss of a known unit is W057)
 
 ## Imported requirements (importedFrom:, overlays)
     Import a ReqIF document          syscribe -m model/ import-reqif oem.reqif --into Imported   (read-only base files + seeded overlays)

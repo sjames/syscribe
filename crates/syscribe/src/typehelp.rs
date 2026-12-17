@@ -232,6 +232,15 @@ fn type_notes(ty: &str) -> Option<&'static str> {
              `import-reqif --into <pkg>` sets it when it creates the package; `import-reqif --adopt <pkg>` converts\n\
              an earlier import.",
         ),
+        "PartDef" | "Part" | "ItemDef" | "Item" | "PortDef" | "Port" | "ActionDef" | "Action" | "AttributeDef" => Some(
+            "features: entries (`syscribe spec fields`, \"Writing a features: entry\"): `type:` is the usage kind\n\
+             (Part, Port, Attribute, …; default Attribute) and `typedBy:` the type — `type: ISQ::MassValue` is W066.\n\
+             A valued entry with no type is typed by its value (Real with a unit, else Integer/Real/Boolean);\n\
+             `show` marks it (inferred). An entry named like an inherited feature redefines it and inherits its\n\
+             type — in a specialization write just `{name: capacity, value: 100, unit: Ah}`; `redefines:` only\n\
+             when the name changes. A conflicting restated type is W069. A unit near miss (`kgg`) is W057;\n\
+             declare project units under `[units]` in .syscribe.toml. An unknown entry key is W047.",
+        ),
         "PlanningItem" => Some(
             "Questions are citable from any element body as `PI-X#Q3`. validate: W092 the question does not\n\
              exist; W093 an element past draft cites a question that is still open; W094 an answered question\n\
