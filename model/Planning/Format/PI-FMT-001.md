@@ -2,7 +2,7 @@
 type: PlanningItem
 id: PI-FMT-001
 name: "One way to say each thing in a features: entry (GH #559–#563, ADR-SYS-FMT-001)"
-status: in_progress
+status: done
 itemType: feature
 extRef: ["GH:559", "GH:560", "GH:561", "GH:562", "GH:563"]
 achieves: [ADR-SYS-FMT-001]
@@ -18,6 +18,8 @@ questions:
     answer: 'Accepted (owner, 2026-12-17): #560 implicit redefinition by name, with a conflicting restated type as a warning, not an error; #561 type: is the usage kind only, with no migrate command: the repository''s own models are updated directly.'
     answeredAt: 2026-12-17T03:58:33Z
     answeredBy: sjames
+evidence:
+  - path: repo:crates/syscribe-model/src/redefinition.rs
 ---
 
 The format changes the authoring benchmark suggested (`docs/research/authoring-benchmark.md`). Points 1, 4 and 5 of `ADR-SYS-FMT-001` are additive and go ahead under their own requirements (GH #559, #562, #563). Points 2 and 3 (GH #560 implicit redefinition by name, GH #561 `type:` as the usage kind) change how existing YAML is read and wait for the owner's answer to Q1.
