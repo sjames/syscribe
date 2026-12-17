@@ -41,12 +41,14 @@ pub fn is_executable(variables: Option<&[Y]>, subs: &[Y]) -> bool {
 fn allowed_keys(kind: &str) -> Option<&'static [&'static str]> {
     Some(match kind {
         // `operation:` names the operation a call invokes (REQ-TRS-OPCALL-001); `to:`/`via:` its receiver (REQ-TRS-SEQ-002)
-        "SendAction" => &["name", "kind", "doc", "multiplicity", "payload", "via", "to", "parameters", "operation"],
+        // `timeout:` is a call's time limit (PI-SEQ-365#Q2), meaningful only with `operation:` (else W938 below)
+        "SendAction" => &["name", "kind", "doc", "multiplicity", "payload", "via", "to", "parameters", "operation", "timeout"],
         "AcceptAction" => &["name", "kind", "doc", "multiplicity", "payload", "via", "to", "trigger", "after", "as"],
         "AssignmentAction" => &["name", "kind", "doc", "multiplicity", "assign", "target", "referent", "value", "valueKind"],
         "IfAction" => &["name", "kind", "doc", "multiplicity", "condition", "then", "else"],
-        "LoopAction" => &["name", "kind", "doc", "multiplicity", "loopKind", "condition", "body", "variable", "sequence"],
-        "PerformAction" => &["name", "kind", "doc", "multiplicity", "typedBy", "subsets", "parameters", "subActions", "operation", "to", "via"],
+        // `isParallel:` (spec §8.7.3) draws the loop as `loop [parallel]` (PI-SEQ-365#Q4); the executor runs it in order
+        "LoopAction" => &["name", "kind", "doc", "multiplicity", "loopKind", "condition", "body", "variable", "sequence", "isParallel"],
+        "PerformAction" => &["name", "kind", "doc", "multiplicity", "typedBy", "subsets", "parameters", "subActions", "operation", "to", "via", "timeout"],
         "Action" => &["name", "kind", "doc", "multiplicity", "typedBy", "subsets", "parameters", "subActions"],
         "TerminateAction" | "ForkNode" | "JoinNode" | "DecisionNode" | "MergeNode" => &["name", "kind", "doc", "multiplicity"],
         _ => return None,
@@ -75,6 +77,9 @@ pub fn unknown_keys(subs: &[Y]) -> Vec<Finding> {
             };
             out.push(("W938", format!("sub-action '{name}': `{k}:` is not a field of a {kind} and is ignored; {hint}")));
         }
+        if matches!(kind, "SendAction" | "PerformAction") && field(m, "timeout").is_some() && field(m, "operation").is_none() {
+            out.push(("W938", format!("sub-action '{name}': `timeout:` is the time limit of an operation call and is ignored without `operation:`")));
+        }
         if kind == "SendAction" || kind == "AcceptAction" {
             if let Some(p) = field(m, "payload") {
                 if !p.is_string() {
@@ -84,6 +89,21 @@ pub fn unknown_keys(subs: &[Y]) -> Vec<Finding> {
         }
     }
     out
+}
+
+/// Why `src` is not a duration an `AcceptAction`'s `after:` or a call's `timeout:` accepts (spec §8.7.3), or `None`
+/// when it is a non-negative time or an expression over names (typed by `E935`, read when it is needed).
+pub(crate) fn duration_problem(src: &str) -> Option<String> {
+    let want = expr::unit_scale("s").map(|x| x.1);
+    match expr::parse(src) {
+        Ok(ast) if !ast.names().is_empty() => None,
+        Ok(ast) => match ast.eval(&|_: &str| None) {
+            Ok(Value::Num(q)) if Some(q.dim) == want && q.v >= 0.0 => None,
+            Ok(_) => Some("is not a non-negative duration".to_string()),
+            Err(e) => Some(format!("does not evaluate: {e}")),
+        },
+        Err(e) => Some(format!("does not evaluate: {e}")),
+    }
 }
 
 fn chain_root(s: &str) -> &str {
@@ -163,17 +183,10 @@ pub fn check_with(force: bool, params: &[Y], variables: Option<&[Y]>, subs: &[Y]
             }
         }
         if kind == "AcceptAction" {
+            // an expression over parameters and variables is typed (E935) and read when the accept starts waiting
             if let Some(a) = field(m, "after").and_then(text) {
-                let want = expr::unit_scale("s").map(|x| x.1);
-                match expr::parse(&a) {
-                    // an expression over parameters and variables is typed (E935) and read when the accept starts waiting
-                    Ok(ast) if !ast.names().is_empty() => {}
-                    Ok(ast) => match ast.eval(&|_: &str| None) {
-                        Ok(Value::Num(q)) if Some(q.dim) == want && q.v >= 0.0 => {}
-                        Ok(_) => out.push(("E887", format!("sub-action '{name}': `after: {a}` is not a non-negative duration"))),
-                        Err(e) => out.push(("E887", format!("sub-action '{name}': `after: {a}` does not evaluate: {e}"))),
-                    },
-                    Err(e) => out.push(("E887", format!("sub-action '{name}': `after: {a}` does not evaluate: {e}"))),
+                if let Some(why) = duration_problem(&a) {
+                    out.push(("E887", format!("sub-action '{name}': `after: {a}` {why}")));
                 }
             }
         }

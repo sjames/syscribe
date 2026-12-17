@@ -19,8 +19,8 @@ Feature: A derived Component diagram
     Given a provider of an interface and consumers conjugated by isConjugated, by a ~ type and by a conjugate PortDef
     Then the provider's port is a lollipop and each consumer's port a socket of the same interface
 
-  Scenario: direction
-    Then an unconjugated interface port with direction in is a socket, and one with direction out a lollipop
+  Scenario: direction does not decide
+    Then an unconjugated interface port with direction in is a lollipop, and a conjugated one with direction in a socket
 
   Scenario: ports without an interface type
     Then they are drawn as plain ports

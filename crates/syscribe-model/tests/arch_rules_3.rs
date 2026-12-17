@@ -189,6 +189,30 @@ fn a_conjugated_port_does_not_provide_and_an_operation_of_a_part_is_provided_by_
     assert!(e[0].1.contains("Hw::Trip → Sw::Sup"), "{e:?}");
 }
 
+/// PI-SEQ-365#Q5: conjugation alone decides whether a port provides — `direction:` never does, and a port typed by a
+/// conjugate `PortDef` (`conjugates:`) requires, unless it is conjugated again. The Component diagram uses the same
+/// rule (`component_diagram.rs`).
+#[test]
+fn conjugation_alone_decides_who_provides() {
+    let sup = |port: &str| format!("---\ntype: PartDef\nname: Sup\ndomain: software\nfeatures:\n  - {port}\n---\n\nSup.\n");
+    let rx = ("Ifc/TripRx.md".to_string(), "---\ntype: PortDef\nname: TripRx\nconjugates: Ifc::TripApi\n---\n\nRx.\n".to_string());
+    for (port, provides) in [
+        ("{name: api, type: Port, direction: in, typedBy: Ifc::TripApi}", true),
+        ("{name: api, type: Port, direction: out, typedBy: Ifc::TripApi, isConjugated: true}", false),
+        ("{name: api, type: Port, typedBy: Ifc::TripRx}", false),
+        ("{name: api, type: Port, typedBy: Ifc::TripRx, isConjugated: true}", true),
+        ("{name: api, type: Port, typedBy: \"~Ifc::TripRx\"}", true),
+    ] {
+        let mut files = ops_files("SendAction");
+        files[1].1 = sup(port);
+        let mut all: Vec<(&str, &str)> = refs(&files);
+        all.push((rx.0.as_str(), rx.1.as_str()));
+        let els = model(&format!("{TRIP_PORT}performs:\n  - Beh::Ask\n"), &all, &with_via("operations"));
+        let e = evaluated(&els, "E660");
+        assert_eq!(e.len(), usize::from(provides), "{port}: {:?}", validate(&els).findings);
+    }
+}
+
 #[test]
 fn calling_an_operation_one_provides_oneself_is_no_edge() {
     let files = [

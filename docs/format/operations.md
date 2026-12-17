@@ -130,7 +130,23 @@ subActions:
 
 The owner must resolve and declare that operation, else `E673`. An argument that is not an `in`/`inout` parameter of the operation, or an `in`/`inout` parameter with no argument, is `E674`. The value of each argument is typed statically (a number with an optional unit such as `2 s`, a boolean, a string) and compared with its parameter's `typedBy` and `unit`: a different kind or unit dimension is `E675` (dimensions are compared, so `2 ms` fills a parameter in `s`). Names and parameters of other types are not checked. A sub-action without `operation:` is not looked at.
 
-A call may name its receiver with `to:` (or `via:`), on a `PerformAction` as on a `SendAction`. A derived Sequence diagram (diagrams.md, `REQ-TRS-SEQ-002`/`-003`) draws each call: to that receiver, else to the part that provides the operation (its owner, or a part with an unconjugated port typed by it — a self-call when the diagram's subject part provides it); an `isAsync` operation as an open arrow with no return; a synchronous one followed by a dashed return carrying its `returnType`, its `out`/`inout` parameters and its `errors:`.
+A call may name its receiver with `to:` (or `via:`), on a `PerformAction` as on a `SendAction`. A derived Sequence diagram (diagrams.md, `REQ-TRS-SEQ-002`/`-003`) draws each call: to that receiver, else to the part that provides the operation (its owner, or a part with an unconjugated port typed by it — a self-call when the diagram's subject part provides it). Conjugation alone decides whether a port provides: a port written `~T`, with `isConjugated: true`, or typed by a conjugate `PortDef` (`conjugates: T`) requires `T`, and `direction:` never decides it; the architecture rules and the Component diagram use the same rule; an `isAsync` operation as an open arrow with no return; a synchronous one followed by a dashed return carrying its `returnType`, its `out`/`inout` parameters and its `errors:`.
+
+### A time limit on a call
+
+A call may carry `timeout: <duration>`, written as an `AcceptAction`'s `after:` is (a number with a time unit, `"50 ms"`, or an expression over the action's parameters and variables):
+
+```yaml
+subActions:
+  - name: getPacket
+    kind: PerformAction
+    operation: Radio::Telemetry::fetch
+    timeout: "50 ms"
+```
+
+A derived Sequence diagram labels the call `fetch(): Packet {timeout 50 ms}` (`REQ-TRS-SEQ-005`). A value that is not a non-negative duration is `E887`, as a malformed `after:` is, and is checked on every `ActionDef`. `timeout:` on a sub-action with no `operation:` is ignored and raises `W938`. The action executor (`simulate`) does not honour it yet: a call completes at once, so there is nothing for the limit to cut short.
+
+A `SendAction` with a `payload:` and no `operation:` sends a signal, which a derived Sequence diagram draws asynchronously (an open arrowhead), as it does a call of an `isAsync` operation.
 
 ## Validation
 
@@ -143,3 +159,5 @@ A call may name its receiver with `to:` (or `via:`), on a `PerformAction` as on 
 | E673 | Error | A sub-action's `operation:` is on something other than a `SendAction`/`PerformAction`, or does not name an operation (`<owner>::<name>`: the owner does not resolve or declares no such operation) (REQ-TRS-OPCALL-001). |
 | E674 | Error | A call that names an operation passes an argument that is not one of its input parameters, or omits an `in`/`inout` parameter (REQ-TRS-OPCALL-002). |
 | E675 | Error | An argument value of a call that names an operation has a different kind (number, boolean, string) or unit dimension than its parameter declares, found statically; names and untypable values are not checked (REQ-TRS-OPCALL-003). |
+| E887 | Error | A call's `timeout:` is not a non-negative duration (PI-SEQ-365#Q2; the code an `AcceptAction`'s malformed `after:` raises). |
+| W938 | Warning | `timeout:` on a `SendAction`/`PerformAction` with no `operation:` (it is ignored). |

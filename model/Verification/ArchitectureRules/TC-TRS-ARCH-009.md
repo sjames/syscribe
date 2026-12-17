@@ -35,4 +35,8 @@ Feature: performs and operation calls are dependency sources
 
   Scenario: an unknown via
     Then E662 lists all five sources
+
+  Scenario: conjugation alone decides who provides
+    Then an unconjugated port with direction in provides, a port typed by a conjugate PortDef requires
+    And a conjugate PortDef conjugated again, by isConjugated or a ~ type, provides the PortDef it conjugates
 ```

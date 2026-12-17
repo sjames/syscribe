@@ -161,15 +161,32 @@ pub(crate) fn find_operation<'a>(elements: &'a [RawElement], resolver: &Resolver
         .ok_or_else(|| format!("'{}' declares no operation '{op_name}'", owner.qualified_name))
 }
 
-/// The element whose operations a port provides (`REQ-TRS-ARCH-009`, `REQ-TRS-SEQ-003`): the port's type, resolved
-/// from `from` outwards, unless the port is conjugated (`isConjugated: true` or a type written `~T`), when it
-/// requires them instead.
-pub(crate) fn port_provides<'a>(elements: &'a [RawElement], resolver: &Resolver, from: &str, type_ref: &str, conjugated: bool) -> Option<&'a RawElement> {
+/// The interface of a port typed `type_ref` (as written, possibly `~T`) and whether the port provides it — the one
+/// provider rule (`REQ-TRS-ARCH-009`, `REQ-TRS-SEQ-003`, `REQ-TRS-VIS-033`; PI-SEQ-365#Q5): conjugation alone decides.
+/// The type resolves from `from` outwards; a conjugate `PortDef` (`conjugates: T`) stands for `T`, conjugated. The
+/// port requires its interface when it is conjugated (`isConjugated: true`, i.e. `conjugated`, or a `~` type — either
+/// or both) or typed by a conjugate `PortDef`, but not both: conjugating a conjugate `PortDef` gives back the
+/// provided side. Otherwise it provides it. `direction:` never decides it.
+pub(crate) fn port_interface<'a>(elements: &'a [RawElement], resolver: &Resolver, from: &str, type_ref: &str, conjugated: bool) -> Option<(&'a RawElement, bool)> {
     let t = type_ref.trim();
-    if conjugated || t.starts_with('~') {
-        return None;
-    }
-    resolver.resolve_scoped_ref(elements, from, t).or_else(|| resolver.resolve_ref(elements, t))
+    let tilde = t.starts_with('~');
+    let t = t.trim_start_matches('~').trim();
+    let def = resolver.resolve_scoped_ref(elements, from, t).or_else(|| resolver.resolve_ref(elements, t))?;
+    let original = def
+        .frontmatter
+        .conjugates
+        .as_deref()
+        .map(str::trim)
+        .filter(|c| def.frontmatter.element_type == Some(ElementType::PortDef) && !c.is_empty())
+        .and_then(|c| resolver.resolve_scoped_ref(elements, &def.qualified_name, c).or_else(|| resolver.resolve_ref(elements, c)))
+        .filter(|o| o.frontmatter.element_type == Some(ElementType::PortDef));
+    let requires = (conjugated || tilde) != original.is_some();
+    Some((original.unwrap_or(def), !requires))
+}
+
+/// The element whose operations a port provides: its interface ([`port_interface`]) when the port provides it.
+pub(crate) fn port_provides<'a>(elements: &'a [RawElement], resolver: &Resolver, from: &str, type_ref: &str, conjugated: bool) -> Option<&'a RawElement> {
+    port_interface(elements, resolver, from, type_ref, conjugated).and_then(|(i, provides)| provides.then_some(i))
 }
 
 /// The elements whose operations part `c` provides through its own ports: each unconjugated port in its
@@ -229,6 +246,15 @@ fn check_calls(elements: &[RawElement], resolver: &Resolver, out: &mut Vec<Findi
             if !matches!(s(m, "kind"), Some("SendAction" | "PerformAction")) {
                 out.push((true, "E673", act.file_path.clone(), format!("{who}: `operation:` is only valid on a SendAction or PerformAction")));
                 return;
+            }
+            // PI-SEQ-365#Q2 — a call's `timeout:` is a duration as an accept's `after:` is, checked the same way (E887)
+            if let Some(t) = m.get("timeout").map(|v| match v {
+                Yaml::String(x) => x.clone(),
+                other => serde_yaml::to_string(other).unwrap_or_default().trim().to_string(),
+            }) {
+                if let Some(why) = crate::act_exec::duration_problem(&t) {
+                    out.push((true, "E887", act.file_path.clone(), format!("{who}: `timeout: {t}` {why}")));
+                }
             }
             let op = match find_operation(elements, resolver, r) {
                 Ok((_, op)) => op,

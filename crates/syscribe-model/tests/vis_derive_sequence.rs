@@ -174,7 +174,9 @@ fn messages_follow_the_successions_and_descend_into_branches_and_bodies() {
             ("e-sys-mission-notifyrelay", "s-sys-mission", "s-sys-mission-relay-link", "notifyRelay(Status)"),
         ]
     );
-    assert!(g.edges.iter().all(|e| e.kind == EdgeKind::Message));
+    // the accept is a message; every send carries a payload, a signal, so is asynchronous (PI-SEQ-365#Q3)
+    assert_eq!(g.edges[0].kind, EdgeKind::Message);
+    assert!(g.edges[1..].iter().all(|e| e.kind == EdgeKind::AsyncMessage));
     assert_eq!(g.edges[0].element_ref.as_deref(), Some("Sys::Mission::awaitFix"));
     let rows: Vec<f64> = g.edges.iter().map(|e| e.waypoints.as_ref().unwrap()[0].y).collect();
     assert!(rows.windows(2).all(|w| w[1] > w[0]), "rows descend in execution order: {rows:?}");
@@ -298,7 +300,8 @@ fn every_writer_accepts_the_derived_sequence() {
     let svg = render_svg_with(&g, &size_graph(&g, &ApproxMetrics), &no_links).expect("the pinned path draws it");
     assert!(svg.contains("class=\"syscribe-diagram Sequence\""), "{svg}");
     assert_eq!(svg.matches("stroke-dasharray=\"6,4\"").count(), 5, "one dashed stem per lifeline and actor");
-    assert!(svg.contains("<path id=\"e-sys-mission-setthrottle\" class=\"edge message\""), "{svg}");
+    // a payload SendAction is a signal, drawn asynchronously (PI-SEQ-365#Q3)
+    assert!(svg.contains("<path id=\"e-sys-mission-setthrottle\" class=\"edge asyncMessage\""), "{svg}");
     assert!(svg.contains("<g id=\"s-sys-mission-activation\" class=\"activation\""));
     assert!(svg.contains("<g id=\"s-sys-mission-checkwind\" class=\"fragment\"") && svg.contains(">«alt»</text>") && svg.contains(">[wind &gt; 12]</text>"), "{svg}");
     assert!(svg.contains("<circle "), "the actor's stick figure");
@@ -313,7 +316,7 @@ fn every_writer_accepts_the_derived_sequence() {
     let elements = walk_model(&root).unwrap();
     let d = elements.iter().find(|e| e.qualified_name == "Diagrams::MissionSeq").unwrap();
     let puml = render_plantuml(d, &elements, None).expect("plantuml");
-    assert!(puml.contains("@startuml") && puml.contains("participant ") && puml.contains("actor ") && puml.contains(" -> "), "{puml}");
+    assert!(puml.contains("@startuml") && puml.contains("participant ") && puml.contains("actor ") && puml.contains(" -> ") && puml.contains(" ->> "), "{puml}");
 }
 
 // ── hand-listed sequence diagrams (REQ-TRS-VIS-025) ─────────────────────────
@@ -515,7 +518,7 @@ fn a_part_performing_two_actions_shows_them_in_the_order_it_declares() {
     add_diagram(&root, "DualSeq", "diagramKind: Sequence\nsubject: Sys::Dual\n");
     let (g, findings) = graph_of(&root, "Diagrams::DualSeq");
     assert!(codes(&findings, "W418").is_empty(), "{findings:?}");
-    let ys: Vec<(String, f64)> = g.edges.iter().filter(|e| e.kind == EdgeKind::Message).map(|e| (e.label.clone().unwrap_or_default(), e.waypoints.as_ref().unwrap()[0].y)).collect();
+    let ys: Vec<(String, f64)> = g.edges.iter().filter(|e| matches!(e.kind, EdgeKind::Message | EdgeKind::AsyncMessage)).map(|e| (e.label.clone().unwrap_or_default(), e.waypoints.as_ref().unwrap()[0].y)).collect();
     assert_eq!(ys.len(), 2, "{ys:?}");
     assert!(ys[0].0.contains("PongMsg") && ys[1].0.contains("PingMsg") && ys[0].1 < ys[1].1, "declaration order, top to bottom: {ys:?}");
 }
@@ -930,24 +933,25 @@ fn seq004_plantuml_and_mermaid_emit_the_fragments_in_row_order() {
     let lines: Vec<&str> = puml.lines().collect();
     let last_decl = lines.iter().rposition(|l| l.starts_with("participant ") || l.starts_with("actor ")).unwrap();
     let body: Vec<&str> = lines[last_decl + 1..].iter().copied().filter(|l| !l.trim().is_empty() && !l.starts_with('@')).collect();
+    // every message here is a payload send, a signal: `->>` in PlantUML, `-)` in Mermaid (PI-SEQ-365#Q3)
     assert_eq!(
         body,
         vec![
             "opt x > 1",
-            "s_sys_flow -> s_sys_flow_sys_a : one(Msg)",
+            "s_sys_flow ->> s_sys_flow_sys_a : one(Msg)",
             "end",
             "alt y > 2",
-            "s_sys_flow -> s_sys_flow_sys_a : two(Msg)",
+            "s_sys_flow ->> s_sys_flow_sys_a : two(Msg)",
             "else",
-            "s_sys_flow -> s_sys_flow_sys_b : three(Msg)",
-            "s_sys_flow -> s_sys_flow_sys_b : four(Msg)",
+            "s_sys_flow ->> s_sys_flow_sys_b : three(Msg)",
+            "s_sys_flow ->> s_sys_flow_sys_b : four(Msg)",
             "end",
             "break lost",
-            "s_sys_flow -> s_sys_flow_sys_a : five(Msg)",
+            "s_sys_flow ->> s_sys_flow_sys_a : five(Msg)",
             "end",
             "loop n < 3",
             "opt odd",
-            "s_sys_flow -> s_sys_flow_sys_b : six(Msg)",
+            "s_sys_flow ->> s_sys_flow_sys_b : six(Msg)",
             "end",
             "end",
         ],
@@ -961,14 +965,14 @@ fn seq004_plantuml_and_mermaid_emit_the_fragments_in_row_order() {
     assert_eq!(
         body,
         vec![
-            "s_sys_fan->>s_sys_fan_sys_b: first(Msg)",
+            "s_sys_fan-)s_sys_fan_sys_b: first(Msg)",
             "par",
-            "s_sys_fan->>s_sys_fan_sys_a: left(Msg)",
-            "s_sys_fan->>s_sys_fan_sys_a: left2(Msg)",
+            "s_sys_fan-)s_sys_fan_sys_a: left(Msg)",
+            "s_sys_fan-)s_sys_fan_sys_a: left2(Msg)",
             "and",
-            "s_sys_fan->>s_sys_fan_sys_b: right(Msg)",
+            "s_sys_fan-)s_sys_fan_sys_b: right(Msg)",
             "end",
-            "s_sys_fan->>s_sys_fan_sys_a: last(Msg)",
+            "s_sys_fan-)s_sys_fan_sys_a: last(Msg)",
         ],
         "{mmd}"
     );
@@ -989,8 +993,9 @@ fn seq004_the_static_svg_draws_the_else_divider() {
 
 #[test]
 fn seq004_an_existing_action_subject_without_new_constructs_is_unchanged() {
-    // `plain_seq.json` was recorded before GH #365's items 2-4 landed: sends, an accept, a loop and a synchronous
-    // call with a return type use no new construct, so the IR is the same byte for byte.
+    // `plain_seq.json` was recorded before GH #365's items 2-4 landed: an accept, a loop and a synchronous call with
+    // a return type use no new construct, so the IR is the same byte for byte — except the two payload sends, now
+    // `asyncMessage` edges (PI-SEQ-365#Q3: a signal is asynchronous), refreshed for that reason alone.
     let root = ops_model();
     write(
         &root,
@@ -1023,4 +1028,107 @@ fn seq003_operation_and_a_receiver_on_a_call_are_fields_not_w938() {
     let elements = walk_model(&root).unwrap();
     let w938: Vec<String> = validate(&elements).findings.into_iter().filter(|f| f.code == "W938").map(|f| f.message).collect();
     assert!(w938.is_empty(), "{w938:?}");
+}
+
+// ── PI-SEQ-365 owner decisions: signals are asynchronous (Q3), a call's timeout (Q2), a parallel loop (Q4) ────
+
+#[test]
+fn seq003_a_signal_send_is_asynchronous_and_a_bare_send_or_a_sync_call_is_not() {
+    let root = fragments_model();
+    write(&root, "Sys/Bare.md", "---\ntype: ActionDef\nname: Bare\nsubActions:\n  - {name: poke, kind: SendAction, to: Sys::A}\n  - {name: sig, kind: SendAction, payload: Sys::Msg, to: Sys::A}\n---\n\nBare.\n");
+    add_diagram(&root, "BareSeq", "diagramKind: Sequence\nsubject: Sys::Bare\n");
+    let (g, _) = graph_of(&root, "Diagrams::BareSeq");
+    assert_eq!(edge_by_label(&g, "sig(").kind, EdgeKind::AsyncMessage, "a payload send is a signal");
+    assert_eq!(edge_by_label(&g, "poke").kind, EdgeKind::Message, "a send with no payload and no operation is unchanged");
+    let (g, _) = graph_of(&calls_model(), "Diagrams::StationSeq");
+    assert_eq!(edge_by_label(&g, "fetch(").kind, EdgeKind::Message, "a call follows its operation's isAsync");
+    assert_eq!(edge_by_label(&g, "awaitAck(").kind, EdgeKind::Message, "an accept is unchanged");
+    let elements = walk_model(&root).unwrap();
+    let d = elements.iter().find(|e| e.qualified_name == "Diagrams::BareSeq").unwrap();
+    let puml = render_plantuml(d, &elements, None).unwrap();
+    assert!(puml.contains("s_sys_bare ->> s_sys_bare_sys_a : sig(Msg)\n") && puml.contains("s_sys_bare -> s_sys_bare_sys_a : poke\n"), "{puml}");
+    let (g, _) = graph_of(&root, "Diagrams::BareSeq");
+    let mmd = render_mermaid(&g, &|_| None).unwrap();
+    assert!(mmd.contains("s_sys_bare-)s_sys_bare_sys_a: sig(Msg)\n") && mmd.contains("s_sys_bare->>s_sys_bare_sys_a: poke\n"), "{mmd}");
+}
+
+/// `calls_model` with `timeout:` on the `fetch` call (and, with `extra`, more sub-actions of `Monitor`).
+fn timeout_model(timeout: &str, extra: &str) -> PathBuf {
+    let root = calls_model();
+    let monitor = std::fs::read_to_string(root.join("Sys/Monitor.md"))
+        .unwrap()
+        .replace("{name: getPacket, kind: PerformAction, operation: Sys::Telemetry::fetch}", &format!("{{name: getPacket, kind: PerformAction, operation: Sys::Telemetry::fetch, timeout: \"{timeout}\"}}"))
+        .replace("---\n\nM.\n", &format!("{extra}---\n\nM.\n"));
+    write(&root, "Sys/Monitor.md", &monitor);
+    root
+}
+
+fn findings_of(root: &Path, code: &str) -> Vec<String> {
+    validate(&walk_model(root).unwrap()).findings.into_iter().filter(|f| f.code == code).map(|f| f.message).collect()
+}
+
+#[test]
+fn seq005_a_call_with_a_timeout_carries_it_as_a_timing_constraint() {
+    let root = timeout_model("50 ms", "");
+    let (g, _) = graph_of(&root, "Diagrams::StationSeq");
+    let call = edge_by_label(&g, "fetch(");
+    assert_eq!(call.label.as_deref(), Some("fetch(): Packet {timeout 50 ms}"));
+    assert_eq!(call.kind, EdgeKind::Message);
+    assert!(returns(&g).contains(&("s-sys-station-sys-radio", "s-sys-station", "Packet ! Fault")), "the return is unchanged: {:?}", returns(&g));
+    let elements = walk_model(&root).unwrap();
+    let d = elements.iter().find(|e| e.qualified_name == "Diagrams::StationSeq").unwrap();
+    let puml = render_plantuml(d, &elements, None).unwrap();
+    assert!(puml.contains("s_sys_station -> s_sys_station_sys_radio : fetch(): Packet {timeout 50 ms}\n"), "{puml}");
+    assert!(findings_of(&root, "W938").is_empty(), "{:?}", findings_of(&root, "W938"));
+    assert!(findings_of(&root, "E887").is_empty(), "{:?}", findings_of(&root, "E887"));
+}
+
+#[test]
+fn seq005_a_malformed_timeout_is_e887_like_an_accepts_after() {
+    for bad in ["5 kg", "-1 s", "2 +"] {
+        let root = timeout_model(bad, "");
+        let e = findings_of(&root, "E887");
+        assert_eq!(e.len(), 1, "{bad}: {e:?}");
+        assert!(e[0].contains("getPacket") && e[0].contains(&format!("`timeout: {bad}`")), "{e:?}");
+    }
+}
+
+#[test]
+fn seq005_a_timeout_without_an_operation_is_w938() {
+    let extra = "  - {name: shout, kind: SendAction, payload: Sys::Packet, to: Sys::Radio, timeout: \"1 s\"}\n  - {name: wait, kind: AcceptAction, payload: Sys::Packet, via: Sys::Radio::tx, timeout: \"1 s\"}\n";
+    let root = timeout_model("50 ms", extra);
+    let w = findings_of(&root, "W938");
+    assert_eq!(w.len(), 2, "{w:?}");
+    assert!(w.iter().any(|m| m.contains("'shout'") && m.contains("`timeout:`") && m.contains("operation:")), "{w:?}");
+    assert!(w.iter().any(|m| m.contains("'wait'") && m.contains("`timeout:`")), "{w:?}");
+    // drawn without the constraint: the send has no operation to time
+    let (g, _) = graph_of(&root, "Diagrams::StationSeq");
+    assert_eq!(edge_by_label(&g, "shout(").label.as_deref(), Some("shout(Packet)"));
+}
+
+#[test]
+fn seq004_a_parallel_loop_is_a_loop_fragment_labelled_parallel() {
+    let root = fragments_model();
+    write(
+        &root,
+        "Sys/Spread.md",
+        concat!(
+            "---\ntype: ActionDef\nname: Spread\nsubActions:\n",
+            "  - name: each\n    kind: LoopAction\n    isParallel: true\n    condition: \"n < 4\"\n    body:\n      - {name: go, kind: SendAction, payload: Sys::Msg, to: Sys::A}\n",
+            "  - name: all\n    kind: LoopAction\n    isParallel: true\n    body:\n      - {name: ping, kind: SendAction, payload: Sys::Msg, to: Sys::B}\n",
+            "---\n\nSpread.\n",
+        ),
+    );
+    add_diagram(&root, "SpreadSeq", "diagramKind: Sequence\nsubject: Sys::Spread\n");
+    let (g, findings) = graph_of(&root, "Diagrams::SpreadSeq");
+    let f = fragments(&g);
+    assert_eq!(f, vec![("s-sys-spread-each", "loop", "[parallel] [n < 4]", None), ("s-sys-spread-all", "loop", "[parallel]", None)], "no par wrapper");
+    assert!(codes(&findings, "W938").is_empty());
+    let elements = walk_model(&root).unwrap();
+    assert!(!validate(&elements).findings.iter().any(|f| f.code == "W938" && f.file.ends_with("Spread.md")), "isParallel is a LoopAction field");
+    let d = elements.iter().find(|e| e.qualified_name == "Diagrams::SpreadSeq").unwrap();
+    let puml = render_plantuml(d, &elements, None).unwrap();
+    assert!(puml.contains("\nloop [parallel] n < 4\n") && puml.contains("\nloop [parallel]\n") && !puml.contains("\npar\n") && !puml.contains("\npar "), "{puml}");
+    let mmd = render_mermaid(&g, &|_| None).unwrap();
+    assert!(mmd.contains("  loop [parallel] n < 4\n") && mmd.contains("  loop [parallel]\n") && !mmd.contains("  par\n") && !mmd.contains("  par "), "{mmd}");
 }

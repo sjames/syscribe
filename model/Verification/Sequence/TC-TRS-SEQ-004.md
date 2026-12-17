@@ -34,5 +34,10 @@ Feature: Sequence fragments
     Then the SVG draws the operand divider and the fragment keywords
 
   Scenario: unchanged output
-    Then a subject with sends, an accept, a loop and a synchronous call has the IR recorded before this change
+    Then a subject with sends, an accept, a loop and a synchronous call has the IR recorded before this change, its signal sends now asynchronous
+
+  Scenario: a parallel loop
+    Given a LoopAction with isParallel: true, with and without a condition
+    Then it is a loop fragment labelled [parallel] followed by its guard, with no par fragment
+    And PlantUML and Mermaid write it loop [parallel] <guard>, and isParallel raises no W938
 ```

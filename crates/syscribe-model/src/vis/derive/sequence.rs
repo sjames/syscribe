@@ -28,6 +28,10 @@
 //! A `SendAction`/`PerformAction` that names an operation (`operation:`, `REQ-TRS-SEQ-002`) is a message
 //! labelled with its signature and, for a synchronous operation with a return type, a dashed return.
 //!
+//! A `SendAction` with a `payload:` and no `operation:` is a signal, drawn as an `asyncMessage` (PI-SEQ-365#Q3); a
+//! call's `timeout:` follows its label as `{timeout <d>}` (Q2); a `LoopAction` with `isParallel: true` is a `loop`
+//! fragment labelled `[parallel]` before its guard (Q4).
+//!
 //! Scope: no create or destroy messages (no model field declares them); a nested `PerformAction` without
 //! `operation:` is a step in the order but is not expanded into its definition's messages.
 
@@ -39,6 +43,9 @@ use crate::resolver::Resolver;
 use super::super::ir::{derived_shape_id, stereotype_for_type, DiagramGraph, Edge, EdgeKind, Node, NodeKind, Point, Rect};
 use super::super::manifest::Issue;
 use super::{display_name, features_of, map_str, short_name, w418, yaml_strings, FeatureRole, Filters};
+
+/// The mark that labels a parallel loop's fragment before its guard (`REQ-TRS-SEQ-004`, PI-SEQ-365#Q4).
+const PARALLEL: &str = "[parallel]";
 
 /// Horizontal distance between two lifeline headers' left edges.
 pub const LIFELINE_PITCH: f64 = 200.0;
@@ -107,7 +114,7 @@ enum Step {
         chain: Option<String>,
         /// The label of the return that follows the call (a synchronous operation that hands something back).
         ret: Option<String>,
-        /// A call of an asynchronous operation: an open arrowhead (`REQ-TRS-SEQ-003`).
+        /// A call of an asynchronous operation, or a signal send: an open arrowhead (`REQ-TRS-SEQ-003`, PI-SEQ-365#Q3).
         is_async: bool,
     },
     Fragment {
@@ -443,7 +450,12 @@ pub fn generate(
                         let top = self.cursor + 4.0;
                         self.cursor += FRAGMENT_HEAD + 4.0;
                         let id = self.unique(derived_shape_id(&format!("{}::{name}", self.sq)));
-                        let guard = |g: &str| if g.is_empty() { String::new() } else { format!("[{g}]") };
+                        let guard = |g: &str| match g.strip_prefix(PARALLEL) {
+                            Some(rest) if rest.trim().is_empty() => PARALLEL.to_string(),
+                            Some(rest) => format!("{PARALLEL} [{}]", rest.trim()),
+                            None if g.is_empty() => String::new(),
+                            None => format!("[{g}]"),
+                        };
                         // Reserve the slot so the fragment precedes what it contains.
                         let slot = self.out.fragments.len();
                         self.out.fragments.push((
@@ -578,7 +590,12 @@ pub fn script(graph: &DiagramGraph) -> Vec<ScriptItem> {
         }
         Some(r)
     };
-    let strip = |l: &str| l.strip_prefix('[').and_then(|x| x.strip_suffix(']')).unwrap_or(l).to_string();
+    let strip1 = |l: &str| l.strip_prefix('[').and_then(|x| x.strip_suffix(']')).unwrap_or(l).to_string();
+    // a parallel loop's `[parallel]` mark stays bracketed: `loop [parallel] n < 4` (PI-SEQ-365#Q4)
+    let strip = |l: &str| match l.strip_prefix(PARALLEL) {
+        Some(rest) => format!("{PARALLEL} {}", strip1(rest.trim())).trim_end().to_string(),
+        None => strip1(l),
+    };
     // (y, rank, tie-break, item): opens before dividers before messages before ends at one y; among opens the
     // taller (outer) first, among ends the shorter (inner) first.
     let mut items: Vec<(f64, u8, f64, ScriptItem)> = Vec::new();
@@ -971,7 +988,8 @@ fn entry_step(m: &serde_yaml::Mapping, ctx: &Ctx) -> Option<Step> {
                 label,
                 chain: map_str(m, "to").or_else(|| map_str(m, "via")).map(str::to_string),
                 ret: None,
-                is_async: false,
+                // PI-SEQ-365#Q3 — a payload send is a signal: asynchronous, an open arrowhead
+                is_async: payload.is_some(),
             })
         }
         Some("AcceptAction") => {
@@ -1036,6 +1054,9 @@ fn entry_step(m: &serde_yaml::Mapping, ctx: &Ctx) -> Option<Step> {
                 (_, Some(c)) => c.to_string(),
                 _ => String::new(),
             };
+            // PI-SEQ-365#Q4 — a parallel loop stays a loop, labelled `[parallel]` before its guard (no `par` wrapper)
+            let parallel = m.get(serde_yaml::Value::String("isParallel".into())).and_then(serde_yaml::Value::as_bool) == Some(true);
+            let condition = if parallel { format!("{PARALLEL} {condition}").trim_end().to_string() } else { condition };
             Some(Step::Fragment { name: name.to_string(), operator: "loop", operands: vec![(condition, children)] })
         }
         _ => None,
@@ -1067,7 +1088,16 @@ fn operation_call(m: &serde_yaml::Mapping, name: &str, ctx: &Ctx) -> Option<Step
     let params: Vec<String> = declared.iter().filter(|p| matches!(direction(p).as_str(), "in" | "inout")).filter_map(|p| param(p)).collect();
     let outs: Vec<String> = declared.iter().filter(|p| matches!(direction(p).as_str(), "out" | "inout")).filter_map(|p| param(p)).collect();
     let returns = op.get("returnType").and_then(Y::as_str).map(|t| short_name(t).to_string());
-    let label = format!("{op_name}({}){}", params.join(", "), returns.as_ref().map(|t| format!(": {t}")).unwrap_or_default());
+    let mut label = format!("{op_name}({}){}", params.join(", "), returns.as_ref().map(|t| format!(": {t}")).unwrap_or_default());
+    // PI-SEQ-365#Q2 — a call's time limit, drawn as an accept's `after:` is (REQ-TRS-SEQ-005)
+    let timeout = match m.get(Y::String("timeout".into())) {
+        Some(Y::String(t)) => Some(t.trim().to_string()),
+        Some(Y::Number(n)) => Some(n.to_string()),
+        _ => None,
+    };
+    if let Some(t) = timeout.filter(|t| !t.is_empty()) {
+        label.push_str(&format!(" {{timeout {t}}}"));
+    }
     let is_async = op.get("isAsync").and_then(Y::as_bool) == Some(true);
     let errors: Vec<String> = match op.get("errors") {
         Some(Y::String(e)) => vec![short_name(e).to_string()],
@@ -1351,7 +1381,9 @@ mod tests {
                 ("s-flow-startup".into(), "s-flow-startup-flow-motor".into(), "proceed(Go)".into()),
             ]
         );
-        assert!(g.edges.iter().all(|e| e.kind == EdgeKind::Message));
+        // the accept is a message; every send carries a payload, a signal, so is asynchronous (PI-SEQ-365#Q3)
+        assert_eq!(g.edges[0].kind, EdgeKind::Message);
+        assert!(g.edges[1..].iter().all(|e| e.kind == EdgeKind::AsyncMessage));
         assert_eq!(g.edges[0].id, "e-flow-startup-awaitready");
         assert_eq!(g.edges[0].element_ref.as_deref(), Some("Flow::Startup::awaitReady"));
         // Rows: tallest header 56 (an actor) + 16, then a row per message with

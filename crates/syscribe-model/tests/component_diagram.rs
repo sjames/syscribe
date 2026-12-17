@@ -1,5 +1,6 @@
 //! TC-TRS-VIS-033 / REQ-TRS-VIS-033 (GH #367): the derived `Component` diagram — provided interfaces as lollipops,
-//! required ones as sockets, derived from conjugation and direction, through the real walker.
+//! required ones as sockets, derived from conjugation alone (PI-SEQ-365#Q5: `direction` never decides it), through
+//! the real walker.
 //!
 //! Written before the implementation.
 
@@ -38,7 +39,8 @@ fn diagram(root: &Path, name: &str, body: &str) {
 
 /// One interface, `DrivePort`, provided by `Ctrl` and required by `Stage` (`isConjugated`), `Brake` (a child `Port`
 /// element typed `~DrivePort`) and `Pump` (typed by the conjugate `PortDef` `DriveRx`). `Pump` also requires
-/// `PowerPort` by direction (`in`, unconjugated), which nothing provides. `Twice` conjugates the conjugate (provided).
+/// `PowerPort` (conjugated, `direction: in`), which nothing provides. `Twice` conjugates the conjugate (provided).
+/// `Sensor` provides `Status` through an unconjugated `direction: in` port: conjugation alone decides (PI-SEQ-365#Q5).
 /// `Ctrl` provides `Telemetry`, an `InterfaceDef`, and has an untyped port. `Top` wires them.
 fn model() -> Vec<RawElement> {
     let r = tempdir();
@@ -50,6 +52,7 @@ fn model() -> Vec<RawElement> {
     element(&r, "Ifc/DriveRx.md", "PortDef", "conjugates: Ifc::DrivePort\n");
     element(&r, "Ifc/PowerPort.md", "PortDef", "");
     element(&r, "Ifc/Telemetry.md", "InterfaceDef", "");
+    element(&r, "Ifc/Status.md", "PortDef", "");
     element(
         &r,
         "Sys/Sw/Ctrl.md",
@@ -63,8 +66,9 @@ fn model() -> Vec<RawElement> {
         &r,
         "Sys/Hw/Pump.md",
         "PartDef",
-        "domain: hardware\nfeatures:\n  - {name: drv, type: Port, typedBy: Ifc::DriveRx}\n  - {name: pin, type: Port, direction: in, typedBy: Ifc::PowerPort}\n",
+        "domain: hardware\nfeatures:\n  - {name: drv, type: Port, typedBy: Ifc::DriveRx}\n  - {name: pin, type: Port, direction: in, typedBy: Ifc::PowerPort, isConjugated: true}\n",
     );
+    element(&r, "Sys/Hw/Sensor.md", "PartDef", "domain: hardware\nfeatures:\n  - {name: st, type: Port, direction: in, typedBy: Ifc::Status}\n");
     element(&r, "Sys/Hw/Twice.md", "PartDef", "domain: hardware\nfeatures:\n  - {name: x, type: Port, typedBy: Ifc::DriveRx, isConjugated: true}\n");
     element(
         &r,
@@ -115,7 +119,7 @@ fn the_kind_parses() {
 }
 
 #[test]
-fn provided_and_required_follow_conjugation_in_every_form_and_direction() {
+fn provided_and_required_follow_conjugation_in_every_form_and_never_direction() {
     let els = model();
     let (g, _) = derive(&els, "Diagrams::PkgC");
     // not conjugated, out: provided
@@ -128,8 +132,11 @@ fn provided_and_required_follow_conjugation_in_every_form_and_direction() {
     assert_eq!(role(&g, "s-sys-hw-brake-brk"), required("DrivePort"));
     // a conjugate PortDef (`conjugates:`): required, and its interface is the PortDef it conjugates
     assert_eq!(role(&g, "s-sys-hw-pump-drv"), required("DrivePort"));
-    // not conjugated, direction in: required
+    // conjugated, direction in: required
     assert_eq!(role(&g, "s-sys-hw-pump-pin"), required("PowerPort"));
+    // PI-SEQ-365#Q5 — not conjugated, direction in: provided (a lollipop on the east side); direction never decides
+    assert_eq!(role(&g, "s-sys-hw-sensor-st"), provided("Status"));
+    assert_eq!(port(&g, "s-sys-hw-sensor-st").side.map(|s| format!("{s:?}")).as_deref(), Some("East"));
     // conjugating the conjugate gives back the provided side
     assert_eq!(role(&g, "s-sys-hw-twice-x"), provided("DrivePort"));
     // an untyped port is a plain port
@@ -180,7 +187,7 @@ fn a_package_subject_draws_its_partdefs_with_interfaces_grouped_by_package() {
     let mut comps: Vec<&str> = g.nodes.iter().filter(|n| n.kind == NodeKind::Block).map(|n| n.element_ref.as_str()).collect();
     comps.sort();
     // Top has no interface port of its own; it is not a component here
-    assert_eq!(comps, vec!["Sys::Hw::Brake", "Sys::Hw::Pump", "Sys::Hw::Stage", "Sys::Hw::Twice", "Sys::Sw::Ctrl"]);
+    assert_eq!(comps, vec!["Sys::Hw::Brake", "Sys::Hw::Pump", "Sys::Hw::Sensor", "Sys::Hw::Stage", "Sys::Hw::Twice", "Sys::Sw::Ctrl"]);
     let frame = |id: &str| g.node(id).and_then(|n| n.parent.clone()).and_then(|p| g.node(&p).map(|f| (f.kind, f.label.clone())));
     assert_eq!(frame("s-sys-hw-stage"), Some((NodeKind::Swimlane, "Hw".to_string())));
     assert_eq!(frame("s-sys-sw-ctrl"), Some((NodeKind::Swimlane, "Sw".to_string())));

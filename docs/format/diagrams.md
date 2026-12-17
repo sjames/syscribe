@@ -16,7 +16,7 @@ Diagrams are `type: Diagram` elements. The `diagramKind:` field selects the rend
 | `Requirement` | SVG (server / PlantUML) | Requirement diagram — requirements, derivation, and verification links |
 | `Sequence` | SVG (PlantUML) | Sequence diagram — lifelines, messages, asynchronous calls, returns, fragments |
 | `Deployment` | SVG (server / Mermaid / PlantUML) | Deployment diagram — deployment nodes (SoC, core, partition, container, process, thread) nested by composition, with the components allocated to each drawn inside it; derived only |
-| `Component` | SVG (server / Mermaid / PlantUML) | Component diagram — parts as components; a port typed by a `PortDef`/`InterfaceDef` is a lollipop when the part provides the interface and a socket when it requires it (conjugated, or `direction: in`); connections labelled with the interface; derived only |
+| `Component` | SVG (server / Mermaid / PlantUML) | Component diagram — parts as components; a port typed by a `PortDef`/`InterfaceDef` is a lollipop when the part provides the interface and a socket when it requires it (conjugated; `direction` never decides); connections labelled with the interface; derived only |
 | `Class` | SVG (server / Mermaid / PlantUML) | Class and data diagram — part, item, attribute, enumeration, port and interface definitions as classes with attribute (`name: Type [unit] {range}`), literal and operation compartments; specialisation, composition, aggregation (`isReference`) and association (`ConnectionDef`) with the multiplicity at each end; derived only |
 | `Mermaid` | Mermaid.js (client) | Any diagram expressible in Mermaid graph syntax |
 
@@ -195,7 +195,8 @@ fragments: `Diagrams::SupervisorFaultSeq` in `model_gti/`).
   subject, a port element's owner, or the part in the model that owns a port of that name,
   preferring one that `performs:` the subject); an unresolved chain is a dashed lifeline
   labelled by the chain text — then each entry of the subject's `actors:` as an actor.
-- One message per `SendAction` (subject → participant, labelled `name(Payload)`) and per
+- One message per `SendAction` (subject → participant, labelled `name(Payload)`; a send with a
+  `payload:` and no `operation:` is a signal, drawn **asynchronously** with an open arrowhead) and per
   `AcceptAction` (participant → subject, labelled by the payload, else the trigger), in
   execution order: `successionConnections:` topological order when declared (a succession
   through a control node orders the steps on either side of it), else declaration order,
@@ -206,7 +207,7 @@ fragments: `Diagrams::SupervisorFaultSeq` in `model_gti/`).
   operation (`operation: <owner>::<name>`) is a message labelled with the operation's signature,
   `read(channel: Integer): Real`. It goes to the participant `to:`/`via:` names, else to the part
   that provides the operation (the rule `REQ-TRS-ARCH-009` uses: the owner, or a part with an
-  unconjugated port typed by it). When the subject part provides it (or a `Part` usage's
+  unconjugated port typed by it; conjugation as for the Component diagram, never `direction:`). When the subject part provides it (or a `Part` usage's
   definition does) the call is a **self-call**, a loop on the subject's own lifeline; else the one
   part in the model that provides it; else, with none or several, the owner. An **asynchronous**
   operation (`isAsync: true`) is an `asyncMessage` (open arrowhead) with no return. A synchronous
@@ -215,13 +216,16 @@ fragments: `Diagrams::SupervisorFaultSeq` in `model_gti/`).
 - Fragments (`REQ-TRS-SEQ-004`), each enclosing the messages it contains and labelled with its
   first operand's guard: an `IfAction` with `else:` is `alt` with an `[else]` operand (a dashed
   divider across the fragment, the guard under it); without `else:` it is `opt`, or `break` when
-  its `then:` ends with a `TerminateAction`; a `LoopAction` is `loop`. At the top level of an
+  its `then:` ends with a `TerminateAction`; a `LoopAction` is `loop`, and one with
+  `isParallel: true` is a `loop` labelled `[parallel]` before its guard (`[parallel] [n < 4]`),
+  with no `par` around it. At the top level of an
   action, a `ForkNode` with two or more branches is `par` (one operand per branch) and a
   `DecisionNode` with two or more is `alt` (each operand labelled by its succession's `guard:`).
   Fragments nest as their actions do.
 - Timeouts (`REQ-TRS-SEQ-005`): an `AcceptAction` with `after:` is labelled
   `awaitAck(Packet) {timeout 2 s}`; one with no `via:` that only waits for time is a self-message
-  `tick(after 1 s)`.
+  `tick(after 1 s)`. An operation call with `timeout: "50 ms"` is labelled
+  `fetch(): Packet {timeout 50 ms}` (see operations.md; the executor does not honour it yet).
 - An activation on the subject's lifeline spans its messages.
 - The generator places everything itself — lifelines left to right at a fixed pitch, messages
   top to bottom in order, fragments around their span — as pins, with horizontal waypoints on
@@ -270,9 +274,11 @@ example: `model_gti` `Diagrams::GtiComponents`).
   *interface port*. Which side of the interface it is on is **derived, never stored**:
   - **required** (a socket) when it is conjugated — `isConjugated: true`, a `~` type
     (`typedBy: "~Interfaces::DrivePort"`), or a type that is a conjugate `PortDef`
-    (`conjugates: Interfaces::DrivePort`) — or, unconjugated, when its `direction:` is `in`;
-  - **provided** (a lollipop) otherwise (`out`, `inout`, no direction). Conjugating a
-    conjugate `PortDef` gives back the provided side.
+    (`conjugates: Interfaces::DrivePort`);
+  - **provided** (a lollipop) otherwise, whatever its `direction:` (`in`, `out`, `inout` or
+    none): conjugation alone decides. Conjugating a conjugate `PortDef` gives back the
+    provided side. A derived Sequence diagram and the architecture rules' `operations`
+    source find the part that provides an operation by the same rule.
 - The *interface* is the port's type, or the `PortDef` a conjugate `PortDef` conjugates, so
   `DriveRx` (`conjugates: DrivePort`) requires `DrivePort`.
 - A port with no interface type is a plain port, as in the IBD.
@@ -649,7 +655,7 @@ theme = "spacelab"                    # any PlantUML built-in theme
 | `BDD` | Class diagram — `class "Name" <<part def>>`, `*--` composition |
 | `IBD` | Component diagram — `rectangle` boundary, `component` blocks |
 | `StateMachine` | State diagram — `[*]` initial, `state "Name" as id` |
-| `Sequence` | Sequence diagram — `actor`/`participant`, `->` messages, `->>` asynchronous calls, `-->` returns; a derived diagram also writes its `alt`/`else`/`opt`/`loop`/`break`/`par` fragments and `end` |
+| `Sequence` | Sequence diagram — `actor`/`participant`, `->` messages, `->>` asynchronous calls, `-->` returns; a derived diagram also writes its `alt`/`else`/`opt`/`loop`/`break`/`par` fragments (a parallel loop as `loop [parallel] <guard>`) and `end`; a signal send is `->>` |
 | `Requirement` | Class diagram — `<<requirement>>` stereotype, `..>` edges |
 | `Action` | Activity-style diagram of the action's steps and flows |
 | `Allocation` | Allocation diagram — allocated elements and their targets |

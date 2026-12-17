@@ -105,7 +105,7 @@
       "elementRef": "Sys::Plain::hello",
       "source": "s-sys-plain",
       "target": "s-sys-plain-sys-propulsion",
-      "kind": "message",
+      "kind": "asyncMessage",
       "label": "hello(Hello)",
       "waypoints": [
         {
@@ -159,7 +159,7 @@
       "elementRef": "Sys::Plain::steer",
       "source": "s-sys-plain",
       "target": "s-sys-plain-sys-propulsion",
-      "kind": "message",
+      "kind": "asyncMessage",
       "label": "steer(SteerCmd)",
       "waypoints": [
         {

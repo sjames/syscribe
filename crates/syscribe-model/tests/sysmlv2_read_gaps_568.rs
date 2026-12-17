@@ -319,7 +319,8 @@ fn sequence_labels(files: &[(&str, &str)], diagram: &str) -> (Vec<String>, Vec<S
     let resolver = Resolver::new(&els);
     let d = find(&els, "Diagrams::Seq");
     let (graph, _) = build_graph(d, &els, &resolver).expect("an IR");
-    let labels = graph.edges.iter().filter(|e| e.kind == EdgeKind::Message).filter_map(|e| e.label.clone()).collect();
+    // a payload send is a signal, so an asyncMessage (PI-SEQ-365#Q3)
+    let labels = graph.edges.iter().filter(|e| matches!(e.kind, EdgeKind::Message | EdgeKind::AsyncMessage)).filter_map(|e| e.label.clone()).collect();
     (labels, codes(&els, "W418"))
 }
 

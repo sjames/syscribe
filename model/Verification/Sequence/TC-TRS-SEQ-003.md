@@ -36,4 +36,9 @@ Feature: Operation calls draw async arrows, returns for out parameters, provider
 
   Scenario: call fields
     Then operation: on a SendAction or PerformAction and to: on a call raise no W938
+
+  Scenario: a signal is asynchronous
+    Given a SendAction with a payload and no operation
+    Then it is an asyncMessage edge, written ->> in PlantUML and -) in Mermaid
+    And a SendAction with neither payload nor operation, a synchronous call and an accept stay message edges
 ```

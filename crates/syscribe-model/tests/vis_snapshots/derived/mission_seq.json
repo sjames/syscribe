@@ -166,7 +166,7 @@
       "elementRef": "Sys::Mission::setThrottle",
       "source": "s-sys-mission",
       "target": "s-sys-mission-sys-propulsion",
-      "kind": "message",
+      "kind": "asyncMessage",
       "label": "setThrottle(ThrottleCmd)",
       "waypoints": [
         {
@@ -184,7 +184,7 @@
       "elementRef": "Sys::Mission::steer",
       "source": "s-sys-mission",
       "target": "s-sys-mission-sys-propulsion",
-      "kind": "message",
+      "kind": "asyncMessage",
       "label": "steer(SteerCmd)",
       "waypoints": [
         {
@@ -202,7 +202,7 @@
       "elementRef": "Sys::Mission::abort",
       "source": "s-sys-mission",
       "target": "s-sys-mission-sys-propulsion",
-      "kind": "message",
+      "kind": "asyncMessage",
       "label": "abort(AbortCmd)",
       "waypoints": [
         {
@@ -220,7 +220,7 @@
       "elementRef": "Sys::Mission::notifyRelay",
       "source": "s-sys-mission",
       "target": "s-sys-mission-relay-link",
-      "kind": "message",
+      "kind": "asyncMessage",
       "label": "notifyRelay(Status)",
       "waypoints": [
         {

@@ -119,7 +119,8 @@ a `PartDef`/`Part` (its parts in a boundary, wired by its `connections:`) or a p
 `groupBy: domain`). A port typed by a `PortDef`/`InterfaceDef` is drawn as the interface
 the part provides (a lollipop) or requires (a socket); this is derived, never stored: a
 port is required when conjugated (`isConjugated: true`, a `~Type`, or a type with
-`conjugates:`) or, unconjugated, when `direction: in`; provided otherwise. Untyped ports
+`conjugates:`) and provided otherwise, whatever its `direction:` — the same rule sequence
+diagrams and the architecture rules use to find who provides an operation. Untyped ports
 stay plain ports. A connection touching an interface port is labelled with the interface;
 a socket nothing reaches and nothing on the diagram provides is W422. PlantUML writes
 `() "port"` lollipops and `consumer --( provider : Interface`.
@@ -140,11 +141,13 @@ a `UseCaseDef`/`UseCase` with `actors:`, or a `PartDef`/`Part` that `performs:` 
 An operation call (`operation:` on a `SendAction`/`PerformAction`) goes to the part that
 provides the operation, or loops on the subject's own lifeline when the subject provides it
 (a self-call); an `isAsync` operation is an open arrow (`->>` in PlantUML, `-)` in Mermaid)
-with no return; a synchronous one returns its `returnType` and `out` parameters on a dashed
-arrow. An `IfAction` is `alt` with an `[else]` operand, `opt` without `else:`, `break` when
-its branch ends in a `TerminateAction`; a `LoopAction` is `loop`; a `ForkNode` with two
-branches is `par`, a `DecisionNode` `alt`. An accept's `after:` is `{timeout <d>}` on its
-message; an accept that only waits for time is a self-message. PlantUML and Mermaid write
+with no return, and so is a signal (a `SendAction` with a `payload:` and no `operation:`);
+a synchronous call returns its `returnType` and `out` parameters on a dashed arrow. An
+`IfAction` is `alt` with an `[else]` operand, `opt` without `else:`, `break` when its branch
+ends in a `TerminateAction`; a `LoopAction` is `loop`, written `loop [parallel] <guard>` when
+`isParallel: true`; a `ForkNode` with two branches is `par`, a `DecisionNode` `alt`. An
+accept's `after:` and a call's `timeout:` are `{timeout <d>}` on the message; an accept
+that only waits for time is a self-message. PlantUML and Mermaid write
 the fragments of a derived diagram (`alt ... else ... end`); a hand-listed one gets none.
 
 ## SEE ALSO

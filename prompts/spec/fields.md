@@ -119,6 +119,8 @@ One way to say each thing:
 | `subActions` | ActionDef/Action/CaseDef | list | Owned sub-actions |
 | `controlNodes` | ActionDef/Action | list | Fork/join/decision/merge nodes |
 
+Sub-action entry keys (spec §8.7.3) beyond `name`/`kind`: `payload`/`via`/`to`/`parameters` (send), `trigger`/`after`/`as` (accept), `operation` (a `SendAction`/`PerformAction` calling `<owner>::<name>`), `timeout` (the call's time limit, a duration as `after:` is, `"50 ms"`; only with `operation:`, else `W938`; malformed `E887`; drawn `{timeout 50 ms}` in a derived sequence, not honoured by the executor yet), `condition`/`loopKind`/`body`/`isParallel` (a `LoopAction`; `isParallel: true` is drawn `loop [parallel]`), `then`/`else` (an `IfAction`), `assign`, `typedBy`/`subsets`/`subActions`. Any other key is `W938`.
+
 ## State machines
 
 | Field | Applies to | Type | Notes |

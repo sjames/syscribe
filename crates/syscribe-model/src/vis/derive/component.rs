@@ -1,9 +1,10 @@
 //! The Component generator (`REQ-TRS-VIS-033`, GH #367).
 //!
 //! Parts as components, and each port typed by a `PortDef` or an `InterfaceDef` drawn as the interface the part
-//! *provides* (a lollipop) or *requires* (a socket). Which one is derived, never stored: a port is required when it
-//! is conjugated — `isConjugated: true`, a `~` type, or a type that is a conjugate `PortDef` (`conjugates:`) — or,
-//! unconjugated, when its `direction:` is `in`; otherwise it is provided. Conjugating a conjugate `PortDef` gives
+//! *provides* (a lollipop) or *requires* (a socket). Which one is derived, never stored, by the provider rule the
+//! sequence diagrams and arch rules share ([`crate::operations::port_interface`], PI-SEQ-365#Q5): a port is required
+//! when it is conjugated — `isConjugated: true`, a `~` type, or a type that is a conjugate `PortDef`
+//! (`conjugates:`) — and provided otherwise, whatever its `direction:`. Conjugating a conjugate `PortDef` gives
 //! back the provided side. The interface of a port is its type, or for a conjugate `PortDef` the one it conjugates.
 //! A port with no interface type is a plain port, as in the IBD.
 //!
@@ -60,24 +61,15 @@ fn is_interface_type(e: &RawElement) -> bool {
     matches!(e.frontmatter.element_type, Some(ElementType::PortDef) | Some(ElementType::InterfaceDef))
 }
 
-/// Classify a port typed `typed_by` (as written, possibly `~T`), conjugated by `isConjugated` or not, with
-/// `direction`.
-pub fn classify(typed_by: Option<&str>, is_conjugated: bool, direction: Option<PortDirection>, elements: &[RawElement], resolver: &Resolver) -> Option<InterfaceEnd> {
-    let t = typed_by?.trim();
-    let tilde = t.starts_with('~');
-    let def = resolver.resolve_ref(elements, t.trim_start_matches('~').trim()).filter(|d| is_interface_type(d))?;
-    // a conjugate PortDef stands for the PortDef it conjugates
-    let original = def
-        .frontmatter
-        .conjugates
-        .as_deref()
-        .map(str::trim)
-        .filter(|c| def.frontmatter.element_type == Some(ElementType::PortDef) && !c.is_empty())
-        .and_then(|c| resolver.resolve_scoped_ref(elements, &def.qualified_name, c).or_else(|| resolver.resolve_ref(elements, c)))
-        .filter(|o| o.frontmatter.element_type == Some(ElementType::PortDef));
-    let conjugated = (is_conjugated || tilde) != original.is_some();
-    let iface = original.unwrap_or(def);
-    let role = if conjugated || direction == Some(PortDirection::In) { Role::Required } else { Role::Provided };
+/// Classify a port typed `typed_by` (as written, possibly `~T`, resolved from `from` outwards), conjugated by
+/// `isConjugated` or not, by the one provider rule ([`crate::operations::port_interface`], PI-SEQ-365#Q5): conjugation
+/// alone decides, never `direction:`. `None` unless the interface is a `PortDef` or an `InterfaceDef`.
+pub fn classify(typed_by: Option<&str>, is_conjugated: bool, from: &str, elements: &[RawElement], resolver: &Resolver) -> Option<InterfaceEnd> {
+    let (iface, provides) = crate::operations::port_interface(elements, resolver, from, typed_by?, is_conjugated)?;
+    if !is_interface_type(iface) {
+        return None;
+    }
+    let role = if provides { Role::Provided } else { Role::Required };
     Some(InterfaceEnd { interface: iface.qualified_name.clone(), label: display_name(iface), role })
 }
 
@@ -145,7 +137,7 @@ fn draw_ports(graph: &mut DiagramGraph, fs: &[Feature], owner_qn: &str, owner_la
     for f in fs {
         let id = fresh_id(graph, derived_shape_id(&format!("{owner_qn}::{}", f.name)));
         let mut n = port_node(id.clone(), owner_qn, f, parent);
-        if let Some(end) = classify(f.typed_by.as_deref(), f.conjugated, f.direction, elements, resolver) {
+        if let Some(end) = classify(f.typed_by.as_deref(), f.conjugated, owner_qn, elements, resolver) {
             n.stereotype = Some(end.role.as_str().to_string());
             n.lines = vec![end.label.clone()];
             n.side = f.side.or(Some(if end.role == Role::Provided { Side::East } else { Side::West }));
@@ -361,7 +353,7 @@ fn package_subject(
         .iter()
         .filter(|e| e.frontmatter.element_type == Some(ElementType::PartDef) && is_under(&e.qualified_name, sq) && e.qualified_name != sq)
         .map(|e| (e, ports_of(e, elements, resolver)))
-        .filter(|(_, fs)| fs.iter().any(|f| classify(f.typed_by.as_deref(), f.conjugated, f.direction, elements, resolver).is_some()))
+        .filter(|(e, fs)| fs.iter().any(|f| classify(f.typed_by.as_deref(), f.conjugated, &e.qualified_name, elements, resolver).is_some()))
         .collect();
     defs.sort_by(|a, b| a.0.qualified_name.cmp(&b.0.qualified_name));
     if defs.is_empty() {
