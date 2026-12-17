@@ -1768,12 +1768,12 @@
         },
         "classes": {
           "connection": {
-            "f1": 0.5,
-            "generated": 1,
+            "f1": 1.0,
+            "generated": 3,
             "precision": 1.0,
-            "recall": 0.3333,
+            "recall": 1.0,
             "reference": 3,
-            "tp": 1
+            "tp": 3
           },
           "element": {
             "f1": 0.5,
@@ -1812,25 +1812,25 @@
           "W058": 1
         },
         "errors": 0,
-        "f1": 0.5652,
+        "f1": 0.625,
         "loaded": true,
         "micro": {
-          "f1": 0.5652,
-          "generated": 22,
-          "precision": 0.5909,
-          "recall": 0.5417,
+          "f1": 0.625,
+          "generated": 24,
+          "precision": 0.625,
+          "recall": 0.625,
           "reference": 24,
-          "tp": 13
+          "tp": 15
         },
         "strict": {
           "classes": {
             "connection": {
-              "f1": 0.0,
-              "generated": 1,
-              "precision": 0.0,
-              "recall": 0.0,
+              "f1": 0.6667,
+              "generated": 3,
+              "precision": 0.6667,
+              "recall": 0.6667,
               "reference": 3,
-              "tp": 0
+              "tp": 2
             },
             "element": {
               "f1": 0.3333,
@@ -1865,19 +1865,19 @@
               "tp": 0
             }
           },
-          "f1": 0.2174,
+          "f1": 0.2917,
           "micro": {
-            "f1": 0.2174,
-            "generated": 22,
-            "precision": 0.2273,
-            "recall": 0.2083,
+            "f1": 0.2917,
+            "generated": 24,
+            "precision": 0.2917,
+            "recall": 0.2917,
             "reference": 24,
-            "tp": 5
+            "tp": 7
           },
-          "validF1": 0.2174
+          "validF1": 0.2917
         },
         "valid": true,
-        "validF1": 0.5652,
+        "validF1": 0.625,
         "warnings": 1
       },
       "seconds": 43.24,
@@ -1898,12 +1898,12 @@
         "alignment": {},
         "classes": {
           "connection": {
-            "f1": 0.0,
-            "generated": 0,
-            "precision": 0.0,
-            "recall": 0.0,
+            "f1": 1.0,
+            "generated": 1,
+            "precision": 1.0,
+            "recall": 1.0,
             "reference": 1,
-            "tp": 0
+            "tp": 1
           },
           "element": {
             "f1": 0.8,
@@ -1946,25 +1946,25 @@
           "W601": 3
         },
         "errors": 0,
-        "f1": 0.5714,
+        "f1": 0.6364,
         "loaded": true,
         "micro": {
-          "f1": 0.5714,
-          "generated": 11,
-          "precision": 0.5455,
-          "recall": 0.6,
+          "f1": 0.6364,
+          "generated": 12,
+          "precision": 0.5833,
+          "recall": 0.7,
           "reference": 10,
-          "tp": 6
+          "tp": 7
         },
         "strict": {
           "classes": {
             "connection": {
-              "f1": 0.0,
-              "generated": 0,
-              "precision": 0.0,
-              "recall": 0.0,
+              "f1": 1.0,
+              "generated": 1,
+              "precision": 1.0,
+              "recall": 1.0,
               "reference": 1,
-              "tp": 0
+              "tp": 1
             },
             "element": {
               "f1": 0.8,
@@ -1999,19 +1999,19 @@
               "tp": 0
             }
           },
-          "f1": 0.5714,
+          "f1": 0.6364,
           "micro": {
-            "f1": 0.5714,
-            "generated": 11,
-            "precision": 0.5455,
-            "recall": 0.6,
+            "f1": 0.6364,
+            "generated": 12,
+            "precision": 0.5833,
+            "recall": 0.7,
             "reference": 10,
-            "tp": 6
+            "tp": 7
           },
-          "validF1": 0.5714
+          "validF1": 0.6364
         },
         "valid": true,
-        "validF1": 0.5714,
+        "validF1": 0.6364,
         "warnings": 11
       },
       "seconds": 34.88,
@@ -2032,12 +2032,12 @@
         "alignment": {},
         "classes": {
           "connection": {
-            "f1": 0.0,
-            "generated": 0,
-            "precision": 0.0,
-            "recall": 0.0,
+            "f1": 1.0,
+            "generated": 1,
+            "precision": 1.0,
+            "recall": 1.0,
             "reference": 1,
-            "tp": 0
+            "tp": 1
           },
           "element": {
             "f1": 1.0,
@@ -2076,29 +2076,28 @@
           "W007": 8,
           "W058": 1,
           "W104": 7,
-          "W543": 1,
           "W600": 6
         },
         "errors": 0,
-        "f1": 0.9123,
+        "f1": 0.931,
         "loaded": true,
         "micro": {
-          "f1": 0.9123,
-          "generated": 30,
-          "precision": 0.8667,
-          "recall": 0.963,
+          "f1": 0.931,
+          "generated": 31,
+          "precision": 0.871,
+          "recall": 1.0,
           "reference": 27,
-          "tp": 26
+          "tp": 27
         },
         "strict": {
           "classes": {
             "connection": {
-              "f1": 0.0,
-              "generated": 0,
-              "precision": 0.0,
-              "recall": 0.0,
+              "f1": 1.0,
+              "generated": 1,
+              "precision": 1.0,
+              "recall": 1.0,
               "reference": 1,
-              "tp": 0
+              "tp": 1
             },
             "element": {
               "f1": 1.0,
@@ -2133,20 +2132,20 @@
               "tp": 0
             }
           },
-          "f1": 0.9123,
+          "f1": 0.931,
           "micro": {
-            "f1": 0.9123,
-            "generated": 30,
-            "precision": 0.8667,
-            "recall": 0.963,
+            "f1": 0.931,
+            "generated": 31,
+            "precision": 0.871,
+            "recall": 1.0,
             "reference": 27,
-            "tp": 26
+            "tp": 27
           },
-          "validF1": 0.9123
+          "validF1": 0.931
         },
         "valid": true,
-        "validF1": 0.9123,
-        "warnings": 23
+        "validF1": 0.931,
+        "warnings": 22
       },
       "seconds": 45.85,
       "set": "tasks-epl",
