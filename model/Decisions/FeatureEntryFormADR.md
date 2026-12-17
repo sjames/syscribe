@@ -2,7 +2,7 @@
 type: ADR
 id: ADR-SYS-FMT-001
 name: "A features: entry has one way to say each thing: inferred value types, redefinition by name, type: as the usage kind, checked units"
-status: proposed
+status: accepted
 date: 2026-12-17
 tags:
   - format
@@ -45,13 +45,14 @@ several spellings for one thing, or leaves a common short form without a defined
    owner inherits (through `supertype:`, `typedBy:` or `subsets:`) redefines that feature, as
    SysML v2's `:>>` does. It inherits the redefined feature's type when it states none. An
    explicit `redefines:` is needed only when the name changes, and stating it for the same name is
-   still accepted. A stated type that is not the inherited type or a specialization of it is an
-   error.
+   still accepted. A stated type that is not the inherited type or a specialization of it is a
+   warning (the owner's choice in `PI-FMT-001#Q1`, so that no existing model starts failing).
 3. **`type:` is the usage kind (changes meaning).** In a `features:` entry, `type:` names the usage
    kind (`Part`, `Port`, `Attribute`, `Item`, `Action`, …). `type: <a definition or scalar>`
-   raises a warning and is still read as `typedBy:` for a deprecation period. A new `syscribe migrate feature-types`
-   rewrites it, through the guarded write path. `type:` may be omitted when `typedBy:` is present: the kind is inferred from the
-   definition's kind, using the rule `E123` already applies.
+   raises a warning and is still read as `typedBy:`. There is no migration command: the
+   repository's own models are updated directly (`PI-FMT-001#Q1`). `type:` may be omitted when
+   `typedBy:` is present: the kind is inferred from the definition's kind, using the rule `E123`
+   already applies.
 4. **Checked units (additive).** `SI::kg` and `kg` are the same unit, and a compound of known terms
    is known. A bare unit that is not known is a warning only when it is a near miss of a known
    unit (a likely typo), naming the nearest one; any other domain unit (`USD`, `percent`) stays
@@ -65,12 +66,12 @@ several spellings for one thing, or leaves a common short form without a defined
 ## Consequences
 
 Points 1, 4 and 5 are additive: no valid model changes meaning, and they are implemented under
-their own derived requirements. Points 2 and 3 change how existing YAML is read. With point 2, a
-same-named entry that today silently shadows an inherited feature becomes a redefinition. With
-point 3, references written `type: <Type>` gain a deprecation warning. Both need the owner's
-approval before implementation (`PI-FMT-001#Q1`). If approved, the repository's own models,
-examples and the bench references are rewritten with that command, and the authoring prompt teaches
-the single form.
+their own derived requirements. Points 2 and 3 change how existing YAML is read and were accepted
+by the owner (`PI-FMT-001#Q1`). With point 2, a same-named entry that today silently shadows an
+inherited feature becomes a redefinition. With point 3, an entry written `type: <Type>` gets a
+deprecation warning; the repository's own models (`model_auto`, the bench references, one qual
+fixture) are rewritten to `typedBy:` in the same change, and the authoring prompt teaches the
+single form.
 
 The benchmark measures the outcome: re-running both tiers after the change should recover the
 typing and redefinition losses described above, without new modelling losses.
