@@ -5,9 +5,9 @@ domain: hardware
 supertype: System::Sensors::Sensor
 features:
   - name: sensorType
-    type: ScalarValues::String
+    typedBy: ScalarValues::String
   - name: heatingPower
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
     unit: W
 ---
 

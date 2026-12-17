@@ -4,7 +4,7 @@ name: CubeSat
 status: draft
 features:
   - name: totalMass
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
     value: 4
     unit: kg
   - name: array

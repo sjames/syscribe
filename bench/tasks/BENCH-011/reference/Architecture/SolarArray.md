@@ -5,7 +5,7 @@ status: draft
 supertype: Architecture::Subsystem
 features:
   - name: peakPower
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
     value: 20
     unit: W
   - name: powerOut

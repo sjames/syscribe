@@ -4,9 +4,9 @@ name: CAN Transceiver
 domain: hardware
 features:
   - name: standard
-    type: ScalarValues::String
+    typedBy: ScalarValues::String
   - name: busSpeedKbps
-    type: ScalarValues::Integer
+    typedBy: ScalarValues::Integer
     unit: kbit/s
 ---
 

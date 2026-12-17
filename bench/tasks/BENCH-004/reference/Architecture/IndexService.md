@@ -4,7 +4,7 @@ name: IndexService
 status: draft
 features:
   - name: maxQueryLatency
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
     value: 200
     unit: ms
 satisfies:

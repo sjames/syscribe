@@ -4,13 +4,13 @@ name: Engine ECU
 domain: hardware
 features:
   - name: supplyVoltage
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
     unit: V
   - name: operatingTempMin
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
     unit: degC
   - name: operatingTempMax
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
     unit: degC
   - name: primarySpeedSensor
     typedBy: System::Sensors::Sensor

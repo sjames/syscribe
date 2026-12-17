@@ -7,10 +7,10 @@ satisfies:
   - REQ-ENG-SAFE-002
 features:
   - name: timeoutMs
-    type: ScalarValues::Integer
+    typedBy: ScalarValues::Integer
     unit: ms
   - name: windowedMode
-    type: ScalarValues::Boolean
+    typedBy: ScalarValues::Boolean
 ---
 
 External windowed hardware watchdog timer (ASIL D). The SafetyMonitor software

@@ -7,11 +7,11 @@ features:
     type: Port
     typedBy: Interfaces::DocumentPort
   - name: storageCapacity
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
     value: 40
     unit: TB
   - name: retentionYears
-    type: ScalarValues::Integer
+    typedBy: ScalarValues::Integer
     value: 10
 satisfies:
   - REQ-ARCH-001

@@ -3,9 +3,9 @@ type: ItemDef
 name: FaultReport
 features:
   - name: faultCode
-    type: ScalarValues::Integer
+    typedBy: ScalarValues::Integer
   - name: severity
-    type: ScalarValues::Integer
+    typedBy: ScalarValues::Integer
 ---
 
 A diagnosed fault.

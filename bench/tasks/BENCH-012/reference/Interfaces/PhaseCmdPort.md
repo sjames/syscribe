@@ -3,7 +3,7 @@ type: PortDef
 name: PhaseCmdPort
 features:
   - name: aspect
-    type: ScalarValues::Integer
+    typedBy: ScalarValues::Integer
 ---
 
 Signal aspect command.

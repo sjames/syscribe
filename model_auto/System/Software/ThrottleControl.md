@@ -6,12 +6,12 @@ satisfies:
   - REQ-ENG-PERF-001
 features:
   - name: controlCycleMs
-    type: ScalarValues::Integer
+    typedBy: ScalarValues::Integer
     unit: ms
   - name: pidKp
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
   - name: pidKi
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
 ---
 
 Electronic throttle control (ETC) software component. Implements a PID

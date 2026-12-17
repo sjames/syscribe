@@ -5,10 +5,10 @@ subsets:
   - MassRollup::compositeThing
 features:
   - name: minMass
-    type: ISQ::MassValue
+    typedBy: ISQ::MassValue
     isAbstract: true
   - name: totalMass
-    type: ISQ::MassValue
+    typedBy: ISQ::MassValue
     value: mass + sum(subcomponents.totalMass.?{in p :> ISQ::mass; p > minMass})
     redefines: MassRollup::MassedThing::totalMass
 ---

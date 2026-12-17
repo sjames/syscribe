@@ -95,6 +95,20 @@ pub const STDLIB_BARE_TYPES: &[&str] = &[
     "Natural", "Real", "Rational", "Complex", "Number", "NumericalValue", "ScalarValue",
 ];
 
+/// A standard-library type reference (a built-in `ScalarValues`/`Base` member, a recognised
+/// ISQ/SI name, a member of a standard-library package, or a well-known bare library type),
+/// not considering whether the model shadows it (REQ-TRS-FMT-004).
+pub fn is_library_type(r: &str) -> bool {
+    let r = r.trim();
+    if !matches!(builtin_type_kind(r), BuiltinType::NotBuiltin) || (r.contains("::") && crate::units::is_recognised_type_ref(r)) {
+        return true;
+    }
+    match r.split_once("::") {
+        Some((head, _)) => STDLIB_PACKAGES.contains(&head),
+        None => STDLIB_BARE_TYPES.contains(&r),
+    }
+}
+
 /// Frontmatter lists whose mapping entries declare named inline members.
 fn inline_member_lists(e: &RawElement) -> impl Iterator<Item = &serde_yaml::Value> {
     let fm = &e.frontmatter;

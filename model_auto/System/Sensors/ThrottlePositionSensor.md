@@ -5,9 +5,9 @@ domain: hardware
 supertype: System::Sensors::Sensor
 features:
   - name: outputRange
-    type: ScalarValues::String
+    typedBy: ScalarValues::String
   - name: supplyVoltage
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
     unit: V
 ---
 

@@ -7,12 +7,12 @@ satisfies:
   - REQ-ENG-SEC-004
 features:
   - name: securityLevel
-    type: ScalarValues::Integer
+    typedBy: ScalarValues::Integer
   - name: seedLength
-    type: ScalarValues::Integer
+    typedBy: ScalarValues::Integer
     unit: bits
   - name: lockoutDurationMin
-    type: ScalarValues::Integer
+    typedBy: ScalarValues::Integer
     unit: min
 ---
 

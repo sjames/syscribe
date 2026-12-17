@@ -243,3 +243,26 @@ fn inline_features_and_connections_render_and_still_parse() {
     assert_eq!(back.get("Imp::P::Machine").map(String::as_str), Some("PartDef"), "{t}");
     assert_eq!(back.get("Imp::P::Machine::a").map(String::as_str), Some("Part"), "{t}");
 }
+
+/// TC-TRS-FMT-004 (REQ-TRS-FMT-004) and TC-TRS-FMT-005 (REQ-TRS-FMT-005): a same-named entry is
+/// written as a `:>>` redefinition that inherits the type; a `type: <Type>` is read as the typing.
+#[test]
+fn implicit_redefinition_and_type_as_typing_export_and_parse_back() {
+    let r = tempdir();
+    write(&r, "_index.md", "---\ntype: Package\nname: Root\n---\n");
+    write(&r, "P/_index.md", "---\ntype: Package\nname: P\n---\n");
+    write(&r, "P/Cell.md", "---\ntype: PartDef\nname: Cell\nfeatures:\n  - {name: capacity, typedBy: ScalarValues::Real, unit: Ah}\n  - {name: mass, type: ISQ::MassValue}\n---\n");
+    write(&r, "P/LfpCell.md", "---\ntype: PartDef\nname: LfpCell\nsupertype: P::Cell\nfeatures:\n  - {name: capacity, value: 100, unit: Ah}\n  - {name: chemistry, value: 2}\n  - {name: mass, redefines: mass, value: 3}\n---\n");
+    write(&r, "P/Pack.md", "---\ntype: PartDef\nname: Pack\n---\n");
+    write(&r, "P/Pack/cell.md", "---\ntype: Part\nname: cell\ntypedBy: P::Cell\nmultiplicity: \"2..4\"\n---\n");
+    write(&r, "P/BigPack.md", "---\ntype: PartDef\nname: BigPack\nsupertype: P::Pack\nfeatures:\n  - {name: cell, multiplicity: \"4\"}\n---\n");
+    let elements = walk_model(&r).unwrap();
+    let t = &export_sysml(&elements, None).unwrap().text;
+    assert!(t.contains("attribute :>> capacity = 100 [Ah];"), "{t}");
+    assert!(t.contains("attribute chemistry : ScalarValues::Integer = 2;"), "a new name is a new feature: {t}");
+    assert!(t.contains("attribute mass :>> mass = 3;"), "explicit same-name redefines: {t}");
+    assert!(t.contains("attribute mass : ISQ::MassValue;"), "type: <Type> is the typing: {t}");
+    assert!(t.contains("part :>> cell [4];"), "the kind follows the inherited type: {t}");
+    let back = reimport(t);
+    assert_eq!(back.get("Imp::P::LfpCell").map(String::as_str), Some("PartDef"), "{t}");
+}

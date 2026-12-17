@@ -167,53 +167,10 @@ fn mult_contained(inner: (u64, Option<u64>), outer: (u64, Option<u64>)) -> bool 
         }
 }
 
-/// The declared `multiplicity:` of the member `name` of `owner`, found as a
-/// child element, an inline `features:` entry (both only when `include_self`),
-/// or through the owner's `supertype:`/`typedBy:` chain. `Some(None)` = member
-/// found but declares no multiplicity. Cycle-safe.
-fn member_multiplicity(
-    elements: &[RawElement],
-    resolver: &Resolver,
-    owner: &RawElement,
-    name: &str,
-    include_self: bool,
-    seen: &mut Vec<String>,
-) -> Option<Option<String>> {
-    if include_self {
-        if seen.contains(&owner.qualified_name) {
-            return None;
-        }
-        seen.push(owner.qualified_name.clone());
-        let child = if owner.qualified_name.is_empty() {
-            name.to_string()
-        } else {
-            format!("{}::{}", owner.qualified_name, name)
-        };
-        if let Some(c) = resolver.get(elements, &child) {
-            return Some(c.frontmatter.multiplicity.clone());
-        }
-        for f in owner.frontmatter.features.iter().flatten() {
-            if let serde_yaml::Value::Mapping(m) = f {
-                if yaml_str(m, "name") == Some(name) {
-                    return Some(yaml_str(m, "multiplicity").map(str::to_string));
-                }
-            }
-        }
-    }
-    let fm = &owner.frontmatter;
-    for r in fm.supertype.iter().chain(fm.typed_by.iter()).flat_map(yaml_strings) {
-        if let Some(base) = resolver.resolve_scoped_ref(elements, &owner.qualified_name, r) {
-            if let Some(found) = member_multiplicity(elements, resolver, base, name, true, seen) {
-                return Some(found);
-            }
-        }
-    }
-    None
-}
-
 /// The multiplicity of the feature a `redefines:` reference names, if it can be
 /// determined: `Owner::feat`, or a bare name inherited by `scope` (the owner
-/// whose supertype chain is searched).
+/// whose supertype chain is searched). The lookup is the shared one of
+/// [`crate::redefinition`].
 fn redefined_multiplicity(
     elements: &[RawElement],
     resolver: &Resolver,
@@ -221,12 +178,7 @@ fn redefined_multiplicity(
     include_scope_self: bool,
     r: &str,
 ) -> Option<String> {
-    let r = r.trim();
-    if let Some((owner, feat)) = r.rsplit_once("::") {
-        let o = resolver.resolve_scoped_ref(elements, &scope.qualified_name, owner)?;
-        return member_multiplicity(elements, resolver, o, feat, true, &mut Vec::new())?;
-    }
-    member_multiplicity(elements, resolver, scope, r, include_scope_self, &mut Vec::new())?
+    crate::redefinition::redefined_by_ref(elements, resolver, scope, include_scope_self, r)?.multiplicity()
 }
 
 /// W068 — see the validation catalogue.
@@ -303,25 +255,64 @@ pub fn structure_findings(elements: &[RawElement], resolver: &Resolver) -> Vec<F
         }
         for f in fm.features.iter().flatten() {
             let serde_yaml::Value::Mapping(m) = f else { continue };
-            let (Some(own), Some(rv)) = (
-                yaml_str(m, "multiplicity"),
-                m.get(serde_yaml::Value::String("redefines".into())),
-            ) else {
-                continue;
-            };
             let n = yaml_str(m, "name").unwrap_or("?");
-            for r in yaml_strings(rv) {
-                // Inline feature: the redefined feature is inherited, never the entry itself.
-                if let Some(base) = redefined_multiplicity(elements, resolver, elem, false, r) {
-                    out.extend(redefinition_multiplicity_finding(
-                        file,
-                        &format!("inline feature '{n}'"),
-                        r,
-                        own,
-                        &base,
-                    ));
+            if let Some(own) = yaml_str(m, "multiplicity") {
+                match m.get(serde_yaml::Value::String("redefines".into())) {
+                    Some(rv) => {
+                        for r in yaml_strings(rv) {
+                            // Inline feature: the redefined feature is inherited, never the entry itself.
+                            if let Some(base) = redefined_multiplicity(elements, resolver, elem, false, r) {
+                                out.extend(redefinition_multiplicity_finding(
+                                    file,
+                                    &format!("inline feature '{n}'"),
+                                    r,
+                                    own,
+                                    &base,
+                                ));
+                            }
+                        }
+                    }
+                    // REQ-TRS-FMT-004: a same-named entry redefines the inherited feature implicitly.
+                    None => {
+                        if let Some(r) = crate::redefinition::of_entry(elements, resolver, elem, m) {
+                            if let Some(base) = r.redefined.multiplicity() {
+                                out.extend(redefinition_multiplicity_finding(
+                                    file,
+                                    &format!("inline feature '{n}'"),
+                                    &r.redefined.qualified_name(),
+                                    own,
+                                    &base,
+                                ));
+                            }
+                        }
+                    }
                 }
             }
+            // W069 — a type restated on a redefining entry must be the redefined feature's type or
+            // a specialization of it (REQ-TRS-FMT-004).
+            if let Some(stated) = crate::redefinition::stated_type_of_entry(m) {
+                if let Some(r) = crate::redefinition::of_entry(elements, resolver, elem, m) {
+                    if let Some(base) = crate::redefinition::type_of(elements, resolver, r.redefined) {
+                        let verdict = crate::redefinition::specializes(elements, resolver, q, stated, &base.scope, &base.type_ref);
+                        if verdict == Some(false) {
+                            let target = r.redefined.qualified_name();
+                            let via = if base.from == target { String::new() } else { format!(" (from '{}')", base.from) };
+                            out.push(warning(
+                                "W069",
+                                file,
+                                format!(
+                                    "inline feature '{n}' redefines '{target}', typed '{}'{via}, but states the type '{stated}', which is neither that type nor a specialization of it; drop the type to inherit it, or name a specialization of '{}'",
+                                    base.type_ref, base.type_ref
+                                ),
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+        // W066 — `type:` in a features: entry names the usage kind (REQ-TRS-FMT-005).
+        for (entry, t) in crate::feature_keys::type_not_kind(fm) {
+            out.push(warning("W066", file, crate::feature_keys::type_not_kind_message(&entry, &t)));
         }
         if let Some(v) = &fm.visibility {
             if !matches!(v.as_str(), "public" | "protected" | "private") {
@@ -653,5 +644,68 @@ mod tests {
             elem("E", "type: PartDef\nsupertype: D\nfeatures:\n  - {name: x, redefines: nothing, multiplicity: \"2\"}\n"),
         ];
         assert_eq!(w068(&els), 0);
+    }
+
+    // TC-TRS-FMT-004 (REQ-TRS-FMT-004)
+    fn redef_model(lfp_capacity: &str) -> Vec<RawElement> {
+        vec![
+            elem("P::Cell", "type: PartDef\nname: Cell\nfeatures:\n  - {name: capacity, typedBy: ScalarValues::Real, unit: Ah}"),
+            elem("P::LfpCell", &format!("type: PartDef\nname: LfpCell\nsupertype: Cell\nfeatures:\n  - {lfp_capacity}\n  - {{name: chemistry, typedBy: ISQ::MassValue}}")),
+            elem("P::Pack", "type: PartDef\nname: Pack"),
+            elem("P::Pack::cell", "type: Part\nname: cell\ntypedBy: Cell\nmultiplicity: \"2..4\""),
+            elem("P::BigPack", "type: PartDef\nname: BigPack\nsupertype: Pack\nfeatures:\n  - {name: cell, multiplicity: \"6\"}"),
+            elem("P::OkPack", "type: PartDef\nname: OkPack\nsupertype: Pack\nfeatures:\n  - {name: cell, multiplicity: \"3\", typedBy: LfpCell}"),
+        ]
+    }
+
+    fn messages(elements: &[RawElement], code: &str) -> Vec<String> {
+        let resolver = Resolver::new(elements);
+        structure_findings(elements, &resolver).into_iter().filter(|f| f.code == code).map(|f| f.message).collect()
+    }
+
+    #[test]
+    fn conflicting_restated_type_on_a_redefinition_is_w069() {
+        let w = messages(&redef_model("{name: capacity, typedBy: ISQ::MassValue, value: 100}"), "W069");
+        assert_eq!(w.len(), 1, "{w:?}");
+        assert!(w[0].contains("'P::Cell::capacity'") && w[0].contains("'ScalarValues::Real'") && w[0].contains("'ISQ::MassValue'"), "{w:?}");
+        // The same through an explicit `redefines:` of the same name.
+        assert_eq!(messages(&redef_model("{name: capacity, redefines: capacity, typedBy: ScalarValues::String}"), "W069").len(), 1);
+        // A deprecated `type: <Type>` is still read as the typing.
+        assert_eq!(messages(&redef_model("{name: capacity, type: ScalarValues::Boolean}"), "W069").len(), 1);
+    }
+
+    #[test]
+    fn compatible_or_absent_restated_type_and_new_names_are_clean() {
+        for entry in [
+            "{name: capacity, value: 100, unit: Ah}",
+            "{name: capacity, typedBy: ScalarValues::Real, value: 100}",
+            "{name: capacity, typedBy: ScalarValues::Integer, value: 100}",
+            "{name: capacity, redefines: capacity, value: 100}",
+            "{name: capacity, type: Attribute, value: 100}",
+        ] {
+            let els = redef_model(entry);
+            assert!(messages(&els, "W069").is_empty(), "{entry}: {:?}", messages(&els, "W069"));
+        }
+        // `chemistry` redefines nothing, and `OkPack.cell` narrows and specializes Cell.
+        assert!(messages(&redef_model("{name: capacity, value: 1}"), "W069").is_empty());
+    }
+
+    #[test]
+    fn implicit_redefinition_widening_is_w068() {
+        let w = messages(&redef_model("{name: capacity, value: 1}"), "W068");
+        assert_eq!(w.len(), 1, "{w:?}");
+        assert!(w[0].contains("inline feature 'cell'") && w[0].contains("'P::Pack::cell'") && w[0].contains("'2..4'"), "{w:?}");
+    }
+
+    // TC-TRS-FMT-005 (REQ-TRS-FMT-005)
+    #[test]
+    fn type_naming_a_type_in_an_entry_is_w066() {
+        let els = vec![elem(
+            "P::B",
+            "type: PartDef\nname: B\nfeatures:\n  - {name: p, type: Port, typedBy: X}\n  - {name: m, type: ISQ::MassValue}",
+        )];
+        let w = messages(&els, "W066");
+        assert_eq!(w.len(), 1, "{w:?}");
+        assert!(w[0].contains("'m'") && w[0].contains("`typedBy: ISQ::MassValue`"), "{w:?}");
     }
 }

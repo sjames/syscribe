@@ -3,7 +3,7 @@ type: PortDef
 name: ThrottleCmdPort
 features:
   - name: throttle
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
     direction: out
 ---
 

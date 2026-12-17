@@ -10,7 +10,7 @@ features:
     type: Port
     typedBy: Interfaces::CellularPort
   - name: maxThroughput
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
     value: 100
     unit: Mbit/s
 satisfies:

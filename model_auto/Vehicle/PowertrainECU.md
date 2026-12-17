@@ -5,7 +5,7 @@ typedBy: System::EngineECU
 domain: hardware
 features:
   - name: supplyVoltage
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
     unit: V
     redefines: [System::EngineECU::supplyVoltage]
 connections:

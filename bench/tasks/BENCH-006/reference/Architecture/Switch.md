@@ -10,10 +10,10 @@ features:
     type: Port
     typedBy: Interfaces::EthernetPort
   - name: portCount
-    type: ScalarValues::Integer
+    typedBy: ScalarValues::Integer
     value: 8
   - name: switchingCapacity
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
     value: 16
     unit: Gbit/s
 ---

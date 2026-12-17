@@ -4,10 +4,10 @@ name: Fuel Injector
 domain: hardware
 features:
   - name: staticFlowRate
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
     unit: cc/min
   - name: operatingPressure
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
     unit: bar
 ---
 

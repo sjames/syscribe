@@ -8,7 +8,7 @@ features:
     type: Port
     typedBy: Interfaces::PhaseCmdPort
   - name: lampPower
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
     value: 12
     unit: W
 ---

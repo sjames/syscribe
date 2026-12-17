@@ -7,7 +7,7 @@ features:
     type: Port
     typedBy: Interfaces::PreemptPort
   - name: range
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
     value: 500
     unit: m
 satisfies:

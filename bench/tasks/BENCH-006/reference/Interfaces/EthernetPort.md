@@ -3,7 +3,7 @@ type: PortDef
 name: EthernetPort
 features:
   - name: bitRate
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
 ---
 
 Wired Ethernet.

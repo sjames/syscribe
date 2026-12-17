@@ -3,7 +3,7 @@ type: PortDef
 name: CellularPort
 features:
   - name: apn
-    type: ScalarValues::String
+    typedBy: ScalarValues::String
 ---
 
 Cellular modem link.

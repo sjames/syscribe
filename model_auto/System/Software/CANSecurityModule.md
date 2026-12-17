@@ -6,9 +6,9 @@ satisfies:
   - REQ-ENG-SEC-001
 features:
   - name: macAlgorithm
-    type: ScalarValues::String
+    typedBy: ScalarValues::String
   - name: keyLength
-    type: ScalarValues::Integer
+    typedBy: ScalarValues::Integer
     unit: bits
 ---
 

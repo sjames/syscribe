@@ -3,7 +3,7 @@ type: PortDef
 name: MeasurementPort
 features:
   - name: reading
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
     direction: out
 ---
 

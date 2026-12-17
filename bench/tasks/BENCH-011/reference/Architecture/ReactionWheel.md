@@ -5,7 +5,7 @@ status: draft
 supertype: Architecture::Subsystem
 features:
   - name: maxTorque
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
     value: 0.002
     unit: N*m
   - name: powerIn

@@ -6,13 +6,13 @@ satisfies:
   - REQ-ENG-SEC-003
 features:
   - name: otpVersionCounter
-    type: ScalarValues::Integer
+    typedBy: ScalarValues::Integer
   - name: rootCACertificate
-    type: ScalarValues::String
+    typedBy: ScalarValues::String
   - name: signatureAlgorithm
-    type: ScalarValues::String
+    typedBy: ScalarValues::String
   - name: hashAlgorithm
-    type: ScalarValues::String
+    typedBy: ScalarValues::String
 ---
 
 Software component implementing the chain-of-trust boot sequence for the

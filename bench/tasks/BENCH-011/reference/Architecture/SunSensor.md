@@ -5,7 +5,7 @@ status: draft
 supertype: Architecture::Subsystem
 features:
   - name: fieldOfView
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
     value: 60
     unit: deg
   - name: dataOut

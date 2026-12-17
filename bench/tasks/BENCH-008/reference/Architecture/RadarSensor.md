@@ -4,7 +4,7 @@ name: RadarSensor
 status: draft
 features:
   - name: maxRange
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
     value: 200
     unit: m
   - name: rangeOut

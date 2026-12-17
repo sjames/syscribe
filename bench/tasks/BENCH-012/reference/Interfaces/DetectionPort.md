@@ -3,7 +3,7 @@ type: PortDef
 name: DetectionPort
 features:
   - name: present
-    type: ScalarValues::Boolean
+    typedBy: ScalarValues::Boolean
 ---
 
 Presence detection.

@@ -5,11 +5,11 @@ status: draft
 domain: hardware
 features:
   - name: clockFrequency
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
     value: 64
     unit: MHz
   - name: flashSize
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
     value: 512
     unit: KiB
   - name: i2c

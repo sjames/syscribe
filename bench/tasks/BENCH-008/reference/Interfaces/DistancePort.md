@@ -3,7 +3,7 @@ type: PortDef
 name: DistancePort
 features:
   - name: distance
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
     direction: out
 ---
 

@@ -4,7 +4,7 @@ name: BatteryPack
 status: draft
 features:
   - name: usableEnergy
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
     value: 20
     unit: kWh
   - name: modules

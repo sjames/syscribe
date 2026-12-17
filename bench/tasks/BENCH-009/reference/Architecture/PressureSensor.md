@@ -7,7 +7,7 @@ features:
     type: Port
     typedBy: Interfaces::PressurePort
   - name: occlusionLimit
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
     value: 100
     unit: kPa
 satisfies:

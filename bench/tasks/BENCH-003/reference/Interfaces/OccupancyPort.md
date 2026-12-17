@@ -3,7 +3,7 @@ type: PortDef
 name: OccupancyPort
 features:
   - name: occupied
-    type: ScalarValues::Boolean
+    typedBy: ScalarValues::Boolean
     direction: out
 ---
 

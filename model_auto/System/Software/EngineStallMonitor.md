@@ -7,10 +7,10 @@ satisfies:
   - REQ-ENG-SAFE-003
 features:
   - name: stallRpmThreshold
-    type: ScalarValues::Integer
+    typedBy: ScalarValues::Integer
     unit: rpm
   - name: warningTimeMs
-    type: ScalarValues::Integer
+    typedBy: ScalarValues::Integer
     unit: ms
 ---
 

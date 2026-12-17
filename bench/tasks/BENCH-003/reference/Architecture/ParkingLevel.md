@@ -4,7 +4,7 @@ name: ParkingLevel
 status: draft
 features:
   - name: capacity
-    type: ScalarValues::Integer
+    typedBy: ScalarValues::Integer
     value: 120
   - name: sensor
     type: Part

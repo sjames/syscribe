@@ -19,15 +19,15 @@ features:
     type: Port
     typedBy: Interfaces::PreemptPort
   - name: minGreen
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
     value: 7
     unit: s
   - name: allRed
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
     value: 2
     unit: s
   - name: pedClearance
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
     value: 12
     unit: s
 exhibitsStates:

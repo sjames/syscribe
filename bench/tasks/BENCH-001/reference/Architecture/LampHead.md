@@ -4,7 +4,7 @@ name: LampHead
 status: draft
 features:
   - name: wattage
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
     value: 15
     unit: W
 ---

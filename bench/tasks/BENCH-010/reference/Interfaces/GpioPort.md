@@ -3,7 +3,7 @@ type: PortDef
 name: GpioPort
 features:
   - name: level
-    type: ScalarValues::Boolean
+    typedBy: ScalarValues::Boolean
 ---
 
 Digital output line.

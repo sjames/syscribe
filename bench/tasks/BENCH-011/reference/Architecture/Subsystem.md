@@ -5,7 +5,7 @@ status: draft
 isAbstract: true
 features:
   - name: mass
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
 ---
 
 A satellite subsystem.

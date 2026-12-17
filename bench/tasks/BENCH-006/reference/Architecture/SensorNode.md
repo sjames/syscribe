@@ -7,7 +7,7 @@ features:
     type: Port
     typedBy: Interfaces::EthernetPort
   - name: reportInterval
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
     value: 5
     unit: s
 satisfies:

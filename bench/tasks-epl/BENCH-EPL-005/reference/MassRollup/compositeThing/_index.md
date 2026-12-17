@@ -4,7 +4,7 @@ name: compositeThing
 typedBy: MassRollup::MassedThing
 features:
   - name: totalMass
-    type: ISQ::MassValue
+    typedBy: ISQ::MassValue
     default: mass + sum(subcomponents.totalMass)
     redefines: MassRollup::MassedThing::totalMass
 ---

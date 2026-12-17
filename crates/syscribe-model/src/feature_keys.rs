@@ -146,6 +146,58 @@ pub fn message(u: &Unknown) -> String {
     }
 }
 
+/// The usage kinds a `features:` entry's `type:` names (REQ-TRS-FMT-005, GH #561): the usage
+/// element types, plus `Reference`. The definition or scalar type is written `typedBy:`.
+pub const USAGE_KINDS: &[&str] = &[
+    "Part", "Item", "Attribute", "Port", "Connection", "Interface", "Action", "Constraint",
+    "Requirement", "Calculation", "State", "ExhibitState", "Flow", "UseCase", "View", "Metadata",
+    "Allocation", "Concern", "Case", "AnalysisCase", "VerificationCase", "Occurrence",
+    "EventOccurrence", "Individual", "Succession", "BindingConnector", "Enumeration", "Rendering",
+    "Reference",
+];
+
+/// Whether `t` is a usage kind (REQ-TRS-FMT-005).
+pub fn is_usage_kind(t: &str) -> bool {
+    USAGE_KINDS.contains(&t.trim())
+}
+
+/// The `features:` entries (nested lists included, as `outer.inner` paths) whose `type:` names
+/// something other than a usage kind, with that value: `W066` (REQ-TRS-FMT-005). A
+/// `Configuration`'s `features:` is a selection map and is skipped.
+pub fn type_not_kind(fm: &RawFrontmatter) -> Vec<(String, String)> {
+    fn walk(entries: &[Value], prefix: &str, out: &mut Vec<(String, String)>) {
+        for (i, e) in entries.iter().enumerate() {
+            let Value::Mapping(m) = e else { continue };
+            let label = m.get(Value::from("name")).and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| format!("#{}", i + 1));
+            let path = if prefix.is_empty() { label } else { format!("{prefix}.{label}") };
+            if let Some(t) = m.get(Value::from("type")).and_then(Value::as_str) {
+                if !is_usage_kind(t) {
+                    out.push((path.clone(), t.to_string()));
+                }
+            }
+            if let Some(Value::Sequence(nested)) = m.get(Value::from("features")) {
+                walk(nested, &path, out);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    if matches!(fm.element_type, Some(ElementType::Configuration)) {
+        return out;
+    }
+    if let Some(entries) = &fm.features {
+        walk(entries, "", &mut out);
+    }
+    out
+}
+
+/// The `W066` message for one entry of [`type_not_kind`].
+pub fn type_not_kind_message(entry: &str, t: &str) -> String {
+    format!(
+        "features: entry '{entry}' has `type: {t}`, but `type:` in a features: entry names the usage kind \
+         (Part, Port, Attribute, Item, Action, …); write `typedBy: {t}` instead (it is read as `typedBy:` for now)"
+    )
+}
+
 /// The type a valued feature has when it states none (REQ-TRS-FMT-001, GH #559): with a `unit:`,
 /// `ScalarValues::Real`; otherwise by the YAML literal (`Integer`, `Real`, `Boolean`). A string
 /// value is an expression or a string and is not typed by inference. `None` when a type is stated
@@ -282,5 +334,23 @@ mod tests {
         assert_eq!(e("{name: z, value: 3, type: Attribute}"), Some("ScalarValues::Integer"));
         assert_eq!(e("{name: p, value: 3, type: Port}"), None);
         assert_eq!(e("{name: q, type: Attribute}"), None);
+    }
+
+    // TC-TRS-FMT-005 (REQ-TRS-FMT-005)
+    #[test]
+    fn type_names_the_usage_kind_only() {
+        let fm: RawFrontmatter = serde_yaml::from_str(
+            "type: PartDef\nname: B\nfeatures:\n  - {name: p, type: Port, typedBy: PwrPort}\n  - {name: c, type: Part}\n  - {name: a, type: Attribute, value: 2}\n  - {name: m, type: ISQ::MassValue}\n  - name: o\n    type: Part\n    features:\n      - {name: r, type: ScalarValues::Real}",
+        )
+        .unwrap();
+        let found = type_not_kind(&fm);
+        assert_eq!(found, vec![("m".to_string(), "ISQ::MassValue".to_string()), ("o.r".to_string(), "ScalarValues::Real".to_string())]);
+        assert!(type_not_kind_message("m", "ISQ::MassValue").contains("write `typedBy: ISQ::MassValue`"));
+        let m: Value = serde_yaml::from_str("{name: m, type: ISQ::MassValue, value: 3}").unwrap();
+        // Still read as the typing, so not typed by its value either.
+        assert_eq!(crate::redefinition::stated_type_of_entry(m.as_mapping().unwrap()), Some("ISQ::MassValue"));
+        assert_eq!(inferred_type_of_entry(m.as_mapping().unwrap()), None);
+        let conf: RawFrontmatter = serde_yaml::from_str("type: Configuration\nid: CONF-X\nname: X\nfeatures:\n  FEAT-A: true").unwrap();
+        assert!(type_not_kind(&conf).is_empty());
     }
 }

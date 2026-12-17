@@ -16,7 +16,7 @@ features:
     type: Part
     typedBy: Architecture::UserPanel
   - name: mass
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
     value: 2.1
     unit: kg
 connections:

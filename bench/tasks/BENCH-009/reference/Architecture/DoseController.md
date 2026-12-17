@@ -10,7 +10,7 @@ features:
     type: Port
     typedBy: Interfaces::PressurePort
   - name: rateAccuracy
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
     value: 5
     unit: '%'
 exhibitsStates:

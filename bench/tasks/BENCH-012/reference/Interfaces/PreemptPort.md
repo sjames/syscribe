@@ -3,7 +3,7 @@ type: PortDef
 name: PreemptPort
 features:
   - name: approach
-    type: ScalarValues::Integer
+    typedBy: ScalarValues::Integer
 ---
 
 Preemption call.

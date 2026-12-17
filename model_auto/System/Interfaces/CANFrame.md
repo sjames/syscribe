@@ -3,11 +3,11 @@ type: ItemDef
 name: CAN Frame
 features:
   - name: arbitrationId
-    type: ScalarValues::Integer
+    typedBy: ScalarValues::Integer
   - name: dlc
-    type: ScalarValues::Integer
+    typedBy: ScalarValues::Integer
   - name: payload
-    type: ScalarValues::String
+    typedBy: ScalarValues::String
 ---
 
 CAN data frame conforming to ISO 11898-1. Carries up to 8 bytes of payload.

@@ -5,9 +5,9 @@ domain: software
 isDeploymentPackage: true
 features:
   - name: softwareVersion
-    type: ScalarValues::String
+    typedBy: ScalarValues::String
   - name: buildDate
-    type: ScalarValues::String
+    typedBy: ScalarValues::String
 ---
 
 The Engine Control Software is the complete software image deployed to the

@@ -4,7 +4,7 @@ name: VibrationSensor
 status: draft
 features:
   - name: sampleRate
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
     value: 10
     unit: kHz
   - name: vibOut

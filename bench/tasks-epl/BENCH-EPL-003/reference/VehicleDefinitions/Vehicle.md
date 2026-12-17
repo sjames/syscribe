@@ -4,7 +4,7 @@ name: Vehicle
 status: draft
 features:
   - name: mass
-    type: ISQ::MassValue
+    typedBy: ISQ::MassValue
 ---
 
 A road vehicle.

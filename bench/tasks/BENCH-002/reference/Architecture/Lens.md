@@ -4,7 +4,7 @@ name: Lens
 status: draft
 features:
   - name: focalLength
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
     value: 50
     unit: mm
 ---

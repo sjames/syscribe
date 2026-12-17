@@ -5,12 +5,12 @@ domain: hardware
 isAbstract: true
 features:
   - name: signalOutputType
-    type: ScalarValues::String
+    typedBy: ScalarValues::String
   - name: operatingTempMin
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
     unit: degC
   - name: operatingTempMax
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
     unit: degC
 ---
 

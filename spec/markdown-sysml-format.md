@@ -425,7 +425,7 @@ Each entry in `features:` is a map with these fields:
 | Sub-field | YAML type | Required | Default | Description |
 |---|---|---|---|---|
 | `name` | string | **Required** | — | Feature name |
-| `type` | string | optional | absent | `type:` value (e.g., `Attribute`, `Port`) — defaults to `Attribute` when `typedBy` is a scalar type |
+| `type` | string | optional | absent | The usage kind only (`Part`, `Port`, `Attribute`, `Item`, `Action`, …) — defaults to `Attribute` when `typedBy` is a scalar type; a type is written `typedBy:` (`W066`, REQ-TRS-FMT-005) |
 | `typedBy` | string | optional | absent | Qualified name of the definition typing this feature |
 | `multiplicity` | string | optional | `"1"` | Multiplicity range string |
 | `direction` | string | optional | absent | `in`, `out`, or `inout` |
@@ -439,8 +439,27 @@ Each entry in `features:` is a map with these fields:
 | `valueKind` | string | optional | `bound` | Binding semantics: `bound` (`=`), `initial` (`:=`), `default-bound` (`default =`), `default-initial` (`default :=`) |
 | `unit` | string | optional | absent | Shorthand: qualified name of the unit for quantity attributes |
 | `subsets` | list of strings | optional | absent | Qualified names of subsetted features |
-| `redefines` | list of strings | optional | absent | Qualified names of redefined features |
+| `redefines` | list of strings | optional | absent | Qualified names of redefined features; needed only when the name changes (an entry named like an inherited feature redefines it, REQ-TRS-FMT-004) |
 | `metadata` | list of metadata application maps | optional | absent | Metadata annotations on this inline feature |
+
+**`type:` is the usage kind (REQ-TRS-FMT-005).** In a `features:` entry, `type:` names the usage kind: `Part`, `Port`, `Attribute`, `Item`, `Action`, `State`, `ExhibitState`, `Connection`, `Interface`, `Flow`, `Occurrence`, `EventOccurrence`, `Individual`, `Constraint`, `Calculation`, `Requirement`, `Concern`, `Case`, `AnalysisCase`, `VerificationCase`, `UseCase`, `View`, `Rendering`, `Metadata`, `Allocation`, `Succession`, `BindingConnector`, `Enumeration` or `Reference`. The definition or scalar type is written `typedBy:`. A `type:` naming anything else (`type: ScalarValues::Real`) is warning `W066` and is still read as `typedBy:`.
+
+**Redefinition by name (REQ-TRS-FMT-004).** An entry with no `redefines:` whose `name` equals that of a feature the owner inherits — through `supertype:`, `typedBy:` or `subsets:`, transitively, declared by a base as a `features:` entry or as an owned usage element — redefines that feature, as SysML v2's `:>>` does. An entry that redefines a feature (by name or with `redefines:`) and states no type has the redefined feature's type, which takes precedence over the type inferred from its value. `redefines:` is needed only when the name changes; stating it for the same name is still accepted. A stated type that is neither the redefined feature's type nor a specialization of it is warning `W069`; `W068` checks the multiplicity of an implicit redefinition as it does an explicit one. An entry whose name the owner does not inherit is a new feature. `show` marks an inherited type, and `export-sysml` writes the entry as `:>> name`:
+
+```yaml
+# Cell.md
+features:
+  - {name: capacity, typedBy: ScalarValues::Real, unit: Ah}
+# LfpCell.md (supertype: Cell)
+features:
+  - {name: capacity, value: 100, unit: Ah}
+```
+
+```sysml
+part def LfpCell :> Cell {
+    attribute :>> capacity = 100 [Ah];
+}
+```
 
 A valued entry (or `Attribute` element) that states no type (no `typedBy:`, and no `type:` other than `Attribute`) is typed by its value (REQ-TRS-FMT-001): with a `unit:`, `ScalarValues::Real`; otherwise an integer `ScalarValues::Integer`, a decimal `ScalarValues::Real`, `true`/`false` `ScalarValues::Boolean`. A string value (an expression or a string) is not typed by inference. `show` marks the inferred type and `export-sysml` emits it; the file is not changed.
 
@@ -7231,6 +7250,8 @@ The remaining subsections tabulate the core codes; a few families (`W060`, `E865
 | `W058` | A name-identified element's `name:` differs from the file (or directory) name that forms its qualified name (exempt: a `name:` containing a space or starting with `<`; `FeatureModel` and `FMEASheet` elements) |
 | `W059` | A `visibility: private` element is referenced from outside the namespace that owns it |
 | `W068` | A redefining feature's `multiplicity:` is not contained in the redefined feature's multiplicity (a redefinition may only narrow) |
+| `W069` | A redefining `features:` entry states a type that is neither the redefined feature's type nor a specialization of it (§3.6.1) |
+| `W066` | A `features:` entry's `type:` names a type rather than a usage kind; write `typedBy:` (§3.6.1) |
 | `W051` | A §3.10 locale variant is partly ignored: its target already has documentation for that locale (an earlier variant, or the element's own `locale:` — the first wins), its `type:` differs from the target's, or it declares fields other than `type`/`name`/`locale`/`qualifiedName` (a variant never redefines the element's structure) (§3.10) |
 | `W052` | A §3.10 `about:` comment is partly ignored: it declares fields other than `type`/`name`/`about`/`locale` (a comment defines no element), an `about:` entry is not a non-empty string, or `about:` lists nothing; or `about:` is set on a package `_index.md`, which defines its package and is never a comment (§3.10) |
 | `W307` | A non-`draft` `UseCaseDef` carries no `refines:` link to a requirement (absent or empty). Advisory and draft-suppressed; gateable with `--deny W307` and promoted to a gate failure by the `[profiles.magicgrid]` profile (REQ-TRS-MG-001) |

@@ -3,7 +3,7 @@ type: PortDef
 name: WheelHubIF
 features:
   - name: appliedTorque
-    type: ISQ::TorqueValue
+    typedBy: ISQ::TorqueValue
     direction: in
 ---
 

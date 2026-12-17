@@ -4,9 +4,9 @@ name: Throttle Actuator
 domain: hardware
 features:
   - name: motorType
-    type: ScalarValues::String
+    typedBy: ScalarValues::String
   - name: returnSpringForce
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
     unit: N
 ---
 

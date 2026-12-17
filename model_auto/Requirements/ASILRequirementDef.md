@@ -3,11 +3,11 @@ type: RequirementDef
 name: ASIL Requirement
 features:
   - name: asilLevel
-    type: ScalarValues::String
+    typedBy: ScalarValues::String
   - name: verificationMethod
-    type: ScalarValues::String
+    typedBy: ScalarValues::String
   - name: safetyMechanism
-    type: ScalarValues::String
+    typedBy: ScalarValues::String
 ---
 
 Requirement definition template for ISO 26262 safety requirements. All

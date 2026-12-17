@@ -3,7 +3,7 @@ type: PortDef
 name: PressurePort
 features:
   - name: linePressure
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
     direction: out
 ---
 

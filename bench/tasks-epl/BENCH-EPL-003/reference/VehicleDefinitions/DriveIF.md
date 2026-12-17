@@ -3,7 +3,7 @@ type: PortDef
 name: DriveIF
 features:
   - name: driveTorque
-    type: ISQ::TorqueValue
+    typedBy: ISQ::TorqueValue
     direction: in
 ---
 

@@ -4,7 +4,7 @@ name: TemperatureSensor
 status: draft
 features:
   - name: accuracy
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
     value: 0.5
     unit: degC
   - name: tempOut

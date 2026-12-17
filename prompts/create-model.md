@@ -525,7 +525,7 @@ Key fields that apply to most element types:
 | `isAbstract` | `true` for abstract definitions. On a **`FeatureDef`** it marks an *abstract feature*: a grouping feature that is not a choice. Never list one in a `Configuration`'s `features:` (`E238`, selected or not): its value is derived from the concrete features, and `appliesWhen:` may name it |
 | `multiplicity` | Cardinality; default `"1"` |
 | `domain` | `system` \| `hardware` \| `software` — required on Part/PartDef |
-| `features` | Inline attributes or ports |
+| `features` | Inline attributes or ports; see `features:` entries below |
 | `connections` | Port bindings (on Part files) |
 | `satisfies` | List of `REQ-*` IDs this element satisfies |
 | `implementedBy` | Path(s) to the source artifact realising this Part/PartDef/Interface/InterfaceDef (string or list); missing local paths warn W023 |
@@ -535,6 +535,23 @@ Key fields that apply to most element types:
 | `flowKind` / `side` | On a `PortDef`, a `Port`, a port feature or a `connections:`/`flowConnections:` entry, `flowKind:` (`power`, `signal`, `command`, `data`, `protection`, `mechanical`) says what it carries so diagrams style the line (§8.16.9); `side:` (`north`/`east`/`south`/`west`) on a port feature places that port. Anywhere else, or any other value, is `W419` |
 | `links` | Project-defined relationships: map of declared link-type name → ref or list of refs (see §12.10 in Part 10). Never invent a type — discover them with `link-types` |
 | `custom_fields` | Optional freeform user metadata (see below) |
+
+### `features:` entries — one way to say each thing
+
+- `type:` in an entry is the **usage kind** only (`Part`, `Port`, `Attribute`, `Item`, `Action`, …). The definition or scalar type is **always** `typedBy:`. `type: ScalarValues::Real` or `type: ISQ::MassValue` in an entry is `W066`: write `typedBy:` instead. With `typedBy:` naming a scalar or quantity type, `type: Attribute` is the default and may be left out.
+- A valued entry with no `typedBy:` is typed by its value (a number with a `unit:` is `ScalarValues::Real`).
+- To set an **inherited** feature, repeat its name and give the value: the entry redefines the feature it inherits through `supertype:`/`typedBy:`/`subsets:` (SysML `:>>`) and keeps its type. Write `redefines:` only when the name changes. A restated type must be the inherited type or a specialization of it (`W069`).
+
+```yaml
+# Cell.md
+features:
+  - {name: capacity, typedBy: ScalarValues::Real, unit: Ah}
+  - {name: mass, typedBy: ISQ::MassValue, unit: kg}
+  - {name: power, type: Port, typedBy: PowerPort}
+# LfpCell.md (supertype: Cell) — redefines Cell::capacity, type inherited
+features:
+  - {name: capacity, value: 100, unit: Ah}
+```
 
 ### `custom_fields:` — user-defined metadata
 

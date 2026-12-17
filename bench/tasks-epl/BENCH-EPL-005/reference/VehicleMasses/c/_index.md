@@ -5,7 +5,7 @@ subsets:
   - VehicleMasses::car
 features:
   - name: mass
-    type: ISQ::MassValue
+    typedBy: ISQ::MassValue
     value: 1000
     unit: kg
     redefines: MassRollup::MassedThing::mass

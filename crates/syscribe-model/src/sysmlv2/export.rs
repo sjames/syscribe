@@ -360,6 +360,10 @@ struct Writer {
     /// (keyed by its qname): the owner's matching `connections:` entry, so one connection is not
     /// written twice.
     connect_override: HashMap<String, String>,
+    /// `(owner qname, entry name)` of each `features:` entry that redefines an inherited feature
+    /// (REQ-TRS-FMT-004): whether by name (written `:>> name`), and the type it inherits when it
+    /// states none (used only to pick the usage keyword; the type itself is implied).
+    redefs: HashMap<(String, String), (bool, Option<String>)>,
     report: ExportReport,
 }
 
@@ -393,7 +397,19 @@ pub fn export_sysml(elements: &[RawElement], scope: Option<&str>) -> Result<Sysm
         cur.elem = Some(e);
     }
 
-    let mut w = Writer { ids, types, qnames, conj_of, connect_override: HashMap::new(), report: ExportReport::default() };
+    // REQ-TRS-FMT-004: which entries redefine an inherited feature, and the type they inherit.
+    let resolver = crate::resolver::Resolver::new(elements);
+    let mut redefs = HashMap::new();
+    for e in elements {
+        for m in e.frontmatter.features.iter().flatten().filter_map(Y::as_mapping) {
+            let (Some(name), Some(r)) = (mstr(m, "name"), crate::redefinition::of_entry(elements, &resolver, e, m)) else { continue };
+            let inherited = crate::redefinition::inherited_type_of_entry(elements, &resolver, e, m).map(|t| {
+                resolver.resolve_scoped_ref(elements, &t.scope, &t.type_ref).map_or(t.type_ref, |d| d.qualified_name.clone())
+            });
+            redefs.insert((e.qualified_name.clone(), name.to_string()), (r.implicit, inherited));
+        }
+    }
+    let mut w = Writer { ids, types, qnames, conj_of, connect_override: HashMap::new(), redefs, report: ExportReport::default() };
 
     let tops: Vec<(String, String, &Node)> = match scope.map(str::trim).filter(|s| !s.is_empty()) {
         Some(sc) => {
@@ -1700,11 +1716,20 @@ impl Writer {
         for k in ["name", "type", "isEnd", "isComposite"] {
             keys.remove(k);
         }
-        // REQ-TRS-FMT-001: a valued feature with no type is typed by its value.
-        let typed_by = mstr(m, "typedBy")
+        // REQ-TRS-FMT-004: an entry that redefines an inherited feature and states no type has the
+        // redefined feature's type, implied by `:>>`; otherwise (REQ-TRS-FMT-001) a valued feature
+        // with no type is typed by its value. A `type:` that is not a usage kind is the typing
+        // (REQ-TRS-FMT-005).
+        let redef = self.redefs.get(&(owner.to_string(), name.to_string())).cloned();
+        let stated = mstr(m, "typedBy")
             .or_else(|| mstr(m, "type_"))
-            .or_else(|| crate::feature_keys::inferred_type_of_entry(m))
-            .map(str::to_string);
+            .or_else(|| mstr(m, "type").filter(|t| !crate::feature_keys::is_usage_kind(t)));
+        let typed_by = match &redef {
+            Some(_) => stated.map(str::to_string),
+            None => stated.or_else(|| crate::feature_keys::inferred_type_of_entry(m)).map(str::to_string),
+        };
+        let kind_type = typed_by.clone().or_else(|| redef.as_ref().and_then(|r| r.1.clone()));
+        let implicit = redef.as_ref().is_some_and(|r| r.0);
         keys.remove("typedBy");
         keys.remove("type_");
         // The usage keyword: forced, an explicit `type:`, inferred from the typing definition, or
@@ -1716,7 +1741,7 @@ impl Writer {
         let kind = force
             .or(portion)
             .or_else(|| mstr(m, "type").and_then(usage_kw_for_name))
-            .or_else(|| typed_by.as_deref().and_then(|t| self.lookup_type(scope, t)).and_then(usage_kw_for_def))
+            .or_else(|| kind_type.as_deref().and_then(|t| self.lookup_type(scope, t)).and_then(usage_kw_for_def))
             .unwrap_or("attribute");
         let mut mods = String::new();
         keys.remove("direction");
@@ -1747,7 +1772,11 @@ impl Writer {
         if mbool(m, "isReference") && !kind.contains("exhibit") {
             mods.push_str("ref ");
         }
-        let mut s = format!("{mods}{kind} {}", sysml_ident(name));
+        let mut s = if implicit {
+            format!("{mods}{kind} :>> {}", sysml_ident(name))
+        } else {
+            format!("{mods}{kind} {}", sysml_ident(name))
+        };
         if let Some(t) = &typed_by {
             keys.remove("isConjugated");
             let conj = mbool(m, "isConjugated") && kind == "port";

@@ -5,7 +5,7 @@ status: draft
 domain: hardware
 features:
   - name: switchingCurrent
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
     value: 3
     unit: A
   - name: gpio

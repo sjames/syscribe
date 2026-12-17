@@ -3,7 +3,7 @@ type: PortDef
 name: PowerBusPort
 features:
   - name: voltage
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
 ---
 
 Regulated power bus.

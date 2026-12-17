@@ -5,7 +5,7 @@ status: draft
 supertype: Architecture::SignalHead
 features:
   - name: hasCountdown
-    type: ScalarValues::Boolean
+    typedBy: ScalarValues::Boolean
     value: true
 ---
 

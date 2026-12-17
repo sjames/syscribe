@@ -4,7 +4,7 @@ name: BaySensor
 status: draft
 features:
   - name: detectionRange
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
     value: 2.5
     unit: m
   - name: status

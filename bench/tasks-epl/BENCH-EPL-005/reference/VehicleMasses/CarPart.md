@@ -5,7 +5,7 @@ status: draft
 supertype: MassRollup::MassedThing
 features:
   - name: serialNumber
-    type: ScalarValues::String
+    typedBy: ScalarValues::String
 ---
 
 A part of a car.

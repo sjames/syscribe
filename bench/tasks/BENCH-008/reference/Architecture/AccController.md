@@ -13,11 +13,11 @@ features:
     type: Port
     typedBy: Interfaces::ThrottleCmdPort
   - name: timeGap
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
     value: 1.8
     unit: s
   - name: maxSetSpeed
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
     value: 160
     unit: km/h
 exhibitsStates:

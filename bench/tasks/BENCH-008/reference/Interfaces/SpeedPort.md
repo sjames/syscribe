@@ -3,7 +3,7 @@ type: PortDef
 name: SpeedPort
 features:
   - name: speed
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
     direction: out
 ---
 

@@ -4,7 +4,7 @@ name: UserPanel
 status: draft
 features:
   - name: keyCount
-    type: ScalarValues::Integer
+    typedBy: ScalarValues::Integer
     value: 12
 ---
 

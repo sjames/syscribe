@@ -5,11 +5,11 @@ status: draft
 domain: software
 features:
   - name: setpointStep
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
     value: 0.5
     unit: degC
   - name: controlPeriod
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
     value: 1
     unit: s
 allocatedTo: Architecture::Mcu

@@ -5,7 +5,7 @@ status: draft
 supertype: Architecture::SignalHead
 features:
   - name: lensDiameter
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
     value: 300
     unit: mm
 ---

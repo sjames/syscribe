@@ -3,7 +3,7 @@ type: PortDef
 name: DocumentPort
 features:
   - name: documentId
-    type: ScalarValues::String
+    typedBy: ScalarValues::String
 ---
 
 Carries a document reference.

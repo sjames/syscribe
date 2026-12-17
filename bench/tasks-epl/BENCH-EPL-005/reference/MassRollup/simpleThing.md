@@ -4,7 +4,7 @@ name: simpleThing
 typedBy: MassRollup::MassedThing
 features:
   - name: totalMass
-    type: ISQ::MassValue
+    typedBy: ISQ::MassValue
     value: mass
     redefines: MassRollup::MassedThing::totalMass
 ---

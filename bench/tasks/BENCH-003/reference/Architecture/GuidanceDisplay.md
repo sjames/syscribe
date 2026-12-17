@@ -7,7 +7,7 @@ features:
     type: Port
     typedBy: Interfaces::OccupancyPort
   - name: digits
-    type: ScalarValues::Integer
+    typedBy: ScalarValues::Integer
     value: 3
 ---
 

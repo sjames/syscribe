@@ -4,7 +4,7 @@ name: TrafficLight
 status: draft
 features:
   - name: cycleTime
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
     value: 90
     unit: s
   - name: cmdIn

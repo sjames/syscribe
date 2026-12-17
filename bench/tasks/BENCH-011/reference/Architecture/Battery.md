@@ -5,7 +5,7 @@ status: draft
 supertype: Architecture::Subsystem
 features:
   - name: capacity
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
     value: 40
     unit: Wh
   - name: powerIo

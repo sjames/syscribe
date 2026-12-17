@@ -3,7 +3,7 @@ type: PortDef
 name: ControlPort
 features:
   - name: phase
-    type: ScalarValues::Integer
+    typedBy: ScalarValues::Integer
     direction: in
 ---
 

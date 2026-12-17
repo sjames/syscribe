@@ -4,7 +4,7 @@ name: Lugbolt
 status: draft
 features:
   - name: tighteningTorque
-    type: ISQ::TorqueValue
+    typedBy: ISQ::TorqueValue
 ---
 
 A lug bolt.

@@ -3,7 +3,7 @@ type: PortDef
 name: AxleMountIF
 features:
   - name: transferredTorque
-    type: ISQ::TorqueValue
+    typedBy: ISQ::TorqueValue
     direction: out
 ---
 

@@ -5,11 +5,11 @@ status: draft
 supertype: Architecture::Cell
 features:
   - name: nominalVoltage
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
     value: 3.7
     unit: V
   - name: capacity
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
     value: 60
     unit: Ah
 ---

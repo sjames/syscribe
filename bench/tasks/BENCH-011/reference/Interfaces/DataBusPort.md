@@ -3,7 +3,7 @@ type: PortDef
 name: DataBusPort
 features:
   - name: address
-    type: ScalarValues::Integer
+    typedBy: ScalarValues::Integer
 ---
 
 On-board data bus.

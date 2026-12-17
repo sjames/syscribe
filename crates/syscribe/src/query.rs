@@ -1034,6 +1034,12 @@ pub fn cmd_show(
                 let typed = feat.get("typedBy").or_else(|| feat.get("typed_by"))
                     .map(|v| yaml_strings(v).join(", "))
                     .or_else(|| {
+                        // REQ-TRS-FMT-004: a redefining entry with no type has the redefined feature's.
+                        feat.as_mapping()
+                            .and_then(|m| syscribe_model::redefinition::inherited_type_of_entry(elements, resolver, elem, m))
+                            .map(|t| format!("{} (inherited from {})", t.type_ref, t.from))
+                    })
+                    .or_else(|| {
                         // REQ-TRS-FMT-001: show the type a valued feature takes from its value.
                         feat.as_mapping()
                             .and_then(syscribe_model::feature_keys::inferred_type_of_entry)

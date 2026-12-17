@@ -4,14 +4,14 @@ name: ExposureController
 status: draft
 features:
   - name: aperture
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
     value: 2.8
   - name: shutterSpeed
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
     value: 0.008
     unit: s
   - name: isoSetting
-    type: ScalarValues::Integer
+    typedBy: ScalarValues::Integer
     value: 400
 satisfies:
   - REQ-PHOTO-001

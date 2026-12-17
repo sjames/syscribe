@@ -7,7 +7,7 @@ features:
     type: Port
     typedBy: Interfaces::FlowCmdPort
   - name: maxRate
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
     value: 999
     unit: mL/h
 ---

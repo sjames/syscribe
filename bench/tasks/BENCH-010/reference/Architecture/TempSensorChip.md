@@ -5,7 +5,7 @@ status: draft
 domain: hardware
 features:
   - name: resolution
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
     value: 0.0625
     unit: degC
   - name: i2c

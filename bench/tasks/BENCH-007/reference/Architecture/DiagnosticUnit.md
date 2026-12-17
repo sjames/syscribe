@@ -10,7 +10,7 @@ features:
     type: Port
     typedBy: Interfaces::MeasurementPort
   - name: alarmThreshold
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
     value: 7.1
     unit: mm/s
 satisfies:

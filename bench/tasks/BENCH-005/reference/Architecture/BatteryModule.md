@@ -4,7 +4,7 @@ name: BatteryModule
 status: draft
 features:
   - name: seriesCount
-    type: ScalarValues::Integer
+    typedBy: ScalarValues::Integer
     value: 16
   - name: cells
     type: Part

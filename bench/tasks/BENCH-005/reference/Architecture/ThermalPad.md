@@ -4,7 +4,7 @@ name: ThermalPad
 status: draft
 features:
   - name: conductivity
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
     value: 3
     unit: W/(m*K)
 ---

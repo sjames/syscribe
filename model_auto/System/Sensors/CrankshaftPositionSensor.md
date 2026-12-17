@@ -5,9 +5,9 @@ domain: hardware
 supertype: System::Sensors::Sensor
 features:
   - name: signalType
-    type: ScalarValues::String
+    typedBy: ScalarValues::String
   - name: teethCount
-    type: ScalarValues::Integer
+    typedBy: ScalarValues::Integer
 ---
 
 Variable-reluctance crankshaft position sensor (CPS) providing engine speed

@@ -9,10 +9,10 @@ satisfies:
   - REQ-ENG-SAFE-005
 features:
   - name: monitorCycleMs
-    type: ScalarValues::Integer
+    typedBy: ScalarValues::Integer
     unit: ms
   - name: tpsDivergenceThresholdPct
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
 ---
 
 Safety monitoring software component (ASIL D). Supervises all safety-relevant

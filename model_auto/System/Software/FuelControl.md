@@ -6,9 +6,9 @@ satisfies:
   - REQ-ENG-PERF-002
 features:
   - name: injectionMode
-    type: ScalarValues::String
+    typedBy: ScalarValues::String
   - name: lambdaTarget
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
 ---
 
 Closed-loop fuel injection control component. Computes injection pulse width

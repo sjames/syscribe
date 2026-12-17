@@ -11,7 +11,7 @@ features:
     type: Port
     typedBy: Interfaces::DataBusPort
   - name: clockFrequency
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
     value: 400
     unit: MHz
 ---

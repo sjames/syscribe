@@ -7,7 +7,7 @@ features:
     type: Port
     typedBy: Interfaces::DocumentPort
   - name: maxUploadSize
-    type: ScalarValues::Real
+    typedBy: ScalarValues::Real
     value: 2
     unit: GB
 ---
