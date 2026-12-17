@@ -19,7 +19,7 @@ testFunctions:
   - first_start_then_a_sub_state_marks_it_initial
   - a_keyword_less_package_member_is_an_attribute_of_the_package
   - an_untyped_redefinition_exports_without_an_invented_type
-  - a_require_constraint_in_a_requirement_body_is_counted
+  - a_require_constraint_with_no_entry_form_is_counted
   - a_frame_in_a_requirement_body_is_counted
   - a_concern_in_a_requirement_body_is_counted
   - a_variant_in_a_requirement_body_is_counted
@@ -75,7 +75,7 @@ Feature: Constraint, calc, requirement and action body members are mapped or cou
 
     Examples:
       | text                                                       | kind                 | n |
-      | require constraint { … } and assume constraint { … }       | require constraint   | 2 |
+      | require constraint { doc … } and require C2 (reference)  | require constraint   | 2 |
       | frame concern c : C in a requirement def                   | frame                | 1 |
       | concern c : C in a requirement def                         | concern              | 1 |
       | variant requirement r1 in a variation requirement          | variant              | 1 |

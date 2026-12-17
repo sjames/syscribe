@@ -39,12 +39,14 @@ back as text that ingestion reads to the same elements and fields (GitHub #577):
 
 Every other member of these bodies, and each of the following, shall be counted in the file's `W543`
 under its own kind and not dropped silently: a usage in a sub-state (`sub-state member`); a
-succession, `ref` usage or `assert constraint` in a state body; `variant perform` (`variant perform`);
+succession, `ref` usage or `assert constraint` in a state body (since GH #581 a named kindless `ref` is an
+`isReference` attribute wherever it appears, `REQ-TRS-SYSMLV2-113`); `variant perform` (`variant perform`);
 the bare `variant name;` (`variant reference`); a `references`/`crosses` clause on a step, `perform`,
 loop-node, guarded-succession, anonymous flow, subject, `end` or enumeration-literal declaration (`reference
 subsetting`, `cross subsetting`); the end-feature names of `allocate x ::> a to y ::> b` (`allocation
 end name`) and the ends of an n-ary `allocate` (`n-ary allocation end`); an action-body statement in a
-case body (`case action member`), a case's `return` member and result expression (`case return
+case body (`case action member`; since GH #581 the case's `subActions:`/`controlNodes:`/
+`successionConnections:`, `REQ-TRS-SYSMLV2-113`), a case's `return` member and result expression (`case return
 member`, `case result expression`); a feature, nested constraint, `require`, return declaration or
 alias in a constraint body (`constraint body member`; since GH #581 a feature and a named nested constraint
 are the constraint's children, `REQ-TRS-SYSMLV2-112`) and an action-body statement there (`constraint

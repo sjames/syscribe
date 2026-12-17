@@ -360,7 +360,10 @@ pub fn structure_findings(elements: &[RawElement], resolver: &Resolver) -> Vec<F
                 }
             }
         }
-        if let Some(allowed) = usage_expected_defs(ty) {
+        // GH #581 (`REQ-TRS-SYSMLV2-113`): an `Attribute` with `isReference: true` is a kindless SysML
+        // `ref` usage, which any definition may type.
+        let kindless_ref = *ty == T::Attribute && fm.is_reference == Some(true);
+        if let Some(allowed) = usage_expected_defs(ty).filter(|_| !kindless_ref) {
             let mut check = |r: &str, ctx: &str| {
                 let Some(t) = resolver.resolve_scoped_ref(elements, q, r) else { return };
                 let Some(tt) = t.frontmatter.element_type.as_ref() else { return };

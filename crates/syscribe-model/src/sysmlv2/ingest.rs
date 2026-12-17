@@ -864,6 +864,9 @@ struct Spec {
     /// GH #581 -- `assert [not] constraint n { … }`.
     is_asserted: Option<bool>,
     is_negated: Option<bool>,
+    /// GH #581 (`REQ-TRS-SYSMLV2-113`) -- `require constraint { … }` / `assume constraint { … }`.
+    requires: Option<Vec<serde_yaml::Value>>,
+    assume: Option<Vec<serde_yaml::Value>>,
     /// GH #203 -- an `interface def`/`connection def`'s `end` features.
     ends: Option<Vec<serde_yaml::Value>>,
     /// GH #203 -- `bind a = b;` on the owning part, `perform action ...;`, `exhibit state ...;`.
@@ -900,6 +903,14 @@ impl Spec {
             1 => Some(serde_yaml::Value::String(v.remove(0))),
             _ => Some(serde_yaml::Value::Sequence(v.into_iter().map(serde_yaml::Value::String).collect())),
         });
+        self
+    }
+
+    /// GH #581 (`REQ-TRS-SYSMLV2-113`): `requires:`/`assume:` from a requirement-shaped body.
+    fn with_requirement_constraints(mut self, body: &sysml_v2_parser::RequirementDefBody) -> Self {
+        let (requires, assume) = requirement_constraint_entries(body);
+        self.requires = nonempty_vec(requires);
+        self.assume = nonempty_vec(assume);
         self
     }
 
@@ -943,6 +954,21 @@ impl Spec {
 
     /// Set `REQ-TRS-SYSMLV2-019`'s lifted `subActions:`/`controlNodes:`/
     /// `successionConnections:`.
+    /// GH #581 (`REQ-TRS-SYSMLV2-113`): a case body's action flow (see [`build_case_body`]); what
+    /// it reads but holds in no entry is counted in `file_path`'s `W543`.
+    fn with_case_flow(self, body: &sysml_v2_parser::ast::UseCaseDefBody, file_path: &str) -> Self {
+        let elements = body.braced_elements().unwrap_or(&[]);
+        let flow = build_case_body(elements);
+        for _ in 0..flow.unread_flows {
+            note_unmapped(file_path, "flow");
+        }
+        for k in &flow.unmapped {
+            note_unmapped(file_path, k);
+        }
+        // A case's flows are its child `Flow` elements: the walker reads no `flowConnections:` here.
+        self.with_behavior(flow.sub_actions, flow.control_nodes, flow.succession_connections)
+    }
+
     fn with_behavior(
         mut self,
         sub_actions: Vec<serde_yaml::Value>,
@@ -1058,6 +1084,8 @@ fn push_synth(
             fm.is_reference = spec.is_reference;
             fm.is_asserted = spec.is_asserted;
             fm.is_negated = spec.is_negated;
+            fm.requires = spec.requires;
+            fm.assume = spec.assume;
             fm.is_conjugated = spec.is_conjugated;
             fm.direction = spec.direction;
             fm.ends = spec.ends;
@@ -2607,6 +2635,8 @@ fn convert_state_body_element(
         E::InOutDecl(n) => convert_inout_decl(&n.value, qname, file_path, out),
         // GH #581: a named `assert constraint` is the state's child `Constraint`.
         E::AssertConstraint(n) => convert_assert_constraint(&n.value, qname, file_path, out),
+        // GH #581 (`REQ-TRS-SYSMLV2-113`): a kindless `ref` is an `isReference` attribute.
+        E::Ref(n) => convert_ref_decl(&n.value, qname, file_path, out),
         // Read by [`build_state_body`] as the initial sub-state.
         E::SuccessionUsage(su) if initial_succession_target(&su.value, siblings).is_some() => {}
         E::Package(p) => convert_nested_package(&p.value.identification, &p.value.body, qname, file_path, out),
@@ -4255,7 +4285,15 @@ fn handle_control_node(b: &mut ActionBodyBuilder, decl: &sysml_v2_parser::ast::C
 /// with no `then` is an entry-point marker with no edge to emit; there is no
 /// dedicated "entry point" field in this schema, so it's a documented no-op.
 fn handle_first_stmt(b: &mut ActionBodyBuilder, f: &sysml_v2_parser::ast::FirstStmt) {
-    let Some((first_name, then_name, extras)) = first_stmt_parts(f) else { return };
+    let Some((first_name, then_name, extras)) = first_stmt_parts(f) else {
+        // GH #581 (`REQ-TRS-SYSMLV2-113`): the bare `first start;` names the node the next `then`
+        // succession leaves from; without it `first start; then action a;` lost both the step and
+        // the edge, silently.
+        if f.then.is_none() && f.succession_name.is_none() && f.succession_type.is_none() {
+            b.last_named = Some(connection_end_display(&f.first.value).unwrap_or_else(|| render_expression(&f.first.value)));
+        }
+        return;
+    };
     b.push_guarded_succession(first_name, then_name, None, extras);
 }
 
@@ -4302,11 +4340,10 @@ fn handle_then_action(b: &mut ActionBodyBuilder, t: &sysml_v2_parser::ast::ThenA
             b.last_named = Some(name.clone());
             name
         }
-        T::Feature(expr) => {
-            let name = connection_end_display(&expr.value).unwrap_or_else(|| render_expression(&expr.value));
-            b.last_named = Some(name.clone());
-            name
-        }
+        // GH #581 (`REQ-TRS-SYSMLV2-113`): `then x;` names an existing node and declares none, so the
+        // next `then` still leaves from the node before it: `fork f; then a; then b;` is f->a and
+        // f->b (SysML v2 target-succession members), not f->a->b.
+        T::Feature(expr) => connection_end_display(&expr.value).unwrap_or_else(|| render_expression(&expr.value)),
         // `REQ-TRS-SYSMLV2-082`: the node the succession lands on is created here too, so the edge
         // has a real endpoint. An anonymous `then fork;` has no name to key an edge against.
         T::Fork(f) => {
@@ -4377,44 +4414,68 @@ fn action_def_body_elements(body: &sysml_v2_parser::ActionDefBody) -> &[sysml_v2
 /// case (see [`action_def_body_elements`]'s doc comment for why one walker
 /// suffices for both enclosing-context kinds).
 fn build_action_def_body(elements: &[sysml_v2_parser::Node<sysml_v2_parser::ActionDefBodyElement>]) -> ActionBody {
-    use sysml_v2_parser::ActionDefBodyElement as E;
     let mut b = ActionBodyBuilder::default();
     for n in elements {
-        match &n.value {
-            E::Perform(p) => handle_perform_stmt(&mut b, &p.value),
-            E::ActionUsage(au) => handle_nested_action_usage(&mut b, &au.value),
-            E::Assign(a) => handle_assign(&mut b, &a.value),
-            E::WhileStmt(w) => handle_while(&mut b, &w.value),
-            E::LoopStmt(l) => handle_loop(&mut b, &l.value),
-            E::ForLoop(f) => handle_for_loop(&mut b, &f.value),
-            E::IfStmt(i) => handle_if(&mut b, &i.value),
-            E::TerminateStmt(t) => handle_terminate(&mut b, &t.value),
-            E::ForkStmt(f) => handle_control_node(&mut b, &f.value.declaration, "ForkNode", &f.value.body),
-            E::JoinStmt(j) => handle_control_node(&mut b, &j.value.declaration, "JoinNode", &j.value.body),
-            E::DecisionStmt(d) => handle_control_node(&mut b, &d.value.declaration, "DecisionNode", &d.value.body),
-            E::MergeStmt(m) => handle_control_node(&mut b, &m.value.declaration, "MergeNode", &m.value.body),
-            E::FirstStmt(f) => handle_first_stmt(&mut b, &f.value),
-            E::GuardedSuccession(g) => handle_guarded_succession(&mut b, &g.value),
-            E::ThenAction(t) => handle_then_action(&mut b, &t.value),
-            E::FlowUsage(f) => handle_flow(&mut b, &f.value),
-            // PartUsage/ItemUsage nested in an action body are structural,
-            // not behavioral — handled separately by
-            // `convert_action_def_body_element` (real, separate
-            // `RawElement`s), not here. Bind/FlowUsage/AssertConstraint/
-            // OccurrenceUsage/Decl/DefaultReferenceUsage/InOutDecl/RefDecl/
-            // StateUsage nested in an action body/Doc/Annotation/
-            // MetadataAnnotation (handled separately)/MetadataKeywordUsage/
-            // Error — outside REQ-TRS-SYSMLV2-019's fixed set.
-            _ => {}
-        }
+        action_def_step(&mut b, &n.value);
     }
-    ActionBody {
-        sub_actions: b.sub_actions,
-        control_nodes: b.control_nodes,
-        succession_connections: b.succession_connections,
-        flow_connections: b.flow_connections,
-        unread_flows: b.unread_flows,
-        unmapped: b.unmapped,
+    b.finish()
+}
+
+/// One member of an `action def` body (or of a case body's action-body member set, GH #581) as a
+/// step: a `subActions:`/`controlNodes:`/`successionConnections:`/`flowConnections:` entry. Every
+/// other member is left alone (see [`is_action_step`]).
+fn action_def_step(b: &mut ActionBodyBuilder, e: &sysml_v2_parser::ActionDefBodyElement) {
+    use sysml_v2_parser::ActionDefBodyElement as E;
+    match e {
+        E::Perform(p) => handle_perform_stmt(b, &p.value),
+        E::ActionUsage(au) => handle_nested_action_usage(b, &au.value),
+        E::Assign(a) => handle_assign(b, &a.value),
+        E::WhileStmt(w) => handle_while(b, &w.value),
+        E::LoopStmt(l) => handle_loop(b, &l.value),
+        E::ForLoop(f) => handle_for_loop(b, &f.value),
+        E::IfStmt(i) => handle_if(b, &i.value),
+        E::TerminateStmt(t) => handle_terminate(b, &t.value),
+        E::ForkStmt(f) => handle_control_node(b, &f.value.declaration, "ForkNode", &f.value.body),
+        E::JoinStmt(j) => handle_control_node(b, &j.value.declaration, "JoinNode", &j.value.body),
+        E::DecisionStmt(d) => handle_control_node(b, &d.value.declaration, "DecisionNode", &d.value.body),
+        E::MergeStmt(m) => handle_control_node(b, &m.value.declaration, "MergeNode", &m.value.body),
+        E::FirstStmt(f) => handle_first_stmt(b, &f.value),
+        E::GuardedSuccession(g) => handle_guarded_succession(b, &g.value),
+        E::ThenAction(t) => handle_then_action(b, &t.value),
+        E::FlowUsage(f) => handle_flow(b, &f.value),
+        // PartUsage/ItemUsage nested in an action body are structural,
+        // not behavioral — handled separately by
+        // `convert_action_def_body_element` (real, separate
+        // `RawElement`s), not here. Bind/FlowUsage/AssertConstraint/
+        // OccurrenceUsage/Decl/DefaultReferenceUsage/InOutDecl/RefDecl/
+        // StateUsage nested in an action body/Doc/Annotation/
+        // MetadataAnnotation (handled separately)/MetadataKeywordUsage/
+        // Error — outside REQ-TRS-SYSMLV2-019's fixed set.
+        _ => {}
+    }
+}
+
+/// Whether [`action_def_step`] reads `e` as a step.
+fn is_action_step(e: &sysml_v2_parser::ActionDefBodyElement) -> bool {
+    use sysml_v2_parser::ActionDefBodyElement as E;
+    matches!(
+        e,
+        E::Perform(_) | E::ActionUsage(_) | E::Assign(_) | E::WhileStmt(_) | E::LoopStmt(_) | E::ForLoop(_) | E::IfStmt(_)
+            | E::TerminateStmt(_) | E::ForkStmt(_) | E::JoinStmt(_) | E::DecisionStmt(_) | E::MergeStmt(_) | E::FirstStmt(_)
+            | E::GuardedSuccession(_) | E::ThenAction(_) | E::FlowUsage(_)
+    )
+}
+
+impl ActionBodyBuilder {
+    fn finish(self) -> ActionBody {
+        ActionBody {
+            sub_actions: self.sub_actions,
+            control_nodes: self.control_nodes,
+            succession_connections: self.succession_connections,
+            flow_connections: self.flow_connections,
+            unread_flows: self.unread_flows,
+            unmapped: self.unmapped,
+        }
     }
 }
 
@@ -4459,6 +4520,66 @@ fn build_action_usage_body(elements: &[sysml_v2_parser::Node<sysml_v2_parser::Ac
         unread_flows: b.unread_flows,
         unmapped: b.unmapped,
     }
+}
+
+/// GH #581 (`REQ-TRS-SYSMLV2-113`, owner decision Q2): the action flow of a case, analysis,
+/// verification or use case body, read by the action-body step walker into the case's own
+/// `subActions:`/`controlNodes:`/`successionConnections:` (§8.7, §8.12.1). A case body declares its
+/// actions and nested cases as child elements, so a declared usage (`action a { … }`, `then action
+/// a { … }`, `then use case u { … }`) stays the case's child, and the walker adds only the succession
+/// to it: `then` leaves from the step, control node or declared usage before it. The statements
+/// (`first`, `then x;`, `fork`/`join`/`decide`/`merge`, `assign`, `for`, `if`, `while`, `perform`, …)
+/// are read as in an action body. A `then` with nothing before it, and the succession from a step to
+/// a `then include` (its use case is an `includes:` entry, not a step), are counted as `case action
+/// member`.
+fn build_case_body(elements: &[sysml_v2_parser::Node<sysml_v2_parser::ast::UseCaseDefBodyElement>]) -> ActionBody {
+    use sysml_v2_parser::ast::ThenTarget as T;
+    use sysml_v2_parser::ast::UseCaseDefBodyElement as E;
+    let mut b = ActionBodyBuilder::default();
+    // A succession to a declared child usage, from whatever came before it.
+    let then_to = |b: &mut ActionBodyBuilder, name: String| {
+        if name.is_empty() {
+            b.unmapped.push("case action member");
+            b.last_named = None;
+            return;
+        }
+        match b.last_named.clone() {
+            Some(after) => b.push_succession(after, name.clone()),
+            None => b.unmapped.push("case action member"),
+        }
+        b.last_named = Some(name);
+    };
+    for n in elements {
+        match &n.value {
+            E::FirstStmt(f) => handle_first_stmt(&mut b, &f.value),
+            E::ThenAction(t) => match &t.value.target {
+                T::Action(au) => then_to(&mut b, au_name(&au.value)),
+                _ if b.last_named.is_none() => b.unmapped.push("case action member"),
+                _ => handle_then_action(&mut b, &t.value),
+            },
+            E::ThenUseCaseUsage(u) => then_to(&mut b, u.value.use_case.value.name.s()),
+            // The include itself is an `includes:` entry; a succession to it from a preceding step has
+            // no endpoint there and is counted.
+            E::ThenIncludeUseCase(_) => {
+                if b.last_named.take().is_some() {
+                    b.unmapped.push("case action member");
+                }
+            }
+            E::Assign(a) => handle_assign(&mut b, &a.value),
+            E::ForLoop(f) => handle_for_loop(&mut b, &f.value),
+            E::ActionMember(m) if is_action_step(&m.value) && !matches!(m.value, sysml_v2_parser::ActionDefBodyElement::FlowUsage(_)) => {
+                action_def_step(&mut b, &m.value)
+            }
+            // A declared action or case usage is the case's child; a `then` after it leaves from it.
+            E::ActionUsage(au) if !au_name(&au.value).is_empty() => b.last_named = Some(au_name(&au.value)),
+            E::UseCaseUsage(u) if !u.value.name.s().is_empty() => b.last_named = Some(u.value.name.s()),
+            E::CaseUsage(u) if !u.value.name.s().is_empty() => b.last_named = Some(u.value.name.s()),
+            E::AnalysisCaseUsage(u) if !u.value.name.s().is_empty() => b.last_named = Some(u.value.name.s()),
+            E::VerificationCaseUsage(u) if !u.value.name.s().is_empty() => b.last_named = Some(u.value.name.s()),
+            _ => {}
+        }
+    }
+    b.finish()
 }
 
 /// Recurse into a nested `part`/`item` usage inside an `action def` body —
@@ -4508,7 +4629,7 @@ fn convert_action_def_body_element(
         E::Dependency(n) => convert_dependency(&n.value, qname, file_path, out),
         E::CalcUsage(_) => note_unmapped(file_path, "calc"),
         E::OccurrenceUsage(_) => note_unmapped(file_path, "occurrence"),
-        E::RefDecl(_) => note_unmapped(file_path, "reference usage"),
+        E::RefDecl(n) => convert_ref_decl(&n.value, qname, file_path, out),
         E::Bind(_) => note_unmapped(file_path, "bind"),
         E::VariantUsage(_) => note_unmapped(file_path, "variant"),
         E::Transition(_) => note_unmapped(file_path, "action body transition"),
@@ -4561,7 +4682,7 @@ fn convert_action_usage_body_element(
         E::Dependency(n) => convert_dependency(&n.value, qname, file_path, out),
         E::CalcUsage(_) => note_unmapped(file_path, "calc"),
         E::OccurrenceUsage(_) => note_unmapped(file_path, "occurrence"),
-        E::RefDecl(_) => note_unmapped(file_path, "reference usage"),
+        E::RefDecl(n) => convert_ref_decl(&n.value, qname, file_path, out),
         E::Bind(_) => note_unmapped(file_path, "bind"),
         E::VariantUsage(_) => note_unmapped(file_path, "variant"),
         E::Transition(_) => note_unmapped(file_path, "action body transition"),
@@ -4650,7 +4771,7 @@ macro_rules! convert_new_view_members {
                 V::ViewUsage(x) => convert_view_usage(&x.value, $owner, $file_path, $out),
                 V::RenderingUsage(x) => convert_rendering_usage(&x.value, $owner, $file_path, $out),
                 V::ViewpointUsage(x) => convert_viewpoint_usage(&x.value, $owner, $file_path, $out),
-                V::RefDecl(_) => note_unmapped($file_path, "reference usage"),
+                V::RefDecl(x) => convert_ref_decl(&x.value, $owner, $file_path, $out),
                 V::AliasDef(_) => note_unmapped($file_path, "alias"),
                 V::VariantUsage(_) => note_unmapped($file_path, "variant"),
                 V::SharedDefinitionBodyItem(_) => note_unmapped($file_path, "view member"),
@@ -4743,7 +4864,7 @@ fn convert_viewpoint_def(v: &sysml_v2_parser::ast::ViewpointDef, qname: &str, fi
     .with_metadata(requirement_def_body_metadata(&v.body))
     .with_stakeholders_concerns(stakeholders, concerns);
     push_synth(out, &vp_qname, file_path, ElementType::ViewpointDef, &name, spec);
-    requirement_body_members(&v.body, &vp_qname, file_path, out);
+    requirement_body_members(&v.body, &vp_qname, false, file_path, out);
 }
 
 /// `REQ-TRS-SYSMLV2-021` — a `viewpoint` usage synthesizes a real `View`.
@@ -4768,7 +4889,7 @@ fn convert_viewpoint_usage(v: &sysml_v2_parser::ast::ViewpointUsage, qname: &str
     .with_metadata(requirement_def_body_metadata(&v.body))
     .with_stakeholders_concerns(stakeholders, concerns);
     push_synth(out, &vp_qname, file_path, ElementType::View, &v_name, spec);
-    requirement_body_members(&v.body, &vp_qname, file_path, out);
+    requirement_body_members(&v.body, &vp_qname, false, file_path, out);
 }
 
 /// `REQ-TRS-SYSMLV2-023` — a `concern def`/`concern` usage synthesizes a
@@ -4807,7 +4928,7 @@ fn convert_concern_usage(c: &sysml_v2_parser::ast::ConcernUsage, qname: &str, fi
     // `REQ-TRS-SYSMLV2-023`'s Scope section).
     .with_stakeholders_concerns(stakeholders, Vec::new());
     push_synth(out, &concern_qname, file_path, ty, &c_name, spec);
-    requirement_body_members(&c.body, &concern_qname, file_path, out);
+    requirement_body_members(&c.body, &concern_qname, false, file_path, out);
 }
 
 /// `REQ-TRS-SYSMLV2-022` — a `rendering def` synthesizes a real
@@ -5010,6 +5131,134 @@ fn convert_default_reference_usage(
     if !mapped {
         note_unmapped(file_path, "reference usage");
     }
+}
+
+/// GH #581 (`REQ-TRS-SYSMLV2-113`, owner decision Q1): a kindless `ref` usage -- `ref x : T;`,
+/// `in ref x : T;`, `ref redefines x;`, `ref :>> x = v { … }` -- is an `Attribute` with
+/// `isReference: true` (`[dir] ref name : T …` in `export-sysml`), carrying its type, direction,
+/// redefinition, subsetting, multiplicity and literal value, as a keyword-less feature does (GH
+/// #555). Its body is read as a part usage body is (doc, metadata, child usages); a body member a
+/// part usage would read into its own fields has no field on an attribute and is counted. A `ref`
+/// with a kind keyword (`ref part`), or with a prefix (`derived`, `abstract`, `constant`, `#M`), a
+/// short name or `ordered`/`nonunique`, or with neither a name nor a redefinition, stays counted as
+/// `reference usage`; a value that is not a literal is counted as `reference value`.
+fn convert_ref_decl(r: &sysml_v2_parser::ast::RefDecl, qname: &str, file_path: &str, out: &mut Vec<RawElement>) {
+    let plain = r.kind_keyword.is_none()
+        && !r.is_derived
+        && r.usage_prefix.is_none()
+        && !r.is_constant
+        && r.extension_keywords.is_empty()
+        && r.short_name.is_none()
+        && !r.multiplicity_modifiers.is_authored();
+    let name = usage_name(r.name, r.redefines.as_ref().map(|x| &x.value));
+    if !plain || name.is_empty() {
+        note_unmapped(file_path, "reference usage");
+        return;
+    }
+    let elements = r.body.braced_elements().unwrap_or(&[]);
+    let (mut value, unit) = feature_value_and_unit(r.value.as_ref(), r.multiplicity.as_ref());
+    if let (Some(v), None) = (r.value.as_ref(), value.as_ref()) {
+        value = reference_value_text(&v.value.expression.value);
+        if value.is_none() || v.value.kind != sysml_v2_parser::ast::FeatureValueKind::Bind || v.value.is_default {
+            value = None;
+            note_unmapped(file_path, "reference value");
+        }
+    }
+    let spec = Spec {
+        typed_by: r.typing.as_ref().map(|t| refs_display(&t.value.target)).filter(|t| !t.is_empty()),
+        direction: r.direction.map(|d| direction_str(d).to_string()),
+        value,
+        unit,
+        is_reference: Some(true),
+        ..Default::default()
+    }
+    .with_usage_relations(
+        feature_multiplicity(r.value.as_ref(), r.multiplicity.as_ref()),
+        r.subsets.as_ref().map(|x| &x.value),
+        r.redefines.as_ref().map(|x| &x.value),
+    )
+    .with_doc(part_usage_doc(elements))
+    .with_metadata(body_metadata(elements));
+    let ref_qname = format!("{qname}::{name}");
+    push_synth(out, &ref_qname, file_path, ElementType::Attribute, &name, spec);
+    convert_body_with_prefixes(elements, out, |e, out| {
+        use sysml_v2_parser::PartUsageBodyElement as E;
+        match e {
+            // Read into a part usage's own fields (`connections:`, `satisfies:`, ...), which an
+            // `Attribute` does not have.
+            E::Bind(_) | E::Connect(_) | E::Perform(_) | E::SuccessionUsage(_) | E::Satisfy(_) | E::Allocate(_) | E::EndDecl(_) => {
+                note_unmapped(file_path, "reference body member")
+            }
+            _ => convert_part_usage_body_element(e, &ref_qname, file_path, out),
+        }
+    });
+}
+
+/// GH #581 (`REQ-TRS-SYSMLV2-113`): the value of a reference that is not a literal -- the feature it
+/// is bound to (`ref c : C = a.b.c;`) -- as its expression text, when `export-sysml` writes that text
+/// back as an expression (a bare name would be written as a string literal, and is `None`).
+fn reference_value_text(e: &sysml_v2_parser::Expression) -> Option<serde_yaml::Value> {
+    let text = render_expression(e);
+    super::export::is_expression_text(&text).then(|| serde_yaml::Value::String(text))
+}
+
+/// GH #581 (`REQ-TRS-SYSMLV2-113`): the case-body shorthand `ref :>> x { … }` (no type, value or
+/// direction), read as [`convert_ref_decl`] reads `ref :>> x;`: an `Attribute` with `isReference:
+/// true` redefining `x`, with the body's doc, metadata and child usages.
+fn convert_case_ref_redefinition(r: &sysml_v2_parser::ast::RefRedefinition, qname: &str, file_path: &str, out: &mut Vec<RawElement>) {
+    let target = qr(r.target);
+    let Some(name) = qr_segments(r.target).pop().filter(|n| !n.is_empty()) else {
+        note_unmapped(file_path, "reference usage");
+        return;
+    };
+    let elements = r.body.value.braced_elements().unwrap_or(&[]);
+    let doc = collect_doc(elements, |e| match e {
+        sysml_v2_parser::ast::UseCaseDefBodyElement::Annotating(a) => annotating_doc(a),
+        _ => None,
+    });
+    let spec = Spec { is_reference: Some(true), redefines: Some(serde_yaml::Value::String(target)), ..Default::default() }
+        .with_doc(doc)
+        .with_metadata(body_metadata(elements));
+    let ref_qname = format!("{qname}::{name}");
+    push_synth(out, &ref_qname, file_path, ElementType::Attribute, &name, spec);
+    convert_case_body_members(&r.body.value, &ref_qname, file_path, out);
+}
+
+/// GH #581 (`REQ-TRS-SYSMLV2-113`): `ref :>> x = v { … }` in a named interface usage body, read as
+/// [`convert_ref_decl`] reads the same declaration elsewhere. The value is mandatory in this form, so
+/// one `export-sysml` cannot write back (a bare name) leaves the member counted (`reference usage`).
+fn convert_interface_ref_redef(
+    target: sysml_v2_parser::QualifiedReferenceId,
+    value: &sysml_v2_parser::Node<sysml_v2_parser::Expression>,
+    body: &sysml_v2_parser::ast::RefBody,
+    qname: &str,
+    file_path: &str,
+    out: &mut Vec<RawElement>,
+) {
+    let Some(name) = qr_segments(target).pop().filter(|n| !n.is_empty()) else {
+        note_unmapped(file_path, "reference usage");
+        return;
+    };
+    let (literal, unit) = literal_value(&value.value).unzip();
+    let value = literal.or_else(|| reference_value_text(&value.value));
+    if value.is_none() {
+        // The grammar requires the value here: without it the attribute would not read back.
+        note_unmapped(file_path, "reference usage");
+        return;
+    }
+    let elements = body.braced_elements().unwrap_or(&[]);
+    let spec = Spec {
+        is_reference: Some(true),
+        redefines: Some(serde_yaml::Value::String(qr(target))),
+        value,
+        unit: unit.flatten(),
+        ..Default::default()
+    }
+    .with_doc(part_usage_doc(elements))
+    .with_metadata(body_metadata(elements));
+    let ref_qname = format!("{qname}::{name}");
+    push_synth(out, &ref_qname, file_path, ElementType::Attribute, &name, spec);
+    convert_body_with_prefixes(elements, out, |e, out| convert_part_usage_body_element(e, &ref_qname, file_path, out));
 }
 
 /// One `alias <name> for <target>;` as an `aliases:` entry (`REQ-TRS-SYSMLV2-043`/`-095`);
@@ -5829,6 +6078,8 @@ fn convert_part_def_body_element(
         E::LibraryPackage(p) => convert_nested_package(&p.value.identification, &p.value.body, part_qname, file_path, out),
         // GH #581: a named `assert constraint` is the part's child `Constraint` (`isAsserted`).
         E::AssertConstraint(node) => convert_assert_constraint(&node.value, part_qname, file_path, out),
+        // GH #581 (`REQ-TRS-SYSMLV2-113`): a kindless `ref` is an `isReference` attribute.
+        E::Ref(node) => convert_ref_decl(&node.value, part_qname, file_path, out),
         _ => {
             // GH #203: never silent -- counted into the file's `W543`.
             if let Some(k) = part_def_unmapped_kind(elem) {
@@ -5916,6 +6167,8 @@ fn convert_part_usage_body_element(
         E::LibraryPackage(p) => convert_nested_package(&p.value.identification, &p.value.body, part_qname, file_path, out),
         // GH #581: a named `assert constraint` is the part's child `Constraint` (`isAsserted`).
         E::AssertConstraint(node) => convert_assert_constraint(&node.value, part_qname, file_path, out),
+        // GH #581 (`REQ-TRS-SYSMLV2-113`): a kindless `ref` is an `isReference` attribute.
+        E::Ref(node) => convert_ref_decl(&node.value, part_qname, file_path, out),
         _ => {
             if let Some(k) = part_usage_unmapped_kind(elem) {
                 note_unmapped(file_path, k);
@@ -6121,7 +6374,7 @@ fn convert_port_def_body_element(
         E::EnumerationUsage(node) => convert_enum_usage(&node.value, qname, file_path, out),
         // GH #556: `out cmd : Cmd;` is a feature with a direction.
         E::InOutDecl(node) => convert_inout_decl(&node.value, qname, file_path, out),
-        E::RefDecl(_) => note_unmapped(file_path, "reference usage"),
+        E::RefDecl(n) => convert_ref_decl(&n.value, qname, file_path, out),
         E::VariantUsage(_) => note_unmapped(file_path, "variant"),
         E::AliasDef(_) => note_unmapped(file_path, "alias"),
         E::Unsupported(_) => note_unmapped(file_path, "unsupported member"),
@@ -6184,7 +6437,7 @@ fn convert_port_usage(
             // GH #581: a named `event occurrence e;` is the port's child `EventOccurrence`.
             E::OccurrenceUsage(x) if occurrence_usage_mappable(&x.value) => convert_occurrence_usage(&x.value, &elem_qname, file_path, out),
             E::OccurrenceUsage(_) => note_unmapped(file_path, "occurrence"),
-            E::RefDecl(_) => note_unmapped(file_path, "reference usage"),
+            E::RefDecl(x) => convert_ref_decl(&x.value, &elem_qname, file_path, out),
             E::VariantUsage(_) => note_unmapped(file_path, "variant"),
             E::ExtendedDefinition(_) | E::ExtendedUsage(_) => note_unmapped(file_path, "extended usage"),
             _ => {}
@@ -6265,7 +6518,7 @@ fn convert_connection_def_body_element(
                 note_unmapped(file_path, "end feature")
             }
         }
-        E::RefDecl(_) => note_unmapped(file_path, "reference usage"),
+        E::RefDecl(n) => convert_ref_decl(&n.value, qname, file_path, out),
         E::ConnectStmt(_) => note_unmapped(file_path, "connect"),
         // GH #581: a named `assert constraint` is the connection's child `Constraint`.
         E::AssertConstraint(n) => convert_assert_constraint(&n.value, qname, file_path, out),
@@ -6353,6 +6606,8 @@ fn occurrence_body_member(
             O::ConnectionUsage(n) => return convert_connection_usage(&n.value, q, file_path, out),
             O::PortUsage(n) => return convert_port_usage(&n.value, q, file_path, out),
             O::DefaultReferenceUsage(n) => return convert_default_reference_usage(&n.value, q, file_path, out),
+            // GH #581 (`REQ-TRS-SYSMLV2-113`): a kindless `ref` is an `isReference` attribute.
+            O::RefDecl(n) => return convert_ref_decl(&n.value, q, file_path, out),
             O::FlowUsage(n) if flow_parts(&n.value).0.is_some_and(|x| !x.is_empty()) => {
                 return convert_flow_usage(&n.value, q, file_path, out)
             }
@@ -6421,13 +6676,22 @@ fn convert_definition_members(
     out: &mut Vec<RawElement>,
 ) {
     let sysml_v2_parser::ast::DefinitionBody::Brace { elements, .. } = body else { return };
-    convert_body_with_prefixes(elements, out, |e, out| match e {
-        sysml_v2_parser::ast::DefinitionBodyElement::OccurrenceMember(m) => {
-            occurrence_body_member(&m.value, owner, performs, file_path, out)
-        }
+    convert_body_with_prefixes(elements, out, |e, out| convert_definition_member(e, owner, performs, file_path, out));
+}
+
+/// One member of a thin `DefinitionBody`; see [`convert_definition_members`].
+fn convert_definition_member(
+    e: &sysml_v2_parser::ast::DefinitionBodyElement,
+    owner: Option<&str>,
+    performs: bool,
+    file_path: &str,
+    out: &mut Vec<RawElement>,
+) {
+    match e {
+        sysml_v2_parser::ast::DefinitionBodyElement::OccurrenceMember(m) => occurrence_body_member(&m.value, owner, performs, file_path, out),
         sysml_v2_parser::ast::DefinitionBodyElement::Unsupported(_) => note_unmapped(file_path, "unsupported member"),
         sysml_v2_parser::ast::DefinitionBodyElement::Error(_) => {}
-    });
+    }
 }
 
 /// `doc /* ... */` lift over a `flow def`/`flow` usage body's already-sliced
@@ -6476,8 +6740,26 @@ fn convert_flow_def(f: &sysml_v2_parser::FlowDef, qname: &str, file_path: &str, 
     }
     .with_doc(flow_body_doc(&f.body))
     .with_metadata(definition_body_metadata(&f.body));
-    convert_definition_members(&f.body, None, false, file_path, out);
+    // GH #581 (`REQ-TRS-SYSMLV2-113`): a kindless `ref` (`ref :>> payload : Fuel;`) is the flow
+    // def's child `isReference` attribute; the rest of the body is counted.
+    let sysml_v2_parser::ast::DefinitionBody::Brace { elements, .. } = &f.body else {
+        push_synth(out, &flow_qname, file_path, ElementType::FlowDef, &name, spec);
+        return;
+    };
+    let (refs, rest): (Vec<_>, Vec<_>) = elements.iter().partition(|n| {
+        matches!(&n.value, sysml_v2_parser::ast::DefinitionBodyElement::OccurrenceMember(m) if matches!(m.value, sysml_v2_parser::ast::OccurrenceBodyElement::RefDecl(_)))
+    });
+    for n in rest {
+        convert_definition_member(&n.value, None, false, file_path, out);
+    }
     push_synth(out, &flow_qname, file_path, ElementType::FlowDef, &name, spec);
+    for n in refs {
+        if let sysml_v2_parser::ast::DefinitionBodyElement::OccurrenceMember(m) = &n.value {
+            if let sysml_v2_parser::ast::OccurrenceBodyElement::RefDecl(r) = &m.value {
+                convert_ref_decl(&r.value, &flow_qname, file_path, out);
+            }
+        }
+    }
 }
 
 /// `REQ-TRS-SYSMLV2-024` — a *named* `flow`/`message`/`succession flow`
@@ -6712,20 +6994,30 @@ fn convert_case_body_members(body: &sysml_v2_parser::ast::UseCaseDefBody, qname:
         }
         E::DefaultReferenceUsage(n) => convert_default_reference_usage(&n.value, qname, file_path, out),
         E::InOutDecl(n) => convert_inout_decl(&n.value, qname, file_path, out),
-        // `then use case u : U;`: the use case is a child; the succession to it is counted.
-        E::ThenUseCaseUsage(n) => {
-            note_unmapped(file_path, "case action member");
-            convert_use_case_usage(&n.value.use_case.value, qname, file_path, out)
+        // `then use case u : U;`: the use case is a child; the succession to it is read by
+        // [`build_case_body`] (GH #581, `REQ-TRS-SYSMLV2-113`).
+        E::ThenUseCaseUsage(n) => convert_use_case_usage(&n.value.use_case.value, qname, file_path, out),
+        // `then action a { … }`: likewise the case's child `Action`, as `action a { … }` is.
+        E::ThenAction(t) => {
+            if let sysml_v2_parser::ast::ThenTarget::Action(au) = &t.value.target {
+                convert_action_usage(&au.value, qname, file_path, out)
+            }
         }
         // GH #581: a definition reached through the action-body member set (`item def S;`) is the
-        // case's child, as in an action body; the action-flow statements are counted.
+        // case's child, as in an action body; a step is read by [`build_case_body`]; the rest
+        // (a flow, a nested definition with no case mapping) is counted.
         E::ActionMember(m) => match &m.value {
             sysml_v2_parser::ActionDefBodyElement::ItemDef(d) => convert_item_def(&d.value, qname, file_path, out),
             sysml_v2_parser::ActionDefBodyElement::PartDef(d) => convert_part_def(&d.value, qname, file_path, out),
+            sysml_v2_parser::ActionDefBodyElement::FlowUsage(_) => note_unmapped(file_path, "case action member"),
+            x if is_action_step(x) => {}
             _ => note_unmapped(file_path, "case action member"),
         },
-        E::FirstStmt(_) | E::ThenAction(_) | E::Assign(_) | E::ForLoop(_) => note_unmapped(file_path, "case action member"),
-        E::Ref(_) | E::RefRedefinition(_) => note_unmapped(file_path, "reference usage"),
+        // Read by [`build_case_body`].
+        E::FirstStmt(_) | E::Assign(_) | E::ForLoop(_) => {}
+        // GH #581 (`REQ-TRS-SYSMLV2-113`): a kindless `ref` is an `isReference` attribute.
+        E::Ref(n) => convert_ref_decl(&n.value, qname, file_path, out),
+        E::RefRedefinition(n) => convert_case_ref_redefinition(&n.value, qname, file_path, out),
         E::AssertConstraint(n) => convert_assert_constraint(&n.value, qname, file_path, out),
         E::ReturnRef(_) => note_unmapped(file_path, "case return member"),
         E::Expression(_) => note_unmapped(file_path, "case result expression"),
@@ -6755,7 +7047,8 @@ fn convert_case_def(c: &sysml_v2_parser::CaseDef, qname: &str, file_path: &str, 
         ..Default::default()
     }
     .with_doc(fields.doc)
-    .with_metadata(fields.metadata);
+    .with_metadata(fields.metadata)
+    .with_case_flow(&c.body, file_path);
     push_synth(out, &case_qname, file_path, ElementType::CaseDef, &name, spec);
     convert_case_body_members(&c.body, &case_qname, file_path, out);
 }
@@ -6776,7 +7069,8 @@ fn convert_case_usage(c: &sysml_v2_parser::CaseUsage, qname: &str, file_path: &s
         ..Default::default()
     }
     .with_doc(fields.doc)
-    .with_metadata(fields.metadata);
+    .with_metadata(fields.metadata)
+    .with_case_flow(&c.body, file_path);
     push_synth(out, &case_qname, file_path, ElementType::Case, &c.name.s(), spec);
     convert_case_body_members(&c.body, &case_qname, file_path, out);
 }
@@ -6797,7 +7091,8 @@ fn convert_analysis_case_def(a: &sysml_v2_parser::AnalysisCaseDef, qname: &str, 
         ..Default::default()
     }
     .with_doc(fields.doc)
-    .with_metadata(fields.metadata);
+    .with_metadata(fields.metadata)
+    .with_case_flow(&a.body, file_path);
     push_synth(out, &case_qname, file_path, ElementType::AnalysisCaseDef, &name, spec);
     convert_case_body_members(&a.body, &case_qname, file_path, out);
 }
@@ -6818,7 +7113,8 @@ fn convert_analysis_case_usage(a: &sysml_v2_parser::AnalysisCaseUsage, qname: &s
         ..Default::default()
     }
     .with_doc(fields.doc)
-    .with_metadata(with_prefix_keywords(&a.prefix, fields.metadata));
+    .with_metadata(with_prefix_keywords(&a.prefix, fields.metadata))
+    .with_case_flow(&a.body, file_path);
     push_synth(out, &case_qname, file_path, ElementType::AnalysisCase, &a.name.s(), spec);
     convert_case_body_members(&a.body, &case_qname, file_path, out);
 }
@@ -6839,7 +7135,8 @@ fn convert_verification_case_def(v: &sysml_v2_parser::VerificationCaseDef, qname
         ..Default::default()
     }
     .with_doc(fields.doc)
-    .with_metadata(fields.metadata);
+    .with_metadata(fields.metadata)
+    .with_case_flow(&v.body, file_path);
     push_synth(out, &case_qname, file_path, ElementType::VerificationCaseDef, &name, spec);
     convert_case_body_members(&v.body, &case_qname, file_path, out);
 }
@@ -6860,7 +7157,8 @@ fn convert_verification_case_usage(v: &sysml_v2_parser::VerificationCaseUsage, q
         ..Default::default()
     }
     .with_doc(fields.doc)
-    .with_metadata(fields.metadata);
+    .with_metadata(fields.metadata)
+    .with_case_flow(&v.body, file_path);
     push_synth(out, &case_qname, file_path, ElementType::VerificationCase, &v.name.s(), spec);
     convert_case_body_members(&v.body, &case_qname, file_path, out);
 }
@@ -6928,7 +7226,7 @@ fn convert_interface_def_body_element(
         E::PortDef(node) => convert_port_def(&node.value, qname, file_path, out),
         E::PortUsage(node) => convert_port_usage(&node.value, qname, file_path, out),
         E::EndDecl(_) => {} // lifted onto the interface def's `ends:` by `end_decl_entries`
-        E::RefDecl(_) => note_unmapped(file_path, "reference usage"),
+        E::RefDecl(n) => convert_ref_decl(&n.value, qname, file_path, out),
         E::ConnectStmt(_) => note_unmapped(file_path, "connect"),
         E::FlowUsage(_) => {} // lifted onto the interface def's `flowConnections:` (or counted) above
         E::ConstraintUsage(_) => note_unmapped(file_path, "constraint member"),
@@ -7010,7 +7308,8 @@ fn convert_interface_usage(
         for n in body.braced_elements().unwrap_or(&[]) {
             use sysml_v2_parser::InterfaceUsageBodyElement as B;
             match &n.value {
-                B::RefRedef { .. } => note_unmapped(file_path, "reference usage"),
+                // GH #581 (`REQ-TRS-SYSMLV2-113`): `ref :>> x = v { … }` is an `isReference` attribute.
+                B::RefRedef { target, value, body } => convert_interface_ref_redef(*target, value, body, &elem_qname, file_path, out),
                 B::EndDecl(_) => note_unmapped(file_path, "end feature"),
                 // An `end port` (the only port form 0.62 reads in an interface usage body): there is
                 // no `ends:` on an interface usage, and a child port would export as a plain `port`,
@@ -7291,9 +7590,10 @@ fn convert_requirement_def(
         ..Default::default()
     }
     .with_doc(requirement_def_body_doc(&r.body))
-    .with_metadata(requirement_def_body_metadata(&r.body));
+    .with_metadata(requirement_def_body_metadata(&r.body))
+    .with_requirement_constraints(&r.body);
     push_synth(out, &elem_qname, file_path, ElementType::RequirementDef, &name, spec);
-    requirement_body_members(&r.body, &elem_qname, file_path, out);
+    requirement_body_members(&r.body, &elem_qname, true, file_path, out);
 }
 
 fn convert_requirement_usage(
@@ -7323,9 +7623,10 @@ fn convert_requirement_usage(
         ..Default::default()
     }
     .with_doc(requirement_def_body_doc(&r.body))
-    .with_metadata(requirement_def_body_metadata(&r.body));
+    .with_metadata(requirement_def_body_metadata(&r.body))
+    .with_requirement_constraints(&r.body);
     push_synth(out, &elem_qname, file_path, ElementType::Requirement, &r.name.s(), spec.with_ref_cross(rc));
-    requirement_body_members(&r.body, &elem_qname, file_path, out);
+    requirement_body_members(&r.body, &elem_qname, true, file_path, out);
 }
 
 /// Members the 0.62 grammar newly keeps in a requirement-shaped body (requirement, concern and
@@ -7333,7 +7634,7 @@ fn convert_requirement_usage(
 /// `verify`, stakeholders, doc and metadata only; these new kinds are counted into `W543`.
 /// GH #577: a package declared in such a body is the element's child package (see
 /// [`convert_nested_package`]).
-fn requirement_body_members(body: &sysml_v2_parser::RequirementDefBody, owner: &str, file_path: &str, out: &mut Vec<RawElement>) {
+fn requirement_body_members(body: &sysml_v2_parser::RequirementDefBody, owner: &str, maps_constraints: bool, file_path: &str, out: &mut Vec<RawElement>) {
     use sysml_v2_parser::RequirementDefBodyElement as R;
     let sysml_v2_parser::RequirementDefBody::Brace { elements, .. } = body else { return };
     for n in elements {
@@ -7358,11 +7659,14 @@ fn requirement_body_members(body: &sysml_v2_parser::RequirementDefBody, owner: &
             R::StateUsage(x) => convert_state_usage(&x.value, owner, file_path, out),
             R::Dependency(x) => convert_dependency(&x.value, owner, file_path, out),
             // Counted: no target on a requirement-shaped element.
+            // GH #581 (`REQ-TRS-SYSMLV2-113`): read into `requires:`/`assume:` by
+            // [`requirement_constraint_entries`] on a requirement or concern.
+            R::RequireConstraint(x) if maps_constraints && require_constraint_entry(&x.value).is_some() => {}
             R::RequireConstraint(_) => note_unmapped(file_path, "require constraint"),
             R::Frame(_) => note_unmapped(file_path, "frame"),
             R::RequirementActorDecl(_) => note_unmapped(file_path, "requirement actor"),
             R::VariantUsage(_) => note_unmapped(file_path, "variant"),
-            R::RefDecl(_) => note_unmapped(file_path, "reference usage"),
+            R::RefDecl(x) => convert_ref_decl(&x.value, owner, file_path, out),
             R::AllocationUsage(_) => note_unmapped(file_path, "allocate"),
             R::Satisfy(_) => note_unmapped(file_path, "satisfy"),
             R::SuccessionUsage(_) => note_unmapped(file_path, "succession"),
@@ -7379,6 +7683,61 @@ fn requirement_body_members(body: &sysml_v2_parser::RequirementDefBody, owner: &
             | R::Annotating(_) | R::MetadataKeywordUsage(_) | R::Import(_) | R::Error(_) => {}
         }
     }
+}
+
+/// GH #581 (`REQ-TRS-SYSMLV2-113`, owner decision Q3): the `require constraint [n] [: T] { expr }`
+/// and `assume constraint …` members of a requirement-shaped body, as `requires:`/`assume:` entries
+/// (§8.11.2) `{name?, typedBy?, expression?}` -- an anonymous member is an entry without a `name:`,
+/// and `export-sysml` writes it back anonymously. A member with a body holding anything but its
+/// expression (a doc, parameters, metadata, features), a value, a subsetting or redefinition, an
+/// extension keyword, or the reference form `require c;` has no entry form and stays counted.
+fn require_constraint_entry(c: &sysml_v2_parser::ast::RequireConstraint) -> Option<serde_yaml::Value> {
+    use sysml_v2_parser::ast::ConstraintDefBodyElement as B;
+    use sysml_v2_parser::ast::FeatureSpecialization as F;
+    if !c.has_constraint_keyword || c.target.is_some() || c.value.is_some() || !c.extension_keywords.is_empty() {
+        return None;
+    }
+    let typed = match c.specializations.as_slice() {
+        [] => None,
+        [F::Typing(t)] if t.value.target.len() == 1 => Some(qr(t.value.target[0])),
+        _ => return None,
+    };
+    if let sysml_v2_parser::ast::ConstraintDefBody::Brace { elements, .. } = &c.body {
+        let plain = elements.iter().all(|n| match &n.value {
+            B::Expression(_) | B::ReturnExpression(_) | B::Error(_) => true,
+            B::Annotating(a) => matches!(a, sysml_v2_parser::ast::AnnotatingMember::Comment(_)),
+            _ => false,
+        });
+        if !plain {
+            return None;
+        }
+    }
+    let fields = constraint_body_fields(&c.body);
+    let mut m = serde_yaml::Mapping::new();
+    if let Some(n) = odn(c.name).filter(|n| !n.is_empty()) {
+        m.insert(ykey("name"), ykey(&n));
+    }
+    if let Some(t) = typed.filter(|t| !t.is_empty()) {
+        m.insert(ykey("typedBy"), ykey(&t));
+    }
+    if let Some(e) = fields.expression {
+        m.insert(ykey("expression"), ykey(&e));
+    }
+    (!m.is_empty()).then_some(serde_yaml::Value::Mapping(m))
+}
+
+/// The `(requires, assume)` entries of a requirement-shaped body, in source order.
+fn requirement_constraint_entries(body: &sysml_v2_parser::RequirementDefBody) -> (Vec<serde_yaml::Value>, Vec<serde_yaml::Value>) {
+    let (mut requires, mut assume) = (Vec::new(), Vec::new());
+    let sysml_v2_parser::RequirementDefBody::Brace { elements, .. } = body else { return (requires, assume) };
+    for n in elements {
+        if let sysml_v2_parser::RequirementDefBodyElement::RequireConstraint(x) = &n.value {
+            if let Some(entry) = require_constraint_entry(&x.value) {
+                if x.value.is_assume { assume.push(entry) } else { requires.push(entry) }
+            }
+        }
+    }
+    (requires, assume)
 }
 
 /// `verify` targets nested directly inside a `requirement def`/`requirement`
@@ -7989,7 +8348,8 @@ fn convert_use_case_def(c: &sysml_v2_parser::ast::UseCaseDef, qname: &str, file_
         ..Default::default()
     }
     .with_doc(f.doc)
-    .with_metadata(f.metadata);
+    .with_metadata(f.metadata)
+    .with_case_flow(&c.body, file_path);
     let uc_qname = format!("{qname}::{name}");
     push_synth(out, &uc_qname, file_path, ElementType::UseCaseDef, &name, spec);
     convert_case_body_members(&c.body, &uc_qname, file_path, out);
@@ -8011,7 +8371,8 @@ fn convert_use_case_usage(c: &sysml_v2_parser::ast::UseCaseUsage, qname: &str, f
         ..Default::default()
     }
     .with_doc(f.doc)
-    .with_metadata(f.metadata);
+    .with_metadata(f.metadata)
+    .with_case_flow(&c.body, file_path);
     let uc_qname = format!("{qname}::{}", c.name.s());
     push_synth(out, &uc_qname, file_path, ElementType::UseCase, &c.name.s(), spec);
     convert_case_body_members(&c.body, &uc_qname, file_path, out);
@@ -8039,24 +8400,42 @@ pub(crate) struct ProbedState {
 /// usage) and return exactly what the real ingestion converters make of it, or `None` when the
 /// text does not parse. The exporter only emits a behaviour statement when this equals the
 /// native value it came from.
-pub(crate) fn probe_action_body(is_usage: bool, body: &str) -> Option<ProbedAction> {
-    let kw = if is_usage { "action x" } else { "action def X" };
-    let probe = format!("package P {{ {kw} {{\n{body}\n}} }}");
-    let (doc, root) = split_document(sysml_v2_parser::parse(&probe).ok()?);
-    with_doc(&doc, || probe_action_root(is_usage, &root))
+/// The kind of element whose body holds an action flow (`subActions:`/`controlNodes:`/
+/// `successionConnections:`): what [`probe_action_body`] parses a statement inside.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum ActionHost {
+    ActionDef,
+    Action,
+    /// GH #581 (`REQ-TRS-SYSMLV2-113`): a case, analysis, verification or use case definition or
+    /// usage; all share one body grammar, read by [`build_case_body`].
+    Case,
 }
 
-fn probe_action_root(is_usage: bool, root: &sysml_v2_parser::RootNamespace) -> Option<ProbedAction> {
+pub(crate) fn probe_action_body(host: ActionHost, body: &str) -> Option<ProbedAction> {
+    let kw = match host {
+        ActionHost::Action => "action x",
+        ActionHost::ActionDef => "action def X",
+        ActionHost::Case => "case def X",
+    };
+    let probe = format!("package P {{ {kw} {{\n{body}\n}} }}");
+    let (doc, root) = split_document(sysml_v2_parser::parse(&probe).ok()?);
+    with_doc(&doc, || probe_action_root(host, &root))
+}
+
+fn probe_action_root(host: ActionHost, root: &sysml_v2_parser::RootNamespace) -> Option<ProbedAction> {
     for n in &root.elements {
         let sysml_v2_parser::RootElement::Package(p) = &n.value else { continue };
         let sysml_v2_parser::PackageBody::Brace { elements, .. } = &p.value.body else { continue };
         for e in elements {
             let built = match &e.value {
-                sysml_v2_parser::PackageBodyElement::ActionDef(a) if !is_usage => {
+                sysml_v2_parser::PackageBodyElement::ActionDef(a) if host == ActionHost::ActionDef => {
                     build_action_def_body(action_def_body_elements(&a.value.body))
                 }
-                sysml_v2_parser::PackageBodyElement::ActionUsage(a) if is_usage => {
+                sysml_v2_parser::PackageBodyElement::ActionUsage(a) if host == ActionHost::Action => {
                     build_action_usage_body(au_body_elements(&a.value))
+                }
+                sysml_v2_parser::PackageBodyElement::CaseDef(c) if host == ActionHost::Case => {
+                    build_case_body(c.value.body.braced_elements().unwrap_or(&[]))
                 }
                 _ => continue,
             };
@@ -8108,7 +8487,7 @@ pub(crate) fn probe_part_body(is_usage: bool, body: &str) -> Option<Vec<serde_ya
 /// `REQ-TRS-SYSMLV2-068`: the text of `expr` after ingestion's own expression renderer (so `a and b`
 /// becomes `a && b`), or `None` when it does not parse as an expression.
 pub(crate) fn canonical_expression(expr: &str) -> Option<String> {
-    let p = probe_action_body(false, &format!("assign t := {expr};"))?;
+    let p = probe_action_body(ActionHost::ActionDef, &format!("assign t := {expr};"))?;
     match p.sub_actions.as_slice() {
         [serde_yaml::Value::Mapping(m)] if p.control_nodes.is_empty() => {
             m.get(ykey("value")).and_then(|v| v.as_str()).map(str::to_string)

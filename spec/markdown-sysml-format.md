@@ -372,6 +372,9 @@ On a `TestCase`, an `extRef` is also the key a test tool can put in a result: `i
 | `isOrdered` | bool | optional | `false` | `ordered` keyword; multiple values are ordered (indexed) |
 | `isNonunique` | bool | optional | `false` | `nonunique` keyword; same value may appear multiple times |
 
+A `type: Attribute` element with `isReference: true` is a kindless SysML `ref` usage (`ref x : T;`,
+`in ref x : T;`, `ref :>> x;`); `export-sysml` writes it with no `attribute` keyword (REQ-TRS-SYSMLV2-113).
+
 **Normative note on `isReference` and compositeness:**
 
 `isReference: true` is equivalent to the SysML `ref` keyword and marks a usage as referential — the containing element does not own the referenced element, it merely holds a reference to one that exists independently.
@@ -1597,7 +1600,7 @@ Ports and interfaces are the most error-prone area to model. Orient first, then 
 
 #### 8.3.0a Data records versus flowing items (`E123`)
 
-A usage is typed by a definition of the matching kind (`E123` otherwise): `Attribute` ← `AttributeDef` or `EnumerationDef`; `Item`/`Part` ← `ItemDef`/`PartDef`/`OccurrenceDef`/…; `Port` ← `PortDef`; `Connection` ← `ConnectionDef`/`InterfaceDef`; `Interface` ← `InterfaceDef`; `Action` ← `ActionDef`; `State` ← `StateDef` (and so on for the other usage kinds; `Constraint` and `Calculation` also accept a `PartDef`/`ItemDef` context).
+A usage is typed by a definition of the matching kind (`E123` otherwise): `Attribute` ← `AttributeDef` or `EnumerationDef`; `Item`/`Part` ← `ItemDef`/`PartDef`/`OccurrenceDef`/…; `Port` ← `PortDef`; `Connection` ← `ConnectionDef`/`InterfaceDef`; `Interface` ← `InterfaceDef`; `Action` ← `ActionDef`; `State` ← `StateDef` (and so on for the other usage kinds; `Constraint` and `Calculation` also accept a `PartDef`/`ItemDef` context). An `Attribute` with `isReference: true` is a kindless SysML `ref` usage, which any definition may type; `E123` does not apply to it (REQ-TRS-SYSMLV2-113).
 
 | You are modelling | Define | Use |
 |---|---|---|
@@ -2824,6 +2827,7 @@ Each entry in `requires:` or `assume:`:
 
 | Sub-field | YAML type | Required | Description |
 |---|---|---|---|
+| `name` | string | optional | Name of the constraint usage; an entry without one is anonymous (`require constraint { … }`) and `export-sysml` writes it without a name (REQ-TRS-SYSMLV2-113) |
 | `typedBy` | string | optional | Qualified name of a ConstraintDef |
 | `expression` | string | optional | Inline constraint expression (opaque; the language is not declared or interpreted) |
 | `isAsserted` | bool | optional | Whether asserted (default `true` for `requires:`, `false` for `assume:`) |
@@ -3051,6 +3055,14 @@ All case types (`CaseDef`, `AnalysisCaseDef`, `VerificationCaseDef`, `UseCaseDef
 | `actors` | list of strings | absent | Qualified names of actor parts |
 | `objectives` | list of strings or inline objective maps | absent | Case objectives |
 | `result` | string | absent | Qualified name of the result type for analysis/verification cases |
+| `subActions` | list | absent | Steps of the case's action flow, as on an `ActionDef` (§8.7) |
+| `controlNodes` | list | absent | Fork, join, merge and decide nodes of the action flow (§8.7) |
+| `successionConnections` | list | absent | Successions of the action flow (§8.7); an endpoint is a step, a control node, `start`, `done` or a child element |
+
+The action-flow fields are checked as on an `ActionDef`: step and node kinds (`E117`), unknown sub-action
+keys (`W938`), unresolved step types (`E115`) and succession endpoints (`E116`). A case is never
+executable, so the executable-action checks (`E883`, `E884`, `E887`) do not apply to it
+(REQ-TRS-FMT-007).
 
 #### 8.12.2 `AnalysisCaseDef`
 
@@ -7334,14 +7346,14 @@ The remaining subsections tabulate the core codes; a few families (`W060`, `E865
 | `E113` | A `redefines:` reference cannot be resolved by any §11.5 form |
 | `E114` | A `satisfies:` reference cannot be resolved (no element with matching id, qualified name or name) |
 | `E115` | A behavior-field reference cannot be resolved (sub-action/parameter `typedBy`, `payload`, `includes`, `extends[].target`, `subject`, `result`, `returnType`) |
-| `E116` | A succession/binding/flow endpoint names no sub-action, control node or parameter of the element |
+| `E116` | A succession/binding/flow endpoint names no sub-action, control node or parameter of the element (`start`, `done` and a child element of the action or case are valid endpoints) |
 | `E117` | A behavior field is outside its closed vocabulary (sub-action or control-node `kind`, `loopKind` — `while`/`until`/`for`/`loop` —, parameter `direction`), or a `loopKind: loop` sub-action carries a `condition:` (GH #580) |
 | `E118` | `multiplicity:` is malformed (not `N`, `N..M`, `N..*`, `*` or names) or its lower bound exceeds its upper bound — on an element or an inline `features:` entry |
 | `E119` | `visibility:` is not `public`, `protected` or `private` |
 | `E120` | `supertype:` is declared on a usage (`Part`, `Port`, `Attribute`, …) — type it with `typedBy:` and specialize with `subsets:` |
 | `E121` | `isVariant: true` on an element that is neither a member of an `isVariation: true` element nor names one in `variantOf:` |
 | `E122` | An `EnumerationDef` has no `values:`, or specializes another `EnumerationDef` |
-| `E123` | A usage is typed by a definition of the wrong kind (`Part` by a `PortDef`, `Port` by a `PartDef`, an `Attribute` by an `ItemDef`, …; the message names the fix, see §8.3.0a), or `conjugates:` is not a `PortDef` naming a `PortDef` |
+| `E123` | A usage is typed by a definition of the wrong kind (`Part` by a `PortDef`, `Port` by a `PartDef`, an `Attribute` by an `ItemDef`, …; an `Attribute` with `isReference: true`, a kindless `ref`, may be typed by any definition; the message names the fix, see §8.3.0a), or `conjugates:` is not a `PortDef` naming a `PortDef` |
 | `E124` | A value `Enum::literal` names a literal the `EnumerationDef` does not declare |
 | `E125` | An `InterfaceDef` or `ConnectionDef` declares `ends:` with fewer than two entries |
 | `E126` | An `imports:` target, `aliases:` `for:` target or `dependsOn:` entry does not resolve (a library package or a name in a loaded peer repo is accepted) |
@@ -7995,7 +8007,7 @@ argue for a `SafetyGoal`/parent `Argument`, discharged by `evidence`; `Assumptio
 | `W933` | Warning | in an executable state machine, a `guard:` or `when:` that is not in the expression language or uses a bare name that is not a declared variable (GH #277) |
 | `W935` | Warning | in an executable `ActionDef`, a succession guard or `condition:` that is not in the expression language, or that uses a bare name which is not a parameter, a variable, an `as` binding or a sub-action (GH #276) |
 | `W936` | Warning | traffic along a composite connection that the other end does not handle: an event sent via a port that the connected part never accepts, or accepted but never sent (draft-suppressed; GH #297) |
-| `W938` | Warning | a sub-action of an `ActionDef` carries a key its kind does not define (it is ignored), or a `SendAction`/`AcceptAction` has a `payload:` that is not a type name; a payload's field values are bound with `parameters: [{name, value}]` (GH #508); `timeout:` on a `SendAction`/`PerformAction` without `operation:` is ignored too (PI-SEQ-365#Q2) |
+| `W938` | Warning | a sub-action of an `ActionDef` (or of a case, analysis, verification or use case, GH #581) carries a key its kind does not define (it is ignored), or a `SendAction`/`AcceptAction` has a `payload:` that is not a type name; a payload's field values are bound with `parameters: [{name, value}]` (GH #508); `timeout:` on a `SendAction`/`PerformAction` without `operation:` is ignored too (PI-SEQ-365#Q2) |
 | `W934` | Warning | a malformed `[audit]` entry in `.syscribe.toml`; the entry is ignored |
 
 The Tier 2 (`E800`–`E837`, `E859`–`E864`) and Tier 4 (`E900`–`E941`, `W036`, `W037`, `W900`–`W905`, `W926`–`W928`) codes are listed in *Code families specified elsewhere* above; §8.18 defines the element schemas and `docs/validation/rules.md` groups every code by element type.

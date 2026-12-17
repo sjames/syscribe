@@ -28,6 +28,10 @@ amendments:
     by: claude
     reason: 'Records the GH #581 mappings of constraint, calc, requirement and action body members (REQ-TRS-SYSMLV2-112), the export fixes they needed and the kinds still counted in W543; no earlier decision reversed'
     kind: clarification
+  - date: 2026-12-17
+    by: claude
+    reason: 'Records the GH #581 part 2 owner decisions Q1-Q3: kindless ref as an isReference Attribute, the ActionDef action-flow fields on case types (REQ-TRS-FMT-007), anonymous requires/assume entries (REQ-TRS-SYSMLV2-113); no earlier decision reversed'
+    kind: clarification
 ---
 
 ## Context
@@ -1248,3 +1252,31 @@ target that round-trips through `export-sysml`; no format field was added.
   element or field to map to; both stay counted pending a format decision. `require`/`assume`
   constraints in requirement bodies stay counted: `requires:`/`assume:` exist, but the exporter writes
   an anonymous entry with an invented name.
+
+## Addendum: kindless `ref`, case action flow and anonymous `require`/`assume` (REQ-TRS-SYSMLV2-113, REQ-TRS-FMT-007)
+
+The owner decided the three open points of the previous addendum in GitHub #581.
+
+- **Q1, kindless `ref`.** A named kindless `ref` usage, or one that redefines a feature, is an `Attribute`
+  with `isReference: true`. The attribute carries the type, direction, redefinition, subsetting,
+  multiplicity and value. A value that is not a literal is kept as its expression text. The exporter
+  writes it as `[dir] ref name …` with no `attribute` keyword, and as `ref :>> name …` when it redefines
+  a feature of its own name, so it reads back the same.
+- **Q2, case action flow.** The `ActionDef` action-flow fields `subActions:`, `controlNodes:` and
+  `successionConnections:` are part of the format on the eight case types (REQ-TRS-FMT-007). They are
+  checked as on an `ActionDef` but never as executable. Ingestion reuses the action-body step walker,
+  and the exporter reuses the action-body writer after the subject, actors and objective. Two
+  succession corrections came with this, and they apply to action bodies too. A bare `first start;`
+  names the source of the next `then`. A `then x;` no longer moves that source, as SysML v2 §7.17.4
+  requires.
+- **Q3, `require`/`assume`.** `require constraint { … }` and `assume constraint { … }` in a requirement
+  body are `requires:`/`assume:` entries without a `name:`. The exporter writes such an entry anonymously
+  instead of inventing `assume1`; a named entry keeps its name.
+- **Intentionally counted.** The following stay counted in `W543` by the owner's decision:
+  - `frame` and `concern` in a requirement body;
+  - successions in interface and occurrence bodies;
+  - a `require`/`assume` member with a doc or in the reference form;
+  - the succession to a `then include`;
+  - an anonymous or prefixed `ref`.
+
+  These are not pending work.

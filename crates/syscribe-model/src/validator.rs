@@ -3468,7 +3468,13 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
             }
 
         // W938 (GH #508): keys on a sub-action that its kind does not define are ignored, so say so.
-        if matches!(fm.element_type, Some(ElementType::ActionDef) | Some(ElementType::Action)) {
+        // GH #581 (REQ-TRS-FMT-007): a case's `subActions:` follow the same schema.
+        if matches!(
+            fm.element_type,
+            Some(ElementType::ActionDef | ElementType::Action | ElementType::CaseDef | ElementType::Case
+                | ElementType::AnalysisCaseDef | ElementType::AnalysisCase | ElementType::VerificationCaseDef
+                | ElementType::VerificationCase | ElementType::UseCaseDef | ElementType::UseCase)
+        ) {
             for (code, msg) in crate::act_exec::unknown_keys(fm.sub_actions.as_deref().unwrap_or(&[])) {
                 findings.push(warning(code, &file, &msg));
             }

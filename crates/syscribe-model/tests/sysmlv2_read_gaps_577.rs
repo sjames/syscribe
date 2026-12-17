@@ -255,8 +255,10 @@ fn a_keyword_less_feature_in_an_occurrence_body_is_read() {
 }
 
 #[test]
-fn a_ref_in_an_occurrence_body_is_counted() {
-    assert_counted("package P { part def X; occurrence def OD { ref cap : X; } }", "reference usage", 1);
+fn an_anonymous_ref_in_an_occurrence_body_is_counted() {
+    // GH #581 (`REQ-TRS-SYSMLV2-113`): a named kindless `ref` is an `isReference` attribute
+    // (`sysmlv2_refs_cases_581.rs`); one with no name and no redefinition declares no element.
+    assert_counted("package P { part def X; occurrence def OD { ref : X; } }", "reference usage", 1);
 }
 
 #[test]
@@ -309,8 +311,8 @@ fn a_succession_in_a_state_body_is_counted() {
 }
 
 #[test]
-fn a_ref_in_a_state_body_is_counted() {
-    assert_counted("package P { part def X; state def SD { ref r : X; } }", "reference usage", 1);
+fn an_anonymous_ref_in_a_state_body_is_counted() {
+    assert_counted("package P { part def X; state def SD { ref : X; } }", "reference usage", 1);
 }
 
 #[test]
@@ -347,8 +349,10 @@ fn the_ends_of_an_n_ary_allocate_are_counted() {
 }
 
 #[test]
-fn a_statement_in_a_case_body_is_counted() {
-    assert_counted("package P { analysis def AC { action s1; action s2; first s1 then s2; } }", "case action member", 1);
+fn a_then_with_no_source_in_a_case_body_is_counted() {
+    // GH #581 (`REQ-TRS-SYSMLV2-113`): a case's action flow is its `successionConnections:`
+    // (`sysmlv2_refs_cases_581.rs`); a `then` with nothing before it has no source to connect from.
+    assert_counted("package P { analysis def AC { then s2; action s2; } }", "case action member", 1);
 }
 
 #[test]
@@ -374,11 +378,11 @@ fn an_end_of_an_allocation_definition_is_counted() {
 }
 
 #[test]
-fn a_ref_in_a_connection_def_body_is_counted() {
-    assert_counted("package P { part def X; connection def CD { end a : X; end b : X; ref r : X; } }", "reference usage", 1);
+fn an_anonymous_ref_in_a_connection_def_body_is_counted() {
+    assert_counted("package P { part def X; connection def CD { end a : X; end b : X; ref : X; } }", "reference usage", 1);
 }
 
 #[test]
-fn a_ref_in_a_view_body_is_counted() {
-    assert_counted("package P { part def X; view def VD { ref r : X; } }", "reference usage", 1);
+fn an_anonymous_ref_in_a_view_body_is_counted() {
+    assert_counted("package P { part def X; view def VD { ref : X; } }", "reference usage", 1);
 }

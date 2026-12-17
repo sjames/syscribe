@@ -845,6 +845,9 @@ pub fn behavior_ref_findings(
             .collect(),
     };
     let mut out = Vec::new();
+    // GH #581 (REQ-TRS-SYSMLV2-113): an element's child elements, by qualified name -- a succession
+    // endpoint may name one (a case's `then action a { … }` is its child `Action`).
+    let qnames: HashSet<&str> = elements.iter().map(|e| e.qualified_name.as_str()).collect();
     // Every name a send/accept `via:`/`to:` chain may start with: any element's own
     // name or any inline member name (ports, parts, features) anywhere in the model.
     let mut known_names: HashSet<String> = HashSet::new();
@@ -1054,6 +1057,11 @@ pub fn behavior_ref_findings(
             }
             let head = c.trim().split(['.', ':']).next().unwrap_or("").trim();
             if head.is_empty() || names.contains(head) || head == "self" || head == "this" {
+                return;
+            }
+            // GH #581 (REQ-TRS-SYSMLV2-113): `start`/`done` are the standard start and end of every
+            // action and case (`first start then a;`), and a child element is a node of the flow.
+            if matches!(head, "start" | "done") || qnames.contains(format!("{}::{head}", elem.qualified_name).as_str()) {
                 return;
             }
             out.push(error(

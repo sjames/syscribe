@@ -25,6 +25,8 @@ use serde_yaml::Value as Y;
 
 use crate::element::{ElementType, RawElement, RawFrontmatter};
 
+use super::ingest::ActionHost;
+
 /// Failure modes of [`export_sysml`].
 #[derive(Debug, thiserror::Error)]
 pub enum ExportError {
@@ -195,6 +197,15 @@ fn feature_chain(path: &str) -> String {
 }
 
 /// How an element type renders: keyword, whether it is a definition.
+/// GH #581 (`REQ-TRS-SYSMLV2-113`): the case-like kinds whose body carries an action flow.
+fn is_case_like(t: &ElementType) -> bool {
+    use ElementType as T;
+    matches!(
+        t,
+        T::CaseDef | T::Case | T::AnalysisCaseDef | T::AnalysisCase | T::VerificationCaseDef | T::VerificationCase | T::UseCaseDef | T::UseCase
+    )
+}
+
 fn kind_of(t: &ElementType) -> Option<(&'static str, bool)> {
     use ElementType as T;
     Some(match t {
@@ -712,7 +723,14 @@ impl Writer {
                 head.push_str("not ");
             }
         }
-        head.push_str(kw);
+        // GH #581 (`REQ-TRS-SYSMLV2-113`): a reference `Attribute` is the kindless `[dir] ref name : T`,
+        // which ingestion reads back as the same attribute; `ref attribute` would not.
+        let ref_attribute = matches!(ety, ElementType::Attribute) && usage_like && head.ends_with("ref ");
+        if ref_attribute {
+            head.pop();
+        } else {
+            head.push_str(kw);
+        }
         if def_like && !is_package {
             head.push_str(" def");
         }
@@ -724,8 +742,17 @@ impl Writer {
                 }
             }
         }
-        head.push(' ');
-        head.push_str(&sysml_ident(name));
+        // A reference attribute named after the one feature it redefines is the shorthand
+        // `ref :>> x`: a `ref x :>> x` is read as a different member in some bodies (a port usage's).
+        let reds_now = ref_list(fm.redefines.as_ref());
+        let shorthand = ref_attribute && reds_now.len() == 1 && reds_now[0].rsplit("::").next().map(str::trim) == Some(name);
+        if shorthand && f.take("redefines") {
+            // `ref :>> x : T`, the redefinition first, as the grammar reads it.
+            head.push_str(&format!(" :>> {}", self.reference(&reds_now[0])));
+        } else {
+            head.push(' ');
+            head.push_str(&sysml_ident(name));
+        }
 
         let supers = ref_list(fm.supertype.as_ref());
         if !supers.is_empty() && def_like && f.take("supertype") {
@@ -736,7 +763,8 @@ impl Writer {
         // REQ-TRS-FMT-001: an `Attribute` with a value and no type is typed by its value -- unless it
         // redefines a feature, whose type it has (REQ-TRS-FMT-004; GH #581: `:>> x = 5;` was written
         // back as `attribute x : ScalarValues::Integer :>> x = 5;`, inventing a type).
-        let inferred = matches!(ety, ElementType::Attribute) && typed.is_empty() && ref_list(fm.redefines.as_ref()).is_empty();
+        // A reference attribute (`ref x;`) has no type of its own to infer either.
+        let inferred = matches!(ety, ElementType::Attribute) && typed.is_empty() && ref_list(fm.redefines.as_ref()).is_empty() && !ref_attribute;
         if inferred {
             if let Some(t) = crate::feature_keys::inferred_type(None, false, fm.value.as_ref(), fm.unit.as_deref()) {
                 typed.push(t.to_string());
@@ -910,8 +938,11 @@ impl Writer {
             // `REQ-TRS-SYSMLV2-056`..`-058`: action/state bodies, only as ingestion reads them back.
             let r = |s: &str| self.reference(s);
             let text = match fm.element_type {
-                Some(ElementType::ActionDef) => super::export_behavior::action_body(fm, false, &inner, &r),
-                Some(ElementType::Action) => super::export_behavior::action_body(fm, true, &inner, &r),
+                Some(ElementType::ActionDef) => super::export_behavior::action_body(fm, ActionHost::ActionDef, &inner, &r),
+                Some(ElementType::Action) => super::export_behavior::action_body(fm, ActionHost::Action, &inner, &r),
+                // GH #581 (`REQ-TRS-SYSMLV2-113`): a case's action flow, before its children (and so
+                // before the result expression, which is written last).
+                Some(ref t) if is_case_like(t) => super::export_behavior::action_body(fm, ActionHost::Case, &inner, &r),
                 Some(ElementType::StateDef) | Some(ElementType::State) => super::export_behavior::state_body(fm, &inner, &r),
                 // `REQ-TRS-SYSMLV2-092`: structural successions of a part.
                 Some(ElementType::PartDef) => super::export_behavior::part_successions(fm, false, &inner, &r),
@@ -924,6 +955,11 @@ impl Writer {
             // another kind is reported below.
             match fm.element_type {
                 Some(ElementType::ActionDef) | Some(ElementType::Action) => {
+                    for k in ["subActions", "controlNodes", "successionConnections"] {
+                        f.take(k);
+                    }
+                }
+                Some(ref t) if is_case_like(t) => {
                     for k in ["subActions", "controlNodes", "successionConnections"] {
                         f.take(k);
                     }
@@ -1480,13 +1516,13 @@ impl Writer {
                     if !asserted && kw == "require" {
                         self.drop_field(qname, &format!("{key}[{i}].isAsserted"), pad, body);
                     }
-                    let cname = c
-                        .as_mapping()
-                        .and_then(|m| mstr(m, "name"))
-                        .map(sysml_ident)
-                        .or_else(|| typed.as_deref().map(lower_leaf))
-                        .unwrap_or_else(|| format!("{kw}{}", i + 1));
-                    let mut s = format!("{kw} constraint {cname}");
+                    // GH #581 (`REQ-TRS-SYSMLV2-113`): an entry without a `name:` is written anonymously
+                    // (`require constraint { … }`, `assume constraint : T;`), which ingestion reads back
+                    // as the same entry; a named one keeps its name.
+                    let mut s = format!("{kw} constraint");
+                    if let Some(n) = c.as_mapping().and_then(|m| mstr(m, "name")) {
+                        s.push_str(&format!(" {}", sysml_ident(n)));
+                    }
                     if let Some(t) = &typed {
                         s.push_str(&format!(" : {}", self.reference(t)));
                     }
@@ -2020,7 +2056,7 @@ fn render_meta_value(v: &serde_yaml::Value) -> Option<String> {
 /// Whether a string `value:` is an expression (`capacityWh * 0.5`, `Color::red`, `a.b`) rather than
 /// text: it must parse as a SysML expression and show an operator, parentheses, a qualified name or
 /// a feature chain. A plain word or a hyphenated token (`VIN-1234`) stays a string literal.
-fn is_expression_text(t: &str) -> bool {
+pub(super) fn is_expression_text(t: &str) -> bool {
     let has_op = t.chars().any(|c| "()*/+<>=!&|?%^".contains(c))
         || t.contains(" - ")
         || t.contains("::")

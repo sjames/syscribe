@@ -75,14 +75,14 @@ This page groups every finding code by feature area, with context. The same code
 | E113 | `redefines:` entry does not resolve |
 | E114 | `satisfies:` entry does not resolve |
 | E115 | A behavior-field reference does not resolve: sub-action or parameter `typedBy`, `payload`, `includes`, `extends[].target`, `subject`, `result`, `returnType` |
-| E116 | A succession, binding or flow endpoint (`after`/`before`/`left`/`right`/`from`/`to`) names no sub-action, control node or parameter of the element (first segment of a feature chain is checked) |
+| E116 | A succession, binding or flow endpoint (`after`/`before`/`left`/`right`/`from`/`to`) names no sub-action, control node or parameter of the element (first segment of a feature chain is checked; `start`, `done` and a child element of the action or case are valid endpoints) |
 | E117 | A behavior field is outside its closed vocabulary: sub-action or control-node `kind`, `loopKind` (`while`/`until`/`for`/`loop`), parameter `direction`; or a `loopKind: loop` sub-action carries a `condition:` (GH #580) |
 | E118 | `multiplicity:` is malformed (not `N`, `N..M`, `N..*`, `*` or names) or its lower bound exceeds its upper bound — on an element or an inline `features:` entry |
 | E119 | `visibility:` is not `public`, `protected` or `private` |
 | E120 | `supertype:` is declared on a usage (`Part`, `Port`, `Attribute`, …) — type it with `typedBy:` and specialize with `subsets:` |
 | E121 | `isVariant: true` on an element that is neither a member of an `isVariation: true` element nor names one in `variantOf:` |
 | E122 | An `EnumerationDef` has no `values:`, or specializes another `EnumerationDef` |
-| E123 | A usage is typed by a definition of the wrong kind (`Part` by a `PortDef`, `Port` by a `PartDef`, an `Attribute` by an `ItemDef`, …; the message names the fix, see §8.3.0a), or `conjugates:` is not a `PortDef` naming a `PortDef` |
+| E123 | A usage is typed by a definition of the wrong kind (`Part` by a `PortDef`, `Port` by a `PartDef`, an `Attribute` by an `ItemDef`, …; an `Attribute` with `isReference: true`, a kindless `ref`, may be typed by any definition; the message names the fix, see §8.3.0a), or `conjugates:` is not a `PortDef` naming a `PortDef` |
 | E124 | A value `Enum::literal` names a literal the `EnumerationDef` does not declare |
 | E125 | An `InterfaceDef` or `ConnectionDef` declares `ends:` with fewer than two entries |
 | E126 | An `imports:` target, `aliases:` `for:` target or `dependsOn:` entry does not resolve (a library package or a name in a loaded peer repo is accepted) |
@@ -1214,7 +1214,7 @@ Executable state machines, actions, composites, in-process plants and fault inje
 | W933 | Warning | in an executable state machine, a `guard:` or `when:` that is not in the expression language or uses a bare name that is not a declared variable (GH #277) |
 | W935 | Warning | in an executable `ActionDef`, a succession guard or `condition:` that is not in the expression language, or that uses a bare name which is not a parameter, a variable, an `as` binding or a sub-action (GH #276) |
 | W936 | Warning | traffic along a composite connection that the other end does not handle (a plain `accept: X` handles X from a part's only in port; with several in ports it must name one with `via:`): an event sent via a port that the connected part never accepts, or accepted but never sent (draft-suppressed; GH #297) |
-| W938 | Warning | a sub-action of an `ActionDef` carries a key its kind does not define (it is ignored), or a `SendAction`/`AcceptAction` has a `payload:` that is not a type name; a payload's field values are bound with `parameters: [{name, value}]` (GH #508); `timeout:` on a `SendAction`/`PerformAction` without `operation:` is ignored too (PI-SEQ-365#Q2) |
+| W938 | Warning | a sub-action of an `ActionDef` (or of a case, analysis, verification or use case, GH #581) carries a key its kind does not define (it is ignored), or a `SendAction`/`AcceptAction` has a `payload:` that is not a type name; a payload's field values are bound with `parameters: [{name, value}]` (GH #508); `timeout:` on a `SendAction`/`PerformAction` without `operation:` is ignored too (PI-SEQ-365#Q2) |
 
 ## Integrity level propagation errors and warnings (E841–E843, W808)
 

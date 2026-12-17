@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use serde_yaml::{Mapping, Value};
 
 use super::export::{esc_single, sysml_ident};
-use super::ingest::{canonical_expression, probe_action_body, probe_part_body, probe_state_body};
+use super::ingest::{canonical_expression, probe_action_body, probe_part_body, probe_state_body, ActionHost};
 use crate::element::RawFrontmatter;
 
 type Refs<'a> = &'a dyn Fn(&str) -> String;
@@ -661,14 +661,15 @@ fn call_entry(m: &Mapping, name: &str, kind: &str, base: &mut Mapping, pad: &str
     Ok(s)
 }
 
-/// `subActions:`/`controlNodes:`/`successionConnections:` of an `ActionDef`/`Action`.
-pub(super) fn action_body(fm: &RawFrontmatter, is_usage: bool, pad: &str, r: Refs) -> String {
+/// `subActions:`/`controlNodes:`/`successionConnections:` of an `ActionDef`/`Action`, or (GH #581,
+/// `REQ-TRS-SYSMLV2-113`) of a case-like element, each only as the `host`'s body reads it back.
+pub(super) fn action_body(fm: &RawFrontmatter, host: ActionHost, pad: &str, r: Refs) -> String {
     let mut out = String::new();
     let mut counters = Counters::default();
     // Names of top-level entries written as comments: a succession must not reference them.
     let mut dropped: Vec<String> = Vec::new();
     for v in fm.sub_actions.as_deref().unwrap_or(&[]) {
-        let verdict = verify_action_entry(v, is_usage, r).and_then(|()| {
+        let verdict = verify_action_entry(v, host, r).and_then(|()| {
             let (t, _) = action_entry(v, &mut counters, pad, r)?;
             Ok(t)
         });
@@ -729,7 +730,7 @@ pub(super) fn action_body(fm: &RawFrontmatter, is_usage: bool, pad: &str, r: Ref
                 }
                 Some(_) => return Err("`parameters` is not a list".into()),
             };
-            let p = probe_action_body(is_usage, &line).ok_or("does not parse")?;
+            let p = probe_action_body(host, &line).ok_or("does not parse")?;
             if p.control_nodes == vec![expected] && p.sub_actions.is_empty() && p.successions.is_empty() {
                 Ok(format!("{pad}{line}"))
             } else {
@@ -770,7 +771,7 @@ pub(super) fn action_body(fm: &RawFrontmatter, is_usage: bool, pad: &str, r: Ref
         let verdict = (|| -> Result<String, String> {
             let m = v.as_mapping().ok_or("not a mapping")?;
             let line = succession_line(m, &dropped, r)?;
-            let p = probe_action_body(is_usage, &line).ok_or("does not parse")?;
+            let p = probe_action_body(host, &line).ok_or("does not parse")?;
             if canon_list(&p.successions) == canon_list(&[v.clone()]) && p.sub_actions.is_empty() && p.control_nodes.is_empty() {
                 Ok(format!("{pad}{line}"))
             } else {
@@ -841,9 +842,9 @@ pub(super) fn part_successions(fm: &RawFrontmatter, is_usage: bool, pad: &str, r
 
 /// Read-back check for one top-level entry, in isolation: it is first in its body, so a
 /// synthesized name is `<kind>_1` on both sides. Nested bodies compare verbatim.
-fn verify_action_entry(v: &Value, is_usage: bool, r: Refs) -> Result<(), String> {
+fn verify_action_entry(v: &Value, host: ActionHost, r: Refs) -> Result<(), String> {
     let (txt, kept) = action_entry(v, &mut Counters::default(), "", r)?;
-    let probed = probe_action_body(is_usage, &txt).ok_or("does not parse")?;
+    let probed = probe_action_body(host, &txt).ok_or("does not parse")?;
     if canon_list(&probed.sub_actions) == canon_list(&[kept]) && probed.control_nodes.is_empty() && probed.successions.is_empty() {
         Ok(())
     } else {

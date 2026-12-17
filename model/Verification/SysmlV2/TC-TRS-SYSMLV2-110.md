@@ -20,21 +20,21 @@ testFunctions:
   - a_view_or_rendering_in_a_view_body_is_its_child
   - a_usage_in_a_sub_state_is_counted
   - a_succession_in_a_state_body_is_counted
-  - a_ref_in_a_state_body_is_counted
+  - an_anonymous_ref_in_a_state_body_is_counted
   - a_variant_perform_is_counted
   - a_bare_variant_reference_is_counted
   - a_references_clause_on_a_step_declaration_is_counted
   - a_references_clause_on_a_loop_node_declaration_is_counted
   - an_allocation_end_name_is_counted
   - the_ends_of_an_n_ary_allocate_are_counted
-  - a_statement_in_a_case_body_is_counted
+  - a_then_with_no_source_in_a_case_body_is_counted
   - a_result_expression_of_a_case_is_counted
   - an_anonymous_constraint_in_a_constraint_body_is_counted
   - a_member_of_a_flow_definition_body_is_counted
   - an_end_of_an_allocation_definition_is_counted
-  - a_ref_in_a_connection_def_body_is_counted
-  - a_ref_in_a_view_body_is_counted
-  - a_ref_in_an_occurrence_body_is_counted
+  - an_anonymous_ref_in_a_connection_def_body_is_counted
+  - an_anonymous_ref_in_a_view_body_is_counted
+  - an_anonymous_ref_in_an_occurrence_body_is_counted
 tags:
   - sysmlv2
 ---
@@ -106,19 +106,19 @@ Feature: Body members sysml-v2-parser 0.62 parses are mapped or counted (TC-TRS-
       | text                                                                  | kind                     | n |
       | a part and an attribute usage in a sub-state                          | sub-state member         | 2 |
       | succession s first a then b in a state def                            | succession               | 1 |
-      | ref r : X in a state def                                              | reference usage          | 1 |
+      | ref : X (anonymous) in a state def                                    | reference usage          | 1 |
       | variant perform x in a variation                                      | variant perform          | 1 |
       | variant a naming a sibling part                                       | variant reference        | 1 |
       | action q references x in an action def                                | reference subsetting     | 1 |
       | action n references x while true in an action def                     | reference subsetting     | 1 |
       | allocation al allocate logical ::> a to physical ::> b                | allocation end name      | 2 |
       | allocation al allocate (a, b, c)                                      | n-ary allocation end     | 3 |
-      | first s1 then s2 in an analysis def                                   | case action member       | 1 |
+      | then s2 with nothing before it in an analysis def                     | case action member       | 1 |
       | a result expression m * 2 in an analysis def                          | case result expression   | 1 |
       | an anonymous constraint { a > 1 } in a constraint def                 | constraint body member   | 1 |
       | attribute a : Real in a flow def                                      | occurrence body member   | 1 |
       | end l and end p in an allocation def                                  | end feature              | 2 |
-      | ref r : X in a connection def                                         | reference usage          | 1 |
-      | ref r : X in a view def                                               | reference usage          | 1 |
-      | ref cap : X in an occurrence def                                      | reference usage          | 1 |
+      | ref : X (anonymous) in a connection def                               | reference usage          | 1 |
+      | ref : X (anonymous) in a view def                                     | reference usage          | 1 |
+      | ref : X (anonymous) in an occurrence def                              | reference usage          | 1 |
 ```

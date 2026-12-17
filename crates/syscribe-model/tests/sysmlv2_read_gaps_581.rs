@@ -281,8 +281,15 @@ fn assert_counted(sysml: &str, kind: &str, n: usize) {
 }
 
 #[test]
-fn a_require_constraint_in_a_requirement_body_is_counted() {
-    assert_counted("package P { requirement def R { attribute m : ScalarValues::Real; require constraint { m > 0 } assume constraint { m < 9 } } }", "require constraint", 2);
+fn a_require_constraint_with_no_entry_form_is_counted() {
+    // GH #581 (`REQ-TRS-SYSMLV2-113`): `require constraint { … }` is a `requires:` entry
+    // (`sysmlv2_refs_cases_581.rs`); one with a doc, and the reference form `require c;`, have no
+    // entry form and stay counted.
+    assert_counted(
+        "package P { requirement def C2; requirement def R { attribute m : ScalarValues::Real; require constraint { doc /* d */ m > 0 } require C2; } }",
+        "require constraint",
+        2,
+    );
 }
 
 #[test]

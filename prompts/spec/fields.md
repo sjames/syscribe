@@ -33,7 +33,7 @@ computed by the tool and never authored.
 | `isDerived` | Usage | bool | `false` |
 | `isEnd` | Usage | bool | `false` |
 | `isPortion` | Occurrence usage | bool | `false` |
-| `isReference` | Usage | bool | `false` |
+| `isReference` | Usage | bool | `false` (on an `Attribute`: a kindless SysML `ref x : T;`) |
 | `isComposite` | Usage | bool | `true` |
 | `isConstant` | Usage | bool | `false` |
 | `isOrdered` | Usage | bool | `false` |
@@ -92,7 +92,7 @@ computed by the tool and never authored.
 | `features` | Def/Usage | list | Inline attribute/port/sub-element declarations |
 | `connections` | PartDef/Part | list | `{from: a.p, to: b.q}` port bindings |
 | `flowConnections` | PartDef/Part | list | Flow connection bindings |
-| `successionConnections` | ActionDef/Action | list | Temporal ordering bindings |
+| `successionConnections` | ActionDef/Action, case types | list | Temporal ordering bindings; an endpoint is a step, control node, `start`, `done` or a child (`E116`) |
 | `bindingConnections` | Def/Usage | list | Equality bindings |
 | `performs` | PartDef/Part | list | Action usages performed by this part |
 | `exhibitsStates` | PartDef/Part | list | State machines exhibited by this part |
@@ -118,8 +118,8 @@ One way to say each thing:
 | `returnType` | CalculationDef/VerificationCaseDef | string | Return type QName |
 | `body` | CalculationDef/ActionDef | string | Expression body (opaque) |
 | `bodyLanguage` | CalculationDef/ActionDef | string | absent |
-| `subActions` | ActionDef/Action/CaseDef | list | Owned sub-actions |
-| `controlNodes` | ActionDef/Action | list | Fork/join/decision/merge nodes |
+| `subActions` | ActionDef/Action, case types | list | Owned sub-actions. On `CaseDef`/`Case`, `AnalysisCaseDef`/`AnalysisCase`, `VerificationCaseDef`/`VerificationCase` and `UseCaseDef`/`UseCase` the three action-flow fields are checked as on an `ActionDef`, never as executable (no `E883`/`E884`/`E887`) |
+| `controlNodes` | ActionDef/Action, case types | list | Fork/join/decision/merge nodes |
 
 Sub-action entry keys (spec §8.7.3) beyond `name`/`kind`: `payload`/`via`/`to`/`parameters` (send), `trigger`/`after`/`as` (accept), `operation` (a `SendAction`/`PerformAction` calling `<owner>::<name>`), `timeout` (the call's time limit, a duration as `after:` is, `"50 ms"`; only with `operation:`, else `W938`; malformed `E887`; drawn `{timeout 50 ms}` in a derived sequence, not honoured by the executor yet), `condition`/`loopKind`/`body`/`isParallel` (a `LoopAction`; `loopKind` is `while` (the default), `until`, `for` or `loop` — `loop` repeats with no `condition:`, a condition on it is `E117`, and it is `E887` in an executable action because it never ends; `isParallel: true` is drawn `loop [parallel]`), `then`/`else` (an `IfAction`), `assign`, `typedBy`/`subsets`/`subActions`. Any other key is `W938`.
 
@@ -163,7 +163,7 @@ Derived-diagram view fields (`type: Diagram`, spec §8.16.10): `include` (a map 
 | Field | Applies to | Type | Default |
 |---|---|---|---|
 | `expression` | ConstraintDef | string | absent |
-| `requires` | All | list | absent |
+| `requires` | All | list | absent (entries `{name?, typedBy?, expression?}`; no `name` = anonymous) |
 | `assume` | All | list | absent |
 
 ## Requirements and cases

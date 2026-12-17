@@ -334,9 +334,13 @@ fn asserted_constraints_and_requirement_members() {
     has(&out, "stakeholder driver : M::Driver;");
     has(&out, "frame concern safe : M::Safe;");
     has(&out, "attribute maxMass : ScalarValues::Real;");
-    has(&out, "require constraint limit : M::Limit;");
+    // GH #581 (`REQ-TRS-SYSMLV2-113`): an entry without a `name:` is written anonymously; a named
+    // one keeps its name.
+    has(&out, "require constraint : M::Limit;");
     has(&out, "require constraint heavy { mass < 1500 }");
-    has(&out, "assume constraint assume1 { cold }");
+    has(&out, "assume constraint { cold }");
+    lacks(&out, "assume1");
+    lacks(&out, "constraint limit");
     assert_eq!(out.report.dropped_total(), 0, "{:?}", out.report.dropped_fields);
 }
 

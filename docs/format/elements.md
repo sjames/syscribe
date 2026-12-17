@@ -71,6 +71,11 @@ Every `.md` file in the model tree is one element. The `type:` field in YAML fro
 
 `Requirement` is listed with the native elements below (the native handler owns the type).
 
+A case, analysis, verification or use case (definition or usage) may describe its steps with the
+`ActionDef` action-flow fields `subActions:`, `controlNodes:` and `successionConnections:` (spec §8.12.1).
+They are checked as on an `ActionDef`, but a case is never executable. An `Attribute` with
+`isReference: true` is a kindless SysML `ref x : T;` usage (spec §3.2).
+
 ## Native elements (own schema)
 
 These are not standard SysML usages — they carry a stable opaque identifier and their own required field sets. They are **id-identified**: their identity is the stable `id`, and their human-readable label is **`name`** (free prose — spaces and punctuation allowed, `W042` does not apply). The `title` field is **removed**; a `title:` on any element is error `E025`, and `E024` (formerly: `name` on an id-identified type) is **retired**. See [Frontmatter → Label field](frontmatter.md#label-field-name).

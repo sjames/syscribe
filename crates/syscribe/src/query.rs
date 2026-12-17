@@ -4674,6 +4674,11 @@ refines:                     # the requirement(s) this use case elaborates (W307
   - REQ-PREFIX-001
 # includes:
 #   - UseCases::SomeOtherUseCase
+# subActions:                  # optional action flow, as on an ActionDef (spec §8.12.1)
+#   - {name: step1, kind: PerformAction}
+# successionConnections:
+#   - {after: start, before: step1}
+#   - {after: step1, before: done}
 ---
 
 Description of this use case.

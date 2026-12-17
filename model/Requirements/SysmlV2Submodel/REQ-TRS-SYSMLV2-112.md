@@ -33,7 +33,7 @@ elements and fields (GitHub #581):
    body are its child elements (a directed one stays a parameter, a step stays a step).
 6. **Case bodies.** An `item def` or `part def` reached through the action-body member set of a case,
    analysis, verification or use case body is the case's child element; its action-flow statements
-   stay counted (`case action member`).
+   are read into the case's action-flow fields since `REQ-TRS-SYSMLV2-113`.
 7. **Port bodies.** A named `event occurrence e;` in a `port` usage body is the port's child
    `EventOccurrence`.
 8. **Initial sub-state.** `first start then s;` in a state body, where `s` is a named sub-state of that
@@ -47,11 +47,12 @@ redefined feature's type, REQ-TRS-FMT-004), and shall not report a calc's `retur
 a `return` parameter of that type is written.
 
 Every other member of these bodies shall be counted in the file's `W543` under its own kind and not
-dropped silently: in a requirement body a `require`/`assume` member (`require constraint`), `frame`,
-`concern`, a requirement actor (`requirement actor`), `variant`, `ref` (`reference usage`), `allocate`,
+dropped silently: in a requirement body a `require`/`assume` member with no `requires:`/`assume:` entry
+form (`require constraint`; the others are entries since `REQ-TRS-SYSMLV2-113`), `frame`,
+`concern`, a requirement actor (`requirement actor`), `variant`, a `ref` that is not an `isReference` attribute (`reference usage`, `REQ-TRS-SYSMLV2-113`), `allocate`,
 `satisfy`, `succession`, `perform`, `connect` and an anonymous nested usage (`requirement body
 member`); in a calc body an action-body statement (`calc action member`), an anonymous nested calc
 (`calc body member`), a KerML member, a flow and an alias; in an action body a `bind`, `variant`,
-`ref`, a transition (`action body transition`), a metadata usage (`action body metadata`) and an
+such a `ref`, a transition (`action body transition`), a metadata usage (`action body metadata`) and an
 anonymous `calc` or `occurrence`; and an anonymous `assert constraint` or one naming an existing
 constraint (`constraint member`).

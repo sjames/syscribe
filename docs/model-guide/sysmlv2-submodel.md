@@ -1670,14 +1670,64 @@ member`), a KerML member, a flow and an alias; in an action body: `bind`, `varia
 `occurrence`. An anonymous `assert constraint { … }` and the shorthand `assert c { … }` declare no
 element and stay `constraint member`.
 
-**Open, for the owner.** A kindless `ref` usage (`ref x : T;`, `in ref x : T;`, `ref :>> x;`) and the
-action-flow statements of a case body (`first start;`, `then action a { … }`, `fork`/`join`, `then
-done;`) have no element or field to map to and stay counted (`reference usage`, `case action member`).
-`require`/`assume` members stay counted: `requires:`/`assume:` exist, but the exporter gives an
-anonymous entry an invented name (`assume1`).
+A kindless `ref` usage, the action flow of a case body and anonymous `require`/`assume` members were
+mapped in the second part of GH #581; see §40.
 
 Measured on the SysML-v2-Release corpus: still 249 of 252 files without `W541`; 4922 elements (4721
 before), none lost; `W543` 336 (335): 79 findings mapped (`constraint body member` 38 → 0, `constraint
 member` 32 → 21, `occurrence` 18 → 9, `succession` 17 → 9, `other package member` 33 → 22, `reference
 usage` 60 → 59, `case action member` 45 → 44) and 80 members that were dropped with no count now counted
 (`require constraint` 43, `bind` 14, `frame` 7, `variant` 5, …).
+
+## 40. Kindless `ref`, case action flow and anonymous `require`/`assume` — `REQ-TRS-SYSMLV2-113`, `REQ-TRS-FMT-007` (GH #581)
+
+The second part of GH #581 maps three shapes that §39 left counted, as the owner decided.
+
+**Kindless `ref`.** A `ref` usage with no kind keyword is an `Attribute` with `isReference: true`,
+wherever it appears: a part, port, connection, interface, flow, occurrence, state, view, action,
+requirement or case body. The attribute carries `typedBy:`, `direction:`, `redefines:`, `subsets:`,
+`multiplicity:` and `value:`. A value that is not a literal is kept as its expression text when it is a
+feature chain or an expression, as in `ref lugBolts [24] = chs.w.lb;`. The export writes the attribute
+back as `[in|out|inout] ref name [: T] …`, with no `attribute` keyword. When the attribute redefines a
+feature of its own name, the export writes the shorthand `ref :>> name …`. The `ref`'s body members
+become its children, as a part usage's body members do.
+
+**Case action flow.** A case, analysis, verification or use case, as a definition or a usage, may carry
+the `ActionDef` action-flow fields `subActions:`, `controlNodes:` and `successionConnections:` (§8.7 of
+the format spec, `REQ-TRS-FMT-007`). The reader fills them from the body as it does for an action body:
+`first start;`, `then action a { … }`, `then use case u { … }`, `fork`/`join`/`merge`/`decide`, `for` and
+`assign`, and `then done;`. A named action or use case that a `then` declares is the case's child
+element. `export-sysml` writes the flow after the subject, actors and objective and before the result
+expression, and it reads back to the same fields. In native files the fields are checked as on an
+`ActionDef`: step and node kinds (`E117`), unknown sub-action keys (`W938`), unresolved types (`E115`) and
+succession endpoints (`E116`). A case is never executable, so `E883`/`E884`/`E887` do not apply.
+
+Two corrections came with this. Each also applies to action bodies:
+
+- A bare `first start;` now names the node that the next `then` leaves from. Before, the `then` that
+  followed it was lost.
+- A `then x;` that only names a node no longer moves the source of the next `then`, as SysML v2 §7.17.4
+  requires. `fork f; then a; then b;` is now `f → a` and `f → b`, not a chain.
+
+An `E116` endpoint may also be `start`, `done`, or a child element of the action or case.
+
+**Anonymous `require`/`assume`.** `require constraint { expr }`, `assume constraint { expr }` and
+`require constraint : T;` in a requirement def or usage body are `requires:`/`assume:` entries with no
+`name:`. A named one keeps its `name:`. `export-sysml` writes an entry without a name anonymously, where
+it used to invent `assume1`.
+
+**Counted.** These kinds stay counted in `W543`; they are not pending work:
+
+- A `ref` with no name and no redefinition, or with a prefix such as `derived` (`reference usage`).
+- A `ref` value that is a bare name (`reference value`).
+- A `require`/`assume` member with a doc or in the reference form `require c;`, and one in a concern or
+  viewpoint body, which `REQ-TRS-SYSMLV2-023` keeps without `requires:` (`require constraint`).
+- `frame` and `concern` in a requirement body.
+- The succession from a step to a `then include` (`case action member`). The include itself is the
+  case's `includes:` entry.
+- A succession in an interface or occurrence body.
+
+Measured on the SysML-v2-Release corpus: still 249 of 252 files without `W541`; 4996 elements (4922
+before), none lost; `W543` 220 (336): `reference usage` 59 → 1, `case action member` 44 → 8, `require
+constraint` 43 → 19. `constraint member` went from 21 to 23: two anonymous `assert constraint`s sit in
+`ref :>> start { … }` bodies that are now read, and they stay counted.
