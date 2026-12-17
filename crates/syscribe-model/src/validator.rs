@@ -1208,6 +1208,17 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
         }
     }
 
+    // W046 for a malformed `[ids] reservation_ttl`, and I012 for a reservation that expired with
+    // no element of its id (GH #432, REQ-TRS-IDRESERVE-001).
+    if let Some(root) = &config.model_root {
+        if let (_, Some(problem)) = crate::reserved_ids::ttl_config(root) {
+            findings.push(warning("W046", &root.join(".syscribe.toml").display().to_string(), &problem));
+        }
+        for (file, msg) in crate::reserved_ids::expired_findings(root, elements) {
+            findings.push(info("I012", &file, &msg));
+        }
+    }
+
     // W309: malformed `[users]` key (REQ-TRS-PLANITEM-008). A key that isn't a
     // well-formed username is ignored by the E722 roster check (it can never
     // match a format-valid `assignedTo:`, which E723 already governs

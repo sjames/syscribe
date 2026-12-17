@@ -130,6 +130,17 @@ pub fn cmd_applies_when(
         show_gate(elements, target, json);
     }
 
+    // GH #578: an element without a file of its own is authored elsewhere (a featureTree entry included:
+    // this writer edits whole files only).
+    let refusal = syscribe_model::fileless::write_refusal(elements, target, model_root, syscribe_model::fileless::WriteAction::Edit).or_else(|| {
+        matches!(syscribe_model::fileless::authored(elements, target, model_root), Some(syscribe_model::fileless::Authored::FeatureTreeEntry { .. }))
+            .then(|| format!("{} is an entry of the `featureTree:` of {}; set its `appliesWhen:` in that entry.", target.qualified_name, target.file_path))
+    });
+    if let Some(m) = refusal {
+        eprintln!("Refusing: {m}");
+        std::process::exit(1);
+    }
+
     let qname = target.qualified_name.clone();
     crate::provenance::check_expect_hash_elem(target);
     // ADR-SYS-OVERLAY-001 point 6: an imported element's `appliesWhen:` is local and goes to its overlay.

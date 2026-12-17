@@ -12,7 +12,8 @@
 //! - `move_element` would relocate the whole sheet file to a path derived
 //!   from the *one feature's* new name.
 //!
-//! All three must now refuse instead. A normal, per-file `FeatureDef` in the
+//! Delete and move must now refuse instead; an update is made in place in the
+//! entry (GH #578). A normal, per-file `FeatureDef` in the
 //! same model (`Features::Legacy::SafeMode`) is the positive control, proving
 //! the guard doesn't overreach onto genuinely 1:1 elements.
 
@@ -71,23 +72,25 @@ fn text_of(res: &serde_json::Value) -> String {
         .to_string()
 }
 
+/// GH #578 (REQ-TRS-SETGEN-004): an update of a `featureTree:` entry is made in place in the sheet —
+/// only the entry's own lines change, never the sheet's top-level frontmatter.
 #[test]
-fn update_element_refuses_on_a_synthesized_feature() {
+fn update_element_edits_a_synthesized_feature_in_place() {
     let model = temp_model();
     let sheet = model.join("Features/_index.md");
-    let before = std::fs::read(&sheet).unwrap();
+    let before = std::fs::read_to_string(&sheet).unwrap();
 
     let mut mcp = Mcp::start(&model);
     mcp.initialize();
-    let res = mcp.call_tool_raw(
+    let res = mcp.call_tool(
         "update_element",
         json!({"ref": "Features::Platform::CortexM", "fields": {"mandatory": true}, "dry_run": false}),
     );
-    assert!(is_error(&res), "update on a synthesized feature must refuse: {res}");
-    assert!(text_of(&res).contains("synthesized"), "refusal names the reason: {res}");
-
-    let after = std::fs::read(&sheet).unwrap();
-    assert_eq!(before, after, "sheet file must be left byte-for-byte unchanged");
+    assert_eq!(res.get("written").and_then(|w| w.as_bool()), Some(true), "{res}");
+    let after = std::fs::read_to_string(&sheet).unwrap();
+    let want = before.replacen("    id: FEAT-CORTEXM-001\n    groupKind: optional\n", "    id: FEAT-CORTEXM-001\n    groupKind: optional\n    mandatory: true\n", 1);
+    assert_ne!(want, before, "fixture shape changed:\n{before}");
+    assert_eq!(after, want, "only the entry changed");
 }
 
 #[test]
@@ -102,7 +105,7 @@ fn delete_element_refuses_on_a_synthesized_feature() {
         json!({"ref": "Features::Platform::CortexM", "dry_run": false}),
     );
     assert!(is_error(&res), "delete on a synthesized feature must refuse: {res}");
-    assert!(text_of(&res).contains("synthesized"), "refusal names the reason: {res}");
+    assert!((text_of(&res).contains("synthesized") || text_of(&res).contains("no file of its own")), "refusal names the reason: {res}");
     assert!(sheet.exists(), "sheet file (every sibling feature) must survive");
 }
 
@@ -124,7 +127,7 @@ fn move_element_refuses_on_a_synthesized_feature() {
     );
     assert_eq!(res.get("written").and_then(|w| w.as_bool()), Some(false), "move on a synthesized feature must refuse: {res}");
     assert!(
-        res.get("reason").and_then(|r| r.as_str()).unwrap_or_default().contains("synthesized"),
+        res.get("reason").and_then(|r| r.as_str()).unwrap_or_default().contains("no file of its own"),
         "refusal names the reason: {res}"
     );
 
@@ -172,9 +175,10 @@ fn delete_element_still_works_on_an_ordinary_element() {
 
 #[test]
 fn apply_changes_refuses_update_and_delete_on_a_synthesized_feature() {
+    // An update of the entry is made in place (GH #578); a rename through `fields.name` and a delete are refused.
     for op in [
         json!({"op": "delete", "ref": "Features::Platform::CortexM"}),
-        json!({"op": "update", "ref": "Features::Platform::CortexM", "fields": {"mandatory": true}}),
+        json!({"op": "update", "ref": "Features::Platform::CortexM", "fields": {"name": "Other"}}),
     ] {
         let model = temp_model();
         let sheet = model.join("Features/_index.md");
@@ -183,7 +187,7 @@ fn apply_changes_refuses_update_and_delete_on_a_synthesized_feature() {
         mcp.initialize();
         let res = mcp.call_tool("apply_changes", json!({"operations": [op.clone()], "dry_run": false}));
         assert_eq!(res.get("written").and_then(|w| w.as_bool()), Some(false), "{op}: {res}");
-        assert!(res.to_string().contains("synthesized"), "{op}: refusal names the reason: {res}");
+        assert!(res.to_string().contains("featureTree"), "{op}: refusal names the reason: {res}");
         assert_eq!(before, std::fs::read(&sheet).unwrap(), "{op}: the sheet must be untouched");
     }
 }

@@ -212,3 +212,298 @@ pub fn stale_entries(elements: &[RawElement]) -> Vec<(String, String)> {
     }
     out
 }
+
+// ── Writes (GH #578, REQ-TRS-SETGEN-004) ─────────────────────────────────────
+
+/// What a writer is asked to do to an element.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WriteAction {
+    /// Change its fields (`set`, `update_element`).
+    Edit,
+    /// Move or rename it.
+    Move,
+    /// Delete it.
+    Delete,
+}
+
+/// Where the fields of an element without a file of its own are authored.
+#[derive(Debug, Clone)]
+pub enum Authored<'a> {
+    /// Emitted by the stdio plugin `alias` of the package `anchor`.
+    Plugin { alias: String, anchor: &'a RawElement },
+    /// Declared by a marker comment in `source` (model-root-relative), at `line` when found.
+    Annotation { source: String, line: Option<usize>, anchor: &'a RawElement },
+    /// Read from the SysML v2/KerML file `source` (model-root-relative) of the submodel `anchor`.
+    Sysml { source: String, anchor: &'a RawElement },
+    /// The `featureTree:` entry `entry` (its dotted `name:`) of the `FeatureModel` sheet `sheet`.
+    FeatureTreeEntry { sheet: &'a RawElement, entry: String },
+}
+
+/// `path` relative to `model_root` when it lies under it, with `/` separators.
+fn display_rel(model_root: &Path, path: &str) -> String {
+    let p = Path::new(path);
+    let root = std::fs::canonicalize(model_root).unwrap_or_else(|_| model_root.to_path_buf());
+    let rel = p.strip_prefix(model_root).or_else(|_| p.strip_prefix(&root)).unwrap_or(p);
+    rel.to_string_lossy().replace('\\', "/")
+}
+
+/// The dotted `name:` of the `featureTree:` entry `qname` of the sheet `sheet_qname`.
+pub fn entry_path(sheet_qname: &str, qname: &str) -> String {
+    let rel = if sheet_qname.is_empty() { qname } else { qname.strip_prefix(&format!("{sheet_qname}::")).unwrap_or(qname) };
+    rel.replace("::", ".")
+}
+
+/// Where `elem`'s fields are authored, when it has no file of its own.
+pub fn authored<'a>(elements: &'a [RawElement], elem: &RawElement, model_root: &Path) -> Option<Authored<'a>> {
+    let anchor = anchor_of(elements, elem)?;
+    Some(match anchor_kind(anchor)? {
+        AnchorKind::Plugin => Authored::Plugin { alias: anchor.frontmatter.foreign_format.clone().unwrap_or_default(), anchor },
+        AnchorKind::Annotation => {
+            let source = display_rel(model_root, &elem.file_path);
+            let line = crate::annotations::marker_line(model_root, anchor, &elem.file_path, &elem.qualified_name);
+            Authored::Annotation { source, line, anchor }
+        }
+        AnchorKind::SysmlSubmodel => Authored::Sysml { source: display_rel(model_root, &elem.file_path), anchor },
+        AnchorKind::FeatureTree => Authored::FeatureTreeEntry { sheet: anchor, entry: entry_path(&anchor.qualified_name, &elem.qualified_name) },
+    })
+}
+
+/// The refusal for `action` on `elem` when it has no file of its own, naming where its fields are
+/// authored. `None` for an element with a file of its own, and for an edit of a `featureTree:`
+/// entry, which the writers make in place ([`edit_feature_entry`]).
+pub fn write_refusal(elements: &[RawElement], elem: &RawElement, model_root: &Path, action: WriteAction) -> Option<String> {
+    let q = &elem.qualified_name;
+    let verb = match action {
+        WriteAction::Edit => "changed",
+        WriteAction::Move => "moved or renamed",
+        WriteAction::Delete => "deleted",
+    };
+    Some(match authored(elements, elem, model_root)? {
+        Authored::Plugin { alias, anchor } => format!(
+            "`{q}` has no file of its own: the `{alias}` plugin (`foreignFormat: {alias}` on package `{}`, {}) emits it from that package's source files, so it can only be {verb} there. Nothing was written.",
+            anchor.qualified_name,
+            display_rel(model_root, &anchor.file_path)
+        ),
+        Authored::Annotation { source, line, anchor } => format!(
+            "`{q}` has no file of its own: it is declared by the marker comment at {source}{} (package `{}`, `annotationFormat: {}`), so it can only be {verb} by editing that comment. Nothing was written.",
+            line.map(|l| format!(":{l}")).unwrap_or_default(),
+            anchor.qualified_name,
+            anchor.frontmatter.annotation_format.as_deref().unwrap_or("")
+        ),
+        Authored::Sysml { source, anchor } => format!(
+            "`{q}` has no file of its own: it is read from the SysML v2 file {source} (submodel `{}`), so it can only be {verb} by editing its declaration there. Nothing was written.",
+            anchor.qualified_name
+        ),
+        Authored::FeatureTreeEntry { sheet, entry } => {
+            let how = match action {
+                WriteAction::Edit => return None,
+                WriteAction::Move => "rename or move it with the feature editor (MCP `edit_feature` `rename`/`move`) or by editing the entry's `name:`",
+                WriteAction::Delete => "remove it with the feature editor (MCP `edit_feature` `remove`) or by deleting the entry",
+            };
+            format!(
+                "`{q}` has no file of its own: it is the entry `name: {entry}` of the `featureTree:` of {} (sheet `{}`); {how}. Nothing was written.",
+                display_rel(model_root, &sheet.file_path),
+                sheet.qualified_name
+            )
+        }
+    })
+}
+
+/// One `featureTree:` item in a sheet's text.
+struct EntryText {
+    /// Byte range of its lines in the sheet (the last line's newline excluded).
+    start: usize,
+    end: usize,
+    /// Its lines.
+    lines: Vec<String>,
+    /// Column of the `-`.
+    dash: usize,
+    /// Spaces between the `-` and the first key.
+    gap: usize,
+}
+
+impl EntryText {
+    fn key_col(&self) -> usize {
+        self.dash + 1 + self.gap
+    }
+
+    /// The entry as a YAML mapping at column 0, when it is a block mapping that can be edited line by line.
+    fn dedented(&self) -> Option<String> {
+        let first = self.lines.first()?;
+        let rest = first.get(self.key_col()..)?;
+        if rest.trim().is_empty() || rest.starts_with(['{', '[', '-', '#', '&', '*', '!', '|', '>']) {
+            return None;
+        }
+        let mut out = vec![rest.to_string()];
+        for l in &self.lines[1..] {
+            let indent = l.len() - l.trim_start().len();
+            if l.trim().is_empty() {
+                out.push(String::new());
+            } else if indent >= self.key_col() {
+                out.push(l[self.key_col()..].to_string());
+            } else if l.trim_start().starts_with('#') {
+                out.push(l.trim_start().to_string());
+            } else {
+                return None;
+            }
+        }
+        Some(out.join("\n"))
+    }
+
+    /// The entry's `name:`, read as YAML.
+    fn name(&self) -> Option<String> {
+        let text: Vec<&str> = self.lines.iter().map(|l| if indent_of(l) >= self.dash { &l[self.dash..] } else { l.trim_start() }).collect();
+        let v: serde_yaml::Value = serde_yaml::from_str(&text.join("\n")).ok()?;
+        v.as_sequence()?.first()?.get("name")?.as_str().map(String::from)
+    }
+}
+
+fn indent_of(l: &str) -> usize {
+    l.len() - l.trim_start().len()
+}
+
+fn is_comment_or_blank(l: &str) -> bool {
+    let t = l.trim();
+    t.is_empty() || t.starts_with('#')
+}
+
+/// Every item of the block list `featureTree:` in the frontmatter of `content`.
+fn feature_tree_items(content: &str) -> Result<Vec<EntryText>, String> {
+    let (Some(yaml), _) = crate::frontmatter::split_frontmatter(content) else {
+        return Err("it has no YAML frontmatter".to_string());
+    };
+    let base = yaml.as_ptr() as usize - content.as_ptr() as usize;
+    // (byte offset in content, line)
+    let mut lines: Vec<(usize, &str)> = Vec::new();
+    let mut off = base;
+    for l in yaml.split('\n') {
+        lines.push((off, l.strip_suffix('\r').unwrap_or(l)));
+        off += l.len() + 1;
+    }
+    let Some(k) = lines.iter().position(|(_, l)| l.strip_prefix("featureTree:").is_some_and(|r| r.trim().is_empty() || r.trim_start().starts_with('#'))) else {
+        return Err("its `featureTree:` is not a block list".to_string());
+    };
+    let mut items: Vec<(usize, usize)> = Vec::new(); // (first line, end line exclusive)
+    let mut dash: Option<usize> = None;
+    let mut i = k + 1;
+    while i < lines.len() {
+        let l = lines[i].1;
+        if is_comment_or_blank(l) {
+            i += 1;
+            continue;
+        }
+        let ind = indent_of(l);
+        let d = *dash.get_or_insert(ind);
+        let starts_item = ind == d && l[ind..].starts_with('-');
+        if ind < d || (ind == d && !starts_item) {
+            break;
+        }
+        if starts_item {
+            if let Some(last) = items.last_mut() {
+                last.1 = i;
+            }
+            items.push((i, i + 1));
+        }
+        i += 1;
+    }
+    if let Some(last) = items.last_mut() {
+        last.1 = i;
+    }
+    let dash = dash.unwrap_or(0);
+    Ok(items
+        .into_iter()
+        .map(|(a, mut b)| {
+            // Trailing blank and comment lines stay outside the entry.
+            while b > a + 1 && is_comment_or_blank(lines[b - 1].1) {
+                b -= 1;
+            }
+            let first = lines[a].1;
+            let gap = first[dash + 1..].len() - first[dash + 1..].trim_start().len();
+            EntryText {
+                start: lines[a].0,
+                end: lines[b - 1].0 + lines[b - 1].1.len(),
+                lines: lines[a..b].iter().map(|(_, l)| l.to_string()).collect(),
+                dash,
+                gap: gap.max(1),
+            }
+        })
+        .collect())
+}
+
+fn find_item(content: &str, entry: &str) -> Result<EntryText, String> {
+    feature_tree_items(content)?
+        .into_iter()
+        .find(|it| it.name().as_deref() == Some(entry))
+        .ok_or_else(|| format!("no `featureTree:` entry has `name: {entry}`"))
+}
+
+/// The `featureTree:` entry `entry` (its dotted `name:`) of the sheet text `content`, as a
+/// stand-alone document (`---\n<the entry's keys at column 0>\n---\n`) that the ordinary
+/// frontmatter writers can edit. `Err` when the entry is missing or is not a block mapping.
+pub fn feature_entry_document(content: &str, entry: &str) -> Result<String, String> {
+    let item = find_item(content, entry)?;
+    let yaml = item
+        .dedented()
+        .ok_or_else(|| format!("the entry `name: {entry}` is not written as a block mapping (one key per line), so it cannot be edited line by line"))?;
+    Ok(format!("---\n{yaml}\n---\n"))
+}
+
+/// Edit the `featureTree:` entry `entry` of the sheet text `content` in place: `edit` gets the
+/// entry as a document ([`feature_entry_document`]) and returns it changed; only the entry's own
+/// lines of the sheet are replaced. A document with a body is refused (an entry has none).
+pub fn edit_feature_entry(content: &str, entry: &str, edit: impl FnOnce(&str) -> Result<String, String>) -> Result<String, String> {
+    let item = find_item(content, entry)?;
+    let doc = feature_entry_document(content, entry)?;
+    let new_doc = edit(&doc)?;
+    let (Some(yaml), body) = crate::frontmatter::split_frontmatter(&new_doc) else {
+        return Err("the edited entry has no frontmatter".to_string());
+    };
+    if !body.trim().is_empty() {
+        return Err(format!("a `featureTree:` entry has no body; set its `doc:` key instead (entry `name: {entry}`)"));
+    }
+    let key_col = " ".repeat(item.key_col());
+    let mut out: Vec<String> = Vec::new();
+    for (n, l) in yaml.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l)).enumerate() {
+        if n == 0 {
+            out.push(format!("{}-{}{l}", " ".repeat(item.dash), " ".repeat(item.gap)));
+        } else if l.trim().is_empty() {
+            out.push(String::new());
+        } else {
+            out.push(format!("{key_col}{l}"));
+        }
+    }
+    Ok(format!("{}{}{}", &content[..item.start], out.join("\n"), &content[item.end..]))
+}
+
+#[cfg(test)]
+mod write_tests {
+    use super::*;
+
+    const SHEET: &str = "---\ntype: FeatureModel\nname: P\nfeatureTree:\n  # first\n  - name: Base\n    id: FEAT-BASE   # kept\n    tags: [a]\n  -   name: Base.X\n      groupKind: optional\n\n  - {name: Flow}\ntags: [s]\n---\n\nBody.\n";
+
+    #[test]
+    fn an_entry_reads_as_a_document_and_writes_back_byte_identical() {
+        let d = feature_entry_document(SHEET, "Base").unwrap();
+        assert_eq!(d, "---\nname: Base\nid: FEAT-BASE   # kept\ntags: [a]\n---\n");
+        assert_eq!(edit_feature_entry(SHEET, "Base", |d| Ok(d.to_string())).unwrap(), SHEET);
+        let d = feature_entry_document(SHEET, "Base.X").unwrap();
+        assert_eq!(d, "---\nname: Base.X\ngroupKind: optional\n---\n");
+        let out = edit_feature_entry(SHEET, "Base.X", |d| Ok(d.replace("optional", "or\nmandatory: true"))).unwrap();
+        assert_eq!(out, SHEET.replace("      groupKind: optional\n", "      groupKind: or\n      mandatory: true\n"));
+    }
+
+    #[test]
+    fn flow_entries_missing_entries_and_bodies_are_refused() {
+        assert!(feature_entry_document(SHEET, "Flow").unwrap_err().contains("block mapping"));
+        assert!(feature_entry_document(SHEET, "Nope").unwrap_err().contains("Nope"));
+        assert!(edit_feature_entry(SHEET, "Base", |d| Ok(format!("{d}\nbody"))).unwrap_err().contains("no body"));
+        assert!(feature_entry_document("---\nfeatureTree: []\n---\n", "Base").is_err());
+    }
+
+    #[test]
+    fn a_zero_indented_list_is_found() {
+        let s = "---\nfeatureTree:\n- name: A\n  x: 1\n- name: B\ntags: [t]\n---\n";
+        assert_eq!(feature_entry_document(s, "B").unwrap(), "---\nname: B\n---\n");
+        assert_eq!(edit_feature_entry(s, "A", |d| Ok(d.replace("x: 1", "x: 2"))).unwrap(), s.replace("x: 1", "x: 2"));
+    }
+}

@@ -122,6 +122,7 @@
 | `W307` | A non-`draft` `UseCaseDef` carries no `refines:` link to a requirement (advisory, draft-suppressed; `--deny W307`) |
 | `I010` | Informational: a **planned** `TestCase` (`status: draft`/`review`/`approved`) has a `sourceFile:` or `testFunctions[].function` that is not present yet — the planned-verification counterpart of `W004`/`W009`; never affects the exit status |
 | `I750` | Informational (`validate --config`): an element is variant-retained — the staged Configuration's projection keeps it because its `appliesWhen:` depends on a feature still open at that stage; also listed by `residual` (§9.8). Never affects the exit status |
+| `I012` | Informational: a reservation made by `next-id --reserve` (GH #432) is older than `[ids] reservation_ttl` (default 24 h) and no element has its id; the next `next-id` run frees it, or release it with `next-id --release <id>`. Reported on the reservation store file; never affects the exit status |
 | `I011` | Informational: plant fields (`fmu:`, `plants:`, `plantStep:`, `plantConnections:`) are present but this build has no FMI support, so they are not checked (rebuild with `cargo build --features fmi`) |
 | `I910` | Informational (`validate --hints` only): a `PlanningItem` has `claimedBy` without `claimedAt` — `claim` always writes both, so the claim was hand-edited; use `claim <id> --by <agent>` / `release <id>` |
 | `I911` | Informational (`validate --hints` only): the same `evidence:` entry (same `ref:` or `path:`) is listed more than once |
@@ -936,7 +937,7 @@ A stereotype is a `MetadataDef` applied via an element's `metadata:` field (SysM
 
 | Code | Condition |
 |---|---|
-| `W046` | An `[ids.prefixes]` entry in `.syscribe.toml` is malformed: the key is not an id-identified element type, or a prefix does not match `^[A-Z][A-Z0-9]{1,11}$`. The offending entry/prefix is ignored; well-formed siblings still apply |
+| `W046` | An `[ids.prefixes]` entry in `.syscribe.toml` is malformed: the key is not an id-identified element type, or a prefix does not match `^[A-Z][A-Z0-9]{1,11}$`. The offending entry/prefix is ignored; well-formed siblings still apply. Also an `[ids] reservation_ttl` that is not a positive whole number and a unit (`24h`, `30m`, `7d`, `90s`); the default of 24 h then applies |
 | `W047` | A top-level frontmatter key is not a recognised schema field (and is not `custom_fields:`) — likely a typo (`reqDomian`, `verifis`). One finding per key; move author-defined data under `custom_fields:` (§3.15). Also a key inside a `features:` entry (nested lists included, the entry named by its path `outer.inner`) that is not an inline-feature field (§3.6.1); an element field there (e.g. `connections`) is told to move to the owner's top level (REQ-TRS-SCHEMA-003). Gate with `--deny W047` |
 | `W049` | `qualifiedName:` on a file without `locale:` differs from the element's path-derived qualified name. It is not an identity override (the qualified name is purely path-derived, §4.5/§11.3) and is ignored — move or rename the file instead (§3.1) |
 | `W058` | A name-identified element's `name:` differs from the file (or directory) name that forms its qualified name, so references written with the `name:` do not resolve (exempt: a `name:` containing a space or starting with `<`; `FeatureModel` and `FMEASheet`) |

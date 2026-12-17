@@ -708,6 +708,10 @@ pub async fn delete_element(
             return Json(refused(why));
         }
     };
+    // GH #578: an element without a file of its own is authored elsewhere; say where.
+    if let Some(m) = syscribe_model::fileless::write_refusal(&store.elements, &target, &store.model_root, syscribe_model::fileless::WriteAction::Delete) {
+        return Json(refused(m));
+    }
     if is_synthesized(&target, &store.model_root) {
         return Json(refused(format!(
             "'{qname_norm}' is synthesized from a shared sheet file ({}) — deleting it would delete every sibling entry in that file; edit the sheet directly instead",
@@ -834,6 +838,10 @@ pub async fn update_element(
             return Json(refused(why));
         }
     };
+    // GH #578: an element without a file of its own is authored elsewhere; say where.
+    if let Some(m) = syscribe_model::fileless::write_refusal(&store.elements, &target, &store.model_root, syscribe_model::fileless::WriteAction::Edit) {
+        return Json(refused(m));
+    }
     if is_synthesized(&target, &store.model_root) {
         return Json(refused(format!(
             "'{qname_norm}' is synthesized from a shared sheet file ({}) — a field update here would patch the sheet's own top-level frontmatter, not this entry; edit the sheet directly instead",

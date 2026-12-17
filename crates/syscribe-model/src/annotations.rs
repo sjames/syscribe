@@ -243,6 +243,20 @@ pub fn scan_package(pkg: &AnnotationPackage, model_root: &Path) -> (Vec<RawEleme
     (elems, findings)
 }
 
+/// The 1-indexed line of the marker comment that declares `qname` in `source` (a file of the
+/// annotated package `anchor`, absolute or relative to `model_root`), found by scanning the file
+/// again with the anchor's `marker:`. `None` when the file or marker cannot be read or no marker
+/// there declares `qname` (GH #578: where a write to the element must go instead).
+pub fn marker_line(model_root: &Path, anchor: &RawElement, source: &str, qname: &str) -> Option<usize> {
+    let marker_re = Regex::new(anchor.frontmatter.marker.as_deref()?).ok()?;
+    let path = if Path::new(source).is_absolute() { PathBuf::from(source) } else { model_root.join(source) };
+    let content = std::fs::read_to_string(path).ok()?;
+    extract_marker_blocks(&content, &marker_re)
+        .into_iter()
+        .find(|b| convert_block(&anchor.qualified_name, source, &b.text).is_ok_and(|e| e.qualified_name == qname))
+        .map(|b| b.line)
+}
+
 struct MarkerBlock {
     /// 1-indexed line number of the marker's start line, for diagnostics.
     line: usize,

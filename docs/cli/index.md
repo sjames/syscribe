@@ -1822,6 +1822,17 @@ $ syscribe -m model_auto/ next-id REQ-ENG-SAFE
 REQ-ENG-SAFE-006
 ```
 
+A plain `next-id` records nothing, so two scripts or agents that ask before either has written its element get the same id. When ids may be allocated concurrently, reserve them (GH #432): `--reserve [--count N] [--by <who>]` allocates the next `N` ids, prints them one per line and records each with its owner and an RFC 3339 time, so every later `next-id` skips them. Concurrent `--reserve` runs never return the same id: the store is read, changed and replaced (temporary file + rename) under an exclusive lock.
+
+```
+$ syscribe -m model_auto/ next-id REQ-ENG-SAFE --reserve --count 2 --by agent-3
+
+REQ-ENG-SAFE-006
+REQ-ENG-SAFE-007
+```
+
+The store is `<git common dir>/syscribe/reserved-ids.json` — shared by every worktree of the clone and never committed — or, outside git, `<model>/.syscribe/reserved-ids.json`; reservations are kept per model root (keyed by its path in the repository). A reservation ends when an element with that id exists (dropped on the next `next-id` run), with `next-id --release <id>`, or after `[ids] reservation_ttl` (default `24h`; `30m`, `7d`, `90s`; a malformed value is `W046`). `next-id --list-reserved [--json]` lists the live ones; `validate` reports one that expired with no element as the informational `I012`. The MCP `next_id` tool takes `reserve`, `count` and `by`.
+
 ### Print a frontmatter template
 
 `template` prints a ready-to-fill skeleton for any element type — every type in the inventory, including `Baseline` and the less common SysML types (`OccurrenceDef`, `ConcernDef`, `Succession`, …); only `FMEAEntry` is excluded, since its rows are authored inside `template FMEASheet`. Skeletons follow the current schema (`StateDef` uses the canonical `source`/`target`/`accept` transition keys with an `isInitial` state) and are checked in CI to validate cleanly apart from their placeholder references. An unknown type exits 1 and lists every known type. Pipe a skeleton directly into a new file.
@@ -2035,6 +2046,7 @@ See the [LLM Workflow guide](../model-guide/llm-workflow.md) for the full eight-
 | `validate --file <path>` | Scoped findings | After editing a single file |
 | `check-ref <qname\|id>` | Resolved type and file, or error | Before writing a cross-reference |
 | `next-id <prefix>` | Next unused stable ID | Before writing a new REQ-*, TC-*, ADR-* |
+| `next-id <prefix> --reserve --by <you>` | Reserved ids, skipped by every other caller | When other agents may allocate ids at the same time |
 | `show <qname>` | Full element fields and doc | To read an element before modifying it |
 | `trace <req-id>` | Parents, ADR, safety goal, satisfiers, test cases | Impact analysis before changing a requirement |
 | `links <qname>` | All outbound and inbound relationships | Impact analysis before changing an element |

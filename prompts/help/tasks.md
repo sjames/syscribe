@@ -5,6 +5,7 @@ or `syscribe help --search <keyword>` to find a command by what it does.
 
 ## Create and edit safely
     Find the next free id            syscribe -m model/ next-id REQ-FX
+    Reserve ids (concurrent agents)  syscribe -m <root> next-id REQ-FX --reserve [--count 3] --by <agent>   (--release <id>, --list-reserved)
     Start from a skeleton            syscribe template Requirement          (no model needed)
     Check a reference resolves       syscribe -m model/ check-ref <ref>
     Change status / one field        syscribe -m model/ set <id> status=approved [--dry-run]

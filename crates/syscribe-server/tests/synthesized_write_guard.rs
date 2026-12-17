@@ -134,7 +134,7 @@ async fn delete_element_refuses_on_a_synthesized_feature() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(resp["written"], json!(false), "must refuse, got {resp:#?}");
     let reason = resp.get("reason").and_then(|r| r.as_str()).unwrap_or_default();
-    assert!(reason.contains("synthesized"), "refusal names the reason: {resp:#?}");
+    assert!(reason.contains("no file of its own") && reason.contains("featureTree"), "refusal names the reason: {resp:#?}");
     assert!(sheet.exists(), "sheet file (every sibling feature) must survive");
 
     let _ = std::fs::remove_dir_all(&model_root);

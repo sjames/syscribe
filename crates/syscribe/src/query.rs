@@ -4181,20 +4181,7 @@ pub fn next_id_value(elements: &[RawElement], prefix: &str) -> String {
 
 /// Every stable id in use: the elements' own and those named by overlays.
 fn taken_ids(elements: &[RawElement]) -> Vec<String> {
-    let mut ids: Vec<String> = elements.iter().filter_map(|e| e.frontmatter.id.clone()).collect();
-    ids.extend(syscribe_model::overlay::named_ids(elements));
-    ids
-}
-
-pub fn cmd_next_id(elements: &[RawElement], prefix: &str) {
-    let prefix_with_dash = format!("{}-", prefix.trim_end_matches('-'));
-    let found_any = taken_ids(elements).iter().any(|id| id.strip_prefix(&prefix_with_dash).is_some_and(|suffix| suffix.parse::<u32>().is_ok()));
-
-    println!("{}", next_id_value(elements, prefix));
-
-    if !found_any {
-        eprintln!("(no existing IDs with prefix '{}' — starting from 001)", prefix_with_dash);
-    }
+    syscribe_model::reserved_ids::taken_ids(elements)
 }
 
 /// The skeleton frontmatter+body for a known element type, or `None` for an

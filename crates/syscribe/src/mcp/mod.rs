@@ -402,6 +402,19 @@ struct CheckRefArgs {
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 struct NextIdArgs {
     prefix: String,
+    /// Reserve the id(s) (GH #432): record them, with `by` and the time, so no later `next_id` or
+    /// CLI `next-id` hands them out again until an element with the id exists, they are released
+    /// (`next-id --release <id>`) or they expire (`[ids] reservation_ttl`, default 24h). Use it when
+    /// other agents may allocate ids at the same time. Writes only the reservation store (outside the
+    /// model, never committed).
+    #[serde(default)]
+    reserve: bool,
+    /// With `reserve`: how many consecutive ids to reserve (1-1000, default 1).
+    #[serde(default)]
+    count: Option<u32>,
+    /// With `reserve`: who the reservation is for (your agent id).
+    #[serde(default)]
+    by: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
@@ -1613,6 +1626,45 @@ fn apply_update(path: &Path, fields: Option<&Value>, doc: Option<&str>) -> Resul
     Ok(())
 }
 
+/// GH #578 (REQ-TRS-SETGEN-004): an element without a file of its own. `Err` with the refusal naming where its
+/// fields are authored (a plugin's, annotated-source or SysML element; a `featureTree:` entry for a move or
+/// delete, or for an edit of its `name` or body); `Ok(Some(entry))` for an edit of a `featureTree:` entry, made in
+/// place in its sheet; `Ok(None)` for an element with a file of its own.
+fn file_less(
+    elements: &[syscribe_model::element::RawElement],
+    target: &syscribe_model::element::RawElement,
+    root: &Path,
+    action: syscribe_model::fileless::WriteAction,
+    fields: Option<&Value>,
+    doc: Option<&str>,
+) -> Result<Option<String>, String> {
+    use syscribe_model::fileless::{self, Authored};
+    if let Some(m) = fileless::write_refusal(elements, target, root, action) {
+        return Err(m);
+    }
+    let Some(Authored::FeatureTreeEntry { sheet, entry }) = fileless::authored(elements, target, root) else { return Ok(None) };
+    let at = format!("the entry `name: {entry}` of the `featureTree:` of {}", rel_file(&sheet.file_path, root));
+    if fields.and_then(|f| f.get("name")).is_some() {
+        return Err(format!(
+            "'{}' is {at}: its name is its place in the feature tree; rename it with `edit_feature` (`rename`) instead. Nothing was written.",
+            target.qualified_name
+        ));
+    }
+    if doc.is_some() {
+        return Err(format!("'{}' is {at}, which has no body; set its `doc` field instead. Nothing was written.", target.qualified_name));
+    }
+    Ok(Some(entry))
+}
+
+/// Apply `fields` to the `featureTree:` entry `entry` of the sheet at `path`, in place.
+fn apply_entry_update(path: &Path, entry: &str, fields: Option<&Value>) -> Result<(), String> {
+    let content = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let new_content = syscribe_model::fileless::edit_feature_entry(&content, entry, |d| {
+        syscribe_model::mutate::apply_update_fields(d, fields, None).map_err(|e| e.to_string())
+    })?;
+    std::fs::write(path, new_content).map_err(|e| e.to_string())
+}
+
 /// The batch path must refuse what `update_element`/`delete_element` refuse: an entry synthesized
 /// from a shared sheet file has no file of its own, so writing "it" writes the whole sheet.
 fn refuse_synthesized(root: &Path, target: &syscribe_model::element::RawElement, r: &str, why: &str) -> Result<(), String> {
@@ -1655,6 +1707,13 @@ fn apply_op(root: &Path, op: &BatchOp, policy: Option<&PolicyCtx>) -> Result<(),
             let elems = walk_model(root).map_err(|e| e.to_string())?;
             let resolver = Resolver::new(&elems);
             let target = resolver.resolve_ref(&elems, r).ok_or_else(|| format!("unresolved reference: {r}"))?;
+            if let Some(entry) = file_less(&elems, target, root, syscribe_model::fileless::WriteAction::Edit, op.fields.as_ref(), op.doc.as_deref())? {
+                let file = target.file_path.clone();
+                if let Some(ctx) = policy {
+                    ctx.check_rel(&rel_in(root, Path::new(&file)))?;
+                }
+                return apply_entry_update(Path::new(&file), &entry, op.fields.as_ref());
+            }
             refuse_synthesized(root, target, r, "a field update here would patch the sheet's own top-level frontmatter, not this entry")?;
             // ADR-SYS-OVERLAY-001 point 6: an imported element's local fields go to its overlay.
             let file = syscribe_model::overlay::write_view(target, root)?.file_path.clone();
@@ -1695,6 +1754,7 @@ fn apply_op(root: &Path, op: &BatchOp, policy: Option<&PolicyCtx>) -> Result<(),
             let elems = walk_model(root).map_err(|e| e.to_string())?;
             let resolver = Resolver::new(&elems);
             let target = resolver.resolve_ref(&elems, r).ok_or_else(|| format!("unresolved reference: {r}"))?;
+            file_less(&elems, target, root, syscribe_model::fileless::WriteAction::Delete, None, None)?;
             refuse_synthesized(root, target, r, "deleting it would delete every sibling entry in that file")?;
             if let Some(m) = syscribe_model::overlay::imported_refusal(target, "delete") {
                 return Err(m);
@@ -3045,7 +3105,10 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "Next free stable id for a prefix (e.g. REQ-FX -> REQ-FX-004).",
+        description = "Next free stable id for a prefix (e.g. REQ-FX -> REQ-FX-004), skipping reserved ids. With \
+            `reserve: true` (and optional `count`, `by`) the ids are reserved so no concurrent caller gets them: \
+            returns `ids` (and `id`, the first). Reservations end when the element exists, on release or after \
+            `[ids] reservation_ttl`. The model is never written.",
         annotations(read_only_hint = true)
     )]
     async fn next_id(
@@ -3053,7 +3116,30 @@ impl SyscribeMcp {
         Parameters(args): Parameters<NextIdArgs>,
     ) -> Result<CallToolResult, ErrorData> {
         let store = self.store.read().await;
-        ok(json!({ "id": next_id_value(&store.elements, &args.prefix) }))
+        if !args.reserve {
+            if args.count.is_some() {
+                return tool_error("`count` applies to `reserve: true`".to_string());
+            }
+            return match crate::nextid::next_free(&store.model_root, &store.elements, &args.prefix) {
+                Ok(id) => ok(json!({ "id": id })),
+                // An unreadable reservation store must not stop a plain lookup.
+                Err(m) => ok(json!({ "id": next_id_value(&store.elements, &args.prefix), "warning": format!("reservations not read: {m}") })),
+            };
+        }
+        if self.read_only {
+            return tool_error("`reserve` writes the reservation store and is disabled in --read-only mode".to_string());
+        }
+        let count = args.count.unwrap_or(1);
+        if !(1..=1000).contains(&count) {
+            return tool_error("`count` must be from 1 to 1000".to_string());
+        }
+        if let Some(b) = args.by.as_deref().filter(|b| !crate::provenance::valid_actor(b)) {
+            return tool_error(format!("`by` '{b}' is not a valid actor id (letters, digits, '.', '_', '-'; at most 64)"));
+        }
+        match crate::nextid::reserve(&store.model_root, &store.elements, &args.prefix, count, args.by.as_deref()) {
+            Ok(r) => ok(json!({ "id": r.ids.first(), "ids": r.ids, "reserved": true })),
+            Err(m) => tool_error(format!("cannot reserve: {m}")),
+        }
     }
 
     #[tool(
@@ -4035,7 +4121,11 @@ impl SyscribeMcp {
             return tool_error(m);
         }
         let rel = rel_file(&target.file_path, &store.model_root);
-        if syscribe_model::walker::is_synthesized(&target, Path::new(&rel)) {
+        let entry = match file_less(&store.elements, &target, &store.model_root, syscribe_model::fileless::WriteAction::Edit, args.fields.as_ref(), args.doc.as_deref()) {
+            Ok(e) => e,
+            Err(m) => return tool_error(m),
+        };
+        if entry.is_none() && syscribe_model::walker::is_synthesized(&target, Path::new(&rel)) {
             return tool_error(format!(
                 "'{}' is synthesized from a shared sheet file ({}) — a field update here would patch the sheet's own top-level frontmatter, not this entry; edit the sheet directly instead",
                 args.r#ref, target.file_path
@@ -4077,6 +4167,9 @@ impl SyscribeMcp {
         let doc = args.doc.clone();
         let qname = target.qualified_name.clone();
         let apply = move |root: &Path| -> Result<(), String> {
+            if let Some(entry) = &entry {
+                return apply_entry_update(&root.join(&rel), entry, fields.as_ref());
+            }
             if imported {
                 let elems = walk_model(root).map_err(|e| e.to_string())?;
                 let e = elems.iter().find(|e| e.qualified_name == qname).ok_or_else(|| format!("unresolved reference: {qname}"))?;
@@ -4196,6 +4289,9 @@ impl SyscribeMcp {
         }
         let target_qname = target.qualified_name.clone();
         let rel = rel_file(&target.file_path, &store.model_root);
+        if let Err(m) = file_less(&store.elements, &target, &store.model_root, syscribe_model::fileless::WriteAction::Delete, None, None) {
+            return tool_error(m);
+        }
         if syscribe_model::walker::is_synthesized(&target, Path::new(&rel)) {
             return tool_error(format!(
                 "'{}' is synthesized from a shared sheet file ({}) — deleting it would delete every sibling entry in that file; edit the sheet directly instead",

@@ -171,6 +171,8 @@ pub(crate) fn append_to_list_field(
 /// Print the would-be file content as a unified diff (or, on commit, write it),
 /// returning whether anything actually changed.
 pub(crate) fn preview_or_write(model_root: &Path, elem: &RawElement, new_content: &str, dry_run: bool) -> bool {
+    let file_content = file_content(elem, new_content);
+    let new_content = file_content.as_str();
     let rel = elem
         .file_path
         .strip_prefix(&*model_root.to_string_lossy())
@@ -246,7 +248,7 @@ fn cmd_set_status(
     // criterion: "writes only that field, byte-identical elsewhere").
     // Replaces in place when `status:` already exists (preserving field
     // order), appends it otherwise (an element with no `status:` yet).
-    let content = syscribe_model::overlay::read_for_edit(elem);
+    let content = read_doc(elem);
     let (yaml_opt, _) = split_frontmatter(&content);
     let Some(yaml) = yaml_opt else {
         eprintln!("{} has no YAML frontmatter to edit.", elem.file_path);
@@ -698,6 +700,8 @@ fn validate_candidate(
     elem: &RawElement,
     new_content: &str,
 ) -> Result<Vec<String>, Vec<String>> {
+    let file_content = file_content(elem, new_content);
+    let new_content = file_content.as_str();
     let rel = elem
         .file_path
         .strip_prefix(&*model_root.to_string_lossy())
@@ -765,7 +769,7 @@ fn cmd_set_generic(
     list_op: ListOp,
     dry_run: bool,
 ) {
-    let content = syscribe_model::overlay::read_for_edit(elem);
+    let content = read_doc(elem);
     let (yaml_opt, _) = split_frontmatter(&content);
     let Some(yaml) = yaml_opt else {
         eprintln!("{} has no YAML frontmatter to edit.", elem.file_path);
@@ -823,7 +827,8 @@ fn cmd_set_generic(
         }
         splice_frontmatter(&content, yaml, &lines.join("\n"))
     };
-    let new_content = if matches!(field, "satisfies" | "verifies" | "derivedFrom" | "refines") {
+    // A featureTree entry's link provenance lives on its sheet (`elementLinkProvenance:`), not in the entry.
+    let new_content = if matches!(field, "satisfies" | "verifies" | "derivedFrom" | "refines") && feature_entry().is_none() {
         link_provenance_after(model_root, &new_content, value, list_op)
     } else {
         new_content
@@ -945,6 +950,77 @@ fn refuse_extra(op_args: &[&str], takes: usize) {
     }
 }
 
+thread_local! {
+    /// The `featureTree:` entry (its dotted `name:`) this `set` edits in place in its sheet, when the target is
+    /// one (GH #578): the writers then read and write the entry as a document of its own.
+    static FEATURE_ENTRY: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+fn feature_entry() -> Option<String> {
+    FEATURE_ENTRY.with(|e| e.borrow().clone())
+}
+
+/// The text a writer edits: the element's file, or for a `featureTree:` entry the entry as a document.
+fn read_doc(elem: &RawElement) -> String {
+    let content = syscribe_model::overlay::read_for_edit(elem);
+    match feature_entry() {
+        None => content,
+        Some(entry) => syscribe_model::fileless::feature_entry_document(&content, &entry).unwrap_or_else(|m| {
+            eprintln!("Refusing to edit {}: {m}. Nothing was written.", elem.qualified_name);
+            std::process::exit(1);
+        }),
+    }
+}
+
+/// The file content a writer's edited text stands for: itself, or for a `featureTree:` entry the sheet with the
+/// entry replaced.
+fn file_content(elem: &RawElement, doc: &str) -> String {
+    match feature_entry() {
+        None => doc.to_string(),
+        Some(entry) => {
+            let content = syscribe_model::overlay::read_for_edit(elem);
+            syscribe_model::fileless::edit_feature_entry(&content, &entry, |_| Ok(doc.to_string())).unwrap_or_else(|m| {
+                eprintln!("Refusing to edit {}: {m}. Nothing was written.", elem.qualified_name);
+                std::process::exit(1);
+            })
+        }
+    }
+}
+
+/// GH #578 (REQ-TRS-SETGEN-004): an element without a file of its own. A plugin, annotated-source or SysML
+/// element is refused, naming where it is authored; a `featureTree:` entry is edited in place in its sheet, for
+/// the operations that apply to one.
+fn check_file_less(model_root: &Path, elements: &[RawElement], elem: &RawElement, op: &str) {
+    use syscribe_model::fileless::{self, Authored, WriteAction};
+    if let Some(m) = fileless::write_refusal(elements, elem, model_root, WriteAction::Edit) {
+        eprintln!("Refusing: {m}");
+        std::process::exit(1);
+    }
+    let Some(Authored::FeatureTreeEntry { sheet, entry }) = fileless::authored(elements, elem, model_root) else { return };
+    let sheet_file = Path::new(&sheet.file_path).strip_prefix(model_root).map(|p| p.to_string_lossy().replace('\\', "/")).unwrap_or_else(|_| sheet.file_path.clone());
+    let at = format!("the entry `name: {entry}` of the `featureTree:` of {sheet_file}");
+    let q = &elem.qualified_name;
+    if op.starts_with("name=") {
+        eprintln!(
+            "Refusing to set name on {q}: its name is its place in the feature tree ({at}). Rename it with the feature editor (MCP `edit_feature` `rename`) or by editing the entry's `name:`. Nothing was written."
+        );
+        std::process::exit(1);
+    }
+    let generic = op.starts_with("status=")
+        || op.split_once('=').is_some_and(|(f, _)| SCALAR_FIELDS.contains(&f))
+        || op.strip_suffix(".add").or_else(|| op.strip_suffix(".remove")).is_some_and(|f| LIST_FIELDS.contains(&f));
+    if !generic {
+        eprintln!("Refusing: `{op}` does not apply to {q}, which is {at}; edit the sheet directly. Nothing was written.");
+        std::process::exit(1);
+    }
+    let content = syscribe_model::overlay::read_for_edit(elem);
+    if let Err(m) = fileless::feature_entry_document(&content, &entry) {
+        eprintln!("Refusing to edit {q}, which is {at}: {m}; edit the sheet directly. Nothing was written.");
+        std::process::exit(1);
+    }
+    FEATURE_ENTRY.with(|e| *e.borrow_mut() = Some(entry));
+}
+
 pub fn cmd_set(
     model_root: &Path,
     elements: &[RawElement],
@@ -971,6 +1047,7 @@ pub fn cmd_set(
         eprintln!("Usage: syscribe set <qname|id> status=<value> | evidence.add ref=<id>|path=<path>|commit=<sha> | achieves.add <req-id> | amendment.add kind=<k> reason=<text> [ref=<ref>]");
         std::process::exit(1);
     };
+    check_file_less(model_root, elements, elem, op);
 
     // ADR-SYS-OVERLAY-001 point 6: a source-owned field of an imported element is changed only at the source;
     // every other field is written to the element's overlay (its local write target).

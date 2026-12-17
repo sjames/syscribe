@@ -45,6 +45,10 @@ pub enum MoveError {
     SourceIsSynthesized { qname: String, file: String },
     #[error("'{0}' is built into the tool and read-only; specialise it in a package of your own project instead.")]
     SourceIsBuiltin(String),
+    /// GH #578: an element without a file of its own (a plugin's, annotated-source or SysML element, a
+    /// `featureTree:` entry); the message names where it is authored.
+    #[error("{0}")]
+    SourceIsFileLess(String),
     /// ADR-SYS-OVERLAY-001 point 6: an imported element, a package holding one, or a destination inside an
     /// `importedFrom:` subtree. The message names the label.
     #[error("{0}")]
@@ -330,6 +334,9 @@ pub fn move_element(
     // renaming one entry — refuse instead of silently doing that.
     if let Some(e) = resolved.filter(|e| e.file_path.starts_with(crate::tagged_values::BUILTIN_PREFIX)) {
         return Err(MoveError::SourceIsBuiltin(e.qualified_name.clone()));
+    }
+    if let Some(m) = resolved.and_then(|e| crate::fileless::write_refusal(elements, e, model_root, crate::fileless::WriteAction::Move)) {
+        return Err(MoveError::SourceIsFileLess(m));
     }
     if let (Some(e), Some(f)) = (resolved, &src_file) {
         let rel = f.strip_prefix(model_root).unwrap_or(f);

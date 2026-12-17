@@ -39,7 +39,7 @@ This page groups every finding code by feature area, with context. The same code
 | E026 | Locale variant | A §3.10 locale documentation variant (a file with `locale:` and `qualifiedName:`) names a `qualifiedName:` that resolves to no element — its documentation cannot be attached, so the file is kept as its own element (§3.10) |
 | E027 | `about:` comment | A §3.10 `about:` comment names an entry that resolves to no element (by qualified name or stable id) — the comment cannot be attached to it; the other entries still attach, and when none resolves the file is kept as its own element (§3.10) |
 
-## Parse-time and source-drift warnings (W001–W010, I010)
+## Parse-time and source-drift warnings (W001–W010, I010, I012)
 
 | Code | Condition |
 |---|---|
@@ -52,6 +52,7 @@ This page groups every finding code by feature area, with context. The same code
 | W010 | An `active` TestCase's `testFunctions[].function` last failed, was ignored/skipped, was flaky (passed only after a retry), or was absent in the ingested test results (`ingest-results` sidecar or `validate --results`). Inert unless results have been ingested; gate with `--deny W010`. (The product-line unbound-required-parameter warning is `W017`.) |
 | I010 | Informational: a **planned** `TestCase` (`status: draft`/`review`/`approved`) has a `sourceFile:` or `testFunctions[].function` that is not present yet — the planned-verification counterpart of `W004`/`W009`. Never affects the exit status unless selected with `--deny I010` |
 | I750 | Informational (`validate --config`): an element is variant-retained — the staged Configuration's projection keeps it because its `appliesWhen:` depends on a feature still open at that stage; also listed by `residual` (§9.8). Never affects the exit status |
+| I012 | Info | a reservation made by `next-id --reserve` (GH #432) is older than `[ids] reservation_ttl` (default 24 h) and no element has its id; the next `next-id` frees it, or `next-id --release <id>`. Reported on the reservation store file |
 | I011 | Info | plant fields (`fmu:`, `plants:`, `plantStep:`, `plantConnections:`) are present but this build has no FMI support, so they are not checked (rebuild with `cargo build --features fmi`) |
 | I910 | Info | (`validate --hints` only) a `PlanningItem` has `claimedBy` without `claimedAt` — `claim` always writes both, so the claim was hand-edited; use `claim <id> --by <agent>` / `release <id>` |
 | I911 | Info | (`validate --hints` only) the same `evidence:` entry (same `ref:` or `path:`) is listed more than once |
@@ -1522,7 +1523,7 @@ TestCase    = ["QT"]
 
 | Code | Condition |
 |---|---|
-| W046 | An `[ids.prefixes]` entry is malformed: the key is not an id-identified element type, **or** a prefix string does not match `^[A-Z][A-Z0-9]{1,11}$` (uppercase, 2–12 chars, starting with a letter). The offending entry/prefix is ignored; well-formed siblings still take effect. |
+| W046 | An `[ids.prefixes]` entry is malformed: the key is not an id-identified element type, **or** a prefix string does not match `^[A-Z][A-Z0-9]{1,11}$` (uppercase, 2–12 chars, starting with a letter). The offending entry/prefix is ignored; well-formed siblings still take effect. Also an `[ids] reservation_ttl` that is not a positive whole number and a unit (`24h`, `30m`, `7d`, `90s`); the 24 h default then applies. |
 
 ## Built-in standard-library types (W043, W044)
 

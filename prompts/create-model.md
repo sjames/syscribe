@@ -231,6 +231,7 @@ Use these commands throughout the workflow. Run them in the project root.
 | `syscribe -m model/ validate --file <path>` | Findings for a single file only |
 | `syscribe -m model/ template <type> [--prefix P]` | Print a ready-to-fill frontmatter skeleton (`Requirement` defaults to the first `[ids.prefixes]` prefix; `--prefix` picks another) |
 | `syscribe -m model/ next-id <prefix>` | Print the next available stable ID (e.g. `REQ-AID-FC-002`) |
+| `syscribe -m model/ next-id <prefix> --reserve --by <you>` | Reserve the next id so concurrent agents never get it (`--count N`, `--release <id>`, `--list-reserved`) |
 | `syscribe -m model/ check-ref <qname\|id>` | Verify a cross-reference resolves before writing it; also an item/question citation (`REQ-X#slug`, `PI-X#Q3`) |
 | `syscribe -m model/ path-for <qname\|id>` | Print the file path for an element |
 | `syscribe -m model/ set <qname\|id> status=<v>` / `evidence.add ref=<id>` / `achieves.add <req-id>` | Validated single-field edit (value checked **before** writing); `--dry-run` previews |
@@ -259,7 +260,7 @@ Use these commands throughout the workflow. Run them in the project root.
 
 **Before writing a new element:**
 1. `template <type>` — get the frontmatter skeleton
-2. `next-id <prefix>` — get the next non-colliding ID (for Requirement / TestCase / ADR)
+2. `next-id <prefix>` — get the next non-colliding ID (for Requirement / TestCase / ADR); when other agents work on the model at the same time, `next-id <prefix> --reserve --by <you>` so no one else is handed the same id
 3. `check-ref <qname>` — verify every cross-reference resolves before committing it to a file
 
 ---

@@ -2943,6 +2943,8 @@ This is distinct from the SysML-usage `Requirement` (§8.11.3), which is typed b
 
 > **Configurable additional prefixes (`[ids.prefixes]`).** The built-in prefix above is not the only one a type may accept. A project may add extra stable-ID prefixes per element type in the `[ids.prefixes]` table of `<model_root>/.syscribe.toml` — keyed by element-type name (`Requirement`, `TestCase`, …), each value a list of prefixes. Extra prefixes are **additive** (the built-in always stays valid) and **pure identity** (they affect only id recognition and id-based resolution; no other field is implied). Each prefix must match `^[A-Z][A-Z0-9]{1,11}$`; an additional prefix `P` accepts the same id grammar as the type's built-in with `P` substituted, and the `[ids] max_digits` cap (`E023`) applies equally. An entry keyed by a non-id-identified type, or a prefix failing the prefix grammar, raises warning `W046` and is ignored (well-formed siblings still apply). Example: `Requirement = ["STK", "SYS"]` makes `STK-SCHED-001` and `SYS-SCHED-001` valid `Requirement` ids alongside `REQ-SCHED-001`.
 
+> **Reserved ids (`next-id --reserve`, GH #432).** A stable id is chosen by the author (normally with `next-id`); nothing in the model records that it was handed out. A tool may therefore *reserve* ids: `next-id <prefix> --reserve [--count N] [--by <who>]` records each id with its owner and an RFC 3339 time in a store outside the model — `<git common dir>/syscribe/reserved-ids.json` (shared by every worktree, never committed), or `<model root>/.syscribe/reserved-ids.json` outside git — keyed by the model root's path in the repository. Every later `next-id` skips a reserved id. A reservation ends when an element with the id exists, on `next-id --release <id>`, or after `[ids] reservation_ttl` (default `24h`); an expired one with no element is the informational `I012`. Reservations never change the meaning of the model.
+
 **Body structure:**
 
 The body is free-form Markdown. The **normative statement** is the leading prose — all content before the first `##` heading. The parser extracts this as the canonical requirement text.
@@ -7439,7 +7441,7 @@ The remaining subsections tabulate the core codes; a few families (`W060`, `E865
 | `W057` | An `ISQ::` quantity type or `SI::` unit is not known to this tool's tables (a subset of the SysML v2 library) — usually a typo; or a bare `unit:` that is a near miss of a known unit (REQ-TRS-FMT-002) |
 | `W056` | A `connections:` endpoint's later segment (the port after the part) is not found on the part it follows — advisory; models often wire a sibling port loosely |
 | `W045` | A tagged-value key in a `metadata:` application is not a declared feature of the `MetadataDef` (§8.15.2) |
-| `W046` | An `[ids.prefixes]` entry in `.syscribe.toml` is malformed (unknown id-identified type, or a prefix not matching `^[A-Z][A-Z0-9]{1,11}$`); the entry/prefix is ignored |
+| `W046` | An `[ids.prefixes]` entry in `.syscribe.toml` is malformed (unknown id-identified type, or a prefix not matching `^[A-Z][A-Z0-9]{1,11}$`); the entry/prefix is ignored. Also a malformed `[ids] reservation_ttl` (not a positive whole number and a unit `s`/`m`/`h`/`d`); the 24 h default applies |
 | `W047` | A top-level frontmatter key is not a recognised schema field and is not `custom_fields:` (one finding per key; §3.17), or a key inside a `features:` entry is not an inline-feature field (§3.6.1; REQ-TRS-SCHEMA-003) |
 | `W500` | A `View`'s `viewpoint:` does not resolve to a `ViewpointDef` |
 | `W501` | An `exhibitsStates:` entry does not resolve to any known element |
@@ -8026,6 +8028,7 @@ Informational findings surface a fact without failing validation. They never cau
 |---|---|
 | `I010` | A planned `TestCase` (`status` `draft`/`review`/`approved`) has a `sourceFile`/`testFunctions[].function` that is not present yet (the planned-verification counterpart of `W004`/`W009`). |
 | `I750` | Informational (`validate --config`): an element is variant-retained — the staged Configuration's projection keeps it because its `appliesWhen:` depends on a feature still open at that stage; also listed by `residual` (§9.8). Never affects the exit status |
+| `I012` | A reservation made by `next-id --reserve` is older than `[ids] reservation_ttl` (default 24 h) and no element has its id (see §ID scheme, *Reserved ids*); reported on the reservation store file. |
 | `I011` | Info | plant fields (`fmu:`, `plants:`, `plantStep:`, `plantConnections:`) are present but this build has no FMI support, so they are not checked (rebuild with `cargo build --features fmi`) |
 
 #### Function matchers (`W009`)

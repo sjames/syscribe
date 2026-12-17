@@ -367,7 +367,7 @@ Gates in `.syscribe.toml`:
 
 ### Safe mutation
 
-- Never invent an id: `syscribe -m model/ next-id <PREFIX>-<AREA>` returns the next free one; start a new element from `syscribe template <Type>` (no model needed).
+- Never invent an id: `syscribe -m model/ next-id <PREFIX>-<AREA>` returns the next free one; when other agents may allocate ids at the same time, reserve it with `next-id <PREFIX>-<AREA> --reserve --by <you>` so no one else is handed it (`--release <id>` if you do not use it). Start a new element from `syscribe template <Type>` (no model needed).
 - Change an existing field with `syscribe -m model/ set <id> status=<value>` (also `evidence.add`, `achieves.add`, `<list>.add`) rather than editing YAML: the value is checked before anything is written.
 - When blocked on a decision, record it instead of guessing: `syscribe -m model/ set <PI> question.add text="…" [recommended=…]`; list the open ones with `questions --open` and see a breakdown with `steps <PI>`. A question with `answerBy: human` (shown in `questions --json`, marked *(for a person)* in `questions`) is a person's to answer, never yours.
 - Attribute and record a change: add `--by <you> --reason "<why>" --commit` to a writing command and it commits just the files it changed, you as author; `syscribe -m model/ log <element>` shows who changed what. `--expect-hash <contentHash>` (from `show`) refuses an edit based on a stale read.

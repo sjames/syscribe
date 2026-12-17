@@ -106,6 +106,16 @@ list spread over several lines is the one layout that falls back to
 re-serializing the frontmatter (comments and quoting may then be normalized).
 The Markdown body is never touched.
 
+An element with no file of its own (GH #578) is not edited through the file its
+`file_path` points at. One emitted by a `foreignFormat:` plugin, declared by an
+`annotationFormat:` marker comment or read from a `sysmlSubmodel:` `.sysml` file is
+refused (exit 1, nothing written) with where it is authored: the plugin alias and its
+package, the marker's `file:line`, or the `.sysml` file. A `featureTree:` entry of a
+`FeatureModel` sheet is edited in place: only that entry's lines of the sheet change.
+Its `name=` (its place in the tree) and a flow-style entry (`- {name: X}`) are refused,
+naming the sheet and the entry. `move` and the MCP write tools refuse the same way;
+MCP `update_element` also edits a `featureTree:` entry in place.
+
 ## OPTIONS
     --dry-run        Preview the unified diff without writing.
     --json           One result envelope instead of text: {ok, dryRun, command, wrote, wouldWrite, commit, messages, diff}.

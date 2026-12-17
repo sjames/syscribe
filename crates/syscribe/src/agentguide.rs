@@ -234,7 +234,7 @@ fn imported_rule(g: &Guide) -> Option<String> {
 fn rules(g: &Guide) -> Vec<String> {
     let root = g.root.as_str();
     let mut out = vec![
-        format!("Never invent an id: `syscribe -m {root} next-id <PREFIX>-<AREA>` returns the next free one; start a new element from `syscribe template <Type>` (no model needed)."),
+        format!("Never invent an id: `syscribe -m {root} next-id <PREFIX>-<AREA>` returns the next free one; when other agents may allocate ids at the same time, reserve it with `next-id <PREFIX>-<AREA> --reserve --by <you>` so no one else is handed it (`--release <id>` if you do not use it). Start a new element from `syscribe template <Type>` (no model needed)."),
         format!("Change an existing field with `syscribe -m {root} set <id> status=<value>` (also `evidence.add`, `achieves.add`, `<list>.add`) rather than editing YAML: the value is checked before anything is written."),
         format!("When blocked on a decision, record it instead of guessing: `syscribe -m {root} set <PI> question.add text=\"…\" [recommended=…]`; list the open ones with `questions --open` and see a breakdown with `steps <PI>`. A question with `answerBy: human` (shown in `questions --json`, marked *(for a person)* in `questions`) is a person's to answer, never yours."),
         format!("Attribute and record a change: add `--by <you> --reason \"<why>\" --commit` to a writing command and it commits just the files it changed, you as author; `syscribe -m {root} log <element>` shows who changed what. `--expect-hash <contentHash>` (from `show`) refuses an edit based on a stale read."),

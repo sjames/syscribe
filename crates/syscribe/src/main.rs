@@ -5,6 +5,7 @@ mod budgetcmd;
 mod changes;
 mod checkstaged;
 mod localwrite;
+mod nextid;
 mod designreportcmd;
 mod metacmd;
 mod audit;
@@ -2584,10 +2585,10 @@ fn main() {
             }
             "next-id" => {
                 if key.is_empty() {
-                    eprintln!("Usage: syscribe --model <root> next-id <id-prefix>");
+                    eprintln!("Usage: syscribe --model <root> next-id <id-prefix> [--reserve [--count N] [--by <who>]] | --release <id> | --list-reserved [--json]");
                     std::process::exit(1);
                 }
-                query::cmd_next_id(&elems, key);
+                nextid::cmd(model_root, &elems, subcommand_args.get(1..).unwrap_or(&[]), provenance::get().by.as_deref());
             }
             "template" => run_template(model_root, &subcommand_args),
             "move" => {
