@@ -1,0 +1,74 @@
+{
+  "schemaVersion": 1,
+  "generator": "aidl-stub",
+  "protocolVersion": 1,
+  "config": null,
+  "files": [
+    {
+      "path": "com/example/car/media/IMediaCallback.aidl",
+      "contentHash": "blake3:123d9a08364d5310738418882c2028d9110c346d4e0934c3ba64daf7849ed9b5",
+      "sources": [
+        {
+          "ref": "Interfaces::com::example::car::media::IMediaCallback",
+          "qname": "Interfaces::com::example::car::media::IMediaCallback",
+          "projectionHash": "blake3:a8606714047689d95991bf4293d63de239916e0774686878c3a3e40d24b85a23"
+        }
+      ]
+    },
+    {
+      "path": "com/example/car/media/IMediaService.aidl",
+      "contentHash": "blake3:f9a34937cdb5fe277401c487bcb77bfd2a52687cbf97e3b2581e5c0659c39960",
+      "sources": [
+        {
+          "ref": "Interfaces::com::example::car::media::IMediaService",
+          "qname": "Interfaces::com::example::car::media::IMediaService",
+          "projectionHash": "blake3:e6da19098c8c0a4610d1df69ea3df8bb1b0ca13676545c945fe3cfe1fe29bfc0"
+        }
+      ]
+    },
+    {
+      "path": "com/example/car/media/MediaItem.aidl",
+      "contentHash": "blake3:35734a0081e7cc9167d2b17ca8fd3ee20159839a680475f121007a90171922a3",
+      "sources": [
+        {
+          "ref": "Interfaces::com::example::car::media::MediaItem",
+          "qname": "Interfaces::com::example::car::media::MediaItem",
+          "projectionHash": "blake3:3337dc05ee43fcb22a8dbd8548d23c43b5e67bb76c584d7b1bcea1191c58fc80"
+        }
+      ]
+    },
+    {
+      "path": "com/example/car/media/PlaybackState.aidl",
+      "contentHash": "blake3:5da1b219c5caf1a7efdb7105383b0fb1bef8438c8ce8c77cc216522d4b5dad26",
+      "sources": [
+        {
+          "ref": "Interfaces::com::example::car::media::PlaybackState",
+          "qname": "Interfaces::com::example::car::media::PlaybackState",
+          "projectionHash": "blake3:bf1d4c9d1c8cb79dcbb62e7f60a1545db7ad88c82b25ca9dbf9a0c5ee7e77360"
+        }
+      ]
+    },
+    {
+      "path": "com/example/car/nav/INavigationService.aidl",
+      "contentHash": "blake3:2e780bdcf5261c0971d6dfe012dacc684bfa000012126e81e50bab191cab0cff",
+      "sources": [
+        {
+          "ref": "Interfaces::com::example::car::nav::INavigationService",
+          "qname": "Interfaces::com::example::car::nav::INavigationService",
+          "projectionHash": "blake3:4c39064266f24347bab1d5c40234dbe1297c395314d5e89221e959a874b7dd1a"
+        }
+      ]
+    },
+    {
+      "path": "com/example/car/nav/Waypoint.aidl",
+      "contentHash": "blake3:7d947eae43c258f54413c12ed5bb02efee2582ddd65ac3c2edb9f2ce682987dd",
+      "sources": [
+        {
+          "ref": "Interfaces::com::example::car::nav::Waypoint",
+          "qname": "Interfaces::com::example::car::nav::Waypoint",
+          "projectionHash": "blake3:2713de47c0862752bcf055bb26e714b4e2ac1e32958de5a16579c1ef135b1d03"
+        }
+      ]
+    }
+  ]
+}

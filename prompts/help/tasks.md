@@ -53,6 +53,7 @@ or `syscribe help --search <keyword>` to find a command by what it does.
     Adopt an existing import         syscribe -m model/ import-reqif --adopt Requirements [--label reqif] --dry-run   (then without --dry-run: local fields move to overlays)
     Drop requirements gone upstream  syscribe -m model/ import-reqif <file> --into Imported --update --prune   (their overlays raise E570: decide, then delete them)
     Import AIDL service interfaces   foreignFormat: aidl on a package + [plugins.aidl] running examples/stdio-plugins/aidl/aidl_plugin.py; check: plugins run aidl --dry-run
+    Generate code from the model     [plugins.<alias>] kind = "generator" + syscribe -m model/ generate <alias> [--config C] [--dry-run]   (e.g. AIDL stubs: examples/generators/aidl-stub/)
 
 ## Check
     Validate the model               syscribe -m model/ validate
@@ -63,6 +64,7 @@ or `syscribe help --search <keyword>` to find a command by what it does.
     Baseline the untraced backlog    syscribe -m <root> trace-code --write-baseline   (then replace each TODO with a reason; the list only shrinks)
     Require a syscribe version       .syscribe.toml: [syscribe] minVersion = ">=0.61.0"  ->  an older syscribe refuses the model; validate warns (W329) when a newer feature is used
     Fail CI on new untraced code     [traceCode] validate = true  ->  validate raises W326 (new) / W327 (stale); gate with --deny W326 --deny W327
+    Fail CI on stale generated code  syscribe -m model/ generate <alias> --check   (exit 2: edited by hand, source changed, output differs; validate = true on the entry adds W554)
 
 ## Understand a change
     What changed between revisions   syscribe -m model/ changes <revA> [<revB>]

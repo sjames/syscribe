@@ -593,7 +593,7 @@ A model composes peer repositories declared in the `[repos]` table of the model-
 | W512 | A peer repo's `path` is a **git submodule** of the composing model's repo, and its `ref:` resolves to a different commit than the gitlink the parent repo records — `.syscribe.toml` disagrees with `.gitmodules`. Independent of `W511` (gitlink pin vs ref, not checkout vs ref). Never raised when `path` is not a submodule. Opt-in; `--deny W512`. |
 | W514 | A cross-repo reference given by trailing `::` segments ends the qualified name of more than one peer element (lists the candidates as `<alias>:<peer qname>`). It still counts as resolved (no `E512`) but is checked against none of them; write a mount path, the peer-native qualified name or a stable id (GH #541, REQ-TRS-REPO-006). |
 
-## Foreign-format ingestion via stdio-subprocess plugins (E550–E553, W550–W553, E108, ADR-SYS-PLUGIN-002)
+## Foreign-format ingestion via stdio-subprocess plugins, and generators (E550–E554, W550–W554, E108, ADR-SYS-PLUGIN-002, ADR-SYS-GEN-001)
 
 > **Reserved, never emitted:** `E530`–`E532` and `W530`–`W534` are reserved for the parked sandboxed-WASM plugin design (`ADR-SYS-PLUGIN-001`, never merged). No shipped code emits them; they stay unassigned so a future finding cannot be misattributed to that mechanism. Stdio plugins use their own range below.
 
@@ -608,12 +608,14 @@ package declares `foreignFormat:`** — a model with none is unaffected.
 | E108 | Two elements — any origin (hand-authored, FMEA/TARA row explosion, SysML v2 ingestion, stdio plugin, or annotated source) — share a qualified name; the message names both files. |
 | E550 | `[plugins.<alias>].command` cannot be resolved — not found on `PATH`, or (given as a path) does not exist / is not executable. |
 | E551 | A package declares `foreignFormat: <alias>` with no matching `[plugins.<alias>]` entry in `.syscribe.toml`. |
-| E552 | A plugin's `kind` does not match its use: a `foreignFormat:` package names a `[plugins.<alias>]` entry whose `kind` is not `foreign` (the default), or `ingest-results --format plugin:<alias>` / `plugins run` names an entry that is not a results plugin (`kind = "results"`), or the `kind` is unknown (REQ-TRS-RESPLUG-001) |
+| E552 | A plugin's `kind` does not match its use: a `foreignFormat:` package names a `[plugins.<alias>]` entry whose `kind` is not `foreign` (the default), `ingest-results --format plugin:<alias>` / `plugins run` names an entry that is not a results plugin (`kind = "results"`), `generate <alias>` names an entry that is not a generator (`kind = "generator"`), or the `kind` is unknown (REQ-TRS-RESPLUG-001, REQ-TRS-PLUGIN-002) |
 | E553 | A results plugin could not be used by `ingest-results --format plugin:<alias>`: no `[plugins.<alias>]` entry, the report cannot be read, the command was not found, failed to start, timed out (`timeout_ms`), exited non-zero, wrote an invalid envelope or no records, or returned records the record validator rejects. Nothing is written (REQ-TRS-RESPLUG-001) |
+| E554 | A generator could not be used by `generate <alias>`: no `[plugins.<alias>]` entry, the command was not found, failed to start, timed out (`timeout_ms`), exited non-zero or wrote an invalid response; a returned path is absolute, has a `.`/`..`/empty segment or a backslash, is repeated, is the manifest, or leads through a symbolic link; a `sources` entry names no element that was sent; the output directory contains the model; a write is refused (`[agents] protected_paths`); or the manifest cannot be read. Nothing is written (REQ-TRS-PLUGIN-002) |
 | W550 | Plugin process execution failed — spawn error, non-zero exit, I/O error, or killed after exceeding `timeout_ms`. That package contributes zero elements this run. |
 | W551 | The plugin's stdout was not a well-formed envelope JSON object, or the plugin self-reported its own parse diagnostics (folded into this one finding). |
 | W552 | One element's frontmatter did not deserialize cleanly — that element dropped, siblings kept. |
 | W553 | One element's `type:` is not a recognised element type — that element dropped. |
+| W554 | Opt-in (`validate = true` on a `kind = "generator"` entry): a generated file named in `<out>/.syscribe-generated.json` was edited by hand or is missing, a source element changed (suspect projection hash) or no longer exists since generation, or the manifest is missing or unreadable. Read from the manifest alone — the generator is not run; `generate <alias> --check` also compares fresh output. Not reported by `validate --config` (REQ-TRS-PLUGIN-003) |
 
 A plugin failure never aborts the rest of `validate` — it downgrades only that package's
 contribution, the same graceful-degradation posture multi-repo composition's `RefState::Unknown`

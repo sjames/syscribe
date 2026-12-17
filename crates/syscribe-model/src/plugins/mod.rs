@@ -15,6 +15,7 @@
 
 pub mod config;
 pub mod envelope;
+pub mod generate;
 pub mod results;
 pub mod runtime;
 

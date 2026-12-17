@@ -40,8 +40,12 @@ pub fn cmd_run(cfg: &ValidateConfig, model_root: &Path, alias: &str, report: Opt
             }
         };
     }
+    if entry.is_generator() {
+        eprintln!("Error: [plugins.{alias}] is a generator; preview what it would write with `syscribe generate {alias} --dry-run`");
+        return 1;
+    }
     if !entry.is_foreign() {
-        eprintln!("E552: [plugins.{alias}] has kind \"{}\", which is neither \"foreign\" nor \"results\"", entry.kind.as_deref().unwrap_or(""));
+        eprintln!("E552: [plugins.{alias}] has kind \"{}\", which is none of \"foreign\", \"results\" or \"generator\"", entry.kind.as_deref().unwrap_or(""));
         return 1;
     }
     if report.is_some() {

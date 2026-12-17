@@ -116,6 +116,7 @@ Its shape:
 - [Multi-Repository Composition](multi-repo.md) — `[repos]`, `repoImports:`, cross-repo resolution, the `E510`–`E515`/`W510`–`W512` reproducibility gates, git-submodule integration
 - [Native SysMLv2 Submodels](sysmlv2-submodel.md) — `sysmlSubmodel: true`, in-process `.sysml`/`.kerml` parsing, `satisfy`/`verify`/`@SyscribeFeature` cross-references, the `W540`–`W542` diagnostics
 - [Foreign-Format Plugins (stdio)](stdio-plugins.md) — `foreignFormat:`, `[plugins.<alias>]`, the JSON stdio envelope, `E550`/`E551`/`W550`–`W553`/`E108`
+- [Generators (stdio)](generators.md) — `kind = "generator"`, `syscribe generate`, the generator protocol, the `.syscribe-generated.json` manifest, `--check` drift, `E554`/`W554`
 - [MagicGrid](magicgrid.md) — the B/W/S × 1-4 overlay (`mg_` custom fields), MoEs/MoPs, logical/physical layers, the `magicgrid` / `trade-study` reports
 - [Annotated-Source Ingestion](annotated-source.md) — `annotationFormat:` packages, comment markers carrying frontmatter, `implementedBy:` auto-fill, `E560`/`E561`/`W560`–`W563`
 - [Link Types](link-types.md) — project-declared relationships (`[linkTypes]`, `links:`), `extends`/`relax`/`coverage`, the `follow` command, `E630`–`E636`

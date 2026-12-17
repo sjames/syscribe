@@ -204,6 +204,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
         &[
             ("repos", include_str!("../../../prompts/help/repos.md")),
             ("plugins", include_str!("../../../prompts/help/plugins.md")),
+            ("generate", include_str!("../../../prompts/help/generate.md")),
             ("annotations", include_str!("../../../prompts/help/annotations.md")),
         ],
     ),

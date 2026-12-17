@@ -76,6 +76,7 @@ nav:
       - Multi-Repository Composition: model-guide/multi-repo.md
       - Native SysMLv2 Submodels: model-guide/sysmlv2-submodel.md
       - Foreign-Format Plugins (stdio): model-guide/stdio-plugins.md
+      - Generators (stdio): model-guide/generators.md
       - Annotated-Source Ingestion: model-guide/annotated-source.md
       - MagicGrid: model-guide/magicgrid.md
       - Custom Fields: model-guide/custom-fields.md

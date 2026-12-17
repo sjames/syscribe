@@ -97,7 +97,7 @@ fn write_request(stdin: &mut std::process::ChildStdin, payload: &[u8]) {
         // SAFETY: `signal` with SIG_IGN/SIG_DFL/a previous handler is the
         // documented way to change a disposition; it is process-wide, so the
         // window is kept to the one write below. Plugin invocation is
-        // sequential in the walker, so no other plugin write overlaps it.
+        // sequential (one plugin at a time), so no other plugin write overlaps it.
         let previous = unsafe { libc::signal(libc::SIGPIPE, libc::SIG_IGN) };
         let _ = stdin.write_all(payload);
         let _ = stdin.flush();
@@ -127,6 +127,7 @@ fn tail(s: &str, max_bytes: usize) -> String {
 /// the result into [`super::envelope::convert`]; `--dry-run` prints it as-is.
 pub fn invoke_raw<R: serde::Serialize>(entry: &PluginEntry, req: &R, model_root: &Path) -> Result<String, PluginError> {
     let cmd_path = resolve_command(&entry.command, model_root).ok_or(PluginError::NotFound)?;
+    let payload = serde_json::to_vec(req).map_err(|e| PluginError::Io(e.to_string()))?;
 
     let mut child = Command::new(&cmd_path)
         .args(&entry.args)
@@ -137,17 +138,11 @@ pub fn invoke_raw<R: serde::Serialize>(entry: &PluginEntry, req: &R, model_root:
         .spawn()
         .map_err(|e| PluginError::Spawn(e.to_string()))?;
 
-    let payload = serde_json::to_vec(req).map_err(|e| PluginError::Io(e.to_string()))?;
-    if let Some(mut stdin) = child.stdin.take() {
-        // The request is small (a handful of paths) — well under any OS pipe
-        // buffer, so a blocking write here cannot deadlock against the child
-        // not yet reading. Dropping `stdin` at the end of this block signals EOF.
-        write_request(&mut stdin, &payload);
-    }
-
     // Drain stdout/stderr concurrently with the poll loop below so a chatty
     // plugin can't deadlock against a full pipe while we're only watching
-    // `try_wait()`.
+    // `try_wait()`. The readers start before the request is written: a
+    // generator's request carries the whole model and is far larger than a
+    // pipe buffer.
     let (out_tx, out_rx) = mpsc::channel();
     if let Some(mut out) = child.stdout.take() {
         std::thread::spawn(move || {
@@ -164,6 +159,15 @@ pub fn invoke_raw<R: serde::Serialize>(entry: &PluginEntry, req: &R, model_root:
             let mut buf = Vec::new();
             let _ = err.read_to_end(&mut buf);
             let _ = err_tx.send(buf);
+        });
+    }
+    // The request is written on its own thread, so a plugin that never reads
+    // its stdin cannot block the poll loop and its `timeout_ms` kill (a large
+    // request fills the pipe). Dropping `stdin` when the write ends signals EOF;
+    // a kill ends a blocked write with EPIPE.
+    if let Some(mut stdin) = child.stdin.take() {
+        std::thread::spawn(move || {
+            write_request(&mut stdin, &payload);
         });
     }
 
@@ -248,6 +252,8 @@ mod tests {
             args: args.iter().map(|s| s.to_string()).collect(),
             timeout_ms,
             kind: None,
+            out: None,
+            validate: false,
         }
     }
 

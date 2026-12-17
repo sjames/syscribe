@@ -1264,6 +1264,14 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
         }
     }
 
+    // W554: generator drift (REQ-TRS-PLUGIN-003), opt-in per `[plugins.<alias>]` entry with
+    // `kind = "generator"` and `validate = true`; read from the manifest, the generator is never run.
+    if let Some(root) = &config.model_root {
+        for (code, file, msg) in crate::plugins::generate::validate_findings(root, elements, &config.plugins) {
+            findings.push(warning(code, &file, &msg));
+        }
+    }
+
     // W934: malformed `[audit]` config (GH #216) — entries ignored, defaults kept.
     for problem in &config.audit.problems {
         let cfg_file = config

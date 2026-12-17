@@ -59,7 +59,7 @@ Ranges are inclusive and name the codes actually in use; gaps inside a range are
 | E520–E522, W520 | Release baselines (§8.19) | Drift of a released (E520) or approved (W520) baseline, seal/manifest tamper, unresolved `supersedes` |
 | E530–E532, W530–W534 | Reserved | Parked sandboxed-WASM plugin design (`ADR-SYS-PLUGIN-001`); never emitted |
 | W540–W544 | SysML v2 submodel ingestion | Stray `.md` in a submodel, unreadable/unparseable `.sysml`, truncated feature chains, unmapped constructs, reversed multiplicity bounds |
-| E550–E553, W550–W553 | Stdio plugins | Missing command or `[plugins]` entry, plugin kind mismatch, results-plugin failure, execution failure, bad envelope, dropped elements |
+| E550–E554, W550–W554 | Stdio plugins and generators | Missing command or `[plugins]` entry, plugin kind mismatch, results-plugin or generator failure, execution failure, bad envelope, dropped elements, generated-file drift (opt-in) |
 | E560–E561, W560–W563 | Annotated source | Bad `annotationFormat:` config, invalid marker YAML, skipped blocks, conflicting ingestion modes, auto-filled `implementedBy:` |
 | E570–E574, W570–W572 | Imported requirements and overlays | Dangling, unsupported or duplicate overlays, source-owned field in an overlay, local field in a base file, stale `baseHash`, overlay inside an imported subtree, malformed `importedFrom:`/`origin:` |
 | W090 | Suspect links | A baselined trace-link target, or `implementedBy:` code symbol, changed since review |

@@ -1017,18 +1017,20 @@ Dormant unless `.syscribe.toml` declares `[bindingTimes]`; the built-in vocabula
 | `W543` | Advisory: a `.sysml`/`.kerml` file in a `sysmlSubmodel:` subtree contains parsed constructs with no Syscribe mapping (`actor`, package-level `filter`, a KerML declaration, a `metadata` application whose `about` target does not resolve, a package declared with a qualified name, an `other package member` such as a package-level `connect`/`ref`/`succession`, an unresolved package-level `satisfy`/`include`, …); raised once per file with per-kind counts, and the constructs are not ingested (REQ-TRS-SYSMLV2-030/-097/-098/-100) |
 | `W544` | Advisory: an ingested usage's multiplicity has integer bounds with lower greater than upper, a negative bound, or a non-integer numeric literal bound (REQ-TRS-SYSMLV2-066); name or expression bounds are not evaluated |
 
-## Foreign-format stdio plugins (E550–E553, W550–W553, ADR-SYS-PLUGIN-002)
+## Foreign-format stdio plugins, results plugins and generators (E550–E554, W550–W554, ADR-SYS-PLUGIN-002, ADR-SYS-GEN-001)
 
 | Code | Condition |
 |---|---|
 | `E550` | A `foreignFormat:` plugin's command was not found (the `[plugins.<alias>]` executable cannot be spawned) |
 | `E551` | A package declares `foreignFormat: <alias>` but `.syscribe.toml` has no matching `[plugins.<alias>]` entry |
-| `E552` | A plugin's `kind` does not match its use: a `foreignFormat:` package names a `[plugins.<alias>]` entry whose `kind` is not `foreign` (the default), or `ingest-results --format plugin:<alias>` / `plugins run` names an entry that is not a results plugin (`kind = "results"`), or the `kind` is unknown (REQ-TRS-RESPLUG-001) |
+| `E552` | A plugin's `kind` does not match its use: a `foreignFormat:` package names a `[plugins.<alias>]` entry whose `kind` is not `foreign` (the default), `ingest-results --format plugin:<alias>` / `plugins run` names an entry that is not a results plugin (`kind = "results"`), `generate <alias>` names an entry that is not a generator (`kind = "generator"`), or the `kind` is unknown (REQ-TRS-RESPLUG-001, REQ-TRS-PLUGIN-002) |
 | `E553` | A results plugin could not be used by `ingest-results --format plugin:<alias>`: no `[plugins.<alias>]` entry, the report cannot be read, the command was not found, failed to start, timed out (`timeout_ms`), exited non-zero, wrote an invalid envelope or no records, or returned records the record validator rejects. Nothing is written (REQ-TRS-RESPLUG-001) |
+| `E554` | A generator could not be used by `generate <alias>`: no `[plugins.<alias>]` entry, the command was not found, failed to start, timed out (`timeout_ms`), exited non-zero or wrote an invalid response; a returned path is absolute, has a `.`/`..`/empty segment or a backslash, is repeated, is the manifest, or leads through a symbolic link; a `sources` entry names no element that was sent; the output directory contains the model; a write is refused (`[agents] protected_paths`); or the manifest cannot be read. Nothing is written (REQ-TRS-PLUGIN-002) |
 | `W550` | A plugin process failed to spawn, timed out (`timeout_ms`), exited non-zero, or hit an I/O error; the package contributes no elements |
 | `W551` | A plugin's stdout is not a valid `{elements, diagnostics}` envelope, or the plugin reported one or more `diagnostics` in its envelope (relayed, previewed in the message) |
 | `W552` | A plugin-emitted element was dropped because its frontmatter is not valid (bad qname or does not deserialize); sibling elements are kept |
 | `W553` | A plugin-emitted element was dropped because its `type` is not a recognised element type |
+| `W554` | Opt-in (`validate = true` on a `kind = "generator"` `[plugins.<alias>]` entry): a generated file named in the output directory's `.syscribe-generated.json` was edited by hand (content hash) or is missing, a source element changed (suspect projection hash) or no longer exists since generation, or the manifest is missing or unreadable. Read from the manifest alone; the generator is not run; not reported by `validate --config` (REQ-TRS-PLUGIN-003) |
 
 ## Imported requirements and overlays (E570–E574, W570–W572, ADR-SYS-OVERLAY-001)
 

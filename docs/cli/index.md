@@ -624,6 +624,19 @@ Two ways to let a package's subtree come from something other than Syscribe Mark
 syscribe -m examples/stdio-plugins/toy-python/model/ plugins run toydsl --dry-run
 ```
 
+## Generators (`generate`)
+
+```bash
+syscribe -m <root> generate <alias> [--config <C>] [--out <dir>] [--dry-run]
+syscribe -m <root> generate <alias> --check [--config <C>] [--out <dir>]
+```
+
+Runs a **generator plugin** — a `[plugins.<alias>]` entry with `kind = "generator"` (GH #373, `ADR-SYS-GEN-001`, `REQ-TRS-PLUGIN-002`/`003`) — that turns model elements into files: interface stubs, glue, ARXML. The plugin gets `{protocolVersion, alias, modelRoot, outDir, config?, exportSchemaVersion, elements, effectiveParameters?}` on stdin (`elements` is the element list of `export --resolved`, projected with `--config`) and answers `{files: [{path, content, sources}], diagnostics}`. Syscribe writes the files itself, under `--out` (default: the entry's `out`, else `<root>/generated/<alias>`), through the guarded write layer (`--dry-run`, `[agents] protected_paths`, `--by`/`--commit`); a path that leaves the directory, a duplicate, a source that names no element that was sent, a crash, a timeout or an invalid response is **`E554`** and nothing is written. It records `<out>/.syscribe-generated.json`: per file the content hash and, per source element, its suspect projection hash. **`--check`** writes nothing and exits `2` on a file edited by hand, a source that changed or vanished, fresh output that differs from the file on disk, or a file missing or left over; `1` on an error. `validate = true` on the entry makes `validate` report the manifest-only cases as **`W554`**. A plugin of another `kind` is `E552`. See [generators](../model-guide/generators.md) and `examples/generators/aidl-stub/`.
+
+```bash
+syscribe -m examples/generators/aidl-stub/model generate aidl-stub --check
+```
+
 ## ReqIF import (`import-reqif`)
 
 ```

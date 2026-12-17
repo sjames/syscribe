@@ -32,6 +32,7 @@ mod digest;
 mod discover;
 mod export;
 mod export_html;
+mod generate;
 mod fmea_report;
 mod heat_cmd;
 mod ftsearch;
@@ -2384,6 +2385,11 @@ fn main() {
                     include_planned: rest.iter().any(|a| a == "--include-planned"),
                 };
                 bcov::cmd_behavioral_coverage(&elems, &opts);
+            }
+            "generate" => {
+                // GH #373: run a generator plugin, write its files and manifest, or check them for drift.
+                let code = generate::cmd_generate(model_root, &elems, &vcfg, subcommand_args.get(1..).unwrap_or(&[]));
+                provenance::exit(code);
             }
             "trace-code" => {
                 // GH #451: code that no implementedBy:/sourceFile: names, against a shrink-only baseline.

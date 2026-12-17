@@ -36,6 +36,13 @@ Request on stdin: `{protocolVersion, alias, reportPath, modelRoot, run?, config?
 stdout: `{records, diagnostics}`. Failures are `E553`, a `kind` that does not match its use is `E552`; nothing
 is written on either. See `syscribe help ingest-results` and `docs/model-guide/stdio-plugins.md`.
 
+## Generators (`kind = "generator"`)
+
+A plugin with `kind = "generator"` writes files from the model instead of reading a package: `syscribe generate
+<alias>` sends it the structured model and writes the files it returns, with a manifest that `generate --check`
+and (with `validate = true`) `validate` (`W554`) use to find drift. Failures are `E554`. `plugins run` does not
+run a generator; preview one with `generate <alias> --dry-run`. See `syscribe help generate`.
+
 ## Subcommands
 
 ```

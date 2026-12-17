@@ -471,6 +471,9 @@ const LENS_SUPPRESS: &[&str] = &[
     // from (`derivedFrom:`) is not in the projected set: a dangling base is reported by whole-model
     // `validate`, not here.
     "E234",
+    // Generator drift (REQ-TRS-PLUGIN-003) is read against the element set a manifest recorded, which
+    // is the whole model or the manifest's own config: reported by whole-model `validate` only.
+    "W554",
 ];
 
 /// An `Allocation` is gated by the AND of its endpoints' gates (GH #234): inactive when any

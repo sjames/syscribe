@@ -23,9 +23,16 @@ pub struct PluginEntry {
     #[serde(default = "default_timeout_ms")]
     pub timeout_ms: u64,
     /// What the plugin does: absent or `"foreign"` ingests a `foreignFormat:` package into model elements;
-    /// `"results"` converts a test report into result records (REQ-TRS-RESPLUG-001).
+    /// `"results"` converts a test report into result records (REQ-TRS-RESPLUG-001);
+    /// `"generator"` writes files from the model (REQ-TRS-PLUGIN-002, ADR-SYS-GEN-001).
     #[serde(default)]
     pub kind: Option<String>,
+    /// A generator's default output directory, relative to the model root (default `generated/<alias>`).
+    #[serde(default)]
+    pub out: Option<String>,
+    /// A generator opts in to drift findings (`W554`) in `validate` (REQ-TRS-PLUGIN-003).
+    #[serde(default)]
+    pub validate: bool,
 }
 
 impl PluginEntry {
@@ -37,6 +44,16 @@ impl PluginEntry {
     /// A foreign-format plugin (no `kind`, or `kind = "foreign"`).
     pub fn is_foreign(&self) -> bool {
         matches!(self.kind.as_deref(), None | Some("foreign"))
+    }
+
+    /// A generator plugin (`kind = "generator"`, REQ-TRS-PLUGIN-002).
+    pub fn is_generator(&self) -> bool {
+        self.kind.as_deref() == Some("generator")
+    }
+
+    /// The `kind` as written, for messages: `kind = "x"`, or `no kind`.
+    pub fn kind_label(&self) -> String {
+        self.kind.as_deref().map_or("no kind".to_string(), |k| format!("kind = \"{k}\""))
     }
 }
 

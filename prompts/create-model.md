@@ -193,6 +193,7 @@ Use these commands throughout the workflow. Run them in the project root.
 | `syscribe -m model/ hara matrix [--format md\|html\|json]` / `hara trace [<subject>]` | HARA ASIL matrix and the hazard → goal → requirement trace graph |
 | `syscribe -m model/ lint-docs <path>… [--deny <CODES>]` | Scan external Markdown/SVG for references to model elements that no longer resolve |
 | `syscribe -m model/ plugins run <alias> --dry-run` / `annotations scan <qname-or-label> --dry-run` | Preview foreign-format (stdio plugin) or annotated-source ingestion for one package, no merge |
+| `syscribe -m model/ generate <alias> [--config C] [--dry-run] [--check]` | Run a generator plugin (`kind = "generator"`): write files (stubs, glue) from the model with a hash manifest; `--check` exits 2 when a generated file is stale or was edited by hand. Never edit a generated file: change the model and regenerate |
 | `syscribe -m model/ compliance --standard <name> [--fail-on-missing]` | Which expected work products of a standard (ASPICE, ISO 26262, ISO/SAE 21434) the model has |
 | `syscribe -m model/ mechanisms [--uncovered]` | What each `SafetyMechanism` covers; lists uncovered failure modes |
 | `syscribe -m model/ export-html [--out <dir>]` | Standalone offline HTML site for the whole model |

@@ -1,0 +1,10 @@
+# The reference AIDL stub generator (GH #373, REQ-TRS-PLUGIN-004). `syscribe generate aidl-stub`
+# writes one .aidl file per InterfaceDef, ItemDef and EnumerationDef under Interfaces into
+# ../generated, with the manifest .syscribe-generated.json beside them.
+[plugins.aidl-stub]
+kind = "generator"
+command = "python3"
+args = ["../aidl_stub.py", "--root", "Interfaces"]
+timeout_ms = 10000
+out = "../generated"
+validate = true          # W554 in `validate` when a stub is stale or was edited by hand

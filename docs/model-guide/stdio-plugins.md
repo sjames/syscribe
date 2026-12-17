@@ -41,8 +41,12 @@ other file under that directory is excluded from native parsing and supplied ins
 command = "python3"                 # PATH-resolved name, or a path relative to the model root
 args = ["plugins/toydsl_plugin.py"] # optional, default []
 timeout_ms = 10000                  # optional, default 10000
-kind = "foreign"                    # optional: "foreign" (the default) or "results" (section 10)
+kind = "foreign"                    # optional: "foreign" (the default), "results" (section 10)
+                                    # or "generator" (generators.md)
 ```
+
+The same table also declares the reverse direction, a **generator** (`kind = "generator"`) that writes
+files from the model: see [Generators](generators.md).
 
 The table key is the alias `foreignFormat:` refers to. Plugin execution happens inside the normal
 model walk — every command that loads the model (`validate`, `show`, the web server, MCP, the LSP)
