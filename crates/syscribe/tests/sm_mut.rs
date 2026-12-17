@@ -195,3 +195,100 @@ fn strict_mode_kills_the_removal_of_a_deliberate_ignore_transition() {
     assert_eq!(noise_fate(false), "survived");
     assert_eq!(noise_fate(true), "killed");
 }
+
+// ── TC-TRS-SMMUT-002 / REQ-TRS-SMMUT-002 (GH #315): equivalent mutants are not reported as survivors ─────────────────
+
+fn run_json(machine: &str, scenarios: &str) -> serde_json::Value {
+    let (_, t) = run_in(machine, scenarios, &["--json"]);
+    serde_json::from_str(&t).unwrap_or_else(|e| panic!("{e}: {t}"))
+}
+
+fn swap_machine(g1: &str, g2: &str) -> String {
+    format!("variables:\n  - {{name: x, value: \"0\"}}\n  - {{name: p0, value: \"0\"}}\nsubStates:\n  - name: A\n    isInitial: true\n    transitions:\n      - {{target: B, accept: {{payload: Go, as: s}}, guard: \"{g1}\"}}\n      - {{target: C, accept: {{payload: Go, as: s}}, guard: \"{g2}\"}}\n  - name: B\n  - name: C\n")
+}
+
+#[test]
+fn a_swap_of_transitions_with_complementary_guards_is_skipped_and_reported() {
+    for (g1, g2) in [("x <= 850", "x > 850"), ("850 < x", "x <= 850"), ("s.p >= p0", "s.p < p0"), ("p0 > s.p", "s.p >= p0"), ("x == p0", "x != p0"), ("x >= 1 and s.p < p0", "s.p >= p0")] {
+        let m = swap_machine(g1, g2);
+        let j = run_json(&m, "  Scenario: s\n    Then 1 == 1\n");
+        assert!(!ops(&j).contains(&"swap-order".to_string()), "{g1} / {g2}: {j}");
+        let skipped = j["skipped"].as_array().unwrap_or_else(|| panic!("no skipped list: {j}"));
+        assert_eq!(skipped.len(), 1, "{g1} / {g2}: {j}");
+        assert_eq!(skipped[0]["operator"], "swap-order");
+        assert_eq!(skipped[0]["reason"], "guards disjoint");
+        let (_, t) = run_in(&m, "  Scenario: s\n    Then 1 == 1\n", &[]);
+        assert!(t.contains("skipped: guards disjoint") && t.contains("swap the order of t0 and t1 of A"), "{t}");
+    }
+}
+
+#[test]
+fn a_swap_of_transitions_whose_guards_can_both_hold_is_still_a_mutant() {
+    for (g1, g2) in [("x < 850", "x > 800"), ("x <= 850", "x >= 850"), ("s.p >= p0", "s.p <= p0"), ("s.p < p0", "x >= p0"), ("s.p < p0 or x > 1", "s.p >= p0")] {
+        let j = run_json(&swap_machine(g1, g2), "  Scenario: s\n    Then 1 == 1\n");
+        assert!(ops(&j).contains(&"swap-order".to_string()), "{g1} / {g2}: {j}");
+        assert!(j["skipped"].as_array().is_none_or(|s| s.is_empty()), "{g1} / {g2}: {j}");
+    }
+}
+
+/// `x` moves in steps of 50 from 800, so it is only ever …, 800, 850, 900, …
+fn stepped(extra_assign: &str, accept: &str, step: &str) -> String {
+    format!(
+        "variables:\n  - {{name: x, value: \"800\"}}\nsubStates:\n  - name: Low\n    isInitial: true\n    transitions:\n      - {{target: Low, accept: {accept}, guard: \"x <= 850\", assign: \"{step}\"}}\n      - {{target: High, accept: {accept}, guard: \"x > 850\"}}\n  - name: High\n    transitions:\n      - {{target: Low, accept: Reset{extra_assign}}}\n"
+    )
+}
+
+const CLIMB: &str = "  Scenario: climb
+    When Up is injected
+    Then M is in state Low
+    When Up is injected
+    Then M is in state Low
+    And x == 900
+    When Up is injected
+    Then M is in state High
+";
+
+fn fate_of(j: &serde_json::Value, desc: &str) -> String {
+    let all = j["mutants"].as_array().unwrap();
+    let m = all.iter().find(|m| m["description"].as_str().unwrap().contains(desc)).unwrap_or_else(|| panic!("no mutant `{desc}`: {j}"));
+    m["fate"].as_str().unwrap().to_string()
+}
+
+#[test]
+fn a_literal_shift_between_two_grid_values_is_an_equivalent_suspect() {
+    let j = run_json(&stepped("", "Up", "x := x + 50"), CLIMB);
+    // 851 lies between 850 and 900: `x <= 851` and `x > 851` select the same grid values as the originals
+    assert_eq!(fate_of(&j, "literal 850 → 851 (guard of t0"), "equivalentSuspect", "{j}");
+    assert_eq!(fate_of(&j, "literal 850 → 851 (guard of t1"), "equivalentSuspect", "{j}");
+    // 850 is on the grid: `x <= 849` excludes it and is killed; `x > 849` differs at 850 and is only masked by t0
+    assert_eq!(fate_of(&j, "literal 850 → 849 (guard of t0"), "killed", "{j}");
+    assert_eq!(fate_of(&j, "literal 850 → 849 (guard of t1"), "survived", "{j}");
+    let eq = j["equivalentSuspect"].as_u64().unwrap();
+    assert_eq!(eq, 2, "{j}");
+    let (k, s) = (j["killed"].as_u64().unwrap() as f64, j["survived"].as_u64().unwrap() as f64);
+    assert!((j["score"].as_f64().unwrap() - 100.0 * k / (k + s)).abs() < 1e-6, "equivalent suspects stay out of the score: {j}");
+    let m = j["mutants"].as_array().unwrap().iter().find(|m| m["fate"] == "equivalentSuspect").unwrap();
+    assert!(m["equivalent"].as_str().unwrap().contains("50"), "the reason names the step: {m}");
+    let (_, t) = run_in(&stepped("", "Up", "x := x + 50"), CLIMB, &[]);
+    assert!(t.contains("equivalent-suspect") && t.contains("2 equivalent-suspect"), "{t}");
+}
+
+#[test]
+fn a_value_off_the_grid_keeps_the_shift_a_survivor() {
+    // an assignment of 7 puts x on no grid of 50
+    let j = run_json(&stepped(", assign: \"x := 7\"", "Up", "x := x + 50"), CLIMB);
+    assert_eq!(fate_of(&j, "literal 850 → 851 (guard of t0"), "survived", "{j}");
+    assert_eq!(j["equivalentSuspect"], 0, "{j}");
+    // a scenario that sets x to 851 makes 851 a value x takes
+    let j = run_json(&stepped("", "Up", "x := x + 50"), &format!("{CLIMB}\n  Scenario: off grid\n    Given M is in state High\n    And x is 851\n    Then M is in state High\n"));
+    assert_eq!(fate_of(&j, "literal 850 → 851 (guard of t0"), "survived", "{j}");
+}
+
+#[test]
+fn an_assignment_from_an_event_parameter_disables_the_grid() {
+    let accept = "{payload: Up, as: u}";
+    let climb = CLIMB.replace("When Up is injected", "When Up is injected with d = 50");
+    let j = run_json(&stepped("", accept, "x := x + u.d"), &climb);
+    assert_eq!(fate_of(&j, "literal 850 → 851 (guard of t0"), "survived", "{j}");
+    assert_eq!(j["equivalentSuspect"], 0, "{j}");
+}

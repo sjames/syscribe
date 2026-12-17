@@ -4,7 +4,7 @@
 
 use serde::Serialize;
 
-use crate::sm_mut::{generate, trace_distance, Elem, MutantResult, Uncovered};
+use crate::sm_mut::{generate, skipped, trace_distance, Elem, MutantResult, Skipped, Uncovered};
 use crate::sm_run::{Coverage, Options};
 use crate::sm_scen::{Scenario, Status};
 use crate::system_run::SystemModel;
@@ -21,6 +21,8 @@ pub struct PartMutReport {
     pub killed: usize,
     pub survived: usize,
     pub not_exercised: usize,
+    /// Mutations not generated because they provably cannot change a run (GH #315).
+    pub skipped: Vec<Skipped>,
     pub mutants: Vec<MutantResult>,
     pub uncovered: Uncovered,
 }
@@ -107,7 +109,7 @@ pub fn analyse(model: &SystemModel, scenarios: &[Scenario], opts: &Options, only
                     ("survived", None, closest.map(|c| c.1))
                 }
             };
-            results.push(MutantResult { id: mu.id, operator: mu.operator, description: mu.description, origin: mu.origin, fate, killed_by, closest });
+            results.push(MutantResult { id: mu.id, operator: mu.operator, description: mu.description, origin: mu.origin, fate, killed_by, closest, equivalent: None });
         }
         killed_all += killed;
         survived_all += survived;
@@ -120,6 +122,7 @@ pub fn analyse(model: &SystemModel, scenarios: &[Scenario], opts: &Options, only
             killed,
             survived,
             not_exercised: equiv,
+            skipped: skipped(m),
             mutants: results,
             uncovered: Uncovered { states: m.states.iter().filter(|s| !cov.states.contains(&s.id)).map(|s| s.path.clone()).collect(), transitions: m.transitions.iter().filter(|t| !cov.transitions.contains(&t.id)).map(|t| t.id).collect() },
         });

@@ -22,7 +22,31 @@ A mutant is **killed** when any scenario then fails or errors, **survived** when
 and **not exercised** when its traces are identical to the original's and no scenario ever
 reaches the mutated element (reported separately and never counted: a property-style suite
 that touches little of a machine therefore does not drown its real survivors). Score = killed
-/ (killed + survived), i.e. over the exercised mutants. The text report gives the count of
+/ (killed + survived), i.e. over the exercised mutants.
+
+Two kinds of equivalent mutant, which no scenario could kill, are kept out of the survivors and
+the score. Each rule claims equivalence only when it is certain; anything it does not recognise
+stays an ordinary mutant.
+
+- **Disjoint guards.** Two transitions are not swapped when their guards cannot both hold: a
+  conjunct of one and a conjunct of the other bound the same expression to intervals that do
+  not meet (`x <= 850` / `x > 850`), or compare the same two operands with complementary
+  operators (`<`/`>=`, `<=`/`>`, `==`/`!=`), also mirrored (`850 < x`, `p > s.p` / `s.p >= p`).
+  An `or` is not analysed. The swap is listed as `skipped: guards disjoint` (JSON `skipped`).
+- **Equivalent-suspect literal shifts.** For `v OP c` in a guard or `when`, with `v` a machine
+  variable, the values `v` can take are worked out as a grid `offset + k·step` from its initial
+  value and every `assign` in the machine (integer literals, variables, `+ - *`, unary minus,
+  `if`, `min`, `max`, `abs`). A shift of `c` is *equivalent-suspect* (JSON fate
+  `equivalentSuspect`, count `equivalentSuspect`) when no grid value lies where the two
+  comparisons differ: `(lo, hi]` for `<=` and `>`, `[lo, hi)` for `<` and `>=`, the two bounds
+  for `==` and `!=`. With `v` in steps of 50 and `c = 850`: `v <= 851`, `v > 851` and `v < 849`
+  are equivalent; `v <= 849`, `v > 849` and `v < 851` are not, because 850 is a value `v` takes.
+  The reason is printed with the mutant. The variable's values are unknown, and no shift on it
+  is equivalent, when any write is something else: a division or another function, a
+  non-integer or temperature literal, an event field, a model attribute, a value an executable
+  behaviour writes back, or a value a scenario sets from outside (`Given v is …`). The mutant
+  must also have survived with traces identical to the original's; a killed one stays killed.
+  This classification applies to a single machine, not to the parts of a composite. The text report gives the count of
 not-exercised mutants and the transitions no scenario takes; `--json` lists every mutant with
 its fate. `--strict` runs every scenario in strict mode, so removing a deliberate ignore
 transition makes an unhandled event an error and the mutant is killed. Survivors are listed with the mutation, its source location and the scenario that

@@ -1128,11 +1128,27 @@ pub fn cmd_mutate(elems: &[RawElement], args: &[String], model_root: &std::path:
         println!("{}", serde_json::to_string_pretty(&report).expect("serialises"));
     } else {
         println!(
-            "mutation score {:.1}%  ({} killed, {} survived, {} not exercised) over {} scenario(s) on {} (hash {})",
-            report.score, report.killed, report.survived, report.not_exercised, report.scenarios, report.machine, &report.machine_hash[..12]
+            "mutation score {:.1}%  ({} killed, {} survived, {} not exercised{}) over {} scenario(s) on {} (hash {})",
+            report.score,
+            report.killed,
+            report.survived,
+            report.not_exercised,
+            if report.equivalent_suspect > 0 { format!(", {} equivalent-suspect", report.equivalent_suspect) } else { String::new() },
+            report.scenarios,
+            report.machine,
+            &report.machine_hash[..12]
         );
         for m in report.mutants.iter().filter(|m| m.fate == "survived") {
             println!("  SURVIVED  {}  [{} at {}]{}", m.description, m.operator, m.origin.path, m.closest.as_ref().map(|c| format!("  (closest: {c})")).unwrap_or_default());
+        }
+        if report.equivalent_suspect > 0 {
+            println!("  {} equivalent-suspect mutant(s), not counted in the score:", report.equivalent_suspect);
+            for m in report.mutants.iter().filter(|m| m.fate == "equivalentSuspect") {
+                println!("  EQUIVALENT-SUSPECT  {}  [{} at {}]  ({})", m.description, m.operator, m.origin.path, m.equivalent.as_deref().unwrap_or_default());
+            }
+        }
+        for s in &report.skipped {
+            println!("  skipped: {}  {}  [{} at {}]", s.reason, s.description, s.operator, s.origin.path);
         }
         if report.not_exercised > 0 {
             println!("  {} mutant(s) not exercised: no scenario reaches them, so they are not counted in the score (listed with --json)", report.not_exercised);
@@ -1719,6 +1735,9 @@ fn mutate_composite(elems: &[RawElement], composite: &str, tcs: &[&RawElement], 
             println!("{}: {:.1}%  ({} killed, {} survived, {} not exercised)", p.machine, p.score, p.killed, p.survived, p.not_exercised);
             for m in p.mutants.iter().filter(|m| m.fate == "survived") {
                 println!("  SURVIVED  {}  [{} at {}]{}", m.description, m.operator, m.origin.path, m.closest.as_ref().map(|c| format!("  (closest: {c})")).unwrap_or_default());
+            }
+            for s in &p.skipped {
+                println!("  skipped: {}  {}  [{} at {}]", s.reason, s.description, s.operator, s.origin.path);
             }
             if p.not_exercised > 0 {
                 println!("  {} mutant(s) not exercised: no scenario reaches them, so they are not counted in the score (listed with --json)", p.not_exercised);

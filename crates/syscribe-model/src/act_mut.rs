@@ -185,7 +185,7 @@ pub fn analyse(p: &ActionProgram, scenarios: &[Scenario], opts: &ActOptions) -> 
                 ("survived", None, closest.map(|c| c.1))
             }
         };
-        results.push(MutantResult { id: mu.id, operator: mu.operator, description: mu.description, origin: mu.origin, fate, killed_by, closest });
+        results.push(MutantResult { id: mu.id, operator: mu.operator, description: mu.description, origin: mu.origin, fate, killed_by, closest, equivalent: None });
     }
     let score = if killed + survived == 0 { 100.0 } else { 100.0 * killed as f64 / (killed + survived) as f64 };
     let d = &p.defs[0];
@@ -197,6 +197,8 @@ pub fn analyse(p: &ActionProgram, scenarios: &[Scenario], opts: &ActOptions) -> 
         killed,
         survived,
         not_exercised: equiv,
+        equivalent_suspect: 0,
+        skipped: Vec::new(),
         mutants: results,
         uncovered: Uncovered {
             states: d.nodes.iter().filter(|n| !cov.nodes.contains(&n.id)).map(|n| n.stmt.name.clone()).collect(),
