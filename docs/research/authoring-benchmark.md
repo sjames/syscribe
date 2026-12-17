@@ -197,21 +197,23 @@ a project that mixes the two. No task wrote structure as Markdown, and none was 
 ### The reader's ceiling
 
 The SysML v2 reader does not keep everything. `bench/sysml_ceiling.py` reads the upstream SysML
-of each EPL task and scores it against the reference it was ported from:
+of each EPL task and scores it against the reference it was ported from. The first runs exposed
+four reader defects (GitHub #555 to #558: redefinition shorthand, keyword-less directed features,
+action parameters and flows, `perform action … :>`), fixed on 2026-12-17. Before and after:
 
-| Task | F1 | Lost |
-|---|---|---|
-| BENCH-EPL-001 | 0.857 | keyword-less port features, action flows |
-| BENCH-EPL-002 | 0.824 | `perform action … :>`, an action flow |
-| BENCH-EPL-003 | 0.766 | keyword-less port features, an interface flow; `:> ISQ::mass` against `typedBy: MassValue` in the port |
-| BENCH-EPL-004 | 0.833 | the items a connection def carries |
-| BENCH-EPL-005 | 0.653 | redefinition shorthand (`redefines mass = 1000 [kg]`) |
-| **mean** | **0.787** | |
+| Task | F1 before | F1 after | Still lost |
+|---|---|---|---|
+| BENCH-EPL-001 | 0.857 | 1.000 | |
+| BENCH-EPL-002 | 0.824 | 0.889 | the typing of performed actions (`:>` is read as `subsets`) |
+| BENCH-EPL-003 | 0.766 | 0.815 | `:> ISQ::mass` against `typedBy: MassValue` in the port |
+| BENCH-EPL-004 | 0.833 | 0.833 | the items a connection def carries |
+| BENCH-EPL-005 | 0.653 | 0.872 | a redefining feature's value where the reference types it |
+| **mean** | **0.787** | **0.882** | |
 
-These are reader defects, filed as GitHub #555 to #558 (`PI-SYSMLV2-READ-001`). They cap the
-arm on the EPL tasks. The agents rarely used the affected forms: the 34 outputs carry one
-`W543` and no `W541`, and every connection written with `connect` was read. The flows the agents
-wrote inside actions and interface defs (BENCH-EPL-001 to -003) were lost.
+The remaining gaps are mostly idiom (subsetting against typing) rather than lost content. The
+agents rarely used the affected forms: the 34 outputs carried one `W543` and no `W541`, and every
+connection written with `connect` was read. The arm results below are rescored with the fixed
+reader.
 
 ### Results
 
@@ -219,47 +221,47 @@ Natural tier, mean `validF1` (strict F1 in brackets). Every model in both arms w
 
 | Model | Markdown | SysML v2 | Difference | Cost Markdown / SysML | Time |
 |---|---|---|---|---|---|
-| Haiku 5.5 | 0.641 (0.537) | 0.581 (0.502) | −0.060 | $1.41 / $1.37 | 26 / 26 min |
-| Sonnet 5.5 | 0.760 (0.669) | 0.682 (0.609) | −0.078 | $8.33 / $7.61 | 17 / 14 min |
+| Haiku 5.5 | 0.641 (0.537) | 0.591 (0.504) | −0.050 | $1.41 / $1.37 | 26 / 26 min |
+| Sonnet 5.5 | 0.760 (0.669) | 0.691 (0.618) | −0.069 | $8.33 / $7.61 | 17 / 14 min |
 
 By task set:
 
 | Model | Own tasks: Markdown / SysML | EPL tasks: Markdown / SysML |
 |---|---|---|
-| Haiku 5.5 | 0.648 / 0.589 | 0.625 / 0.561 |
-| Sonnet 5.5 | 0.759 / 0.648 | 0.762 / 0.765 |
+| Haiku 5.5 | 0.648 / 0.586 | 0.625 / 0.601 |
+| Sonnet 5.5 | 0.759 / 0.648 | 0.762 / 0.794 |
 
 Pooled over the 17 tasks, recall (precision):
 
 | Class | Haiku Markdown | Haiku SysML | Sonnet Markdown | Sonnet SysML |
 |---|---|---|---|---|
 | element | 0.81 (0.78) | 0.78 (0.61) | 0.91 (0.86) | 0.87 (0.74) |
-| feature | 0.67 (0.57) | 0.69 (0.49) | 0.75 (0.72) | 0.74 (0.64) |
-| relation | 0.54 (0.47) | 0.54 (0.42) | 0.70 (0.67) | 0.59 (0.54) |
-| connection | 0.37 (0.22) | 0.43 (0.24) | 0.66 (0.66) | 0.46 (0.50) |
-| value | 0.85 (0.90) | 0.51 (0.60) | 0.89 (0.90) | 0.75 (0.79) |
+| feature | 0.67 (0.57) | 0.74 (0.50) | 0.75 (0.72) | 0.74 (0.64) |
+| relation | 0.54 (0.47) | 0.57 (0.42) | 0.70 (0.67) | 0.59 (0.54) |
+| connection | 0.37 (0.22) | 0.43 (0.24) | 0.66 (0.66) | 0.57 (0.56) |
+| value | 0.85 (0.90) | 0.56 (0.57) | 0.89 (0.90) | 0.75 (0.79) |
 
-Per task, SysML scored higher on 5 of 17 tasks for Haiku and 3 of 17 for Sonnet. Raw scores:
+Per task, SysML scored higher on 6 of 17 tasks for Haiku and 3 of 17 for Sonnet. Raw scores:
 `benchmark-runs/2026-12-16/{haiku,sonnet}-5-5-sysml.*`.
 
 ### What the arm shows
 
-- **The format effect is real but small: 6 to 8 points.** The same agent on the same
-  descriptions scores 0.060 (Haiku) and 0.078 (Sonnet) lower writing SysML v2. Most of the
+- **The format effect is real but small: 5 to 7 points.** The same agent on the same
+  descriptions scores 0.050 (Haiku) and 0.069 (Sonnet) lower writing SysML v2. Most of the
   distance between these runs and SysMBench's 62% is therefore the setup (stronger models, an
   agent loop with a validator), not the format.
 - **Units are where SysML v2 costs most.** A SysML v2 value takes a library unit
   (`200 [SI::m]`); Markdown takes free text (`unit: m`). Agents often typed the value `Real`
   and put the unit in a comment, or dropped a unit the tool did not know (`Mbit/s`). Ignoring
-  units, value recall rises from 0.51 to 0.74 (Haiku) and from 0.75 to 0.82 (Sonnet); with
-  Markdown it moves by 0.01 or less.
+  units, value recall (exact names) rises from 0.48 to 0.75 (Haiku) and from 0.72 to 0.79
+  (Sonnet); with Markdown it moves by 0.01 or less.
 - **SysML v2 invites more definitions.** Element precision falls (0.78 to 0.61, 0.86 to 0.74)
   because agents add `item def`, `interface def` and `attribute def` (`LinePressure` rather than
   `Real`) that the references do not have. That is SysML idiom, and it costs relation and
   connection precision too, as ports and links are named after the extra types.
 - **Part of the gap is the references' idiom.** The own tasks' references were written in
   Syscribe; the EPL references were ported from SysML. On the EPL tasks Sonnet scores slightly
-  higher in SysML (0.765 against 0.762) despite the reader's losses, while on the own tasks it is
+  higher in SysML (0.794 against 0.762), while on the own tasks it is
   11 points lower. Haiku is lower on both sets. A fair reading: Markdown plus YAML helps the
   weaker model throughout, and helps the stronger one where the expected model is written in
   the Syscribe idiom.
@@ -276,15 +278,16 @@ Per task, SysML scored higher on 5 of 17 tasks for Haiku and 3 of 17 for Sonnet.
 - In the SysML arm the agent has Syscribe's authoring guide (it still writes the requirements in
   Markdown) but no SysML v2 guide, so it writes SysML v2 from what it already knows. That is
   SysMBench's premise, but the Markdown arm's guide is the product's own.
-- The SysML arm is capped by the reader (about 0.79 on the EPL tasks) and judged against
+- The SysML arm is capped by the reader (about 0.88 on the EPL tasks, 0.79 before the fixes) and judged against
   references written in Syscribe's idiom for the own tasks.
 
 ### Defects the runs exposed
 
-- The SysML v2 reader drops redefinition shorthand, keyword-less directed features, action
+- The SysML v2 reader dropped redefinition shorthand, keyword-less directed features, action
   parameters and flows, and the subsetting of `perform action` (GitHub #555 to #558,
-  `PI-SYSMLV2-READ-001`).
+  `PI-SYSMLV2-READ-001`; fixed 2026-12-17). The keyword-less `redefines x = …;` in a definition
+  body is a parse error in `sysml-v2-parser` 0.57.0 itself; syscribe works around it.
 
 - A `connections:` list nested inside a `features:` entry is silently ignored. `validate`
   reports nothing (Haiku, BENCH-EPL-001), so the agent believes its model is complete
-  (GitHub #553, `PI-VAL-001`).
+  (GitHub #553, `PI-VAL-001`; fixed 2026-12-17: such a key is now `W047`).

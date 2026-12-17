@@ -332,7 +332,7 @@ list below is exact as of `REQ-TRS-SYSMLV2-100`, checked line by line against th
 | a `textual representation` (`rep`) (`textual representation`) | No native field for an opaque representation in another language. |
 | an unresolved package-level `satisfy`/`include` (`satisfy`, `include`) | No resolvable subject/target (§24, §25). |
 | a `#T` prefix on a member that itself maps to nothing (`#T actor A;`) — *not counted* | The prefix is consumed by the member it precedes; the member is counted (as `actor`), the tag is not. A prefix on a usage that *does* map lifts onto it wherever it is declared (§32). |
-| members inside a part/port/interface body outside the mapped set (GH #203) | Counted per kind in the file's `W543`: a nested `package`/`alias`, `ref`/default-reference usage, `allocate`, `constraint def`/`calc def`/`metadata def`/`use case def`, `assert`/`require` constraint, an `in`/`out` parameter declaration, a KerML declaration, an `exhibit state` body, an interface-usage `end`/`flow`/`perform` member, a `connect`/`bind`/`perform` whose shape cannot be mapped, and a lone `end` of an `interface def` (a connection needs two, `E125`; the other may be inherited). Members of other definition bodies (requirement `frame`/`require`, view `filter`, ...) are still skipped without a count. |
+| members inside a part/port/interface/action body outside the mapped set (GH #203, #555..#557) | Counted per kind in the file's `W543`: a nested `package`/`alias`, a `ref` usage, a keyword-less usage with neither a name nor a redefinition (`reference usage`), `allocate`, `constraint def`/`calc def`/`metadata def`/`use case def`, `assert`/`require` constraint, a directed `action` parameter (`in action b { }`, `directed parameter`), a KerML declaration, an `exhibit state` body, an interface-usage `end`/`flow`/`perform` member, a flow with no endpoints in an action or an `interface def` (`flow`, once per flow), a `connect`/`bind`/`perform` whose shape cannot be mapped, and a lone `end` of an `interface def` (a connection needs two, `E125`; the other may be inherited). Members of other definition bodies (requirement `frame`/`require`, view `filter`, ...) are still skipped without a count. |
 | **Full SysML v2 static semantic validation** | Type-checking, multiplicity legality and standard-library-aware inheritance are a standards-compliant tool's job (e.g. `spec42`), not this AST-only ingestion; cross-boundary references resolve through Syscribe's own resolver. |
 | `extend` of use cases | SysML v2 has no `extend`; an `include X;` whose name resolves to an ingested use case maps to `includes:` (§25). |
 
@@ -719,8 +719,8 @@ lift already established for named `connection` usages nested in a part.
 fields, matching `model/Flows/PowerFlowDef.md`'s own shape) are **not** derived from a `flow def`'s
 own body — the vendored parser gives no unambiguous "this nested member is an end port" signal to
 extract them from. `payload.multiplicity` (`of qty : Payload[1..3]`) is not lifted either (no
-multiplicity-to-string renderer exists yet). A `flow` nested inside an `action def` body stays
-invisible, unchanged — already excluded by §14's own scope, not something this section touches.
+multiplicity-to-string renderer exists yet). A `flow` nested inside an `action def`, an `action` or
+an `interface def` body lifts onto that element's own `flowConnections:` since GH #557 (§34).
 
 ## 18. Enumerations — `REQ-TRS-SYSMLV2-025`
 
@@ -1340,12 +1340,12 @@ existing fields of the owning element:
 |---|---|
 | `connect a.p to b.q;` (anonymous) | a `connections:` entry `{from, to}`, endpoints qualified exactly like a named `connection` usage (§8, §10; a tail inherited from the type is truncated to the head usage with `W542`) |
 | `bind a.p = b.q;` / `binding n : T bind ...` | a `bindingConnections:` entry `{name?, typedBy?, left, right}` |
-| `perform action drive;` / `perform action d : Drive;` / `perform Drive;` | a `performs:` entry — `{name}`, `{name, typedBy}`, or the string shorthand `Drive` |
+| `perform action drive;` / `perform action d : Drive;` / `perform Drive;` | a `performs:` entry — `{name}`, `{name, typedBy}`, or the string shorthand `Drive`; `:> S`, `[m]` and `:>> R` add `subsets:`, `multiplicity:` and `redefines:` (§34) |
 | `exhibit state s;` / `exhibit state s : Run;` / `exhibit Run;` | `exhibitsStates: [<owner>::s]` (a `State` child `s` is synthesized, `typedBy: Run`) / the referenced state qname |
 | `interface i : PI connect a ::> e1.p to b ::> e2.q;` | the `Interface` element `i` (`typedBy: PI`) **and** a named, typed `connections:` entry on the owner: `ends: [{end: a, binds: ...::e1}, {end: b, binds: ...::e2}]` (`from`/`to` when the ends are unnamed) |
 | `end a : PP;` in an `interface def` | `ends: [{name: a, typedBy: PP, isEnd: true}]` (needs two; see §6) |
 | `port p : ~PP;` / `end b : ~PP;` | `isConjugated: true` on the port / end entry; `typedBy: PP` |
-| `in item x : Real;` | `direction: in` on the `Item` (also `port`/`part` usages) |
+| `in item x : Real;` | `direction: in` on the `Item` (also `port`/`part`/`attribute` usages; a keyword-less `out x : T;` is an `Attribute`, §34) |
 | `ref part helper : Eng;` | `isReference: true` |
 | nested `attribute`/`item`/`port`/`part` in a port usage or `port def` body | child elements (they were never walked before) |
 
@@ -1355,3 +1355,49 @@ diagnostic per bad member, and each becomes its own `W541` carrying the line and
 (`... at line 3, column 14: ... (the unparsable member was skipped; the rest of the file was
 ingested)`). When nothing but a lone error node survives (an unbalanced brace swallows the whole
 declaration) the file is still reported as one `W541` and contributes nothing, as before.
+
+## 34. Redefinition shorthand, directed features, action parameters and flows — `REQ-TRS-SYSMLV2-101`..`-104`
+
+Found by the benchmark's SysML v2 control arm (GH #555..#558, `PI-SYSMLV2-READ-001`): forms the
+official SysML-v2-Release examples use that the reader used to drop.
+
+| SysML v2 | Native |
+|---|---|
+| `attribute :>> mass = 1000 [kg];` / `part :>> engine;` / `part redefines engine { ... }` / `port :>> p;` / `item :>> shape;` | an owned `Attribute`/`Part`/`Port`/`Item` named after the redefined feature (`<owner>::mass`), `redefines: mass`, `value: 1000`, `unit: kg` |
+| `redefines mass = 5000 [kg];` / `:>> mass = 5000 [kg];` (no kind keyword) | an owned `Attribute` `mass` with `redefines:`, `value:`, `unit:` |
+| `capacity : Real;` (no kind keyword) in a `part def`, `part` or `item def` body | an owned `Attribute` with `typedBy:` |
+| `out cmd : Cmd;` / `in :>> v = 3;` in a `port def`, `port` or `part` body | an owned `Attribute` with `typedBy:` and `direction: out` (plus `multiplicity:`, `subsets:`, `redefines:`, `value:` when written) |
+| `in attribute ack : Cmd;` | `direction: in` on the `Attribute` |
+| `in x : T;` / `out y : T;` / `in attribute z : T;` in an `action def` or `action` body | the action's `parameters:` entries `{name, typedBy, direction}` (§8.7.2) |
+| `action a { out x : Cmd; }` / `action a : A { in x = 3; }` in an action body | the `parameters:` of the `subActions:` entry `a` — `{name, typedBy, direction}`, plus `value` (expression text) for a binding |
+| `flow f from a.x to b.x;` / `message m from a.x to b.x;` / `flow of T from a.x to b.x;` in an `action def`, `action` or `interface def` | a `flowConnections:` entry on that element: `{name?, from: a.x, to: b.x, kind: streaming\|message, item?: T}`, endpoints as written |
+| `succession flow g from a.x to b.x;` in an action body | the `flowConnections:` entry with `kind: succession`, and `successionConnections: [{after: a, before: b}]` — the flow also orders the two steps |
+| `perform action drive :> Drive;` / `perform action takePicture[*] :> PictureTaking::takePicture;` | `performs: [{name: drive, subsets: [Drive]}]` / `[{name: takePicture, multiplicity: "*", subsets: [PictureTaking::takePicture]}]` |
+
+```sysml
+package P {
+    part def Base { attribute mass : Real; part engine : Base; }
+    part def Truck :> Base {
+        redefines mass = 5000 [kg];          // Truck::mass, redefines: mass, value: 5000, unit: kg
+        part redefines engine { attribute rpm : Real; }   // Truck::engine (redefines: engine) owns rpm
+    }
+    port def CmdPort { out cmd : Cmd; }      // CmdPort::cmd, typedBy: Cmd, direction: out
+}
+```
+
+**The keyword `redefines` without a kind keyword.** `sysml-v2-parser` 0.57.0 rejects a member that
+starts with the keyword `redefines` in a `part def`, `item def`/`attribute def`, `action def` and
+`state def` body (`unexpected keyword` — it accepts the same member spelled `:>>`, and accepts the
+keyword in a `part` usage body). Until the parser accepts it, the reader respells exactly the members
+the parser rejected as `:>>` padded to the same width and parses again, so the member is read and
+every line and column in a `W541` still points into the file on disk. A member that still does not
+parse is reported as `W541` as before.
+
+**Still not read.** A flow with no endpoints (`flow f : FlowDef;`) in an action or an `interface
+def` is counted as `flow` in `W543`, once per flow; a flow inside an `interface` *usage* body is
+still counted as `flow`. A directed `item`/`part` usage inside an action body stays a child element
+(with `direction:`), not a `parameters:` entry. A `perform action n :> T;` inside an *action* body
+(a `subActions:` entry, which has no `subsets:` field) keeps only its name and typing. Export writes
+a sub-action's `parameters:` back as the step's body (`action a { out x : Cmd; }`) and a `performs:`
+entry's `subsets:` as `:> S`. `export-sysml` does not yet write a `kind: succession` flow or the
+`flowConnections:` of an `interface def`; it reports each as a dropped field.

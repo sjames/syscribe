@@ -191,7 +191,15 @@ pub(crate) fn ingest_subtree_detailed(owner: &mut RawElement, pkg_qname: &str, d
                 continue;
             }
         };
-        let parsed = match sysml_v2_parser::parse(&content) {
+        let mut content = content;
+        let mut first = sysml_v2_parser::parse(&content);
+        if first.is_err() {
+            if let Some(respelled) = respell_bare_redefines(&content) {
+                content = respelled;
+                first = sysml_v2_parser::parse(&content);
+            }
+        }
+        let parsed = match first {
             Ok(parsed) => Some(parsed),
             Err(e) => {
                 // GH #203: one unparsable member must not discard the whole file. The
@@ -313,6 +321,47 @@ pub(crate) fn ingest_subtree_detailed(owner: &mut RawElement, pkg_qname: &str, d
         ));
     }
     IngestDetail { elements: out, file_counts: detailed }
+}
+
+/// GH #555 (`REQ-TRS-SYSMLV2-101`): `sysml-v2-parser` 0.57.0 rejects a body member that starts with
+/// the keyword `redefines` (`redefines mass = 1000 [kg];`, the official Mass Roll-up example) in a
+/// `part def`, `item def`/`attribute def`, `action def` and `state def` body with
+/// `unexpected_keyword_in_scope`, although it accepts the same member spelled with the symbol
+/// (`:>> mass = 1000 [kg];`), and accepts the keyword in a `part` usage body. The two spellings mean
+/// the same thing, so each keyword the parser rejects there is respelled `:>>` padded to the same
+/// width: every offset, line and column the parser reports stays that of the file on disk. Only
+/// the exact members the parser itself rejected are touched; `None` when there was none. Called only
+/// after a failed parse. Remove once the parser accepts the keyword form in those bodies.
+fn respell_bare_redefines(original: &str) -> Option<String> {
+    const KEYWORD: &str = "redefines";
+    const SYMBOL: &str = ":>>      "; // same byte width as `redefines`
+    let mut content = original.to_string();
+    // Each pass respells every member rejected so far; a member nested in one the parser skipped
+    // is only reported once the outer one parses, hence the (bounded) loop.
+    for pass in 0..8 {
+        if pass > 0 && sysml_v2_parser::parse(&content).is_ok() {
+            break;
+        }
+        let recovered = sysml_v2_parser::parse_for_editor(&content);
+        let offsets: Vec<usize> = recovered
+            .errors
+            .iter()
+            .filter(|d| d.code.as_deref() == Some("unexpected_keyword_in_scope") && d.message.contains("`redefines`"))
+            .filter_map(|d| d.offset)
+            .filter(|&o| {
+                content.get(o..).is_some_and(|rest| {
+                    rest.starts_with(KEYWORD) && rest[KEYWORD.len()..].starts_with(|c: char| c.is_whitespace())
+                })
+            })
+            .collect();
+        if offsets.is_empty() {
+            break;
+        }
+        for o in offsets {
+            content.replace_range(o..o + KEYWORD.len(), SYMBOL);
+        }
+    }
+    (content != original).then_some(content)
 }
 
 /// GH #203: an `exhibit` of a state named relative to its owner (`exhibit state s : S;`,
@@ -3087,6 +3136,10 @@ struct ActionBody {
     sub_actions: Vec<serde_yaml::Value>,
     control_nodes: Vec<serde_yaml::Value>,
     succession_connections: Vec<serde_yaml::Value>,
+    /// GH #557 (`REQ-TRS-SYSMLV2-103`): `flow`/`message`/`succession flow` between steps.
+    flow_connections: Vec<serde_yaml::Value>,
+    /// Flows with no `from`/`to` to read; each is counted in the file's `W543`.
+    unread_flows: usize,
 }
 
 /// Mutable accumulator while walking one action body. `last_named` tracks
@@ -3100,6 +3153,8 @@ struct ActionBodyBuilder {
     sub_actions: Vec<serde_yaml::Value>,
     control_nodes: Vec<serde_yaml::Value>,
     succession_connections: Vec<serde_yaml::Value>,
+    flow_connections: Vec<serde_yaml::Value>,
+    unread_flows: usize,
     last_named: Option<String>,
     counters: std::collections::HashMap<&'static str, u32>,
     /// `REQ-TRS-SYSMLV2-060`: a name declared by an enclosing single-statement `action <name> {…}`
@@ -3389,6 +3444,7 @@ fn handle_nested_action_usage(b: &mut ActionBodyBuilder, au: &sysml_v2_parser::A
     }
     let type_name = au_type(au);
     push_perform_entry(b, &au_name(au), (!type_name.is_empty()).then_some(type_name.as_str()));
+    set_sub_action_parameters(b, au);
 }
 
 /// `REQ-TRS-SYSMLV2-060`: `action <name> { <one control statement> }` with no typing, subsetting,
@@ -3597,7 +3653,119 @@ fn handle_assign(b: &mut ActionBodyBuilder, a: &sysml_v2_parser::ast::AssignStmt
 fn absorb(b: &mut ActionBodyBuilder, inner: ActionBody) -> Vec<serde_yaml::Value> {
     b.control_nodes.extend(inner.control_nodes);
     b.succession_connections.extend(inner.succession_connections);
+    b.flow_connections.extend(inner.flow_connections);
+    b.unread_flows += inner.unread_flows;
     inner.sub_actions
+}
+
+/// GH #557 (`REQ-TRS-SYSMLV2-103`): a flow between the steps (or interface ends) of a behaviour as
+/// a `flowConnections:` entry: `name` when declared, `from`/`to` as written (dotted chains such as
+/// `a.x`, read against the owner's own steps, parameters or ends), `kind` and the `item` of
+/// `flow of T`. `None` for a flow with no endpoints (`flow f : FlowDef;`).
+fn plain_flow_entry(f: &sysml_v2_parser::FlowUsage) -> Option<serde_yaml::Value> {
+    let (name, _, _, ends) = flow_parts(f);
+    let (from, to) = ends?;
+    let mut m = serde_yaml::Mapping::new();
+    if let Some(n) = name.filter(|n| !n.is_empty()) {
+        m.insert(ykey("name"), ykey(&n));
+    }
+    m.insert(ykey("from"), ykey(&from));
+    m.insert(ykey("to"), ykey(&to));
+    m.insert(ykey("kind"), ykey(flow_kind_str(f.kind)));
+    if let Some(item) = flow_item_type(f) {
+        m.insert(ykey("item"), ykey(&item));
+    }
+    Some(serde_yaml::Value::Mapping(m))
+}
+
+/// A flow inside an action body. A `succession flow` also orders its two steps: the step of its
+/// `from` end completes before the step of its `to` end starts, so it adds that succession too.
+fn handle_flow(b: &mut ActionBodyBuilder, f: &sysml_v2_parser::FlowUsage) {
+    let Some(entry) = plain_flow_entry(f) else {
+        b.unread_flows += 1;
+        return;
+    };
+    if f.kind == sysml_v2_parser::FlowUsageKind::SuccessionFlow {
+        let step = |k: &str| entry.get(k).and_then(|v| v.as_str()).and_then(|c| c.split_once('.')).map(|(s, _)| s.to_string());
+        if let (Some(after), Some(before)) = (step("from"), step("to")) {
+            b.push_succession(after, before);
+        }
+    }
+    b.flow_connections.push(entry);
+}
+
+/// GH #557: a directed parameter (`in x : T;`, `out :>> y = e;`) as a `parameters:` entry
+/// `{name, typedBy?, direction, multiplicity?, value?}`. `None` for an `in action ...` parameter,
+/// which has no entry form, and for one with neither a name nor a redefinition to take one from.
+fn inout_parameter_entry(d: &sysml_v2_parser::ast::InOutDecl) -> Option<serde_yaml::Value> {
+    if d.kind.is_some() {
+        return None;
+    }
+    let name = usage_name(d.name, d.redefines.as_ref().map(|r| &r.value));
+    let ty = oqr(d.type_name).unwrap_or_default();
+    parameter_with(name, &ty, direction_str(d.direction), d.multiplicity.as_ref(), d.value.as_ref())
+}
+
+/// GH #557: `in attribute x : T;` in an action body. Only a directed attribute is a parameter.
+fn attribute_parameter_entry(a: &sysml_v2_parser::ast::AttributeUsage) -> Option<serde_yaml::Value> {
+    let dir = a.direction?;
+    let name = usage_name(a.name, a.redefines.as_ref().map(|r| &r.value));
+    let ty = a.typing.as_ref().map(|t| refs_display(&t.value.target)).unwrap_or_default();
+    parameter_with(name, &ty, direction_str(dir), a.multiplicity.as_ref(), a.value.as_ref())
+}
+
+fn parameter_with(
+    name: String,
+    type_name: &str,
+    direction: &str,
+    multiplicity: Option<&sysml_v2_parser::Node<sysml_v2_parser::ast::Multiplicity>>,
+    value: Option<&sysml_v2_parser::Node<sysml_v2_parser::ast::FeatureValue>>,
+) -> Option<serde_yaml::Value> {
+    if name.is_empty() {
+        return None;
+    }
+    let serde_yaml::Value::Mapping(mut m) = parameter_entry(&name, type_name, direction) else { return None };
+    if let Some(x) = feature_multiplicity(value, multiplicity) {
+        m.insert(ykey("multiplicity"), ykey(&multiplicity_text(x)));
+    }
+    if let Some(v) = value {
+        m.insert(ykey("value"), ykey(&render_expression(&v.value.expression.value)));
+    }
+    Some(serde_yaml::Value::Mapping(m))
+}
+
+/// The parameters an `action def` body declares.
+fn action_def_parameters(elements: &[sysml_v2_parser::Node<sysml_v2_parser::ActionDefBodyElement>]) -> Vec<serde_yaml::Value> {
+    use sysml_v2_parser::ActionDefBodyElement as E;
+    elements
+        .iter()
+        .filter_map(|n| match &n.value {
+            E::InOutDecl(d) => inout_parameter_entry(&d.value),
+            E::AttributeUsage(a) => attribute_parameter_entry(&a.value),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The parameters an `action` usage body declares (or binds: `in x = 3;`).
+fn action_usage_parameters(elements: &[sysml_v2_parser::Node<sysml_v2_parser::ActionUsageBodyElement>]) -> Vec<serde_yaml::Value> {
+    use sysml_v2_parser::ActionUsageBodyElement as E;
+    elements
+        .iter()
+        .filter_map(|n| match &n.value {
+            E::InOutDecl(d) => inout_parameter_entry(&d.value),
+            E::AttributeUsage(a) => attribute_parameter_entry(&a.value),
+            _ => None,
+        })
+        .collect()
+}
+
+/// GH #557: the parameters a sub-action declares, on the `subActions:` entry just pushed for it.
+fn set_sub_action_parameters(b: &mut ActionBodyBuilder, au: &sysml_v2_parser::ActionUsage) {
+    let params = action_usage_parameters(au_body_elements(au));
+    if !params.is_empty() {
+        set_last_field(b, "parameters", serde_yaml::Value::Sequence(params));
+    }
 }
 
 fn handle_while(b: &mut ActionBodyBuilder, w: &sysml_v2_parser::ast::WhileStmt) {
@@ -3747,7 +3915,9 @@ fn handle_then_action(b: &mut ActionBodyBuilder, t: &sysml_v2_parser::ast::ThenA
     let before = match &t.target {
         T::Action(au) => {
             let type_name = au_type(&au.value);
-            push_perform_entry(b, &au_name(&au.value), (!type_name.is_empty()).then_some(type_name.as_str()))
+            let name = push_perform_entry(b, &au_name(&au.value), (!type_name.is_empty()).then_some(type_name.as_str()));
+            set_sub_action_parameters(b, &au.value);
+            name
         }
         T::Perform(p) => {
             let (name, ty) = perform_parts(&p.value);
@@ -3835,6 +4005,7 @@ fn build_action_def_body(elements: &[sysml_v2_parser::Node<sysml_v2_parser::Acti
             E::FirstStmt(f) => handle_first_stmt(&mut b, &f.value),
             E::GuardedSuccession(g) => handle_guarded_succession(&mut b, &g.value),
             E::ThenAction(t) => handle_then_action(&mut b, &t.value),
+            E::FlowUsage(f) => handle_flow(&mut b, &f.value),
             // PartUsage/ItemUsage nested in an action body are structural,
             // not behavioral — handled separately by
             // `convert_action_def_body_element` (real, separate
@@ -3850,6 +4021,8 @@ fn build_action_def_body(elements: &[sysml_v2_parser::Node<sysml_v2_parser::Acti
         sub_actions: b.sub_actions,
         control_nodes: b.control_nodes,
         succession_connections: b.succession_connections,
+        flow_connections: b.flow_connections,
+        unread_flows: b.unread_flows,
     }
 }
 
@@ -3880,6 +4053,7 @@ fn build_action_usage_body(elements: &[sysml_v2_parser::Node<sysml_v2_parser::Ac
             E::FirstStmt(f) => handle_first_stmt(&mut b, &f.value),
             E::GuardedSuccession(g) => handle_guarded_succession(&mut b, &g.value),
             E::ThenAction(t) => handle_then_action(&mut b, &t.value),
+            E::FlowUsage(f) => handle_flow(&mut b, &f.value),
             _ => {}
         }
     }
@@ -3887,6 +4061,8 @@ fn build_action_usage_body(elements: &[sysml_v2_parser::Node<sysml_v2_parser::Ac
         sub_actions: b.sub_actions,
         control_nodes: b.control_nodes,
         succession_connections: b.succession_connections,
+        flow_connections: b.flow_connections,
+        unread_flows: b.unread_flows,
     }
 }
 
@@ -3933,12 +4109,18 @@ fn convert_action_def(a: &sysml_v2_parser::ActionDef, qname: &str, file_path: &s
     let body = build_action_def_body(elements);
     let spec = Spec {
         supertype: a.specializes.as_ref().map(|t| refs_display(&t.value.target)),
+        // GH #557: the action's own `in`/`out` parameters.
+        parameters: nonempty_vec(action_def_parameters(elements)),
         ..Default::default()
     }
     .with_syscribe_meta(action_def_syscribe_meta(elements))
     .with_doc(action_def_doc(elements))
     .with_metadata(body_metadata(elements))
-    .with_behavior(body.sub_actions, body.control_nodes, body.succession_connections);
+    .with_behavior(body.sub_actions, body.control_nodes, body.succession_connections)
+    .with_flow_connections(body.flow_connections);
+    for _ in 0..body.unread_flows {
+        note_unmapped(file_path, "flow");
+    }
     push_synth(out, &action_qname, file_path, ElementType::ActionDef, &name, spec);
     convert_body_with_prefixes(elements, out, |e, out| convert_action_def_body_element(e, &action_qname, file_path, out));
 }
@@ -3955,12 +4137,18 @@ fn convert_action_usage(a: &sysml_v2_parser::ActionUsage, qname: &str, file_path
     let spec = Spec {
         typed_by: (!a_type.is_empty()).then(|| a_type.clone()),
         is_variation: a.is_variation.then_some(true),
+        // GH #557: the action's own `in`/`out` parameters.
+        parameters: nonempty_vec(action_usage_parameters(elements)),
         ..Default::default()
     }
     .with_syscribe_meta(action_usage_syscribe_meta(elements))
     .with_doc(action_usage_doc(elements))
     .with_metadata(body_metadata(elements))
-    .with_behavior(body.sub_actions, body.control_nodes, body.succession_connections);
+    .with_behavior(body.sub_actions, body.control_nodes, body.succession_connections)
+    .with_flow_connections(body.flow_connections);
+    for _ in 0..body.unread_flows {
+        note_unmapped(file_path, "flow");
+    }
     push_synth(out, &action_qname, file_path, ElementType::Action, &a_name, spec);
     convert_body_with_prefixes(elements, out, |e, out| convert_action_usage_body_element(e, &action_qname, file_path, out));
 }
@@ -4168,6 +4356,134 @@ fn multiplicity_text(m: &sysml_v2_parser::ast::Multiplicity) -> String {
 
 fn subsetting_targets(r: &sysml_v2_parser::ast::SubsettingRelationship) -> Vec<String> {
     r.target.iter().map(|t| qr(*t)).collect()
+}
+
+/// GH #555 (`REQ-TRS-SYSMLV2-101`): the name of a usage. A usage written in the redefinition
+/// shorthand (`attribute :>> mass = 1000 [kg];`, `part redefines engine;`) declares no name of its
+/// own and takes that of the feature it redefines: the last segment of the first target.
+fn usage_name(
+    declared: Option<sysml_v2_parser::DeclarationName>,
+    redefines: Option<&sysml_v2_parser::ast::SubsettingRelationship>,
+) -> String {
+    let declared = declared.s();
+    if !declared.is_empty() {
+        return declared;
+    }
+    redefines
+        .and_then(|r| r.target.first())
+        .and_then(|t| qr_segments(*t).pop())
+        .unwrap_or_default()
+}
+
+/// `REQ-TRS-SYSMLV2-055`/`-065`: a feature value's literal and unit. In `= 4 [N * m]` the parser
+/// reads a *spaced* compound as a trailing multiplicity (`[N*m]`, unspaced, is one unit token). A
+/// bracket after a literal value is a unit, never a multiplicity (that precedes `=`), so the unit is
+/// recovered from the bounds.
+fn feature_value_and_unit(
+    value: Option<&sysml_v2_parser::Node<sysml_v2_parser::ast::FeatureValue>>,
+    multiplicity: Option<&sysml_v2_parser::Node<sysml_v2_parser::ast::Multiplicity>>,
+) -> (Option<serde_yaml::Value>, Option<String>) {
+    let (literal, unit) = value.and_then(|v| literal_value(&v.value.expression.value)).unzip();
+    let mut unit = unit.flatten();
+    if let (Some(v), Some(m), None) = (value, multiplicity, unit.as_ref()) {
+        if literal.is_some() && m.span.offset >= v.span.offset {
+            unit = m.value.lower.as_ref().and_then(|l| compound_unit_text(&l.value));
+        }
+    }
+    (literal, unit)
+}
+
+/// The multiplicity of a feature, unless it is really the unit of its literal value (see
+/// [`feature_value_and_unit`]).
+fn feature_multiplicity<'a>(
+    value: Option<&sysml_v2_parser::Node<sysml_v2_parser::ast::FeatureValue>>,
+    multiplicity: Option<&'a sysml_v2_parser::Node<sysml_v2_parser::ast::Multiplicity>>,
+) -> Option<&'a sysml_v2_parser::ast::Multiplicity> {
+    multiplicity
+        .filter(|m| value.is_none_or(|v| m.span.offset < v.span.offset))
+        .map(|m| &m.value)
+}
+
+/// GH #555/#556 (`REQ-TRS-SYSMLV2-101`/`-102`): a keyword-less usage -- `out cmd : Cmd;` (a
+/// directed parameter), `:>> mass = 5;` or `redefines mass = 5;` (a default reference usage) -- as
+/// an `Attribute`: a keyword-less feature of a part, port or item is a reference to a value, and
+/// the parser itself reads the keyword-less `redefines mass = 5;` in a `part` body as an attribute
+/// usage. `None` when it has neither a name nor a redefinition to take one from.
+struct BareFeature<'a> {
+    name: Option<sysml_v2_parser::DeclarationName>,
+    typed_by: Option<String>,
+    direction: Option<String>,
+    multiplicity: Option<&'a sysml_v2_parser::Node<sysml_v2_parser::ast::Multiplicity>>,
+    subsets: Option<&'a sysml_v2_parser::ast::SubsettingRelationship>,
+    redefines: Option<&'a sysml_v2_parser::ast::SubsettingRelationship>,
+    value: Option<&'a sysml_v2_parser::Node<sysml_v2_parser::ast::FeatureValue>>,
+}
+
+fn convert_bare_feature(f: BareFeature<'_>, qname: &str, file_path: &str, out: &mut Vec<RawElement>) -> bool {
+    let name = usage_name(f.name, f.redefines);
+    if name.is_empty() {
+        return false;
+    }
+    let (value, unit) = feature_value_and_unit(f.value, f.multiplicity);
+    let spec = Spec {
+        typed_by: f.typed_by.filter(|t| !t.is_empty()),
+        direction: f.direction,
+        value,
+        unit,
+        ..Default::default()
+    }
+    .with_usage_relations(feature_multiplicity(f.value, f.multiplicity), f.subsets, f.redefines);
+    push_synth(out, &format!("{qname}::{name}"), file_path, ElementType::Attribute, &name, spec);
+    true
+}
+
+/// `out cmd : Cmd;` / `in :>> v = 3;` owned by a port, part or item (GH #556). A directed action
+/// parameter (`in action body { }`) has no feature form and is counted instead.
+fn convert_inout_decl(d: &sysml_v2_parser::ast::InOutDecl, qname: &str, file_path: &str, out: &mut Vec<RawElement>) {
+    let mapped = d.kind.is_none()
+        && convert_bare_feature(
+            BareFeature {
+                name: d.name,
+                typed_by: oqr(d.type_name),
+                direction: Some(direction_str(d.direction).to_string()),
+                multiplicity: d.multiplicity.as_ref(),
+                subsets: d.subsets.as_ref().map(|r| &r.value),
+                redefines: d.redefines.as_ref().map(|r| &r.value),
+                value: d.value.as_ref(),
+            },
+            qname,
+            file_path,
+            out,
+        );
+    if !mapped {
+        note_unmapped(file_path, "directed parameter");
+    }
+}
+
+/// `:>> mass = 5;`, `redefines mass = 5;`, `capacity : Real;` owned by a part or item (GH #555).
+fn convert_default_reference_usage(
+    d: &sysml_v2_parser::ast::DefaultReferenceUsage,
+    qname: &str,
+    file_path: &str,
+    out: &mut Vec<RawElement>,
+) {
+    let mapped = convert_bare_feature(
+        BareFeature {
+            name: d.name,
+            typed_by: typing_first(d.typing.as_ref()),
+            direction: d.prefix.direction.as_ref().map(|x| direction_str(x.value).to_string()),
+            multiplicity: d.multiplicity.as_ref(),
+            subsets: d.subsets.as_ref().map(|r| &r.value),
+            redefines: d.redefines.as_ref().map(|r| &r.value),
+            value: d.value.as_ref(),
+        },
+        qname,
+        file_path,
+        out,
+    );
+    if !mapped {
+        note_unmapped(file_path, "reference usage");
+    }
 }
 
 /// One `alias <name> for <target>;` as an `aliases:` entry (`REQ-TRS-SYSMLV2-043`/`-095`);
@@ -4538,13 +4854,15 @@ fn collect_wiring<'a, 'b>(
 /// when only a type is written, the map form otherwise.
 fn perform_entry(p: &sysml_v2_parser::ast::Perform) -> Option<serde_yaml::Value> {
     use sysml_v2_parser::ast::PerformActionTarget as T;
-    let (name, typed_by, multiplicity, redefines) = match &p.target {
+    // GH #558 (`REQ-TRS-SYSMLV2-104`): `perform action drive :> Drive;` keeps its subsetting.
+    let (name, typed_by, multiplicity, subsets, redefines) = match &p.target {
         T::Action(decl) => {
             let d = &decl.value;
             (
                 ident_name(&d.identification),
                 typing_first(d.typing.as_ref()).and_then(nonempty),
                 d.multiplicity.as_ref().map(|m| multiplicity_text(&m.value)),
+                d.subsets.as_ref().map(|(r, _)| subsetting_targets(&r.value)).unwrap_or_default(),
                 d.redefines.as_ref().map(|r| subsetting_targets(&r.value)).unwrap_or_default(),
             )
         }
@@ -4552,13 +4870,14 @@ fn perform_entry(p: &sysml_v2_parser::ast::Perform) -> Option<serde_yaml::Value>
             None,
             Some(qr(*action)),
             None,
+            Vec::new(),
             redefines.as_ref().map(|r| subsetting_targets(&r.value)).unwrap_or_default(),
         ),
     };
-    if name.is_none() && typed_by.is_none() && redefines.is_empty() {
+    if name.is_none() && typed_by.is_none() && subsets.is_empty() && redefines.is_empty() {
         return None;
     }
-    if name.is_none() && multiplicity.is_none() && redefines.is_empty() {
+    if name.is_none() && multiplicity.is_none() && subsets.is_empty() && redefines.is_empty() {
         return typed_by.map(serde_yaml::Value::String);
     }
     let mut m = serde_yaml::Mapping::new();
@@ -4570,6 +4889,9 @@ fn perform_entry(p: &sysml_v2_parser::ast::Perform) -> Option<serde_yaml::Value>
     }
     if let Some(x) = multiplicity {
         m.insert(ykey("multiplicity"), ykey(&x));
+    }
+    if !subsets.is_empty() {
+        m.insert(ykey("subsets"), serde_yaml::Value::Sequence(subsets.iter().map(|r| ykey(r)).collect()));
     }
     if !redefines.is_empty() {
         m.insert(ykey("redefines"), serde_yaml::Value::Sequence(redefines.iter().map(|r| ykey(r)).collect()));
@@ -4660,7 +4982,7 @@ fn part_def_unmapped_kind(e: &sysml_v2_parser::PartDefBodyElement) -> Option<&'s
     use sysml_v2_parser::PartDefBodyElement as E;
     Some(match e {
         E::Package(_) | E::LibraryPackage(_) => "nested package",
-        E::DefaultReferenceUsage(_) | E::Ref(_) => "reference usage",
+        E::Ref(_) => "reference usage",
         E::Allocate(_) => "allocate",
         E::UnsupportedMember(_) => "unsupported member",
         E::ConstraintDef(_) => "constraint def",
@@ -4679,8 +5001,7 @@ fn part_usage_unmapped_kind(e: &sysml_v2_parser::PartUsageBodyElement) -> Option
     use sysml_v2_parser::PartUsageBodyElement as E;
     Some(match e {
         E::EndDecl(_) => "end feature",
-        E::InOutDecl(_) => "directed parameter",
-        E::DefaultReferenceUsage(_) | E::Ref(_) => "reference usage",
+        E::Ref(_) => "reference usage",
         E::Allocate(_) => "allocate",
         E::ExtendedUsage(_) => "extended usage",
         E::AssertConstraint(_) => "constraint member",
@@ -4747,10 +5068,13 @@ fn convert_part_usage(
     file_path: &str,
     out: &mut Vec<RawElement>,
 ) {
-    if part.name.s().is_empty() {
-        return; // anonymous usage: no identity to qname against
+    // GH #555: `part :>> engine;` / `part redefines engine { ... }` is named after the feature it
+    // redefines; with neither a name nor a redefinition there is no identity to qname against.
+    let part_name = usage_name(part.name, part.redefines.as_ref().map(|r| &r.value));
+    if part_name.is_empty() {
+        return;
     }
-    let part_qname = format!("{qname}::{}", part.name.s());
+    let part_qname = format!("{qname}::{part_name}");
     let elements = match &part.body {
         sysml_v2_parser::PartUsageBody::Brace { elements, .. } => elements.as_slice(),
         sysml_v2_parser::PartUsageBody::Semicolon { .. } => &[],
@@ -4790,7 +5114,7 @@ fn convert_part_usage(
     let find_sibling = |head: &str| find_part_usage_in_part_usage_body(elements, head);
     let (spec, wire_truncations, _) =
         collect_wiring(&part_qname, file_path, part_usage_wires(elements), &find_sibling).apply(spec);
-    push_synth(out, &part_qname, file_path, ElementType::Part, &part.name.s(), spec);
+    push_synth(out, &part_qname, file_path, ElementType::Part, &part_name, spec);
     push_connection_truncation_findings(out, file_path, truncations);
     push_connection_truncation_findings(out, file_path, flow_truncations);
     push_connection_truncation_findings(out, file_path, wire_truncations);
@@ -4871,6 +5195,8 @@ fn convert_part_def_body_element(
         E::OccurrenceDef(node) => convert_occurrence_def(&node.value, part_qname, file_path, out),
         E::OccurrenceUsage(node) => convert_occurrence_usage(&node.value, part_qname, file_path, out),
         E::Dependency(node) => convert_dependency(&node.value, part_qname, file_path, out),
+        // GH #555: `:>> mass = 5;` / `redefines mass = 5;` / `capacity : Real;`.
+        E::DefaultReferenceUsage(node) => convert_default_reference_usage(&node.value, part_qname, file_path, out),
         _ => {
             // GH #203: never silent -- counted into the file's `W543`.
             if let Some(k) = part_def_unmapped_kind(elem) {
@@ -4952,6 +5278,9 @@ fn convert_part_usage_body_element(
         E::AnalysisCaseUsage(node) => convert_analysis_case_usage(&node.value, part_qname, file_path, out),
         // `REQ-TRS-SYSMLV2-033`.
         E::ConstraintUsage(node) => convert_constraint_usage(&node.value, part_qname, file_path, out),
+        // GH #555/#556: keyword-less features (`out cmd : Cmd;`, `redefines mass = 5;`).
+        E::InOutDecl(node) => convert_inout_decl(&node.value, part_qname, file_path, out),
+        E::DefaultReferenceUsage(node) => convert_default_reference_usage(&node.value, part_qname, file_path, out),
         _ => {
             if let Some(k) = part_usage_unmapped_kind(elem) {
                 note_unmapped(file_path, k);
@@ -5082,30 +5411,21 @@ fn convert_attribute_usage(
     file_path: &str,
     out: &mut Vec<RawElement>,
 ) {
-    if a.name.s().is_empty() {
+    // GH #555: `attribute :>> mass = 1000 [kg];` is named after the feature it redefines.
+    let name = usage_name(a.name, a.redefines.as_ref().map(|r| &r.value));
+    if name.is_empty() {
         return;
     }
-    let elem_qname = format!("{qname}::{}", a.name.s());
+    let elem_qname = format!("{qname}::{name}");
     let elements = match &a.body {
         sysml_v2_parser::AttributeBody::Brace { elements, .. } => elements.as_slice(),
         sysml_v2_parser::AttributeBody::Semicolon { .. } => &[],
     };
-    let (value, mut unit) = a
-        .value
-        .as_ref()
-        .and_then(|v| literal_value(&v.value.expression.value))
-        .unzip();
-    let mut unit = unit.take().flatten();
-    // `REQ-TRS-SYSMLV2-065`: in `= 4 [N * m]` the 0.54 parser reads a *spaced* compound as a
-    // trailing multiplicity (`[N*m]`, unspaced, is one unit token). A bracket after a literal
-    // value is a unit, never a multiplicity (that precedes `=`), so recover it from the bounds.
-    if let (Some(v), Some(m), None) = (a.value.as_ref(), a.multiplicity.as_ref(), unit.as_ref()) {
-        if value.is_some() && m.span.offset >= v.span.offset {
-            unit = m.value.lower.as_ref().and_then(|l| compound_unit_text(&l.value));
-        }
-    }
+    let (value, unit) = feature_value_and_unit(a.value.as_ref(), a.multiplicity.as_ref());
     let spec = Spec {
         typed_by: a.typing.as_ref().map(|t| refs_display(&t.value.target)),
+        // GH #556: `in attribute ack : Cmd;` keeps its direction.
+        direction: a.direction.map(|d| direction_str(d).to_string()),
         value,
         unit,
         ..Default::default()
@@ -5113,7 +5433,7 @@ fn convert_attribute_usage(
     .with_usage_relations(None, a.subsets.as_ref().map(|r| &r.value), a.redefines.as_ref().map(|r| &r.value))
     .with_doc(attribute_body_doc(elements))
     .with_metadata(body_metadata(elements));
-    push_synth(out, &elem_qname, file_path, ElementType::Attribute, &a.name.s(), spec);
+    push_synth(out, &elem_qname, file_path, ElementType::Attribute, &name, spec);
 }
 
 fn convert_port_def(
@@ -5162,7 +5482,8 @@ fn convert_port_def_body_element(
         E::PortUsage(node) => convert_port_usage(&node.value, qname, file_path, out),
         E::PartUsage(node) => convert_part_usage(&node.value, qname, file_path, out),
         E::EnumerationUsage(node) => convert_enum_usage(&node.value, qname, file_path, out),
-        E::InOutDecl(_) => note_unmapped(file_path, "directed parameter"),
+        // GH #556: `out cmd : Cmd;` is a feature with a direction.
+        E::InOutDecl(node) => convert_inout_decl(&node.value, qname, file_path, out),
         E::RefDecl(_) => note_unmapped(file_path, "reference usage"),
         E::VariantUsage(_) => note_unmapped(file_path, "variant"),
         E::AliasDef(_) => note_unmapped(file_path, "alias"),
@@ -5182,10 +5503,11 @@ fn convert_port_usage(
     file_path: &str,
     out: &mut Vec<RawElement>,
 ) {
-    if p.name.s().is_empty() {
+    let p_name = usage_name(p.name, p.redefines.as_ref().map(|r| &r.value));
+    if p_name.is_empty() {
         return;
     }
-    let elem_qname = format!("{qname}::{}", p.name.s());
+    let elem_qname = format!("{qname}::{p_name}");
     // Unlike every other Usage's body in this module, `p.body` was never
     // read here at all before `REQ-TRS-SYSMLV2-009` — its nested
     // `AttributeUsage`/`ItemUsage` members stay unmapped exactly as before
@@ -5209,7 +5531,7 @@ fn convert_port_usage(
     )
     .with_doc(port_usage_doc(elements))
     .with_metadata(with_prefix_keywords(&p.prefix, body_metadata(elements)));
-    push_synth(out, &elem_qname, file_path, ElementType::Port, &p.name.s(), spec);
+    push_synth(out, &elem_qname, file_path, ElementType::Port, &p_name, spec);
     // GH #203: a port usage's nested features were never walked.
     for n in elements {
         use sysml_v2_parser::PortBodyElement as E;
@@ -5218,7 +5540,7 @@ fn convert_port_usage(
             E::AttributeUsage(x) => convert_attribute_usage(&x.value, &elem_qname, file_path, out),
             E::ItemUsage(x) => convert_item_usage(&x.value, &elem_qname, file_path, out),
             E::PartUsage(x) => convert_part_usage(&x.value, &elem_qname, file_path, out),
-            E::InOutDecl(_) => note_unmapped(file_path, "directed parameter"),
+            E::InOutDecl(x) => convert_inout_decl(&x.value, &elem_qname, file_path, out),
             E::OccurrenceUsage(_) => note_unmapped(file_path, "occurrence"),
             E::RefDecl(_) => note_unmapped(file_path, "reference usage"),
             E::VariantUsage(_) => note_unmapped(file_path, "variant"),
@@ -5680,6 +6002,20 @@ fn convert_interface_def(
     // doc-comment directive, extracted from the already-lifted doc text.
     let (doc, meta) = extract_syscribe_doc_directives(&interface_def_doc(elements));
     let ends = end_decl_entries(elements, file_path);
+    // GH #557: `flow of T from p.x to q.x;` between the interface's ends.
+    let flows: Vec<serde_yaml::Value> = elements
+        .iter()
+        .filter_map(|n| match &n.value {
+            sysml_v2_parser::InterfaceDefBodyElement::FlowUsage(f) => match plain_flow_entry(&f.value) {
+                Some(v) => Some(v),
+                None => {
+                    note_unmapped(file_path, "flow");
+                    None
+                }
+            },
+            _ => None,
+        })
+        .collect();
     let spec = Spec {
         supertype: i.specializes.as_ref().map(|t| refs_display(&t.value.target)),
         ends,
@@ -5687,7 +6023,8 @@ fn convert_interface_def(
     }
     .with_doc(doc)
     .with_syscribe_meta(meta)
-    .with_metadata(body_metadata(elements));
+    .with_metadata(body_metadata(elements))
+    .with_flow_connections(flows);
     push_synth(out, &elem_qname, file_path, ElementType::InterfaceDef, &name, spec);
     convert_body_with_prefixes(elements, out, |e, out| convert_interface_def_body_element(e, &elem_qname, file_path, out));
 }
@@ -5711,7 +6048,7 @@ fn convert_interface_def_body_element(
         E::EndDecl(_) => {} // lifted onto the interface def's `ends:` by `end_decl_entries`
         E::RefDecl(_) => note_unmapped(file_path, "reference usage"),
         E::ConnectStmt(_) => note_unmapped(file_path, "connect"),
-        E::FlowUsage(_) => note_unmapped(file_path, "flow"),
+        E::FlowUsage(_) => {} // lifted onto the interface def's `flowConnections:` (or counted) above
         E::ConstraintUsage(_) => note_unmapped(file_path, "constraint member"),
         _ => {}
     }
@@ -5814,6 +6151,8 @@ fn convert_attribute_body_element(
     match elem {
         E::AttributeDef(node) => convert_attribute_def(&node.value, qname, file_path, out),
         E::AttributeUsage(node) => convert_attribute_usage(&node.value, qname, file_path, out),
+        // GH #555: `redefines size = 3;` / `:>> size = 3;`.
+        E::DefaultReferenceUsage(node) => convert_default_reference_usage(&node.value, qname, file_path, out),
         _ => {} // outside REQ-TRS-SYSMLV2-007's fixed set
     }
 }
@@ -5824,10 +6163,12 @@ fn convert_item_usage(
     file_path: &str,
     out: &mut Vec<RawElement>,
 ) {
-    if i.name.s().is_empty() {
-        return; // anonymous redefinition form (`item :>> shape ...`): skip
+    // GH #555: `item :>> shape;` is named after the feature it redefines.
+    let i_name = usage_name(i.name, i.redefines.as_ref().map(|r| &r.value));
+    if i_name.is_empty() {
+        return;
     }
-    let elem_qname = format!("{qname}::{}", i.name.s());
+    let elem_qname = format!("{qname}::{i_name}");
     // ItemUsage.body IS an AttributeBody, the same shared shape
     // attribute_body_doc already handles for AttributeDef/AttributeUsage/
     // ItemDef — a review caught an earlier claim in this module that
@@ -5851,7 +6192,7 @@ fn convert_item_usage(
     )
     .with_doc(attribute_body_doc(elements))
     .with_metadata(with_prefix_keywords(&i.prefix, body_metadata(elements)));
-    push_synth(out, &elem_qname, file_path, ElementType::Item, &i.name.s(), spec);
+    push_synth(out, &elem_qname, file_path, ElementType::Item, &i_name, spec);
 }
 
 /// `REQ-TRS-SYSMLV2-083` -- `occurrence def X :> S;` is a native `OccurrenceDef` (an `individual`

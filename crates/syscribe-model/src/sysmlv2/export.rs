@@ -1266,28 +1266,40 @@ impl Writer {
         f.take("flowConnections");
         // performs:
         for (i, p) in fm.performs.iter().flatten().enumerate() {
-            let (name, typed, mult, reds, rest) = match p {
-                Y::String(s) if !s.trim().is_empty() => (None, Some(s.trim().to_string()), None, Vec::new(), Vec::new()),
+            let (name, typed, mult, subs, reds, rest) = match p {
+                Y::String(s) if !s.trim().is_empty() => (None, Some(s.trim().to_string()), None, Vec::new(), Vec::new(), Vec::new()),
                 Y::Mapping(m) => (
                     mstr(m, "name").map(str::to_string),
                     mstr(m, "typedBy").map(str::to_string),
                     mscalar(m, "multiplicity").filter(|x| x != "1"),
+                    mlist(m, "subsets"),
                     mlist(m, "redefines"),
-                    m.keys().filter_map(Y::as_str).filter(|k| !["name", "typedBy", "multiplicity", "redefines"].contains(k)).map(str::to_string).collect::<Vec<_>>(),
+                    m.keys()
+                        .filter_map(Y::as_str)
+                        .filter(|k| !["name", "typedBy", "multiplicity", "subsets", "redefines"].contains(k))
+                        .map(str::to_string)
+                        .collect::<Vec<_>>(),
                 ),
                 _ => {
                     self.drop_field(qname, &format!("performs[{i}]"), pad, body);
                     continue;
                 }
             };
-            let Some(typed) = typed else {
+            // GH #558: `perform action drive :> Drive;` has no typing, only a subsetting.
+            let Some(leaf_of) = typed.as_deref().or(subs.first().map(String::as_str)) else {
                 self.drop_field(qname, &format!("performs[{i}] (no typedBy)"), pad, body);
                 continue;
             };
-            let n = name.map(|n| sysml_ident(&n)).unwrap_or_else(|| lower_leaf(&typed));
-            let mut s = format!("perform action {n} : {}", self.reference(&typed));
+            let n = name.map(|n| sysml_ident(&n)).unwrap_or_else(|| lower_leaf(leaf_of));
+            let mut s = format!("perform action {n}");
+            if let Some(typed) = &typed {
+                s.push_str(&format!(" : {}", self.reference(typed)));
+            }
             if let Some(mu) = mult {
                 s.push_str(&format!(" [{mu}]"));
+            }
+            if !subs.is_empty() {
+                s.push_str(&format!(" :> {}", subs.iter().map(|r| self.reference(r)).collect::<Vec<_>>().join(", ")));
             }
             if !reds.is_empty() {
                 s.push_str(&format!(" :>> {}", reds.iter().map(|r| self.reference(r)).collect::<Vec<_>>().join(", ")));

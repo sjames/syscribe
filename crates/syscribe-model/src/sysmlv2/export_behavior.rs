@@ -236,7 +236,7 @@ fn action_entry(v: &Value, c: &mut Counters, pad: &str, r: Refs) -> Result<(Stri
 
     match kind {
         "PerformAction" => {
-            if !only_keys(m, &["name", "kind", "typedBy"]) {
+            if !only_keys(m, &["name", "kind", "typedBy", "parameters"]) {
                 return Err("unsupported fields".into());
             }
             let mut s = format!("{pad}action {}", sysml_ident(name));
@@ -244,7 +244,39 @@ fn action_entry(v: &Value, c: &mut Counters, pad: &str, r: Refs) -> Result<(Stri
                 s.push_str(&format!(" : {}", r(t)));
                 base.insert(key("typedBy"), key(t));
             }
-            s.push_str(";\n");
+            // GH #557 (`REQ-TRS-SYSMLV2-103`): the step's directed parameters as its body. The
+            // caller's read-back check rejects any that ingestion would not read back identically.
+            match get(m, "parameters") {
+                None => s.push_str(";\n"),
+                Some(Value::Sequence(ps)) => {
+                    s.push_str(" {\n");
+                    for p in ps {
+                        let pm = p.as_mapping().ok_or("parameter is not a mapping")?;
+                        if !only_keys(pm, &["name", "direction", "typedBy", "multiplicity", "value"]) {
+                            return Err("unsupported parameter fields".into());
+                        }
+                        let pn = text(pm, "name").ok_or("parameter has no name")?;
+                        let dir = match text(pm, "direction") {
+                            Some(d @ ("in" | "out" | "inout")) => d,
+                            _ => return Err("parameter has no in/out/inout direction".into()),
+                        };
+                        s.push_str(&format!("{pad}    {dir} {}", sysml_ident(pn)));
+                        if let Some(x) = scalar(pm, "multiplicity") {
+                            s.push_str(&format!("[{x}]"));
+                        }
+                        if let Some(t) = text(pm, "typedBy") {
+                            s.push_str(&format!(" : {}", r(t)));
+                        }
+                        if let Some(v) = scalar(pm, "value") {
+                            s.push_str(&format!(" = {v}"));
+                        }
+                        s.push_str(";\n");
+                    }
+                    s.push_str(&format!("{pad}}}\n"));
+                    base.insert(key("parameters"), Value::Sequence(ps.clone()));
+                }
+                Some(_) => return Err("`parameters` is not a list".into()),
+            }
             Ok((s, Value::Mapping(base)))
         }
         "AcceptAction" | "SendAction" => {

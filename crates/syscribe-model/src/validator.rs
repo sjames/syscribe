@@ -7165,6 +7165,16 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
             {
                 collect_typed_by_refs(list, elements, &resolver, &elem.qualified_name, &mut referenced_defs);
             }
+            // GH #558: `perform action drive :> Drive;` names the action it performs by subsetting.
+            for p in fm.performs.iter().flatten() {
+                if let Some(v) = p.get("subsets") {
+                    for s in yaml_strings(v) {
+                        if let Some(target) = resolver.resolve_scoped_ref(elements, &elem.qualified_name, s) {
+                            referenced_defs.insert(target.qualified_name.clone());
+                        }
+                    }
+                }
+            }
         }
         // GH #491/#492: a calculation another expression reads (by name or call), or one exported as a
         // build variable, is used.
