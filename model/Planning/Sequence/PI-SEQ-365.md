@@ -2,7 +2,7 @@
 type: PlanningItem
 id: PI-SEQ-365
 name: "Sequence diagrams from parts and operations (GH #365)"
-status: in_progress
+status: done
 itemType: feature
 achieves:
   - REQ-TRS-SEQ-001
@@ -49,6 +49,8 @@ questions:
     answer: 'Conjugation only (owner, 2026-12-17): an unconjugated interface port provides, a conjugated one (~, isConjugated, conjugates:) requires, in arch rules, sequences and the Component diagram alike; direction does not decide it.'
     answeredAt: 2026-12-17T11:08:00Z
     answeredBy: sjames
+evidence:
+  - commit: 05bfd398e48b
 ---
 
 Done: a `PartDef`/`Part` subject derives its sequence from the actions it `performs:` (item 1). Done: a call that names an operation (`operation:`, #398) is a message labelled with its signature, with a return for a synchronous operation that has a return type (item 2, REQ-TRS-SEQ-002). Done (REQ-TRS-SEQ-003): asynchronous calls are open arrows, `out`/`inout` parameters are returned, the call goes to the providing part (the `REQ-TRS-ARCH-009` rule) and is a self-call when the subject provides it. Done (REQ-TRS-SEQ-004): `opt`, `alt` with `else` operands, `break` (an if whose branch terminates), `par` (a fork) and `alt` (a decision), drawn by the SVG, the editor, PlantUML and Mermaid. Done (REQ-TRS-SEQ-005): an accept's `after:` as `{timeout …}`, a timer as a self-message. Done after the owner's answers (2026-12-17): Q5, one provider rule — conjugation alone decides whether a port provides (`operations::port_interface`), shared by the arch rules, sequences and the Component diagram, so an unconjugated `direction: in` port is a lollipop (REQ-TRS-VIS-033, REQ-TRS-SEQ-003, REQ-TRS-ARCH-009). Q3: a payload `SendAction` (a signal) is an `asyncMessage` (REQ-TRS-SEQ-003). Q2: `timeout: <duration>` on an operation call, drawn `{timeout <d>}`, malformed `E887`, without `operation:` `W938`; the executor does not honour it yet (REQ-TRS-SEQ-005). Q4: a parallel `LoopAction` is `loop [parallel] <guard>` (REQ-TRS-SEQ-004). Q1: no change — create/destroy messages are declined for now.
