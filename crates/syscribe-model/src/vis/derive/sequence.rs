@@ -57,6 +57,8 @@ const FRAGMENT_HEAD: f64 = 36.0;
 const FRAGMENT_FOOT: f64 = 12.0;
 /// Clearance between a fragment's box and the stems of the messages it spans.
 const FRAGMENT_PAD_X: f64 = 24.0;
+/// Room an operand after the first reserves under its divider for its guard (`REQ-TRS-SEQ-004`).
+const OPERAND_HEAD: f64 = 24.0;
 /// Extra clearance of an outer fragment around a nested one.
 const FRAGMENT_NEST: f64 = 16.0;
 /// Half-width of a fragment that spans no message (centred on the subject).
@@ -90,6 +92,8 @@ struct Participant<'a> {
 enum MessageKind {
     Send,
     Accept,
+    /// On the subject's own lifeline: a timer (`REQ-TRS-SEQ-005`).
+    Own,
 }
 
 /// One step of the subject's behaviour, in execution order.
@@ -101,15 +105,18 @@ enum Step {
         label: String,
         /// The `to:`/`via:` chain, when declared.
         chain: Option<String>,
-        /// The label of the return that follows the call (a synchronous operation with a return type).
+        /// The label of the return that follows the call (a synchronous operation that hands something back).
         ret: Option<String>,
+        /// A call of an asynchronous operation: an open arrowhead (`REQ-TRS-SEQ-003`).
+        is_async: bool,
     },
     Fragment {
         name: String,
-        /// `alt` or `loop`.
+        /// `alt`, `opt`, `break`, `loop` or `par`.
         operator: &'static str,
-        condition: String,
-        children: Vec<Step>,
+        /// `(guard, steps)` per operand; the first operand's guard labels the fragment, each later one an
+        /// [`NodeKind::Operand`] under a divider (`REQ-TRS-SEQ-004`).
+        operands: Vec<(String, Vec<Step>)>,
     },
 }
 
@@ -198,21 +205,25 @@ pub fn generate(
     } else {
         subject
     };
-    let steps = if is_part {
-        // each performed action's own steps, the actions in the order `performs:` declares them
-        performed
-            .iter()
-            .map(|a| action_steps(a, elements, resolver))
-            .flat_map(|a| match a.frontmatter.sub_actions.as_deref() {
-                Some(list) => ordered_steps(list, a.frontmatter.succession_connections.as_deref(), true, elements, resolver),
-                None => Vec::new(),
-            })
-            .collect()
+    // REQ-TRS-SEQ-003 — a part subject (and a usage's definition) is the caller a self-call is made by
+    let callers: Vec<&RawElement> = if is_part {
+        let def = (*st == ElementType::Part)
+            .then(|| yaml_strings(subject.frontmatter.typed_by.as_ref()).first().and_then(|t| resolver.resolve_ref(elements, t)))
+            .flatten();
+        std::iter::once(subject).chain(def).collect()
     } else {
-        match behaviour.frontmatter.sub_actions.as_deref() {
-            Some(list) => ordered_steps(list, behaviour.frontmatter.succession_connections.as_deref(), true, elements, resolver),
-            None => Vec::new(),
-        }
+        Vec::new()
+    };
+    let ctx = Ctx { elements, resolver, subject: sq, callers };
+    let top = |a: &RawElement| match a.frontmatter.sub_actions.as_deref() {
+        Some(list) => ordered_steps(list, a.frontmatter.succession_connections.as_deref(), a.frontmatter.control_nodes.as_deref(), true, &ctx),
+        None => Vec::new(),
+    };
+    let steps: Vec<Step> = if is_part {
+        // each performed action's own steps, the actions in the order `performs:` declares them
+        performed.iter().map(|a| action_steps(a, elements, resolver)).flat_map(top).collect()
+    } else {
+        top(behaviour)
     };
 
     // ── participants, in first-appearance order ─────────────────────────
@@ -247,7 +258,11 @@ pub fn generate(
                         participants.push(p);
                     }
                 }
-                Step::Fragment { children, .. } => visit(children, subject, elements, resolver, participants, chain_keys),
+                Step::Fragment { operands, .. } => {
+                    for (_, children) in operands {
+                        visit(children, subject, elements, resolver, participants, chain_keys);
+                    }
+                }
             }
         }
     }
@@ -361,13 +376,16 @@ pub fn generate(
             };
             for s in steps {
                 match s {
-                    Step::Message { name, kind, label, chain, ret } => {
-                        let other = chain.as_deref().and_then(|c| self.chain_keys.get(c)).and_then(|k| (self.index_of)(k));
+                    Step::Message { name, kind, label, chain, ret, is_async } => {
+                        let other = match kind {
+                            MessageKind::Own => Some(0),
+                            _ => chain.as_deref().and_then(|c| self.chain_keys.get(c)).and_then(|k| (self.index_of)(k)),
+                        };
                         // A message whose participant is filtered out (or
                         // never resolved to a column) draws nothing.
                         let Some(other) = other else { continue };
                         let (src, tgt) = match kind {
-                            MessageKind::Send => (0usize, other),
+                            MessageKind::Send | MessageKind::Own => (0usize, other),
                             MessageKind::Accept => (other, 0usize),
                         };
                         let y = self.cursor + ROW_PITCH / 2.0;
@@ -396,7 +414,7 @@ pub fn generate(
                             element_ref: Some(format!("{}::{name}", self.sq)),
                             source: format!("#{src}"),
                             target: format!("#{tgt}"),
-                            kind: EdgeKind::Message,
+                            kind: if *is_async { EdgeKind::AsyncMessage } else { EdgeKind::Message },
                             label: Some(label.clone()),
                             waypoints: Some(waypoints),
                             flow: None,
@@ -421,37 +439,37 @@ pub fn generate(
                             });
                         }
                     }
-                    Step::Fragment { name, operator, condition, children } => {
+                    Step::Fragment { name, operator, operands } => {
                         let top = self.cursor + 4.0;
                         self.cursor += FRAGMENT_HEAD + 4.0;
                         let id = self.unique(derived_shape_id(&format!("{}::{name}", self.sq)));
+                        let guard = |g: &str| if g.is_empty() { String::new() } else { format!("[{g}]") };
                         // Reserve the slot so the fragment precedes what it contains.
                         let slot = self.out.fragments.len();
                         self.out.fragments.push((
-                            Node {
-                                id: id.clone(),
-                                element_ref: format!("{}::{name}", self.sq),
-                                resolved: true,
-                                element_type: None,
-                                kind: NodeKind::Fragment,
-                                label: if condition.is_empty() { String::new() } else { format!("[{condition}]") },
-                                stereotype: Some(operator.to_string()),
-                                parent: parent.map(str::to_string),
-                                direction: None,
-                                side: None,
-                                lines: Vec::new(),
-                                is_abstract: false,
-                                pin: None,
-                                banners: Vec::new(),
-                                stereo: None,
-                                feature: None,
-                                mark: None,
-                                flow: None,
-                                faded: false,
-                            },
+                            fragment_node(id.clone(), format!("{}::{name}", self.sq), NodeKind::Fragment, guard(operands.first().map(|o| o.0.as_str()).unwrap_or("")), Some(operator.to_string()), parent),
                             Rect { x: 0.0, y: top, w: None, h: None },
                         ));
-                        let inner = self.walk(children, Some(&id));
+                        let mut inner: Option<(f64, f64)> = None;
+                        // REQ-TRS-SEQ-004 — each later operand starts under a divider labelled with its guard
+                        let mut dividers: Vec<(usize, f64)> = Vec::new();
+                        for (k, (g, children)) in operands.iter().enumerate() {
+                            if k > 0 {
+                                let y = self.cursor + 4.0;
+                                self.cursor += OPERAND_HEAD;
+                                dividers.push((self.out.fragments.len(), y));
+                                self.out.fragments.push((
+                                    fragment_node(format!("{id}-op{}", k + 1), format!("{}::{name}", self.sq), NodeKind::Operand, guard(g), None, Some(&id)),
+                                    Rect { x: 0.0, y, w: None, h: None },
+                                ));
+                            }
+                            if let Some((a, b)) = self.walk(children, Some(&id)) {
+                                inner = Some(match inner {
+                                    Some((x, y)) => (x.min(a), y.max(b)),
+                                    None => (a, b),
+                                });
+                            }
+                        }
                         let bottom = self.cursor + 4.0;
                         self.cursor += FRAGMENT_FOOT;
                         let (lo, hi) = match inner {
@@ -462,6 +480,10 @@ pub fn generate(
                             }
                         };
                         self.out.fragments[slot].1 = Rect { x: lo, y: top, w: Some(hi - lo), h: Some(bottom - top) };
+                        for (j, &(at, y)) in dividers.iter().enumerate() {
+                            let end = dividers.get(j + 1).map(|d| d.1).unwrap_or(bottom);
+                            self.out.fragments[at].1 = Rect { x: lo, y, w: Some(hi - lo), h: Some(end - y) };
+                        }
                         widen(lo - FRAGMENT_NEST, hi + FRAGMENT_NEST, &mut extent);
                     }
                 }
@@ -523,6 +545,64 @@ pub fn generate(
         e.target = col(&e.target);
     }
     graph.edges.extend(edges);
+}
+
+/// One line of a text writer's sequence script (`REQ-TRS-SEQ-004`): a fragment opening (its operator and its first
+/// operand's guard), a divider before a later operand (its guard), a fragment's end, or a message (an edge index).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ScriptItem {
+    Open { operator: String, guard: String },
+    Divider { operator: String, guard: String },
+    End,
+    Message(usize),
+}
+
+/// The order a text writer (PlantUML, Mermaid) emits a sequence graph in. A derived graph's fragments and operands
+/// are interleaved with its messages by their rows (every derived node is pinned, every message has waypoints); a
+/// hand-listed graph is its edges in declaration order, with no fragments, as before.
+pub fn script(graph: &DiagramGraph) -> Vec<ScriptItem> {
+    let messages = (0..graph.edges.len()).map(ScriptItem::Message);
+    if !graph.derived {
+        return messages.collect();
+    }
+    let is_box = |n: &Node| matches!(n.kind, NodeKind::Fragment | NodeKind::Operand);
+    let abs = |id: &str| -> Option<Rect> {
+        let mut n = graph.node(id)?;
+        let mut r = n.pin?;
+        for _ in 0..graph.nodes.len() {
+            let Some(p) = n.parent.as_deref().and_then(|p| graph.node(p)).filter(|p| is_box(p)) else { break };
+            let pp = p.pin?;
+            r.x += pp.x;
+            r.y += pp.y;
+            n = p;
+        }
+        Some(r)
+    };
+    let strip = |l: &str| l.strip_prefix('[').and_then(|x| x.strip_suffix(']')).unwrap_or(l).to_string();
+    // (y, rank, tie-break, item): opens before dividers before messages before ends at one y; among opens the
+    // taller (outer) first, among ends the shorter (inner) first.
+    let mut items: Vec<(f64, u8, f64, ScriptItem)> = Vec::new();
+    for n in graph.nodes.iter().filter(|n| is_box(n)) {
+        let Some(r) = abs(&n.id) else { continue };
+        let h = r.h.unwrap_or(0.0);
+        let operator = |n: &Node| n.stereotype.clone().unwrap_or_default();
+        match n.kind {
+            NodeKind::Fragment => {
+                items.push((r.y, 0, -h, ScriptItem::Open { operator: operator(n), guard: strip(&n.label) }));
+                items.push((r.y + h, 3, h, ScriptItem::End));
+            }
+            _ => {
+                let op = n.parent.as_deref().and_then(|p| graph.node(p)).map(operator).unwrap_or_default();
+                items.push((r.y, 1, 0.0, ScriptItem::Divider { operator: op, guard: strip(&n.label) }));
+            }
+        }
+    }
+    for (i, e) in graph.edges.iter().enumerate() {
+        let y = e.waypoints.as_ref().and_then(|w| w.first()).map(|p| p.y).unwrap_or(f64::MAX);
+        items.push((y, 2, i as f64, ScriptItem::Message(i)));
+    }
+    items.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.total_cmp(&b.2)));
+    items.into_iter().map(|t| t.3).collect()
 }
 
 /// Place a hand-listed `Sequence` diagram (`REQ-TRS-VIS-025`): pin every shape
@@ -731,119 +811,261 @@ pub fn place_manifest(graph: &mut DiagramGraph) {
     }
 }
 
-/// The sub-actions of `list` as steps in execution order: the
-/// `successionConnections:` topological order (ties and unmentioned steps in
-/// declaration order, a cycle broken in declaration order) at the top level,
-/// declaration order inside `then`/`else`/`body`. Only `SendAction`,
-/// `AcceptAction`, `IfAction` and `LoopAction` yield a step.
-fn ordered_steps(list: &[serde_yaml::Value], successions: Option<&[serde_yaml::Value]>, top: bool, elements: &[RawElement], resolver: &Resolver) -> Vec<Step> {
-    let order: Vec<usize> = match successions.filter(|_| top) {
+/// What the step builders need besides the action: the model, and the part whose behaviour is drawn (a part
+/// subject and, for a `Part` usage, its definition), for self-calls (`REQ-TRS-SEQ-003`).
+struct Ctx<'a> {
+    elements: &'a [RawElement],
+    resolver: &'a Resolver,
+    /// The subject's qualified name.
+    subject: &'a str,
+    /// The part subject and its definition; empty for an action or use-case subject.
+    callers: Vec<&'a RawElement>,
+}
+
+const CONTROL_KINDS: [&str; 4] = ["ForkNode", "JoinNode", "DecisionNode", "MergeNode"];
+
+fn kind_of(v: &serde_yaml::Value) -> Option<&str> {
+    v.as_mapping().and_then(|m| map_str(m, "kind"))
+}
+
+/// The sub-actions of `list` as steps in execution order: the `successionConnections:` topological order (ties and
+/// unmentioned steps in declaration order, a cycle broken in declaration order, a succession through a control node
+/// ordering the steps on either side of it) at the top level, declaration order inside `then`/`else`/`body`. At the
+/// top level a `ForkNode` or `DecisionNode` with two or more branches groups its branches' steps into a `par` or
+/// `alt` fragment (`REQ-TRS-SEQ-004`). Only `SendAction`, `AcceptAction`, `IfAction` and `LoopAction` (and an
+/// operation call) yield a step.
+fn ordered_steps(list: &[serde_yaml::Value], successions: Option<&[serde_yaml::Value]>, controls: Option<&[serde_yaml::Value]>, top: bool, ctx: &Ctx) -> Vec<Step> {
+    let successions = successions.filter(|_| top);
+    let order: Vec<usize> = match successions {
         Some(s) => topological_order(list, s),
         None => (0..list.len()).collect(),
     };
+    let splits = match successions {
+        Some(s) => splits(list, s, controls.unwrap_or(&[]), &order),
+        None => Vec::new(),
+    };
+    let mut emitted = vec![false; splits.len()];
     let mut out = Vec::new();
-    for i in order {
-        let serde_yaml::Value::Mapping(m) = &list[i] else { continue };
-        let Some(name) = map_str(m, "name") else { continue };
-        let payload = map_str(m, "payload").map(|p| short_name(p).to_string());
-        if let Some(step) = operation_call(m, name, elements, resolver) {
-            out.push(step);
+    for &i in &order {
+        if let Some(k) = splits.iter().position(|sp| sp.operands.iter().any(|(_, m)| m.contains(&i))) {
+            if !emitted[k] {
+                emitted[k] = true;
+                let sp = &splits[k];
+                let operands = sp
+                    .operands
+                    .iter()
+                    .map(|(guard, members)| (guard.clone(), members.iter().filter_map(|&j| list[j].as_mapping().and_then(|m| entry_step(m, ctx))).collect()))
+                    .collect();
+                out.push(Step::Fragment { name: sp.name.clone(), operator: sp.operator, operands });
+            }
             continue;
         }
-        match map_str(m, "kind") {
-            Some("SendAction") => {
-                let label = match &payload {
-                    Some(p) => format!("{name}({p})"),
-                    None => name.to_string(),
-                };
-                out.push(Step::Message {
-                    name: name.to_string(),
-                    kind: MessageKind::Send,
-                    label,
-                    chain: map_str(m, "to").or_else(|| map_str(m, "via")).map(str::to_string),
-                    ret: None,
-                });
-            }
-            Some("AcceptAction") => {
-                let trigger = m.get(serde_yaml::Value::String("trigger".into())).and_then(|t| t.as_mapping()).and_then(|t| {
-                    let kind = map_str(t, "kind").unwrap_or("");
-                    match kind {
-                        "message" => map_str(t, "payload").map(|p| short_name(p).to_string()),
-                        "timeOut" => map_str(t, "when").map(|w| format!("after {w}")),
-                        "at" => map_str(t, "when").map(|w| format!("at {w}")),
-                        "change" => map_str(t, "condition").map(|c| format!("when {c}")),
-                        _ => None,
-                    }
-                });
-                let label = match payload.or(trigger) {
-                    Some(p) => format!("{name}({p})"),
-                    None => name.to_string(),
-                };
-                out.push(Step::Message { name: name.to_string(), kind: MessageKind::Accept, label, chain: map_str(m, "via").map(str::to_string), ret: None });
-            }
-            Some("IfAction") => {
-                let mut children = Vec::new();
-                for branch in ["then", "else"] {
-                    if let Some(serde_yaml::Value::Sequence(seq)) = m.get(serde_yaml::Value::String(branch.into())) {
-                        children.extend(ordered_steps(seq, None, false, elements, resolver));
-                    }
-                }
-                out.push(Step::Fragment {
-                    name: name.to_string(),
-                    operator: "alt",
-                    condition: map_str(m, "condition").unwrap_or("").to_string(),
-                    children,
-                });
-            }
-            Some("LoopAction") => {
-                let children = match m.get(serde_yaml::Value::String("body".into())) {
-                    Some(serde_yaml::Value::Sequence(seq)) => ordered_steps(seq, None, false, elements, resolver),
-                    _ => Vec::new(),
-                };
-                let condition = match (map_str(m, "loopKind"), map_str(m, "condition")) {
-                    (Some("for"), _) => match (map_str(m, "variable"), map_str(m, "sequence")) {
-                        (Some(v), Some(s)) => format!("for {v} in {s}"),
-                        (_, Some(s)) => format!("for {s}"),
-                        _ => String::new(),
-                    },
-                    (Some("until"), Some(c)) => format!("until {c}"),
-                    (_, Some(c)) => c.to_string(),
-                    _ => String::new(),
-                };
-                out.push(Step::Fragment { name: name.to_string(), operator: "loop", condition, children });
-            }
-            _ => {}
-        }
+        let Some(m) = list[i].as_mapping() else { continue };
+        out.extend(entry_step(m, ctx));
     }
     out
 }
 
-/// A `SendAction`/`PerformAction` that names an operation (`REQ-TRS-SEQ-002`): a message labelled with the
-/// operation's signature, to the participant `to:`/`via:` names or else the operation's owner, and the label of
-/// its return when the operation is synchronous and has a return type. `None` when `operation:` is absent or
-/// does not resolve (the sub-action is then drawn as before).
-fn operation_call(m: &serde_yaml::Mapping, name: &str, elements: &[RawElement], resolver: &Resolver) -> Option<Step> {
+/// A fork or decision whose branches become the operands of a fragment.
+struct Split {
+    name: String,
+    /// `par` or `alt`.
+    operator: &'static str,
+    /// `(guard, member indices in execution order)` per branch.
+    operands: Vec<(String, Vec<usize>)>,
+}
+
+/// The forks (`par`) and decisions (`alt`) of an action with two or more branches (`REQ-TRS-SEQ-004`). A branch is
+/// the sub-actions reached from one of the node's successors through successions, stopping at any control node,
+/// minus what another branch also reaches; a step is in at most one split (the first declared).
+fn splits(list: &[serde_yaml::Value], successions: &[serde_yaml::Value], controls: &[serde_yaml::Value], order: &[usize]) -> Vec<Split> {
+    let name_of = |v: &serde_yaml::Value| v.as_mapping().and_then(|m| map_str(m, "name")).map(str::to_string);
+    let index = |n: &str| list.iter().position(|v| name_of(v).as_deref() == Some(n) && !kind_of(v).is_some_and(|k| CONTROL_KINDS.contains(&k)));
+    let nodes: Vec<(String, &str)> = controls
+        .iter()
+        .chain(list.iter())
+        .filter_map(|v| Some((name_of(v)?, kind_of(v).filter(|k| matches!(*k, "ForkNode" | "DecisionNode"))?)))
+        .collect();
+    let pairs: Vec<(String, String, Option<String>)> = successions
+        .iter()
+        .filter_map(|v| v.as_mapping())
+        .filter_map(|m| {
+            let root = |k: &str| map_str(m, k).map(|x| x.trim().split('.').next().unwrap_or("").to_string());
+            Some((root("after")?, root("before")?, map_str(m, "guard").map(|g| g.trim().to_string())))
+        })
+        .collect();
+    let pos = |i: usize| order.iter().position(|&j| j == i).unwrap_or(usize::MAX);
+    let mut claimed: Vec<bool> = vec![false; list.len()];
+    let mut out = Vec::new();
+    for (name, kind) in nodes {
+        let heads: Vec<(usize, String)> = pairs
+            .iter()
+            .filter(|(a, _, _)| *a == name)
+            .filter_map(|(_, b, g)| Some((index(b)?, g.clone().unwrap_or_default())))
+            .filter(|(i, _)| !claimed[*i])
+            .collect();
+        if heads.len() < 2 {
+            continue;
+        }
+        let reach: Vec<Vec<usize>> = heads
+            .iter()
+            .map(|&(h, _)| {
+                let mut seen = vec![h];
+                let mut work = vec![h];
+                while let Some(x) = work.pop() {
+                    let Some(xn) = name_of(&list[x]) else { continue };
+                    for (_, b, _) in pairs.iter().filter(|(a, _, _)| *a == xn) {
+                        if let Some(j) = index(b).filter(|j| !seen.contains(j) && !claimed[*j]) {
+                            seen.push(j);
+                            work.push(j);
+                        }
+                    }
+                }
+                seen
+            })
+            .collect();
+        let operands: Vec<(String, Vec<usize>)> = heads
+            .iter()
+            .enumerate()
+            .map(|(k, (_, g))| {
+                let mut members: Vec<usize> = reach[k].iter().copied().filter(|i| reach.iter().enumerate().all(|(o, r)| o == k || !r.contains(i))).collect();
+                members.sort_by_key(|&i| pos(i));
+                let guard = if kind == "DecisionNode" { g.clone() } else { String::new() };
+                (guard, members)
+            })
+            .filter(|(_, m)| !m.is_empty())
+            .collect();
+        if operands.len() < 2 {
+            continue;
+        }
+        for (_, m) in &operands {
+            for &i in m {
+                claimed[i] = true;
+            }
+        }
+        out.push(Split { name, operator: if kind == "ForkNode" { "par" } else { "alt" }, operands });
+    }
+    out
+}
+
+/// One sub-action as a step (module doc), or `None` for a kind that draws nothing.
+fn entry_step(m: &serde_yaml::Mapping, ctx: &Ctx) -> Option<Step> {
+    let name = map_str(m, "name")?;
+    let payload = map_str(m, "payload").map(|p| short_name(p).to_string());
+    if let Some(step) = operation_call(m, name, ctx) {
+        return Some(step);
+    }
+    let branch = |key: &str| match m.get(serde_yaml::Value::String(key.into())) {
+        Some(serde_yaml::Value::Sequence(seq)) if !seq.is_empty() => Some(seq),
+        _ => None,
+    };
+    match map_str(m, "kind") {
+        Some("SendAction") => {
+            let label = match &payload {
+                Some(p) => format!("{name}({p})"),
+                None => name.to_string(),
+            };
+            Some(Step::Message {
+                name: name.to_string(),
+                kind: MessageKind::Send,
+                label,
+                chain: map_str(m, "to").or_else(|| map_str(m, "via")).map(str::to_string),
+                ret: None,
+                is_async: false,
+            })
+        }
+        Some("AcceptAction") => {
+            let trigger_map = m.get(serde_yaml::Value::String("trigger".into())).and_then(|t| t.as_mapping());
+            let trigger_kind = trigger_map.and_then(|t| map_str(t, "kind")).unwrap_or("");
+            let trigger = trigger_map.and_then(|t| match trigger_kind {
+                "message" => map_str(t, "payload").map(|p| short_name(p).to_string()),
+                "timeOut" => map_str(t, "when").map(|w| format!("after {w}")),
+                "at" => map_str(t, "when").map(|w| format!("at {w}")),
+                "change" => map_str(t, "condition").map(|c| format!("when {c}")),
+                _ => None,
+            });
+            let after = map_str(m, "after").map(str::trim).filter(|a| !a.is_empty());
+            let via = map_str(m, "via").map(str::to_string);
+            // REQ-TRS-SEQ-005 — waiting for time only, with no port: a self-message on the subject
+            let timer_only = via.is_none() && payload.is_none() && (after.is_some() || matches!(trigger_kind, "timeOut" | "at"));
+            if timer_only {
+                let what = trigger.or_else(|| after.map(|a| format!("after {a}")))?;
+                return Some(Step::Message { name: name.to_string(), kind: MessageKind::Own, label: format!("{name}({what})"), chain: None, ret: None, is_async: false });
+            }
+            let mut label = match payload.or(trigger) {
+                Some(p) => format!("{name}({p})"),
+                None => name.to_string(),
+            };
+            // REQ-TRS-SEQ-005 — a timeout on a message accept is a timing constraint on the message
+            if let Some(a) = after {
+                label.push_str(&format!(" {{timeout {a}}}"));
+            }
+            Some(Step::Message { name: name.to_string(), kind: MessageKind::Accept, label, chain: via, ret: None, is_async: false })
+        }
+        Some("IfAction") => {
+            let cond = map_str(m, "condition").unwrap_or("").to_string();
+            let then_list = branch("then");
+            let then = then_list.map(|seq| ordered_steps(seq, None, None, false, ctx)).unwrap_or_default();
+            // REQ-TRS-SEQ-004 — alt with an else operand, opt without, break when the then branch terminates
+            let operator;
+            let mut operands = vec![(cond, then)];
+            match branch("else") {
+                Some(seq) => {
+                    operator = "alt";
+                    operands.push(("else".to_string(), ordered_steps(seq, None, None, false, ctx)));
+                }
+                None => {
+                    let terminates = then_list.and_then(|seq| seq.last()).and_then(kind_of) == Some("TerminateAction");
+                    operator = if terminates { "break" } else { "opt" };
+                }
+            }
+            Some(Step::Fragment { name: name.to_string(), operator, operands })
+        }
+        Some("LoopAction") => {
+            let children = match m.get(serde_yaml::Value::String("body".into())) {
+                Some(serde_yaml::Value::Sequence(seq)) => ordered_steps(seq, None, None, false, ctx),
+                _ => Vec::new(),
+            };
+            let condition = match (map_str(m, "loopKind"), map_str(m, "condition")) {
+                (Some("for"), _) => match (map_str(m, "variable"), map_str(m, "sequence")) {
+                    (Some(v), Some(s)) => format!("for {v} in {s}"),
+                    (_, Some(s)) => format!("for {s}"),
+                    _ => String::new(),
+                },
+                (Some("until"), Some(c)) => format!("until {c}"),
+                (_, Some(c)) => c.to_string(),
+                _ => String::new(),
+            };
+            Some(Step::Fragment { name: name.to_string(), operator: "loop", operands: vec![(condition, children)] })
+        }
+        _ => None,
+    }
+}
+
+/// A `SendAction`/`PerformAction` that names an operation (`REQ-TRS-SEQ-002`, `-003`): a message labelled with the
+/// operation's signature to the participant `to:`/`via:` names, else to the component that provides the operation
+/// (the subject itself — a self-call — when it does, else the one part that does, else the owner); an asynchronous
+/// call is an open arrow with no return; a synchronous one returns its return type and `out`/`inout` parameters.
+/// `None` when `operation:` is absent or does not resolve (the sub-action is then drawn as before).
+fn operation_call(m: &serde_yaml::Mapping, name: &str, ctx: &Ctx) -> Option<Step> {
     use serde_yaml::Value as Y;
     if !matches!(map_str(m, "kind"), Some("SendAction" | "PerformAction")) {
         return None;
     }
+    let (elements, resolver) = (ctx.elements, ctx.resolver);
     let (owner, op) = crate::operations::find_operation(elements, resolver, map_str(m, "operation")?).ok()?;
     let op_name = op.get("name").and_then(Y::as_str)?;
-    let params: Vec<String> = op
-        .get("parameters")
-        .and_then(Y::as_sequence)
-        .into_iter()
-        .flatten()
-        .filter_map(Y::as_mapping)
-        .filter(|p| matches!(map_str(p, "direction").unwrap_or("in"), "in" | "inout"))
-        .filter_map(|p| {
-            let n = map_str(p, "name")?;
-            Some(match map_str(p, "typedBy").or_else(|| map_str(p, "type")) {
-                Some(t) => format!("{n}: {}", short_name(t)),
-                None => n.to_string(),
-            })
+    let param = |p: &serde_yaml::Mapping| -> Option<String> {
+        let n = map_str(p, "name")?;
+        Some(match map_str(p, "typedBy").or_else(|| map_str(p, "type")) {
+            Some(t) => format!("{n}: {}", short_name(t)),
+            None => n.to_string(),
         })
-        .collect();
+    };
+    let declared: Vec<&serde_yaml::Mapping> = op.get("parameters").and_then(Y::as_sequence).into_iter().flatten().filter_map(Y::as_mapping).collect();
+    let direction = |p: &serde_yaml::Mapping| map_str(p, "direction").unwrap_or("in").to_string();
+    let params: Vec<String> = declared.iter().filter(|p| matches!(direction(p).as_str(), "in" | "inout")).filter_map(|p| param(p)).collect();
+    let outs: Vec<String> = declared.iter().filter(|p| matches!(direction(p).as_str(), "out" | "inout")).filter_map(|p| param(p)).collect();
     let returns = op.get("returnType").and_then(Y::as_str).map(|t| short_name(t).to_string());
     let label = format!("{op_name}({}){}", params.join(", "), returns.as_ref().map(|t| format!(": {t}")).unwrap_or_default());
     let is_async = op.get("isAsync").and_then(Y::as_bool) == Some(true);
@@ -852,34 +1074,84 @@ fn operation_call(m: &serde_yaml::Mapping, name: &str, elements: &[RawElement], 
         Some(Y::Sequence(q)) => q.iter().filter_map(Y::as_str).map(|e| short_name(e).to_string()).collect(),
         _ => Vec::new(),
     };
-    let ret = returns.filter(|_| !is_async).map(|t| if errors.is_empty() { t } else { format!("{t} ! {}", errors.join(", ")) });
-    Some(Step::Message {
-        name: name.to_string(),
-        kind: MessageKind::Send,
-        label,
-        chain: Some(map_str(m, "to").or_else(|| map_str(m, "via")).map(str::to_string).unwrap_or_else(|| owner.qualified_name.clone())),
-        ret,
-    })
+    let handed_back: Vec<String> = returns.into_iter().chain(outs).collect();
+    let ret = (!is_async && !handed_back.is_empty()).then(|| {
+        let r = handed_back.join(", ");
+        if errors.is_empty() {
+            r
+        } else {
+            format!("{r} ! {}", errors.join(", "))
+        }
+    });
+    let chain = match map_str(m, "to").or_else(|| map_str(m, "via")) {
+        Some(c) => c.to_string(),
+        None => provider(owner, ctx),
+    };
+    Some(Step::Message { name: name.to_string(), kind: MessageKind::Send, label, chain: Some(chain), ret, is_async })
 }
 
-/// Kahn's algorithm over the `after`/`before` pairs that name two different
-/// entries of `list`, always taking the lowest declaration index among the
+/// Who receives a call of an operation `owner` declares (`REQ-TRS-SEQ-003`), by the rule `REQ-TRS-ARCH-009` uses: the
+/// subject when the part it stands for provides it; else, unless the owner is itself a part, the one part in the
+/// model that provides it; else the owner.
+fn provider(owner: &RawElement, ctx: &Ctx) -> String {
+    use crate::operations::provides;
+    let (elements, resolver) = (ctx.elements, ctx.resolver);
+    if ctx.callers.iter().any(|c| provides(c, owner, elements, resolver)) {
+        return ctx.subject.to_string();
+    }
+    if !matches!(owner.frontmatter.element_type, Some(ElementType::PartDef | ElementType::Part)) {
+        let mut found = elements
+            .iter()
+            .filter(|e| matches!(e.frontmatter.element_type, Some(ElementType::PartDef | ElementType::Part)))
+            .filter(|e| provides(e, owner, elements, resolver));
+        if let (Some(only), None) = (found.next(), found.next()) {
+            return only.qualified_name.clone();
+        }
+    }
+    owner.qualified_name.clone()
+}
+
+/// Kahn's algorithm over the `after`/`before` pairs that name two different entries of `list` — directly, or through
+/// a chain of names that are not entries (control nodes) — always taking the lowest declaration index among the
 /// ready entries; whatever a cycle leaves is appended in declaration order.
 fn topological_order(list: &[serde_yaml::Value], successions: &[serde_yaml::Value]) -> Vec<usize> {
     let name_of = |v: &serde_yaml::Value| v.as_mapping().and_then(|m| map_str(m, "name")).map(str::to_string);
     let names: Vec<Option<String>> = list.iter().map(name_of).collect();
-    let index = |n: &str| names.iter().position(|x| x.as_deref() == Some(n));
+    let is_entry = |n: &str, i: usize| names[i].as_deref() == Some(n) && !kind_of(&list[i]).is_some_and(|k| CONTROL_KINDS.contains(&k));
+    let index = |n: &str| (0..list.len()).find(|&i| is_entry(n, i));
+    let pairs: Vec<(String, String)> = successions
+        .iter()
+        .filter_map(|s| s.as_mapping())
+        .filter_map(|m| Some((map_str(m, "after")?.trim().to_string(), map_str(m, "before")?.trim().to_string())))
+        .collect();
+    // the entries reached from `b`: itself if it is one, else through the names that are not entries
+    let reached = |b: &str| -> Vec<usize> {
+        let mut out = Vec::new();
+        let mut seen: Vec<String> = Vec::new();
+        let mut work = vec![b.to_string()];
+        while let Some(x) = work.pop() {
+            if seen.contains(&x) {
+                continue;
+            }
+            seen.push(x.clone());
+            match index(&x) {
+                Some(i) => out.push(i),
+                None => work.extend(pairs.iter().filter(|(a, _)| *a == x).map(|(_, b)| b.clone())),
+            }
+        }
+        out
+    };
     let mut indeg = vec![0usize; list.len()];
     let mut succ: Vec<Vec<usize>> = vec![Vec::new(); list.len()];
-    for s in successions {
-        let Some(m) = s.as_mapping() else { continue };
-        let (Some(a), Some(b)) = (map_str(m, "after"), map_str(m, "before")) else { continue };
-        let (Some(a), Some(b)) = (index(a.trim()), index(b.trim())) else { continue };
-        if a == b || succ[a].contains(&b) {
-            continue;
+    for (a, b) in &pairs {
+        let Some(a) = index(a) else { continue };
+        for b in reached(b) {
+            if a == b || succ[a].contains(&b) {
+                continue;
+            }
+            succ[a].push(b);
+            indeg[b] += 1;
         }
-        succ[a].push(b);
-        indeg[b] += 1;
     }
     let mut done = vec![false; list.len()];
     let mut out = Vec::with_capacity(list.len());
@@ -906,6 +1178,31 @@ fn topological_order(list: &[serde_yaml::Value], successions: &[serde_yaml::Valu
         }
     }
     out
+}
+
+/// A fragment or operand node; its pin is filled in once its span is known.
+fn fragment_node(id: String, element_ref: String, kind: NodeKind, label: String, stereotype: Option<String>, parent: Option<&str>) -> Node {
+    Node {
+        id,
+        element_ref,
+        resolved: true,
+        element_type: None,
+        kind,
+        label,
+        stereotype,
+        parent: parent.map(str::to_string),
+        direction: None,
+        side: None,
+        lines: Vec::new(),
+        is_abstract: false,
+        pin: None,
+        banners: Vec::new(),
+        stereo: None,
+        feature: None,
+        mark: None,
+        flow: None,
+        faded: false,
+    }
 }
 
 fn is_part_like(e: &RawElement) -> bool {

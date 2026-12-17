@@ -94,6 +94,7 @@ same bytes on every machine and checkout.
     syscribe -m model_gti/ diagram export Diagrams::GtiDeployment --format plantuml
     syscribe -m model_gti/ diagram export Diagrams::GtiComponents --format plantuml
     syscribe -m model/ diagram export Diagrams::InterfaceDataClass --format plantuml
+    syscribe -m model_gti/ diagram export Diagrams::SupervisorFaultSeq --format plantuml
     syscribe -m model_gti/ diagram export --all --check
 
 ## NOTES
@@ -133,6 +134,18 @@ from `operations:`. Edges: `supertype:` (inheritance), a part/item usage (compos
 (aggregation, a hollow diamond), and a `ConnectionDef` between two classes (association,
 each end's multiplicity). A wrong subject is W418. PlantUML writes `class`/`enum` blocks
 and `Car "1" *-- "4" Wheel : wheels`.
+
+`diagramKind: Sequence` (GH #365, spec §8.16.8.3) is derived from an `ActionDef`/`Action`,
+a `UseCaseDef`/`UseCase` with `actors:`, or a `PartDef`/`Part` that `performs:` an action.
+An operation call (`operation:` on a `SendAction`/`PerformAction`) goes to the part that
+provides the operation, or loops on the subject's own lifeline when the subject provides it
+(a self-call); an `isAsync` operation is an open arrow (`->>` in PlantUML, `-)` in Mermaid)
+with no return; a synchronous one returns its `returnType` and `out` parameters on a dashed
+arrow. An `IfAction` is `alt` with an `[else]` operand, `opt` without `else:`, `break` when
+its branch ends in a `TerminateAction`; a `LoopAction` is `loop`; a `ForkNode` with two
+branches is `par`, a `DecisionNode` `alt`. An accept's `after:` is `{timeout <d>}` on its
+message; an accept that only waits for time is a self-message. PlantUML and Mermaid write
+the fragments of a derived diagram (`alt ... else ... end`); a hand-listed one gets none.
 
 ## SEE ALSO
     plantuml, render, export-html, zones, hara, cyber-risk, budgets

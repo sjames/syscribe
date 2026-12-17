@@ -189,7 +189,7 @@ pub fn pinned_layout(graph: &DiagramGraph, sizes: &Sizes) -> Layout {
                 let compound = graph.children_of(&n.id).any(|c| !matches!(c.kind, NodeKind::Port | NodeKind::Compartment | NodeKind::Label));
                 // A fragment's labels sit in its top-left keyword tab even
                 // when it nests nothing (`REQ-TRS-VIS-021`).
-                let top_left = compound || n.kind == NodeKind::Fragment;
+                let top_left = compound || matches!(n.kind, NodeKind::Fragment | NodeKind::Operand);
                 let mut y = 4.0;
                 if super::shape::is_symbol(n.kind) {
                     // Centred in the symbol, as ELK places them (`V_CENTER`).
@@ -206,7 +206,7 @@ pub fn pinned_layout(graph: &DiagramGraph, sizes: &Sizes) -> Layout {
     }
     for e in &graph.edges {
         let (Some(s), Some(t)) = (out.nodes.get(&e.source), out.nodes.get(&e.target)) else { continue };
-        if matches!(e.kind, EdgeKind::Message | EdgeKind::Return) {
+        if matches!(e.kind, EdgeKind::Message | EdgeKind::AsyncMessage | EdgeKind::Return) {
             // A sequence message with pinned waypoints runs along them alone
             // (stem to stem at its row, `REQ-TRS-VIS-021`): the header boxes
             // are not its ends, so there is nothing to clip. Labels stack
@@ -588,6 +588,17 @@ impl Drawer<'_> {
                     style.fill,
                     style.stroke
                 ));
+            }
+            NodeKind::Operand => {
+                // REQ-TRS-SEQ-004: a later operand of a combined fragment — the dashed divider across its top, the
+                // guard under it.
+                out.push_str(&format!(
+                    "    <path d=\"{}\" fill=\"none\" stroke=\"{}\" stroke-width=\"1.2\" stroke-dasharray=\"{}\"/>\n",
+                    shape::operand_divider(r.x, r.y, r.w),
+                    style.stroke,
+                    shape::OPERAND_DASH
+                ));
+                self.labels_of(node, &style, out);
             }
             NodeKind::Fragment => {
                 // An open box (the stems and messages show through) with a

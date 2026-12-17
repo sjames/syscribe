@@ -479,8 +479,10 @@ A hand-listed sequence diagram with no layout.
 
 // ── REQ-TRS-VIS-021 / GH #365: a PartDef or Part subject derives from the actions it performs ────
 
+/// The labels of the calls and signals (not the returns). Since REQ-TRS-SEQ-003 an asynchronous call is an
+/// `AsyncMessage` edge rather than a `Message`, so both kinds count.
 fn labels(g: &DiagramGraph) -> Vec<String> {
-    g.edges.iter().filter(|e| e.kind == EdgeKind::Message).filter_map(|e| e.label.clone()).collect()
+    g.edges.iter().filter(|e| matches!(e.kind, EdgeKind::Message | EdgeKind::AsyncMessage)).filter_map(|e| e.label.clone()).collect()
 }
 
 fn first_lifeline(g: &DiagramGraph) -> Option<&str> {
@@ -627,4 +629,398 @@ fn an_unresolved_operation_is_drawn_as_before() {
     let (g, _) = graph_of(&root, "Diagrams::PollSeq");
     assert!(!labels(&g).iter().any(|l| l.starts_with("nope") || l.starts_with("read")), "{:?}", labels(&g));
     assert_eq!(g.edges.iter().filter(|e| e.kind == EdgeKind::Return).count(), 0);
+}
+
+// ── REQ-TRS-SEQ-003..005 / GH #365: async calls, returns, providers, self-calls, fragments, timeouts ────
+
+/// A station (`Sys::Station`) that requires the radio's telemetry interface (a `~` port), provides its own
+/// logging interface, and performs `Sys::Monitor`; the radio is the one part that provides telemetry.
+fn calls_model() -> PathBuf {
+    let root = tempdir();
+    write(&root, "_index.md", "---\ntype: Package\nname: Root\n---\n");
+    write(&root, "Sys/_index.md", "---\ntype: Package\nname: Sys\n---\n");
+    write(&root, "Sys/Packet.md", "---\ntype: ItemDef\nname: Packet\n---\n\nP.\n");
+    write(&root, "Sys/Fault.md", "---\ntype: ItemDef\nname: Fault\n---\n\nF.\n");
+    write(
+        &root,
+        "Sys/Telemetry.md",
+        concat!(
+            "---\ntype: InterfaceDef\nname: Telemetry\noperations:\n",
+            "  - name: fetch\n    returnType: Sys::Packet\n    errors: [Sys::Fault]\n",
+            "  - name: push\n    isAsync: true\n    parameters:\n      - {name: level, typedBy: ScalarValues::Integer, direction: in}\n",
+            "  - name: read\n    parameters:\n      - {name: channel, typedBy: ScalarValues::Integer, direction: in}\n      - {name: value, typedBy: ScalarValues::Real, direction: out}\n",
+            "  - name: ping\n",
+            "---\n\nT.\n",
+        ),
+    );
+    write(&root, "Sys/Logging.md", "---\ntype: InterfaceDef\nname: Logging\noperations:\n  - name: log\n    returnType: ScalarValues::Boolean\n    parameters:\n      - {name: msg, typedBy: ScalarValues::String, direction: in}\n---\n\nL.\n");
+    write(&root, "Sys/Radio.md", "---\ntype: PartDef\nname: Radio\nfeatures:\n  - name: tx\n    type: Port\n    typedBy: Sys::Telemetry\n---\n\nR.\n");
+    write(
+        &root,
+        "Sys/Station.md",
+        "---\ntype: PartDef\nname: Station\nfeatures:\n  - name: rx\n    type: Port\n    typedBy: \"~Sys::Telemetry\"\n  - name: logs\n    type: Port\n    typedBy: Sys::Logging\nperforms:\n  - Sys::Monitor\n---\n\nS.\n",
+    );
+    write(
+        &root,
+        "Sys/Monitor.md",
+        concat!(
+            "---\ntype: ActionDef\nname: Monitor\nsubActions:\n",
+            "  - {name: getPacket, kind: PerformAction, operation: Sys::Telemetry::fetch}\n",
+            "  - name: poke\n    kind: SendAction\n    operation: Sys::Telemetry::push\n    parameters:\n      - {name: level, value: \"2\"}\n",
+            "  - name: sample\n    kind: PerformAction\n    operation: Sys::Telemetry::read\n    parameters:\n      - {name: channel, value: \"1\"}\n",
+            "  - name: note\n    kind: PerformAction\n    operation: Sys::Logging::log\n    parameters:\n      - {name: msg, value: \"'hi'\"}\n",
+            "  - name: awaitAck\n    kind: AcceptAction\n    payload: Sys::Packet\n    via: Sys::Radio::tx\n    after: \"2 s\"\n",
+            "  - {name: tick, kind: AcceptAction, after: \"1 s\"}\n",
+            "---\n\nM.\n",
+        ),
+    );
+    write(&root, "Diagrams/_index.md", "---\ntype: Package\nname: Diagrams\n---\n");
+    add_diagram(&root, "StationSeq", "diagramKind: Sequence\nsubject: Sys::Station\n");
+    root
+}
+
+fn edge_by_label<'g>(g: &'g DiagramGraph, prefix: &str) -> &'g syscribe_model::vis::Edge {
+    g.edges.iter().find(|e| e.label.as_deref().is_some_and(|l| l.starts_with(prefix))).unwrap_or_else(|| panic!("no edge labelled {prefix}…: {:?}", g.edges.iter().map(|e| &e.label).collect::<Vec<_>>()))
+}
+
+fn returns(g: &DiagramGraph) -> Vec<(&str, &str, &str)> {
+    g.edges.iter().filter(|e| e.kind == EdgeKind::Return).map(|e| (e.source.as_str(), e.target.as_str(), e.label.as_deref().unwrap_or(""))).collect()
+}
+
+#[test]
+fn seq003_a_part_subject_calls_the_part_that_provides_the_operation_and_gets_its_return() {
+    let (g, findings) = graph_of(&calls_model(), "Diagrams::StationSeq");
+    assert!(codes(&findings, "W418").is_empty(), "{findings:?}");
+    assert_eq!(first_lifeline(&g), Some("Station"));
+    let call = edge_by_label(&g, "fetch(");
+    assert_eq!(call.kind, EdgeKind::Message, "a synchronous call has a filled arrowhead");
+    assert_eq!((call.source.as_str(), call.target.as_str()), ("s-sys-station", "s-sys-station-sys-radio"), "the radio is the one part that provides Telemetry");
+    assert!(!g.nodes.iter().any(|n| n.label == "Telemetry"), "the interface is not a lifeline when a part provides it");
+    assert!(returns(&g).contains(&("s-sys-station-sys-radio", "s-sys-station", "Packet ! Fault")), "{:?}", returns(&g));
+}
+
+#[test]
+fn seq003_an_async_call_is_an_open_arrow_with_no_return() {
+    let (g, _) = graph_of(&calls_model(), "Diagrams::StationSeq");
+    let poke = edge_by_label(&g, "push(");
+    assert_eq!(poke.kind, EdgeKind::AsyncMessage);
+    assert_eq!(poke.label.as_deref(), Some("push(level: Integer)"));
+    assert!(!returns(&g).iter().any(|r| r.2.contains("push")));
+    assert!(g.edges.iter().all(|e| e.kind != EdgeKind::AsyncMessage || e.id.contains("poke")), "only the async call");
+}
+
+#[test]
+fn seq003_out_parameters_are_returned() {
+    let (g, _) = graph_of(&calls_model(), "Diagrams::StationSeq");
+    assert_eq!(edge_by_label(&g, "read(").label.as_deref(), Some("read(channel: Integer)"));
+    assert!(returns(&g).contains(&("s-sys-station-sys-radio", "s-sys-station", "value: Real")), "{:?}", returns(&g));
+    assert_eq!(returns(&g).len(), 2, "fetch and read; the self-call to log has none: {:?}", returns(&g));
+}
+
+#[test]
+fn seq003_a_call_of_an_operation_the_subject_provides_is_a_self_call() {
+    let (g, _) = graph_of(&calls_model(), "Diagrams::StationSeq");
+    let note = edge_by_label(&g, "log(");
+    assert_eq!((note.source.as_str(), note.target.as_str()), ("s-sys-station", "s-sys-station"));
+    assert_eq!(note.waypoints.as_ref().unwrap().len(), 4, "drawn as the self-message loop");
+    assert!(!g.nodes.iter().any(|n| n.label == "Logging"));
+    // the same action seen from a part usage of the station: its definition provides Logging
+    write_usage_and_check();
+}
+
+fn write_usage_and_check() {
+    let root = calls_model();
+    write(&root, "Sys/st1.md", "---\ntype: Part\nname: st1\ntypedBy: Sys::Station\n---\n\nUsage.\n");
+    add_diagram(&root, "UsageSeq", "diagramKind: Sequence\nsubject: Sys::st1\n");
+    let (g, _) = graph_of(&root, "Diagrams::UsageSeq");
+    let note = edge_by_label(&g, "log(");
+    assert_eq!((note.source.as_str(), note.target.as_str()), ("s-sys-st1", "s-sys-st1"), "a usage provides what its definition does");
+}
+
+#[test]
+fn seq003_two_providers_or_none_keep_the_owner_as_the_lifeline() {
+    let root = calls_model();
+    write(&root, "Sys/Radio2.md", "---\ntype: PartDef\nname: Radio2\nfeatures:\n  - name: tx\n    type: Port\n    typedBy: Sys::Telemetry\n---\n\nR2.\n");
+    let (g, _) = graph_of(&root, "Diagrams::StationSeq");
+    assert_eq!(edge_by_label(&g, "fetch(").target, "s-sys-station-sys-telemetry", "ambiguous: the owner, as before");
+}
+
+#[test]
+fn seq005_an_accept_with_after_carries_a_timeout_and_a_timer_is_a_self_message() {
+    let (g, _) = graph_of(&calls_model(), "Diagrams::StationSeq");
+    let ack = edge_by_label(&g, "awaitAck(");
+    assert_eq!(ack.label.as_deref(), Some("awaitAck(Packet) {timeout 2 s}"));
+    assert_eq!((ack.source.as_str(), ack.target.as_str()), ("s-sys-station-sys-radio", "s-sys-station"));
+    let tick = edge_by_label(&g, "tick(");
+    assert_eq!(tick.label.as_deref(), Some("tick(after 1 s)"));
+    assert_eq!((tick.source.as_str(), tick.target.as_str()), ("s-sys-station", "s-sys-station"));
+}
+
+#[test]
+fn seq003_the_writers_draw_async_and_return_arrows() {
+    let root = calls_model();
+    let (g, _) = graph_of(&root, "Diagrams::StationSeq");
+    let mmd = render_mermaid(&g, &|_| None).unwrap();
+    assert!(mmd.contains("  s_sys_station-)s_sys_station_sys_radio: push(level: Integer)\n") || mmd.contains("-)"), "{mmd}");
+    assert!(mmd.contains("-->>"), "{mmd}");
+    let elements = walk_model(&root).unwrap();
+    let d = elements.iter().find(|e| e.qualified_name == "Diagrams::StationSeq").unwrap();
+    let puml = render_plantuml(d, &elements, None).unwrap();
+    assert!(puml.contains("s_sys_station ->> s_sys_station_sys_radio : push(level: Integer)\n"), "{puml}");
+    assert!(puml.contains("s_sys_station_sys_radio --> s_sys_station : Packet ! Fault\n"), "{puml}");
+    assert!(puml.contains("s_sys_station -> s_sys_station_sys_radio : fetch(): Packet\n"), "{puml}");
+    let svg = render_svg_with(&g, &size_graph(&g, &ApproxMetrics), &|_| None).unwrap();
+    assert!(svg.contains("class=\"edge asyncMessage\"") && svg.contains("<marker id=\"arrow-open\""), "{svg}");
+}
+
+/// Control structure: an `if` without else (opt), one with (alt + else operand), one ending in terminate
+/// (break), a loop, a fork with two branches (par) and a decision with two guarded branches (alt).
+fn fragments_model() -> PathBuf {
+    let root = fixture_model();
+    write(&root, "Sys/A.md", "---\ntype: PartDef\nname: A\n---\n\nA.\n");
+    write(&root, "Sys/B.md", "---\ntype: PartDef\nname: B\n---\n\nB.\n");
+    let send = |n: &str, to: &str| format!("{{name: {n}, kind: SendAction, payload: Sys::Msg, to: Sys::{to}}}");
+    write(
+        &root,
+        "Sys/Flow.md",
+        &format!(
+            concat!(
+                "---\ntype: ActionDef\nname: Flow\nsubActions:\n",
+                "  - name: maybe\n    kind: IfAction\n    condition: \"x > 1\"\n    then:\n      - {}\n",
+                "  - name: either\n    kind: IfAction\n    condition: \"y > 2\"\n    then:\n      - {}\n    else:\n      - {}\n      - {}\n",
+                "  - name: bail\n    kind: IfAction\n    condition: lost\n    then:\n      - {}\n      - {{name: stop, kind: TerminateAction}}\n",
+                "  - name: again\n    kind: LoopAction\n    condition: \"n < 3\"\n    body:\n      - name: inner\n        kind: IfAction\n        condition: odd\n        then:\n          - {}\n",
+                "---\n\nFlow.\n",
+            ),
+            send("one", "A"),
+            send("two", "A"),
+            send("three", "B"),
+            send("four", "B"),
+            send("five", "A"),
+            send("six", "B"),
+        ),
+    );
+    write(
+        &root,
+        "Sys/Fan.md",
+        &format!(
+            concat!(
+                "---\ntype: ActionDef\nname: Fan\nsubActions:\n  - {}\n  - {}\n  - {}\n  - {}\n  - {}\n",
+                "controlNodes:\n  - {{name: split, kind: ForkNode}}\n  - {{name: meet, kind: JoinNode}}\n",
+                "successionConnections:\n",
+                "  - {{after: first, before: split}}\n  - {{after: split, before: left}}\n  - {{after: split, before: right}}\n",
+                "  - {{after: left, before: left2}}\n  - {{after: left2, before: meet}}\n  - {{after: right, before: meet}}\n  - {{after: meet, before: last}}\n",
+                "---\n\nFan.\n",
+            ),
+            send("last", "A"),
+            send("left", "A"),
+            send("right", "B"),
+            send("first", "B"),
+            send("left2", "A"),
+        ),
+    );
+    write(
+        &root,
+        "Sys/Pick.md",
+        &format!(
+            concat!(
+                "---\ntype: ActionDef\nname: Pick\nsubActions:\n  - {}\n  - {}\n",
+                "controlNodes:\n  - {{name: choose, kind: DecisionNode}}\n  - {{name: rejoin, kind: MergeNode}}\n",
+                "successionConnections:\n",
+                "  - {{after: choose, before: hot, guard: \"t > 50\"}}\n  - {{after: choose, before: cold, guard: else}}\n",
+                "  - {{after: hot, before: rejoin}}\n  - {{after: cold, before: rejoin}}\n",
+                "---\n\nPick.\n",
+            ),
+            send("hot", "A"),
+            send("cold", "B"),
+        ),
+    );
+    add_diagram(&root, "FlowSeq", "diagramKind: Sequence\nsubject: Sys::Flow\n");
+    add_diagram(&root, "FanSeq", "diagramKind: Sequence\nsubject: Sys::Fan\n");
+    add_diagram(&root, "PickSeq", "diagramKind: Sequence\nsubject: Sys::Pick\n");
+    root
+}
+
+fn fragments(g: &DiagramGraph) -> Vec<(&str, &str, &str, Option<&str>)> {
+    g.nodes
+        .iter()
+        .filter(|n| matches!(n.kind, NodeKind::Fragment | NodeKind::Operand))
+        .map(|n| (n.id.as_str(), n.stereotype.as_deref().unwrap_or(""), n.label.as_str(), n.parent.as_deref()))
+        .collect()
+}
+
+/// The absolute box of a node (pins of fragments and operands are parent-relative).
+fn abs_box(g: &DiagramGraph, id: &str) -> (f64, f64, f64, f64) {
+    let n = g.node(id).unwrap();
+    let p = n.pin.unwrap();
+    let (px, py) = match n.parent.as_deref() {
+        Some(par) if g.node(par).is_some_and(|q| matches!(q.kind, NodeKind::Fragment | NodeKind::Operand)) => {
+            let b = abs_box(g, par);
+            (b.0, b.1)
+        }
+        _ => (0.0, 0.0),
+    };
+    (px + p.x, py + p.y, p.w.unwrap(), p.h.unwrap())
+}
+
+fn row_of(g: &DiagramGraph, label_prefix: &str) -> f64 {
+    edge_by_label(g, label_prefix).waypoints.as_ref().unwrap()[0].y
+}
+
+#[test]
+fn seq004_if_without_else_is_opt_with_else_is_alt_with_an_else_operand() {
+    let (g, _) = graph_of(&fragments_model(), "Diagrams::FlowSeq");
+    let f = fragments(&g);
+    assert!(f.contains(&("s-sys-flow-maybe", "opt", "[x > 1]", None)), "{f:?}");
+    assert!(f.contains(&("s-sys-flow-either", "alt", "[y > 2]", None)), "{f:?}");
+    let else_op = f.iter().find(|x| x.3 == Some("s-sys-flow-either")).expect("an else operand inside the alt");
+    assert_eq!((else_op.1, else_op.2), ("", "[else]"));
+    // the divider sits between the then message and the first else message, across the whole fragment
+    let (ox, oy, ow, oh) = abs_box(&g, else_op.0);
+    let (fx, fy, fw, fh) = abs_box(&g, "s-sys-flow-either");
+    assert!(row_of(&g, "two(") < oy && oy < row_of(&g, "three("), "divider between the branches");
+    assert_eq!((ox, ow), (fx, fw), "the divider spans the fragment");
+    assert!(oy + oh <= fy + fh + 0.01 && oy > fy);
+    assert!(row_of(&g, "four(") < oy + oh, "the operand reaches the last else message");
+    assert_eq!(g.nodes.iter().filter(|n| n.kind == NodeKind::Operand).count(), 1, "only the alt has a second operand");
+}
+
+#[test]
+fn seq004_an_if_whose_then_ends_in_terminate_is_break_and_loops_keep_their_guard_and_nest() {
+    let (g, _) = graph_of(&fragments_model(), "Diagrams::FlowSeq");
+    let f = fragments(&g);
+    assert!(f.contains(&("s-sys-flow-bail", "break", "[lost]", None)), "{f:?}");
+    assert!(f.contains(&("s-sys-flow-again", "loop", "[n < 3]", None)), "{f:?}");
+    assert!(f.contains(&("s-sys-flow-inner", "opt", "[odd]", Some("s-sys-flow-again"))), "nested opt inside the loop: {f:?}");
+    let (lx, ly, lw, lh) = abs_box(&g, "s-sys-flow-again");
+    let (ix, iy, iw, ih) = abs_box(&g, "s-sys-flow-inner");
+    assert!(lx < ix && ly < iy && ix + iw < lx + lw && iy + ih < ly + lh, "nested inside");
+}
+
+#[test]
+fn seq004_a_fork_with_two_branches_is_par_with_one_operand_per_branch() {
+    let (g, _) = graph_of(&fragments_model(), "Diagrams::FanSeq");
+    let f = fragments(&g);
+    assert!(f.contains(&("s-sys-fan-split", "par", "", None)), "{f:?}");
+    let ops: Vec<_> = f.iter().filter(|x| x.3 == Some("s-sys-fan-split")).collect();
+    assert_eq!(ops.len(), 1, "two branches: the fragment's first operand and one divider: {f:?}");
+    let order: Vec<String> = g.edges.iter().map(|e| e.label.clone().unwrap()).collect();
+    assert_eq!(order, vec!["first(Msg)", "left(Msg)", "left2(Msg)", "right(Msg)", "last(Msg)"]);
+    let (_, py, _, ph) = abs_box(&g, "s-sys-fan-split");
+    let (_, oy, _, _) = abs_box(&g, ops[0].0);
+    assert!(py < row_of(&g, "left(") && row_of(&g, "left2(") < oy && oy < row_of(&g, "right(") && row_of(&g, "right(") < py + ph);
+    assert!(row_of(&g, "first(") < py && row_of(&g, "last(") > py + ph, "first and last are outside the par");
+}
+
+#[test]
+fn seq004_a_decision_with_guarded_branches_is_alt() {
+    let (g, _) = graph_of(&fragments_model(), "Diagrams::PickSeq");
+    let f = fragments(&g);
+    assert!(f.contains(&("s-sys-pick-choose", "alt", "[t > 50]", None)), "{f:?}");
+    assert!(f.iter().any(|x| x.3 == Some("s-sys-pick-choose") && x.2 == "[else]"), "{f:?}");
+}
+
+#[test]
+fn seq004_plantuml_and_mermaid_emit_the_fragments_in_row_order() {
+    let root = fragments_model();
+    let elements = walk_model(&root).unwrap();
+    let d = elements.iter().find(|e| e.qualified_name == "Diagrams::FlowSeq").unwrap();
+    let puml = render_plantuml(d, &elements, None).unwrap();
+    // the lines after the last participant declaration
+    let lines: Vec<&str> = puml.lines().collect();
+    let last_decl = lines.iter().rposition(|l| l.starts_with("participant ") || l.starts_with("actor ")).unwrap();
+    let body: Vec<&str> = lines[last_decl + 1..].iter().copied().filter(|l| !l.trim().is_empty() && !l.starts_with('@')).collect();
+    assert_eq!(
+        body,
+        vec![
+            "opt x > 1",
+            "s_sys_flow -> s_sys_flow_sys_a : one(Msg)",
+            "end",
+            "alt y > 2",
+            "s_sys_flow -> s_sys_flow_sys_a : two(Msg)",
+            "else",
+            "s_sys_flow -> s_sys_flow_sys_b : three(Msg)",
+            "s_sys_flow -> s_sys_flow_sys_b : four(Msg)",
+            "end",
+            "break lost",
+            "s_sys_flow -> s_sys_flow_sys_a : five(Msg)",
+            "end",
+            "loop n < 3",
+            "opt odd",
+            "s_sys_flow -> s_sys_flow_sys_b : six(Msg)",
+            "end",
+            "end",
+        ],
+        "{puml}"
+    );
+    let resolver = Resolver::new(&elements);
+    let fan = elements.iter().find(|e| e.qualified_name == "Diagrams::FanSeq").unwrap();
+    let (g, _) = build_graph(fan, &elements, &resolver).unwrap();
+    let mmd = render_mermaid(&g, &|_| None).unwrap();
+    let body: Vec<&str> = mmd.lines().map(str::trim).filter(|l| !l.starts_with("participant") && !l.starts_with("actor") && !l.starts_with("%%") && !l.is_empty() && *l != "sequenceDiagram").collect();
+    assert_eq!(
+        body,
+        vec![
+            "s_sys_fan->>s_sys_fan_sys_b: first(Msg)",
+            "par",
+            "s_sys_fan->>s_sys_fan_sys_a: left(Msg)",
+            "s_sys_fan->>s_sys_fan_sys_a: left2(Msg)",
+            "and",
+            "s_sys_fan->>s_sys_fan_sys_b: right(Msg)",
+            "end",
+            "s_sys_fan->>s_sys_fan_sys_a: last(Msg)",
+        ],
+        "{mmd}"
+    );
+    let flow = elements.iter().find(|e| e.qualified_name == "Diagrams::FlowSeq").unwrap();
+    let (g, _) = build_graph(flow, &elements, &resolver).unwrap();
+    let mmd = render_mermaid(&g, &|_| None).unwrap();
+    assert!(mmd.contains("  alt y > 2\n") && mmd.contains("  else\n") && mmd.contains("  opt x > 1\n") && mmd.contains("  break lost\n") && mmd.contains("  loop n < 3\n"), "{mmd}");
+}
+
+#[test]
+fn seq004_the_static_svg_draws_the_else_divider() {
+    let root = fragments_model();
+    let (g, _) = graph_of(&root, "Diagrams::FlowSeq");
+    let svg = render_svg_with(&g, &size_graph(&g, &ApproxMetrics), &|_| None).unwrap();
+    assert!(svg.contains("class=\"operand\"") && svg.contains(">[else]</text>"), "{svg}");
+    assert!(svg.contains(">«opt»</text>") && svg.contains(">«break»</text>"), "{svg}");
+}
+
+#[test]
+fn seq004_an_existing_action_subject_without_new_constructs_is_unchanged() {
+    // `plain_seq.json` was recorded before GH #365's items 2-4 landed: sends, an accept, a loop and a synchronous
+    // call with a return type use no new construct, so the IR is the same byte for byte.
+    let root = ops_model();
+    write(
+        &root,
+        "Sys/Plain.md",
+        concat!(
+            "---\ntype: ActionDef\nname: Plain\nsubActions:\n",
+            "  - {name: hello, kind: SendAction, payload: Sys::Hello, to: Sys::Propulsion}\n",
+            "  - name: sample\n    kind: PerformAction\n    operation: Sys::Sensor::read\n    parameters:\n      - {name: channel, value: \"1\"}\n",
+            "  - name: spin\n    kind: LoopAction\n    condition: \"n < 3\"\n    body:\n      - {name: steer, kind: SendAction, payload: Sys::SteerCmd, to: Sys::Propulsion}\n",
+            "  - {name: reply, kind: AcceptAction, payload: Sys::Ack, via: gpsIn}\n",
+            "---\n\nPlain.\n",
+        ),
+    );
+    add_diagram(&root, "PlainSeq", "diagramKind: Sequence\nsubject: Sys::Plain\n");
+    let (g, _) = graph_of(&root, "Diagrams::PlainSeq");
+    assert!(g.nodes.iter().any(|n| n.kind == NodeKind::Fragment), "the loop");
+    assert_snapshot("plain_seq", &g);
+}
+
+#[test]
+fn seq003_operation_and_a_receiver_on_a_call_are_fields_not_w938() {
+    // `operation:` (REQ-TRS-OPCALL-001) on a SendAction/PerformAction and `to:`/`via:` naming a call's receiver
+    // (REQ-TRS-SEQ-002) were reported as unknown keys by W938 in an executable action.
+    let root = calls_model();
+    let monitor = std::fs::read_to_string(root.join("Sys/Monitor.md"))
+        .unwrap()
+        .replace("subActions:\n", "variables:\n  - {name: n, value: \"0\"}\nsubActions:\n")
+        .replace("{name: getPacket, kind: PerformAction, operation: Sys::Telemetry::fetch}", "{name: getPacket, kind: PerformAction, operation: Sys::Telemetry::fetch, to: Sys::Radio}");
+    write(&root, "Sys/Monitor.md", &monitor);
+    let elements = walk_model(&root).unwrap();
+    let w938: Vec<String> = validate(&elements).findings.into_iter().filter(|f| f.code == "W938").map(|f| f.message).collect();
+    assert!(w938.is_empty(), "{w938:?}");
 }

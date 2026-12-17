@@ -804,22 +804,32 @@ fn render_sequence(graph: &DiagramGraph, id: &str, cfg: Option<&PlantumlConfig>)
         match n.kind {
             NodeKind::Actor => out.push_str(&format!("actor \"{}\" as {} {}\n", n.label, sanitize_id(&n.id), url)),
             NodeKind::Lifeline => out.push_str(&format!("participant \"{}\" as {} {}\n", n.label, sanitize_id(&n.id), url)),
-            _ => {} // activation, fragment — skipped (REQ-TRS-PUML-023)
+            _ => {} // activation, fragment, operand — not declared (fragments are emitted with the messages, REQ-TRS-SEQ-004)
         }
     }
 
     out.push('\n');
 
-    for e in &graph.edges {
-        let label = e.label.clone().unwrap_or_else(|| edge_label(&e.id, e.element_ref.as_deref()));
-        let arrow = if e.kind == EdgeKind::Return { "-->" } else { "->" };
-        out.push_str(&format!(
-            "{} {} {} : {}\n",
-            sanitize_id(&e.source),
-            arrow,
-            sanitize_id(&e.target),
-            label
-        ));
+    // REQ-TRS-SEQ-004: a derived diagram's fragments, in row order; a hand-listed one is its edges in order.
+    for item in vis::derive::sequence::script(graph) {
+        use vis::derive::sequence::ScriptItem;
+        let line = match item {
+            ScriptItem::Open { operator, guard } => format!("{operator} {guard}").trim_end().to_string(),
+            ScriptItem::Divider { guard, .. } => if guard == "else" || guard.is_empty() { "else".to_string() } else { format!("else {guard}") },
+            ScriptItem::End => "end".to_string(),
+            ScriptItem::Message(i) => {
+                let e = &graph.edges[i];
+                let label = e.label.clone().unwrap_or_else(|| edge_label(&e.id, e.element_ref.as_deref()));
+                let arrow = match e.kind {
+                    EdgeKind::Return => "-->",
+                    EdgeKind::AsyncMessage => "->>",
+                    _ => "->",
+                };
+                format!("{} {} {} : {}", sanitize_id(&e.source), arrow, sanitize_id(&e.target), label)
+            }
+        };
+        out.push_str(&line);
+        out.push('\n');
     }
 
     out.push_str("\n@enduml\n");

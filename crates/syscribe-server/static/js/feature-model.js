@@ -114155,6 +114155,19 @@ Trying to resolve bindings for "${k2(e3.serviceIdentifier)}"`), new Error(s4);
   var import_inversify3 = __toESM(require_inversify2());
   var import_sprotty_protocol = __toESM(require_lib());
 
+  // src/sequence-shape.ts
+  var OPERAND_DASH = "5,4";
+  function num(v3) {
+    const r3 = Math.round(v3 * 100) / 100;
+    return String(r3 === 0 ? 0 : r3);
+  }
+  function operandDivider(x3, y3, w3) {
+    return `M ${num(x3)},${num(y3)} L ${num(x3 + w3)},${num(y3)}`;
+  }
+  function isMessageKind(kind) {
+    return kind === "message" || kind === "asyncMessage" || kind === "return";
+  }
+
   // src/types.ts
   function isNodeSchema(child) {
     return child.type === "node";
@@ -114640,10 +114653,10 @@ Trying to resolve bindings for "${k2(e3.serviceIdentifier)}"`), new Error(s4);
     const fragments = /* @__PURE__ */ new Set();
     const walk = (parent) => {
       for (const c3 of parent.children ?? []) {
-        if (c3.type === "edge" && (c3.kind === "message" || c3.kind === "return")) {
+        if (c3.type === "edge" && isMessageKind(c3.kind)) {
           messages.add(c3.id);
         } else if (c3.type === "node") {
-          if (c3.kind === "fragment") {
+          if (c3.kind === "fragment" || c3.kind === "operand") {
             fragments.add(c3.id);
           }
           walk(c3);
@@ -115060,6 +115073,8 @@ Trying to resolve bindings for "${k2(e3.serviceIdentifier)}"`), new Error(s4);
         return { stroke: "#555", dash: "5,3", arrowTarget: "open", keyword: kind };
       case "allocation":
         return { stroke: "#7a3ea5", dash: "3,3", arrowTarget: "open", keyword: "allocate" };
+      case "asyncMessage":
+        return { stroke: "#555", arrowTarget: "open" };
       default:
         return { stroke: "#555" };
     }
@@ -115335,6 +115350,10 @@ Trying to resolve bindings for "${k2(e3.serviceIdentifier)}"`), new Error(s4);
         const seq = /* @__PURE__ */ (0, import_sprotty.svg)("g", { "class-sysml-node": true, "class-selected": selected, "data-sysml-ref": n2.ref }, /* @__PURE__ */ (0, import_sprotty.svg)("rect", { x: 0, y: 0, width, height, fill: style.fill, stroke: outlineColor, "stroke-width": selected ? 2 : 1.2 }));
         return addClasses(seq, [`kind-${n2.kind}`]);
       }
+      if (n2.kind === "operand") {
+        const seq = /* @__PURE__ */ (0, import_sprotty.svg)("g", { "class-sysml-node": true, "class-selected": selected, "data-sysml-ref": n2.ref }, /* @__PURE__ */ (0, import_sprotty.svg)("path", { d: operandDivider(0, 0, width), fill: "none", stroke: outlineColor, "stroke-width": 1.2, "stroke-dasharray": OPERAND_DASH }), context.renderChildren(node));
+        return addClasses(seq, [`kind-${n2.kind}`]);
+      }
       if (n2.kind === "fragment") {
         const tw = Math.min(width, labelStackRight(n2) + 8);
         const th = Math.min(height, labelStackHeight(n2) + 4);
@@ -115540,7 +115559,7 @@ Trying to resolve bindings for "${k2(e3.serviceIdentifier)}"`), new Error(s4);
       const e2 = edge;
       const pts = edge.routingPoints;
       let vnode;
-      if ((e2.kind === "message" || e2.kind === "return") && pts.length >= 2) {
+      if (isMessageKind(e2.kind) && pts.length >= 2) {
         const route = pts.map((p3, i2) => ({
           kind: i2 === 0 ? "source" : i2 === pts.length - 1 ? "target" : "linear",
           x: p3.x,

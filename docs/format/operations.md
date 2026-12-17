@@ -130,6 +130,8 @@ subActions:
 
 The owner must resolve and declare that operation, else `E673`. An argument that is not an `in`/`inout` parameter of the operation, or an `in`/`inout` parameter with no argument, is `E674`. The value of each argument is typed statically (a number with an optional unit such as `2 s`, a boolean, a string) and compared with its parameter's `typedBy` and `unit`: a different kind or unit dimension is `E675` (dimensions are compared, so `2 ms` fills a parameter in `s`). Names and parameters of other types are not checked. A sub-action without `operation:` is not looked at.
 
+A call may name its receiver with `to:` (or `via:`), on a `PerformAction` as on a `SendAction`. A derived Sequence diagram (diagrams.md, `REQ-TRS-SEQ-002`/`-003`) draws each call: to that receiver, else to the part that provides the operation (its owner, or a part with an unconjugated port typed by it — a self-call when the diagram's subject part provides it); an `isAsync` operation as an open arrow with no return; a synchronous one followed by a dashed return carrying its `returnType`, its `out`/`inout` parameters and its `errors:`.
+
 ## Validation
 
 | Code | Severity | Condition |

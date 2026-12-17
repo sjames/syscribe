@@ -20,6 +20,10 @@ metadata). Edges are emitted in YAML key-insertion order (preserved by the parse
 kinds: `message` → `id1 -> id2 : label`, `return` → `id1 --> id2 : label`. The label
 is the short name (last `::` segment) of the edge's `ref` qualified name.
 
+A *derived* Sequence diagram (a `subject:` and no `shapes:`) is fully placed by its generator, so its
+fragments are written too, ordered with its messages by row, and an asynchronous call is `->>`
+(`REQ-TRS-SEQ-003`, `REQ-TRS-SEQ-004`). A hand-listed diagram is written as above.
+
 ## Ordering guarantee
 
 PlantUML sequence diagrams are order-sensitive: the sequence of edge emissions determines

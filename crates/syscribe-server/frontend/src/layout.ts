@@ -58,6 +58,7 @@ import type { ElkEdgeSection, ElkExtendedEdge, ElkNode, ElkPort, ElkShape, Layou
 import type { ILayoutConfigurator, ILayoutPostprocessor, ILayoutPreprocessor } from 'sprotty-elk/lib/elk-layout';
 import { SEdge, SGraph, SModelElement, SNode, SPort } from 'sprotty-protocol';
 import { SModelIndex } from 'sprotty-protocol/lib/utils/model-utils';
+import { isMessageKind } from './sequence-shape';
 import {
     childrenOf,
     DiagramModelSchema,
@@ -692,17 +693,18 @@ function polylineMidpoint(pts: { x: number; y: number }[]): { x: number; y: numb
     return pts[pts.length - 1] ?? { x: 0, y: 0 };
 }
 
-/** The sequence elements of a graph: `message`/`return` edges (always root
- * children) and `fragment` nodes (at any depth). */
+/** The sequence elements of a graph: `message`/`asyncMessage`/`return` edges
+ * (always root children) and `fragment`/`operand` nodes (at any depth). */
 function sequenceIds(graph: SGraph): SequenceIds {
     const messages = new Set<string>();
     const fragments = new Set<string>();
     const walk = (parent: { children?: unknown[] }): void => {
         for (const c of (parent.children ?? []) as (SModelElement & { kind?: string })[]) {
-            if (c.type === 'edge' && (c.kind === 'message' || c.kind === 'return')) {
+            if (c.type === 'edge' && isMessageKind(c.kind)) {
                 messages.add(c.id);
             } else if (c.type === 'node') {
-                if (c.kind === 'fragment') {
+                // an operand's guard sits top-left under its divider, like a fragment's tab (`REQ-TRS-SEQ-004`)
+                if (c.kind === 'fragment' || c.kind === 'operand') {
                     fragments.add(c.id);
                 }
                 walk(c as { children?: unknown[] });

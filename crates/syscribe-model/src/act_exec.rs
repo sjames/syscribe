@@ -40,12 +40,14 @@ pub fn is_executable(variables: Option<&[Y]>, subs: &[Y]) -> bool {
 /// which is then left alone.
 fn allowed_keys(kind: &str) -> Option<&'static [&'static str]> {
     Some(match kind {
-        "SendAction" => &["name", "kind", "doc", "multiplicity", "payload", "via", "to", "parameters"],
+        // `operation:` names the operation a call invokes (REQ-TRS-OPCALL-001); `to:`/`via:` its receiver (REQ-TRS-SEQ-002)
+        "SendAction" => &["name", "kind", "doc", "multiplicity", "payload", "via", "to", "parameters", "operation"],
         "AcceptAction" => &["name", "kind", "doc", "multiplicity", "payload", "via", "to", "trigger", "after", "as"],
         "AssignmentAction" => &["name", "kind", "doc", "multiplicity", "assign", "target", "referent", "value", "valueKind"],
         "IfAction" => &["name", "kind", "doc", "multiplicity", "condition", "then", "else"],
         "LoopAction" => &["name", "kind", "doc", "multiplicity", "loopKind", "condition", "body", "variable", "sequence"],
-        "PerformAction" | "Action" => &["name", "kind", "doc", "multiplicity", "typedBy", "subsets", "parameters", "subActions"],
+        "PerformAction" => &["name", "kind", "doc", "multiplicity", "typedBy", "subsets", "parameters", "subActions", "operation", "to", "via"],
+        "Action" => &["name", "kind", "doc", "multiplicity", "typedBy", "subsets", "parameters", "subActions"],
         "TerminateAction" | "ForkNode" | "JoinNode" | "DecisionNode" | "MergeNode" => &["name", "kind", "doc", "multiplicity"],
         _ => return None,
     })

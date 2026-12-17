@@ -1,0 +1,202 @@
+{
+  "kind": "Sequence",
+  "qualifiedName": "Diagrams::PlainSeq",
+  "name": "PlainSeq",
+  "subject": "Sys::Plain",
+  "nodes": [
+    {
+      "id": "s-sys-plain",
+      "elementRef": "Sys::Plain",
+      "resolved": true,
+      "elementType": "ActionDef",
+      "kind": "lifeline",
+      "label": "Plain",
+      "stereotype": "action def",
+      "isAbstract": false,
+      "pin": {
+        "x": 0.0,
+        "y": 0.0,
+        "w": 120.0,
+        "h": 40.0
+      }
+    },
+    {
+      "id": "s-sys-plain-sys-propulsion",
+      "elementRef": "Sys::Propulsion",
+      "resolved": true,
+      "elementType": "PartDef",
+      "kind": "lifeline",
+      "label": "Propulsion",
+      "stereotype": "part def",
+      "isAbstract": false,
+      "pin": {
+        "x": 200.0,
+        "y": 0.0,
+        "w": 120.0,
+        "h": 40.0
+      }
+    },
+    {
+      "id": "s-sys-plain-sys-sensor",
+      "elementRef": "Sys::Sensor",
+      "resolved": true,
+      "elementType": "InterfaceDef",
+      "kind": "lifeline",
+      "label": "Sensor",
+      "stereotype": "interface def",
+      "isAbstract": false,
+      "pin": {
+        "x": 400.0,
+        "y": 0.0,
+        "w": 120.0,
+        "h": 40.0
+      }
+    },
+    {
+      "id": "s-sys-plain-sys-flightcontroller",
+      "elementRef": "Sys::FlightController",
+      "resolved": true,
+      "elementType": "PartDef",
+      "kind": "lifeline",
+      "label": "FlightController",
+      "stereotype": "part def",
+      "isAbstract": false,
+      "pin": {
+        "x": 600.0,
+        "y": 0.0,
+        "w": 120.0,
+        "h": 40.0
+      }
+    },
+    {
+      "id": "s-sys-plain-activation",
+      "elementRef": "Sys::Plain",
+      "resolved": true,
+      "kind": "activation",
+      "label": "",
+      "parent": "s-sys-plain",
+      "isAbstract": false,
+      "pin": {
+        "x": 54.0,
+        "y": 72.0,
+        "w": 12.0,
+        "h": 260.0
+      }
+    },
+    {
+      "id": "s-sys-plain-spin",
+      "elementRef": "Sys::Plain::spin",
+      "resolved": true,
+      "kind": "fragment",
+      "label": "[n < 3]",
+      "stereotype": "loop",
+      "isAbstract": false,
+      "pin": {
+        "x": 36.0,
+        "y": 204.0,
+        "w": 248.0,
+        "h": 88.0
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e-sys-plain-hello",
+      "elementRef": "Sys::Plain::hello",
+      "source": "s-sys-plain",
+      "target": "s-sys-plain-sys-propulsion",
+      "kind": "message",
+      "label": "hello(Hello)",
+      "waypoints": [
+        {
+          "x": 60.0,
+          "y": 80.0
+        },
+        {
+          "x": 260.0,
+          "y": 80.0
+        }
+      ]
+    },
+    {
+      "id": "e-sys-plain-sample",
+      "elementRef": "Sys::Plain::sample",
+      "source": "s-sys-plain",
+      "target": "s-sys-plain-sys-sensor",
+      "kind": "message",
+      "label": "read(channel: Integer): Real",
+      "waypoints": [
+        {
+          "x": 60.0,
+          "y": 128.0
+        },
+        {
+          "x": 460.0,
+          "y": 128.0
+        }
+      ]
+    },
+    {
+      "id": "e-sys-plain-sample-return",
+      "elementRef": "Sys::Plain::sample",
+      "source": "s-sys-plain-sys-sensor",
+      "target": "s-sys-plain",
+      "kind": "return",
+      "label": "Real ! Fault",
+      "waypoints": [
+        {
+          "x": 460.0,
+          "y": 176.0
+        },
+        {
+          "x": 60.0,
+          "y": 176.0
+        }
+      ]
+    },
+    {
+      "id": "e-sys-plain-steer",
+      "elementRef": "Sys::Plain::steer",
+      "source": "s-sys-plain",
+      "target": "s-sys-plain-sys-propulsion",
+      "kind": "message",
+      "label": "steer(SteerCmd)",
+      "waypoints": [
+        {
+          "x": 60.0,
+          "y": 264.0
+        },
+        {
+          "x": 260.0,
+          "y": 264.0
+        }
+      ]
+    },
+    {
+      "id": "e-sys-plain-reply",
+      "elementRef": "Sys::Plain::reply",
+      "source": "s-sys-plain-sys-flightcontroller",
+      "target": "s-sys-plain",
+      "kind": "message",
+      "label": "reply(Ack)",
+      "waypoints": [
+        {
+          "x": 660.0,
+          "y": 324.0
+        },
+        {
+          "x": 60.0,
+          "y": 324.0
+        }
+      ]
+    }
+  ],
+  "layoutHints": {
+    "algorithm": "fixed",
+    "direction": "down",
+    "hierarchical": false,
+    "portConstraints": "free",
+    "reversedKinds": []
+  },
+  "derived": true
+}

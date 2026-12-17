@@ -35,6 +35,7 @@ import { isContainerKind, PORT_SIZE } from './layout';
 import { ArrowHead, ConfigState, EdgeStyle, FeatureMark, FeatureState, LabelRole, NodeMark, NodeStyle, PortStyle } from './types';
 import { safetySymbol } from './safety-shape';
 import { interfaceGlyph } from './interface-shape';
+import { isMessageKind, OPERAND_DASH, operandDivider } from './sequence-shape';
 import { endLabel } from './edge-ends';
 
 /** Extra fields sprotty's `SModelFactory` copies onto the instance verbatim
@@ -137,6 +138,8 @@ function fallbackEdgeStyle(kind: string): EdgeStyle {
             return { stroke: '#555', dash: '5,3', arrowTarget: 'open', keyword: kind };
         case 'allocation':
             return { stroke: '#7a3ea5', dash: '3,3', arrowTarget: 'open', keyword: 'allocate' };
+        case 'asyncMessage':
+            return { stroke: '#555', arrowTarget: 'open' };
         default:
             return { stroke: '#555' };
     }
@@ -590,6 +593,18 @@ export class SysmlNodeView extends ShapeView implements IView {
             );
             return addClasses(seq, [`kind-${n.kind}`]);
         }
+        if (n.kind === 'operand') {
+            // A later operand of a combined fragment (`REQ-TRS-SEQ-004`): the
+            // dashed divider across its top, its guard under it, as `vis::svg`
+            // draws it.
+            const seq = (
+                <g class-sysml-node={true} class-selected={selected} data-sysml-ref={n.ref}>
+                    <path d={operandDivider(0, 0, width)} fill="none" stroke={outlineColor} stroke-width={1.2} stroke-dasharray={OPERAND_DASH} />
+                    {context.renderChildren(node)}
+                </g>
+            );
+            return addClasses(seq, [`kind-${n.kind}`]);
+        }
         if (n.kind === 'fragment') {
             const tw = Math.min(width, labelStackRight(n) + 8);
             const th = Math.min(height, labelStackHeight(n) + 4);
@@ -843,7 +858,7 @@ export class SysmlEdgeView extends PolylineEdgeView {
         const e = edge as Readonly<SysmlEdge>;
         const pts = edge.routingPoints;
         let vnode: VNode | undefined;
-        if ((e.kind === 'message' || e.kind === 'return') && pts.length >= 2) {
+        if (isMessageKind(e.kind) && pts.length >= 2) {
             // A sequence message pinned to its row (`REQ-TRS-VIS-021`) runs
             // along its waypoints alone — stem to stem — never from the header
             // boxes, exactly as `vis::svg::pinned_layout` routes it.

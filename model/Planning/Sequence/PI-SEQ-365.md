@@ -7,9 +7,33 @@ itemType: feature
 achieves:
   - REQ-TRS-SEQ-001
   - REQ-TRS-SEQ-002
+  - REQ-TRS-SEQ-003
+  - REQ-TRS-SEQ-004
+  - REQ-TRS-SEQ-005
 tags:
   - diagram
   - sequence
+questions:
+  - id: Q1
+    text: 'Create/destroy messages: add `creates:` on a SendAction/PerformAction and a DestroyAction (or `destroys:`) so sequences can show them? The IR''s Create/Destroy kinds exist.'
+    answerBy: human
+    status: open
+  - id: Q2
+    text: 'Add `timeout: <duration>` to an operation call (SendAction/PerformAction), drawn like an accept''s {timeout}?'
+    answerBy: human
+    status: open
+  - id: Q3
+    text: Draw payload SendActions (signals) as asynchronous (open arrow, UML signal semantics)? This changes existing derived sequence diagrams.
+    answerBy: human
+    status: open
+  - id: Q4
+    text: 'Draw a LoopAction with isParallel: true as par around the loop, or keep it a plain loop?'
+    answerBy: human
+    status: open
+  - id: Q5
+    text: 'Align the provider rule: arch rules (#566) and sequences treat any unconjugated port as providing; the Component diagram (#367) treats an unconjugated direction: in port as required. Which rule should all three use?'
+    answerBy: human
+    status: open
 ---
 
-Done: a `PartDef`/`Part` subject derives its sequence from the actions it `performs:` (item 1). Done: a call that names an operation (`operation:`, #398) is a message labelled with its signature, with a return for a synchronous operation that has a return type (item 2, REQ-TRS-SEQ-002). Still to do in #365: async arrowheads, create/destroy; `opt`, `alt` else dividers, `par`, `break` and loop guards (item 3, which also needs the writers and the sprotty client to draw dividers); timeouts (item 4).
+Done: a `PartDef`/`Part` subject derives its sequence from the actions it `performs:` (item 1). Done: a call that names an operation (`operation:`, #398) is a message labelled with its signature, with a return for a synchronous operation that has a return type (item 2, REQ-TRS-SEQ-002). Done (REQ-TRS-SEQ-003): asynchronous calls are open arrows, `out`/`inout` parameters are returned, the call goes to the providing part (the `REQ-TRS-ARCH-009` rule) and is a self-call when the subject provides it. Done (REQ-TRS-SEQ-004): `opt`, `alt` with `else` operands, `break` (an if whose branch terminates), `par` (a fork) and `alt` (a decision), drawn by the SVG, the editor, PlantUML and Mermaid. Done (REQ-TRS-SEQ-005): an accept's `after:` as `{timeout …}`, a timer as a self-message. Open, waiting on owner decisions: create/destroy messages and a timeout on a call (no model field declares them).

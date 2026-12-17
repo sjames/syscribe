@@ -137,6 +137,10 @@ pub enum NodeKind {
     Actor,
     Activation,
     Fragment,
+    /// A second or later operand of a combined fragment (`REQ-TRS-SEQ-004`): a child of its `Fragment`, pinned
+    /// parent-relative across the fragment's width; its top edge is the dashed divider and its label the guard
+    /// (`[else]`, `[t > 50]`, empty for a `par` branch). The fragment's own label is its first operand's guard.
+    Operand,
     // StateMachine
     State,
     Initial,
@@ -197,6 +201,7 @@ impl NodeKind {
             NodeKind::Actor => "actor",
             NodeKind::Activation => "activation",
             NodeKind::Fragment => "fragment",
+            NodeKind::Operand => "operand",
             NodeKind::State => "state",
             NodeKind::Initial => "initial",
             NodeKind::Final => "final",
@@ -248,6 +253,7 @@ impl NodeKind {
             "actor" => NodeKind::Actor,
             "activation" => NodeKind::Activation,
             "fragment" => NodeKind::Fragment,
+            "operand" => NodeKind::Operand,
             "state" => NodeKind::State,
             "initial" => NodeKind::Initial,
             "final" => NodeKind::Final,
@@ -320,6 +326,8 @@ pub enum EdgeKind {
     Dependency,
     // Sequence
     Message,
+    /// An asynchronous call (`isAsync: true`, `REQ-TRS-SEQ-003`): a solid line with an open arrowhead, no return.
+    AsyncMessage,
     Return,
     Create,
     Destroy,
@@ -384,6 +392,7 @@ impl EdgeKind {
             EdgeKind::Aggregation => "aggregation",
             EdgeKind::Dependency => "dependency",
             EdgeKind::Message => "message",
+            EdgeKind::AsyncMessage => "asyncMessage",
             EdgeKind::Return => "return",
             EdgeKind::Create => "create",
             EdgeKind::Destroy => "destroy",
@@ -431,6 +440,7 @@ impl EdgeKind {
             "aggregation" => EdgeKind::Aggregation,
             "dependency" | "usage" => EdgeKind::Dependency,
             "message" => EdgeKind::Message,
+            "asyncmessage" | "async" => EdgeKind::AsyncMessage,
             "return" => EdgeKind::Return,
             "create" => EdgeKind::Create,
             "destroy" => EdgeKind::Destroy,

@@ -137,99 +137,112 @@
     <text x="1189" y="222" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" fill="#222">hwVoltage</text>
   </g>
   <g id="s-system-package-system-software" class="swimlane" sysml:ref="System::Software">
-    <rect x="135" y="470.33" width="1003" height="457.33" fill="#f8f9fb" stroke="#3a3a4a" stroke-width="1.4"/>
-    <text x="165" y="484.33" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" font-style="italic" fill="#3a3a4a">«package»</text>
-    <text x="168.5" y="500.33" text-anchor="middle" font-size="12" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" font-weight="bold" fill="#222">Software</text>
+    <rect x="67" y="470.33" width="1139" height="457.33" fill="#f8f9fb" stroke="#3a3a4a" stroke-width="1.4"/>
+    <text x="97" y="484.33" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" font-style="italic" fill="#3a3a4a">«package»</text>
+    <text x="100.5" y="500.33" text-anchor="middle" font-size="12" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" font-weight="bold" fill="#222">Software</text>
+  </g>
+  <g id="s-system-software-eventlogger" class="block PartDef" sysml:ref="System::Software::EventLogger">
+    <rect x="801" y="716.67" width="120" height="72" fill="#f5f5fa" stroke="#3a3a4a" stroke-width="1.4"/>
+    <text x="861" y="729.67" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" font-style="italic" fill="#3a3a4a">«component»</text>
+    <text x="861" y="744.67" text-anchor="middle" font-size="12" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" font-weight="bold" fill="#222">Event Logger</text>
+  </g>
+  <g id="s-system-software-eventlogger-event" class="port Port in" sysml:ref="System::Software::EventLogger::event">
+    <rect x="795" y="746.67" width="12" height="12" fill="#fff" stroke="#1f497d" stroke-width="1.2"/>
+    <text x="781" y="768.67" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" fill="#222">event</text>
+  </g>
+  <g id="s-system-software-eventlogger-login" class="port Port" sysml:ref="System::Software::EventLogger::logIn">
+    <circle class="lollipop" cx="923.5" cy="752.67" r="3.5" fill="#fff" stroke="#1f497d" stroke-width="1.4"/>
+    <text x="940" y="768.67" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" fill="#222">logIn</text>
   </g>
   <g id="s-system-software-gridcontroller" class="block PartDef" sysml:ref="System::Software::GridController">
-    <rect x="968" y="779.67" width="120" height="128" fill="#f5f5fa" stroke="#3a3a4a" stroke-width="1.4"/>
-    <text x="1028" y="792.67" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" font-style="italic" fill="#3a3a4a">«component»</text>
-    <text x="1028" y="807.67" text-anchor="middle" font-size="12" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" font-weight="bold" fill="#222">Grid Controller</text>
+    <rect x="1036" y="779.67" width="120" height="128" fill="#f5f5fa" stroke="#3a3a4a" stroke-width="1.4"/>
+    <text x="1096" y="792.67" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" font-style="italic" fill="#3a3a4a">«component»</text>
+    <text x="1096" y="807.67" text-anchor="middle" font-size="12" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" font-weight="bold" fill="#222">Grid Controller</text>
   </g>
   <g id="s-system-software-gridcontroller-ctl" class="port Port in" sysml:ref="System::Software::GridController::ctl">
-    <path class="stem" d="M 968,808.67 L 966,808.67" fill="none" stroke="#1f497d" stroke-width="1.2"/>
-    <path class="socket" d="M 962,804.67 A 4,4 0 0 1 962,812.67" fill="none" stroke="#1f497d" stroke-width="1.4"/>
-    <text x="955" y="824.67" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" fill="#222">ctl</text>
+    <path class="stem" d="M 1036,808.67 L 1034,808.67" fill="none" stroke="#1f497d" stroke-width="1.2"/>
+    <path class="socket" d="M 1030,804.67 A 4,4 0 0 1 1030,812.67" fill="none" stroke="#1f497d" stroke-width="1.4"/>
+    <text x="1023" y="824.67" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" fill="#222">ctl</text>
   </g>
   <g id="s-system-software-gridcontroller-powerref" class="port Port in" sysml:ref="System::Software::GridController::powerRef">
-    <rect x="962" y="872.67" width="12" height="12" fill="#fff" stroke="#1f497d" stroke-width="1.2"/>
-    <text x="939" y="894.67" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" fill="#222">powerRef</text>
+    <rect x="1030" y="872.67" width="12" height="12" fill="#fff" stroke="#1f497d" stroke-width="1.2"/>
+    <text x="1007" y="894.67" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" fill="#222">powerRef</text>
   </g>
   <g id="s-system-software-gridcontroller-gridsamples" class="port Port in" sysml:ref="System::Software::GridController::gridSamples">
-    <rect x="962" y="837.67" width="12" height="12" fill="#fff" stroke="#1f497d" stroke-width="1.2"/>
-    <text x="932.5" y="859.67" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" fill="#222">gridSamples</text>
+    <rect x="1030" y="837.67" width="12" height="12" fill="#fff" stroke="#1f497d" stroke-width="1.2"/>
+    <text x="1000.5" y="859.67" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" fill="#222">gridSamples</text>
   </g>
   <g id="s-system-software-gridcontroller-pwm" class="port Port out" sysml:ref="System::Software::GridController::pwm">
-    <rect x="1082" y="837.67" width="12" height="12" fill="#333" stroke="#1f497d" stroke-width="1.2"/>
-    <text x="1106.5" y="859.67" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" fill="#222">pwm</text>
+    <rect x="1150" y="837.67" width="12" height="12" fill="#333" stroke="#1f497d" stroke-width="1.2"/>
+    <text x="1174.5" y="859.67" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" fill="#222">pwm</text>
   </g>
   <g id="s-system-software-protectionmanager" class="block PartDef" sysml:ref="System::Software::ProtectionManager">
-    <rect x="283" y="525.33" width="139" height="156" fill="#f5f5fa" stroke="#3a3a4a" stroke-width="1.4"/>
-    <text x="352.5" y="538.33" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" font-style="italic" fill="#3a3a4a">«component»</text>
-    <text x="352.5" y="553.33" text-anchor="middle" font-size="12" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" font-weight="bold" fill="#222">Protection Manager</text>
+    <rect x="215" y="525.33" width="139" height="156" fill="#f5f5fa" stroke="#3a3a4a" stroke-width="1.4"/>
+    <text x="284.5" y="538.33" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" font-style="italic" fill="#3a3a4a">«component»</text>
+    <text x="284.5" y="553.33" text-anchor="middle" font-size="12" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" font-weight="bold" fill="#222">Protection Manager</text>
   </g>
   <g id="s-system-software-protectionmanager-gridsamples" class="port Port in" sysml:ref="System::Software::ProtectionManager::gridSamples">
-    <path class="stem" d="M 283,645.33 L 281,645.33" fill="none" stroke="#1f497d" stroke-width="1.2"/>
-    <path class="socket" d="M 277,641.33 A 4,4 0 0 1 277,649.33" fill="none" stroke="#1f497d" stroke-width="1.4"/>
-    <text x="247.5" y="661.33" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" fill="#222">gridSamples</text>
+    <path class="stem" d="M 215,645.33 L 213,645.33" fill="none" stroke="#1f497d" stroke-width="1.2"/>
+    <path class="socket" d="M 209,641.33 A 4,4 0 0 1 209,649.33" fill="none" stroke="#1f497d" stroke-width="1.4"/>
+    <text x="179.5" y="661.33" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" fill="#222">gridSamples</text>
   </g>
   <g id="s-system-software-protectionmanager-arctrip" class="port Port in" sysml:ref="System::Software::ProtectionManager::arcTrip">
-    <rect x="277" y="597.33" width="12" height="12" fill="#fff" stroke="#1f497d" stroke-width="1.2"/>
-    <text x="259.5" y="619.33" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" fill="#222">arcTrip</text>
+    <rect x="209" y="597.33" width="12" height="12" fill="#fff" stroke="#1f497d" stroke-width="1.2"/>
+    <text x="191.5" y="619.33" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" fill="#222">arcTrip</text>
   </g>
   <g id="s-system-software-protectionmanager-profile" class="port Port in" sysml:ref="System::Software::ProtectionManager::profile">
-    <rect x="277" y="555.33" width="12" height="12" fill="#fff" stroke="#1f497d" stroke-width="1.2"/>
-    <text x="261.5" y="577.33" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" fill="#222">profile</text>
+    <rect x="209" y="555.33" width="12" height="12" fill="#fff" stroke="#1f497d" stroke-width="1.2"/>
+    <text x="193.5" y="577.33" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" fill="#222">profile</text>
   </g>
   <g id="s-system-software-protectionmanager-trip" class="port Port out" sysml:ref="System::Software::ProtectionManager::trip">
-    <circle class="lollipop" cx="424.5" cy="631.33" r="3.5" fill="#fff" stroke="#1f497d" stroke-width="1.4"/>
-    <text x="437" y="647.33" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" fill="#222">trip</text>
+    <circle class="lollipop" cx="356.5" cy="631.33" r="3.5" fill="#fff" stroke="#1f497d" stroke-width="1.4"/>
+    <text x="369" y="647.33" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" fill="#222">trip</text>
   </g>
   <g id="s-system-software-protectionmanager-relaycmd" class="port Port out" sysml:ref="System::Software::ProtectionManager::relayCmd">
-    <rect x="416" y="569.33" width="12" height="12" fill="#333" stroke="#1f497d" stroke-width="1.2"/>
-    <text x="451" y="565.33" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" fill="#222">relayCmd</text>
+    <rect x="348" y="569.33" width="12" height="12" fill="#333" stroke="#1f497d" stroke-width="1.2"/>
+    <text x="383" y="565.33" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" fill="#222">relayCmd</text>
   </g>
   <g id="s-system-software-supervisor" class="block PartDef" sysml:ref="System::Software::Supervisor">
-    <rect x="645" y="590.67" width="120" height="268" fill="#f5f5fa" stroke="#3a3a4a" stroke-width="1.4"/>
-    <text x="705" y="603.67" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" font-style="italic" fill="#3a3a4a">«component»</text>
-    <text x="705" y="618.67" text-anchor="middle" font-size="12" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" font-weight="bold" fill="#222">Supervisor</text>
+    <rect x="577" y="590.67" width="120" height="268" fill="#f5f5fa" stroke="#3a3a4a" stroke-width="1.4"/>
+    <text x="637" y="603.67" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" font-style="italic" fill="#3a3a4a">«component»</text>
+    <text x="637" y="618.67" text-anchor="middle" font-size="12" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" font-weight="bold" fill="#222">Supervisor</text>
   </g>
   <g id="s-system-software-supervisor-profile" class="port Port in" sysml:ref="System::Software::Supervisor::profile">
-    <rect x="639" y="718.67" width="12" height="12" fill="#fff" stroke="#1f497d" stroke-width="1.2"/>
-    <text x="623.5" y="740.67" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" fill="#222">profile</text>
+    <rect x="571" y="718.67" width="12" height="12" fill="#fff" stroke="#1f497d" stroke-width="1.2"/>
+    <text x="555.5" y="740.67" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" fill="#222">profile</text>
   </g>
   <g id="s-system-software-supervisor-trip" class="port Port in" sysml:ref="System::Software::Supervisor::trip">
-    <path class="stem" d="M 645,631.33 L 643,631.33" fill="none" stroke="#1f497d" stroke-width="1.2"/>
-    <path class="socket" d="M 639,627.33 A 4,4 0 0 1 639,635.33" fill="none" stroke="#1f497d" stroke-width="1.4"/>
-    <text x="630" y="647.33" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" fill="#222">trip</text>
+    <path class="stem" d="M 577,631.33 L 575,631.33" fill="none" stroke="#1f497d" stroke-width="1.2"/>
+    <path class="socket" d="M 571,627.33 A 4,4 0 0 1 571,635.33" fill="none" stroke="#1f497d" stroke-width="1.4"/>
+    <text x="562" y="647.33" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" fill="#222">trip</text>
   </g>
   <g id="s-system-software-supervisor-insulation" class="port Port in" sysml:ref="System::Software::Supervisor::insulation">
-    <rect x="639" y="765.33" width="12" height="12" fill="#fff" stroke="#1f497d" stroke-width="1.2"/>
-    <text x="616" y="787.33" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" fill="#222">insulation</text>
+    <rect x="571" y="765.33" width="12" height="12" fill="#fff" stroke="#1f497d" stroke-width="1.2"/>
+    <text x="548" y="787.33" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" fill="#222">insulation</text>
   </g>
   <g id="s-system-software-supervisor-selftestfail" class="port Port in" sysml:ref="System::Software::Supervisor::selfTestFail">
-    <rect x="639" y="812" width="12" height="12" fill="#fff" stroke="#1f497d" stroke-width="1.2"/>
-    <text x="612" y="834" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" fill="#222">selfTestFail</text>
+    <rect x="571" y="812" width="12" height="12" fill="#fff" stroke="#1f497d" stroke-width="1.2"/>
+    <text x="544" y="834" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" fill="#222">selfTestFail</text>
   </g>
   <g id="s-system-software-supervisor-cmdin" class="port Port in" sysml:ref="System::Software::Supervisor::cmdIn">
-    <rect x="639" y="672" width="12" height="12" fill="#fff" stroke="#1f497d" stroke-width="1.2"/>
-    <text x="623.5" y="694" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" fill="#222">cmdIn</text>
+    <rect x="571" y="672" width="12" height="12" fill="#fff" stroke="#1f497d" stroke-width="1.2"/>
+    <text x="555.5" y="694" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" fill="#222">cmdIn</text>
   </g>
   <g id="s-system-software-supervisor-mpptctl" class="port Port out" sysml:ref="System::Software::Supervisor::mpptCtl">
-    <rect x="759" y="634.67" width="12" height="12" fill="#333" stroke="#1f497d" stroke-width="1.2"/>
-    <text x="790" y="656.67" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" fill="#222">mpptCtl</text>
+    <rect x="691" y="634.67" width="12" height="12" fill="#333" stroke="#1f497d" stroke-width="1.2"/>
+    <text x="722" y="656.67" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" fill="#222">mpptCtl</text>
   </g>
   <g id="s-system-software-supervisor-gridctl" class="port Port out" sysml:ref="System::Software::Supervisor::gridCtl">
-    <circle class="lollipop" cx="767.5" cy="808.67" r="3.5" fill="#fff" stroke="#1f497d" stroke-width="1.4"/>
-    <text x="787.5" y="824.67" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" fill="#222">gridCtl</text>
+    <circle class="lollipop" cx="699.5" cy="808.67" r="3.5" fill="#fff" stroke="#1f497d" stroke-width="1.4"/>
+    <text x="719.5" y="824.67" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" fill="#222">gridCtl</text>
   </g>
   <g id="s-system-software-supervisor-event" class="port Port out" sysml:ref="System::Software::Supervisor::event">
-    <rect x="759" y="690.67" width="12" height="12" fill="#333" stroke="#1f497d" stroke-width="1.2"/>
-    <text x="785" y="712.67" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" fill="#222">event</text>
+    <rect x="691" y="746.67" width="12" height="12" fill="#333" stroke="#1f497d" stroke-width="1.2"/>
+    <text x="717" y="768.67" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" fill="#222">event</text>
   </g>
   <g id="s-system-software-supervisor-relaycmd" class="port Port out" sysml:ref="System::Software::Supervisor::relayCmd">
-    <circle class="lollipop" cx="767.5" cy="752.67" r="3.5" fill="#fff" stroke="#1f497d" stroke-width="1.4"/>
-    <text x="794" y="768.67" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" fill="#222">relayCmd</text>
+    <circle class="lollipop" cx="699.5" cy="696.67" r="3.5" fill="#fff" stroke="#1f497d" stroke-width="1.4"/>
+    <text x="726" y="712.67" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" fill="#222">relayCmd</text>
   </g>
   <path id="e-connection-s-system-hardware-powerstage-acout-s-system-hardware-acoutput-acin" class="edge connection flow-power" sysml:ref="System::GridTieInverter" sysml:source="s-system-hardware-powerstage-acout" sysml:target="s-system-hardware-acoutput-acin" d="M 642,254.33 L 681,254.33 L 681,169.5 L 738,169.5" fill="none" stroke="#b35900" stroke-width="2.6"/>
   <path id="e-connection-s-system-hardware-acoutput-acsense-s-system-hardware-sensing-acsig" class="edge connection flow-signal" sysml:ref="System::GridTieInverter" sysml:source="s-system-hardware-acoutput-acsense" sysml:target="s-system-hardware-sensing-acsig" d="M 824,209 L 824,232 L 1032,232" fill="none" stroke="#1f497d" stroke-width="1.4"/>
@@ -248,8 +261,9 @@
     <text x="405.5" y="212" text-anchor="middle" font-size="10" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" fill="#b3261e" stroke="#fff" stroke-width="3" paint-order="stroke">TripPort</text>
   <path id="e-connection-s-system-hardware-controlboard-hwtriprelay-s-system-hardware-acoutput-relaytrip" class="edge connection flow-protection" sysml:ref="System::GridTieInverter" sysml:source="s-system-hardware-controlboard-hwtriprelay" sysml:target="s-system-hardware-acoutput-relaytrip" d="M 281,145.33 L 349,145.33 L 349,125 L 681,125 L 681,102.5 L 738,102.5" fill="none" stroke="#b3261e" stroke-width="2"/>
     <text x="405.5" y="119" text-anchor="middle" font-size="10" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" fill="#b3261e" stroke="#fff" stroke-width="3" paint-order="stroke">TripPort</text>
-  <path id="e-connection-s-system-software-protectionmanager-trip-s-system-software-supervisor-trip" class="edge connection" sysml:ref="System::Software::Firmware" sysml:source="s-system-software-protectionmanager-trip" sysml:target="s-system-software-supervisor-trip" d="M 428,631.33 L 639,631.33" fill="none" stroke="#1f497d" stroke-width="1.4"/>
-    <text x="529.5" y="644.33" text-anchor="middle" font-size="10" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" fill="#1f497d" stroke="#fff" stroke-width="3" paint-order="stroke">GridStatusPort</text>
-  <path id="e-connection-s-system-software-supervisor-gridctl-s-system-software-gridcontroller-ctl" class="edge connection" sysml:ref="System::Software::Firmware" sysml:source="s-system-software-supervisor-gridctl" sysml:target="s-system-software-gridcontroller-ctl" d="M 771,808.67 L 962,808.67" fill="none" stroke="#1f497d" stroke-width="1.4"/>
+  <path id="e-connection-s-system-software-protectionmanager-trip-s-system-software-supervisor-trip" class="edge connection" sysml:ref="System::Software::Firmware" sysml:source="s-system-software-protectionmanager-trip" sysml:target="s-system-software-supervisor-trip" d="M 360,631.33 L 571,631.33" fill="none" stroke="#1f497d" stroke-width="1.4"/>
+    <text x="461.5" y="644.33" text-anchor="middle" font-size="10" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" fill="#1f497d" stroke="#fff" stroke-width="3" paint-order="stroke">GridStatusPort</text>
+  <path id="e-connection-s-system-software-supervisor-gridctl-s-system-software-gridcontroller-ctl" class="edge connection" sysml:ref="System::Software::Firmware" sysml:source="s-system-software-supervisor-gridctl" sysml:target="s-system-software-gridcontroller-ctl" d="M 703,808.67 L 1030,808.67" fill="none" stroke="#1f497d" stroke-width="1.4"/>
     <text x="860" y="821.67" text-anchor="middle" font-size="10" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" fill="#1f497d" stroke="#fff" stroke-width="3" paint-order="stroke">DrivePort</text>
+  <path id="e-connection-s-system-software-supervisor-event-s-system-software-eventlogger-event" class="edge connection" sysml:ref="System::Software::Firmware" sysml:source="s-system-software-supervisor-event" sysml:target="s-system-software-eventlogger-event" d="M 703,752.67 L 795,752.67" fill="none" stroke="#1f497d" stroke-width="1.4"/>
 </svg>

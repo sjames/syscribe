@@ -43,5 +43,5 @@ step with the behaviour.
 
 ## Scope
 
-- Return messages, creation and destruction are not generated (no model field declares them).
+- Creation and destruction are not generated (no model field declares them). Returns, asynchronous calls and the `opt`/`break`/`par` fragments and `else` operands are specified by `REQ-TRS-SEQ-002`..`-005`.
 - Nested `PerformAction`s are not expanded into their own definitions' messages.

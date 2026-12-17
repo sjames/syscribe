@@ -14,7 +14,7 @@ Diagrams are `type: Diagram` elements. The `diagramKind:` field selects the rend
 | `Action` | SVG (server / Mermaid) | Action diagram — action steps, fork/join/decision/merge control nodes, successions and flows |
 | `FeatureModel` | SVG (server / Mermaid / PlantUML) | Feature diagram in FODA notation — the feature tree with mandatory/optional marks, XOR and OR groups and `requires`/`excludes` constraints; derived from `FeatureDef`s |
 | `Requirement` | SVG (server / PlantUML) | Requirement diagram — requirements, derivation, and verification links |
-| `Sequence` | SVG (PlantUML) | Sequence diagram — lifelines, messages, returns |
+| `Sequence` | SVG (PlantUML) | Sequence diagram — lifelines, messages, asynchronous calls, returns, fragments |
 | `Deployment` | SVG (server / Mermaid / PlantUML) | Deployment diagram — deployment nodes (SoC, core, partition, container, process, thread) nested by composition, with the components allocated to each drawn inside it; derived only |
 | `Component` | SVG (server / Mermaid / PlantUML) | Component diagram — parts as components; a port typed by a `PortDef`/`InterfaceDef` is a lollipop when the part provides the interface and a socket when it requires it (conjugated, or `direction: in`); connections labelled with the interface; derived only |
 | `Class` | SVG (server / Mermaid / PlantUML) | Class and data diagram — part, item, attribute, enumeration, port and interface definitions as classes with attribute (`name: Type [unit] {range}`), literal and operation compartments; specialisation, composition, aggregation (`isReference`) and association (`ConnectionDef`) with the multiplicity at each end; derived only |
@@ -186,10 +186,10 @@ as a manifest).
 `actors:`), or a `PartDef`/`Part` that `performs:` an action — its sequence is the messages of
 the performed actions, in the order `performs:` declares them (`REQ-TRS-SEQ-001`; a part that
 performs nothing is `W418`) (`REQ-TRS-VIS-021`; demo: `Diagrams::MissionExecutionDerivedSeq`, compare the
-hand-listed `Diagrams::MissionExecutionSeq`).
+hand-listed `Diagrams::MissionExecutionSeq`; a part subject with calls, a timeout and nested
+fragments: `Diagrams::SupervisorFaultSeq` in `model_gti/`).
 
 - One lifeline per participant, in first-appearance order: the subject first, then every
-- A `SendAction` or `PerformAction` that names an operation (`operation: <owner>::<name>`) is a message labelled with the operation's signature, `read(channel: Integer): Real`, to the participant `to:`/`via:` names or else to the element that declares the operation. A synchronous operation with a return type is followed by a dashed return back to the subject, labelled `Real ! Fault` when errors are declared (`REQ-TRS-SEQ-002`).
   element a `SendAction`'s `to:` chain or an `AcceptAction`'s/`SendAction`'s `via:` chain
   resolves to — a port chain resolves to the part that owns the port (an inline feature of the
   subject, a port element's owner, or the part in the model that owns a port of that name,
@@ -197,13 +197,32 @@ hand-listed `Diagrams::MissionExecutionSeq`).
   labelled by the chain text — then each entry of the subject's `actors:` as an actor.
 - One message per `SendAction` (subject → participant, labelled `name(Payload)`) and per
   `AcceptAction` (participant → subject, labelled by the payload, else the trigger), in
-  execution order: `successionConnections:` topological order when declared, else declaration
-  order, descending into an `IfAction`'s `then`/`else` and a `LoopAction`'s `body`. A nested
-  `PerformAction` is a step in the order but is not expanded; no return, create or destroy
-  messages are generated.
-- One `alt` fragment per `IfAction` and one `loop` fragment per `LoopAction`, labelled by the
-  condition, enclosing the messages it contains; an activation on the subject's lifeline
-  spanning its messages.
+  execution order: `successionConnections:` topological order when declared (a succession
+  through a control node orders the steps on either side of it), else declaration order,
+  descending into an `IfAction`'s `then`/`else` and a `LoopAction`'s `body`. A nested
+  `PerformAction` is a step in the order but is not expanded; no create or destroy messages
+  are generated.
+- Operation calls (`REQ-TRS-SEQ-002`, `-003`): a `SendAction` or `PerformAction` that names an
+  operation (`operation: <owner>::<name>`) is a message labelled with the operation's signature,
+  `read(channel: Integer): Real`. It goes to the participant `to:`/`via:` names, else to the part
+  that provides the operation (the rule `REQ-TRS-ARCH-009` uses: the owner, or a part with an
+  unconjugated port typed by it). When the subject part provides it (or a `Part` usage's
+  definition does) the call is a **self-call**, a loop on the subject's own lifeline; else the one
+  part in the model that provides it; else, with none or several, the owner. An **asynchronous**
+  operation (`isAsync: true`) is an `asyncMessage` (open arrowhead) with no return. A synchronous
+  operation that declares a `returnType` or `out`/`inout` parameters is followed by a dashed
+  **return** labelled `Real`, `value: Real` or `Packet ! Fault` (declared `errors:`).
+- Fragments (`REQ-TRS-SEQ-004`), each enclosing the messages it contains and labelled with its
+  first operand's guard: an `IfAction` with `else:` is `alt` with an `[else]` operand (a dashed
+  divider across the fragment, the guard under it); without `else:` it is `opt`, or `break` when
+  its `then:` ends with a `TerminateAction`; a `LoopAction` is `loop`. At the top level of an
+  action, a `ForkNode` with two or more branches is `par` (one operand per branch) and a
+  `DecisionNode` with two or more is `alt` (each operand labelled by its succession's `guard:`).
+  Fragments nest as their actions do.
+- Timeouts (`REQ-TRS-SEQ-005`): an `AcceptAction` with `after:` is labelled
+  `awaitAck(Packet) {timeout 2 s}`; one with no `via:` that only waits for time is a self-message
+  `tick(after 1 s)`.
+- An activation on the subject's lifeline spans its messages.
 - The generator places everything itself — lifelines left to right at a fixed pitch, messages
   top to bottom in order, fragments around their span — as pins, with horizontal waypoints on
   every message, so every renderer (SVG export, the browser editor, Mermaid, PlantUML) draws it
@@ -630,7 +649,7 @@ theme = "spacelab"                    # any PlantUML built-in theme
 | `BDD` | Class diagram — `class "Name" <<part def>>`, `*--` composition |
 | `IBD` | Component diagram — `rectangle` boundary, `component` blocks |
 | `StateMachine` | State diagram — `[*]` initial, `state "Name" as id` |
-| `Sequence` | Sequence diagram — `actor`/`participant`, `->` messages |
+| `Sequence` | Sequence diagram — `actor`/`participant`, `->` messages, `->>` asynchronous calls, `-->` returns; a derived diagram also writes its `alt`/`else`/`opt`/`loop`/`break`/`par` fragments and `end` |
 | `Requirement` | Class diagram — `<<requirement>>` stereotype, `..>` edges |
 | `Action` | Activity-style diagram of the action's steps and flows |
 | `Allocation` | Allocation diagram — allocated elements and their targets |

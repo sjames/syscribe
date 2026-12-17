@@ -458,14 +458,29 @@ fn render_sequence(graph: &DiagramGraph) -> String {
     if !graph.edges.is_empty() {
         out.push('\n');
     }
-    for e in &graph.edges {
-        let arrow = match e.kind {
-            EdgeKind::Return => "-->>",
-            EdgeKind::Destroy => "-x",
-            _ => "->>",
-        };
-        let label = e.label.clone().unwrap_or_else(|| e.id.strip_prefix("e-").unwrap_or(&e.id).to_string());
-        out.push_str(&format!("  {}{arrow}{}: {}\n", mermaid_id(&e.source), mermaid_id(&e.target), text(&label)));
+    // REQ-TRS-SEQ-004: a derived diagram's fragments, in row order (`par` operands are joined by `and`).
+    for item in crate::vis::derive::sequence::script(graph) {
+        use crate::vis::derive::sequence::ScriptItem;
+        match item {
+            ScriptItem::Open { operator, guard } => out.push_str(&format!("  {}\n", format!("{operator} {}", text(&guard)).trim_end())),
+            ScriptItem::Divider { operator, guard } => {
+                let word = if operator == "par" { "and" } else { "else" };
+                let guard = if guard == "else" { String::new() } else { text(&guard) };
+                out.push_str(&format!("  {}\n", format!("{word} {guard}").trim_end()));
+            }
+            ScriptItem::End => out.push_str("  end\n"),
+            ScriptItem::Message(i) => {
+                let e = &graph.edges[i];
+                let arrow = match e.kind {
+                    EdgeKind::Return => "-->>",
+                    EdgeKind::Destroy => "-x",
+                    EdgeKind::AsyncMessage => "-)",
+                    _ => "->>",
+                };
+                let label = e.label.clone().unwrap_or_else(|| e.id.strip_prefix("e-").unwrap_or(&e.id).to_string());
+                out.push_str(&format!("  {}{arrow}{}: {}\n", mermaid_id(&e.source), mermaid_id(&e.target), text(&label)));
+            }
+        }
     }
     out
 }

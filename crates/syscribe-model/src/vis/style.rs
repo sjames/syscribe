@@ -239,6 +239,8 @@ pub fn edge_style(kind: EdgeKind) -> EdgeStyle {
         K::Aggregation => (EDGE_STROKE, None, A::None, A::HollowDiamond, None),
         K::Dependency => (EDGE_STROKE, Some("6,3"), A::Open, A::None, None),
         K::Message => (EDGE_STROKE, None, A::Filled, A::None, None),
+        // REQ-TRS-SEQ-003: an asynchronous call — solid, open arrowhead.
+        K::AsyncMessage => (EDGE_STROKE, None, A::Open, A::None, None),
         K::Return => (EDGE_STROKE, Some("6,3"), A::Open, A::None, None),
         K::Create => (EDGE_STROKE, Some("4,4"), A::Open, A::None, None),
         K::Destroy => (EDGE_STROKE, None, A::None, A::None, None),

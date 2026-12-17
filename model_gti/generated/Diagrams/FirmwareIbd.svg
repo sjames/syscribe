@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:sysml="urn:syscribe:1.0" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 2226 544" width="2226" height="544" class="syscribe-diagram IBD" sysml:ref="Diagrams::FirmwareIbd">
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:sysml="urn:syscribe:1.0" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 2257 544" width="2257" height="544" class="syscribe-diagram IBD" sysml:ref="Diagrams::FirmwareIbd">
   <title>FirmwareIbd</title>
   <g id="s-system-software-firmware" class="boundary PartDef" sysml:ref="System::Software::Firmware">
-    <rect x="20" y="20" width="2186" height="448" rx="8" fill="#f5f5fa" stroke="#3a3a4a" stroke-width="1.4"/>
+    <rect x="20" y="20" width="2217" height="448" rx="8" fill="#f5f5fa" stroke="#3a3a4a" stroke-width="1.4"/>
     <text x="48" y="34" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" font-style="italic" fill="#3a3a4a">«part def»</text>
     <text x="55" y="50" text-anchor="middle" font-size="12" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" font-weight="bold" fill="#222">Firmware</text>
   </g>
@@ -218,12 +218,16 @@
   </g>
   <g id="s-system-software-firmware-logger" class="block Part" sysml:ref="System::Software::Firmware::logger">
     <rect x="2034" y="304" width="152" height="44" fill="#f5f5fa" stroke="#3a3a4a" stroke-width="1.4"/>
-    <text x="2113" y="317" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" font-style="italic" fill="#3a3a4a">«part»</text>
-    <text x="2113" y="332" text-anchor="middle" font-size="12" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" font-weight="bold" fill="#222">logger : Event Logger</text>
+    <text x="2110" y="317" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" font-style="italic" fill="#3a3a4a">«part»</text>
+    <text x="2110" y="332" text-anchor="middle" font-size="12" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" font-weight="bold" fill="#222">logger : Event Logger</text>
   </g>
   <g id="s-system-software-firmware-logger-event" class="port Port in" sysml:ref="System::Software::Firmware::logger::event">
     <rect x="2028" y="320" width="12" height="12" fill="#fff" stroke="#1f497d" stroke-width="1.2"/>
     <text x="2014" y="342" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" fill="#222">event</text>
+  </g>
+  <g id="s-system-software-firmware-logger-login" class="port Port" sysml:ref="System::Software::Firmware::logger::logIn">
+    <rect x="2180" y="320" width="12" height="12" fill="#ddd" stroke="#1f497d" stroke-width="1.2"/>
+    <text x="2205" y="342" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" fill="#222">logIn</text>
   </g>
   <path id="e-connection-s-system-software-firmware-profile-profile-s-system-software-firmware-supervisor-profile" class="edge connection" sysml:ref="System::Software::Firmware" sysml:source="s-system-software-firmware-profile-profile" sysml:target="s-system-software-firmware-supervisor-profile" d="M 648,122 L 1056,122 L 1056,195.33 L 1129,195.33" fill="none" stroke="#1f497d" stroke-width="1.4"/>
   <path id="e-connection-s-system-software-firmware-profile-profile-s-system-software-firmware-protection-profile" class="edge connection" sysml:ref="System::Software::Firmware" sysml:source="s-system-software-firmware-profile-profile" sysml:target="s-system-software-firmware-protection-profile" d="M 648,122 L 705,122 L 705,172 L 773,172" fill="none" stroke="#1f497d" stroke-width="1.4"/>

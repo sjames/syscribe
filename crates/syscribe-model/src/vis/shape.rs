@@ -163,6 +163,16 @@ pub fn end_label(end: (f64, f64), next: (f64, f64)) -> EndLabel {
     }
 }
 
+/// The dash pattern of a combined fragment's operand divider (`REQ-TRS-SEQ-004`).
+pub const OPERAND_DASH: &str = "5,4";
+
+/// The divider above a later operand of a combined fragment (`REQ-TRS-SEQ-004`): a dashed line across the operand's
+/// top edge, from `(x, y)` over its width `w`. Its guard label sits under it, top-left. `frontend/src/sequence-shape.ts`
+/// mirrors this string for string.
+pub fn operand_divider(x: f64, y: f64, w: f64) -> String {
+    format!("M {},{} L {},{}", n(x), n(y), n(x + w), n(y))
+}
+
 /// The `(width, height)` of the event symbol hung under an event's box.
 fn event_symbol(kind: NodeKind) -> Option<(f64, f64)> {
     match kind {
@@ -433,6 +443,14 @@ mod tests {
         assert!(xor.extras.iter().filter(|e| matches!(e, Extra::Stroke(_))).count() == 2);
         let not = shape_of(NodeKind::GateNot, 0.0, 0.0, 100.0, 90.0).unwrap();
         assert!(not.extras.iter().any(|e| matches!(e, Extra::Circle { cx, cy, r } if *cx == 50.0 && *cy == 47.0 && *r == 5.0)));
+    }
+
+    #[test]
+    fn an_operand_divider_is_a_dashed_line_across_the_operands_top() {
+        // pinned identically by `frontend/test/sequence-shape.test.mjs`
+        assert_eq!(operand_divider(0.0, 0.0, 240.0), "M 0,0 L 240,0");
+        assert_eq!(operand_divider(10.5, 20.0, 99.25), "M 10.5,20 L 109.75,20");
+        assert_eq!(OPERAND_DASH, "5,4");
     }
 
     #[test]

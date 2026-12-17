@@ -263,11 +263,9 @@ fn behaviour_edges(elements: &[RawElement], resolver: &Resolver, via: &BTreeSet<
     // providers: the components with an unconjugated port typed by an element, by that element's qualified name
     let mut providers: BTreeMap<String, BTreeSet<usize>> = BTreeMap::new();
     if via.contains(&Via::Operations) {
+        // the rule the derived sequence diagram also uses for its lifelines (`REQ-TRS-SEQ-003`)
         let mut provide = |i: usize, from: &str, t: &str, conjugated: bool| {
-            if conjugated || t.trim().starts_with('~') {
-                return;
-            }
-            if let Some(ty) = resolve(from, t.trim()).filter(|ty| !is_component(ty)) {
+            if let Some(ty) = crate::operations::port_provides(elements, resolver, from, t, conjugated).filter(|ty| !is_component(ty)) {
                 providers.entry(ty.qualified_name.clone()).or_default().insert(i);
             }
         };

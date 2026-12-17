@@ -161,6 +161,51 @@ pub(crate) fn find_operation<'a>(elements: &'a [RawElement], resolver: &Resolver
         .ok_or_else(|| format!("'{}' declares no operation '{op_name}'", owner.qualified_name))
 }
 
+/// The element whose operations a port provides (`REQ-TRS-ARCH-009`, `REQ-TRS-SEQ-003`): the port's type, resolved
+/// from `from` outwards, unless the port is conjugated (`isConjugated: true` or a type written `~T`), when it
+/// requires them instead.
+pub(crate) fn port_provides<'a>(elements: &'a [RawElement], resolver: &Resolver, from: &str, type_ref: &str, conjugated: bool) -> Option<&'a RawElement> {
+    let t = type_ref.trim();
+    if conjugated || t.starts_with('~') {
+        return None;
+    }
+    resolver.resolve_scoped_ref(elements, from, t).or_else(|| resolver.resolve_ref(elements, t))
+}
+
+/// The elements whose operations part `c` provides through its own ports: each unconjugated port in its
+/// `features:` (`type:` absent or `Port`) and each `Port` element directly under it (see [`port_provides`]).
+pub(crate) fn provided_by<'a>(c: &RawElement, elements: &'a [RawElement], resolver: &Resolver) -> Vec<&'a RawElement> {
+    let mut out: Vec<&RawElement> = Vec::new();
+    for f in c.frontmatter.features.iter().flatten() {
+        if !matches!(f.get("type").and_then(Yaml::as_str), None | Some("Port")) {
+            continue;
+        }
+        let Some(t) = f.get("typedBy").and_then(Yaml::as_str) else { continue };
+        out.extend(port_provides(elements, resolver, &c.qualified_name, t, f.get("isConjugated").and_then(Yaml::as_bool) == Some(true)));
+    }
+    let prefix = format!("{}::", c.qualified_name);
+    for p in elements.iter().filter(|e| e.frontmatter.element_type == Some(ElementType::Port)) {
+        if p.qualified_name.strip_prefix(&prefix).is_none_or(|rest| rest.contains("::")) {
+            continue;
+        }
+        let t = match p.frontmatter.typed_by.as_ref() {
+            Some(Yaml::String(t)) => t.clone(),
+            Some(Yaml::Sequence(q)) => match q.first().and_then(Yaml::as_str) {
+                Some(t) => t.to_string(),
+                None => continue,
+            },
+            _ => continue,
+        };
+        out.extend(port_provides(elements, resolver, &p.qualified_name, &t, p.frontmatter.is_conjugated == Some(true)));
+    }
+    out
+}
+
+/// Whether part `c` provides the operations `owner` declares: it is `owner`, or one of its ports provides it.
+pub(crate) fn provides(c: &RawElement, owner: &RawElement, elements: &[RawElement], resolver: &Resolver) -> bool {
+    c.qualified_name == owner.qualified_name || provided_by(c, elements, resolver).iter().any(|t| t.qualified_name == owner.qualified_name)
+}
+
 /// Every sub-action mapping in a tree, recursing through `then`, `else`, `body` and `subActions`.
 pub(crate) fn walk_subs<'a>(list: &'a [Yaml], f: &mut impl FnMut(&'a serde_yaml::Mapping)) {
     for sa in list {

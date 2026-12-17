@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:sysml="urn:syscribe:1.0" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1164 920" width="1164" height="920" class="syscribe-diagram Sequence" sysml:ref="Diagrams::SupervisorFaultSeq">
+  <title>SupervisorFaultSeq</title>
+  <defs>
+    <marker id="arrow-open" viewBox="0 0 10 8" refX="10" refY="4" markerWidth="10" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M 0,0 L 10,4 L 0,8" fill="none" stroke="#555" stroke-width="1.2"/></marker>
+    <marker id="arrow-filled" viewBox="0 0 10 8" refX="10" refY="4" markerWidth="10" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M 0,0 L 10,4 L 0,8 z" fill="#555" stroke="#555" stroke-width="1.2"/></marker>
+  </defs>
+  <g id="s-system-software-supervisor" class="lifeline PartDef" sysml:ref="System::Software::Supervisor">
+    <rect x="24" y="20" width="120" height="40" fill="#f5f5fa" stroke="#3a3a4a" stroke-width="1.4"/>
+    <line x1="84" y1="60" x2="84" y2="912" stroke="#3a3a4a" stroke-width="1.2" stroke-dasharray="6,4"/>
+    <text x="55" y="33" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" font-style="italic" fill="#3a3a4a">«part def»</text>
+    <text x="67" y="49" text-anchor="middle" font-size="12" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" font-weight="bold" fill="#222">Supervisor</text>
+  </g>
+  <g id="s-system-software-supervisor-activation" class="activation" sysml:ref="System::Software::Supervisor">
+    <rect x="78" y="92" width="12" height="776" fill="#f5f5fa" stroke="#666" stroke-width="1.2"/>
+  </g>
+  <g id="s-system-software-supervisor-system-software-eventlogger" class="lifeline PartDef" sysml:ref="System::Software::EventLogger">
+    <rect x="224" y="20" width="120" height="40" fill="#f5f5fa" stroke="#3a3a4a" stroke-width="1.4"/>
+    <line x1="284" y1="60" x2="284" y2="912" stroke="#3a3a4a" stroke-width="1.2" stroke-dasharray="6,4"/>
+    <text x="284" y="33" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" font-style="italic" fill="#3a3a4a">«part def»</text>
+    <text x="284" y="49" text-anchor="middle" font-size="12" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" font-weight="bold" fill="#222">Event Logger</text>
+  </g>
+  <g id="s-system-software-supervisor-system-software-protectionmanager" class="lifeline PartDef" sysml:ref="System::Software::ProtectionManager">
+    <rect x="424" y="20" width="120" height="40" fill="#f5f5fa" stroke="#3a3a4a" stroke-width="1.4"/>
+    <line x1="484" y1="60" x2="484" y2="912" stroke="#3a3a4a" stroke-width="1.2" stroke-dasharray="6,4"/>
+    <text x="484" y="33" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" font-style="italic" fill="#3a3a4a">«part def»</text>
+    <text x="485.5" y="49" text-anchor="middle" font-size="12" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" font-weight="bold" fill="#222">Protection Manager</text>
+  </g>
+  <g id="s-system-software-supervisor-system-software-mpptcontroller" class="lifeline PartDef" sysml:ref="System::Software::MpptController">
+    <rect x="624" y="20" width="120" height="40" fill="#f5f5fa" stroke="#3a3a4a" stroke-width="1.4"/>
+    <line x1="684" y1="60" x2="684" y2="912" stroke="#3a3a4a" stroke-width="1.2" stroke-dasharray="6,4"/>
+    <text x="684" y="33" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" font-style="italic" fill="#3a3a4a">«part def»</text>
+    <text x="684" y="49" text-anchor="middle" font-size="12" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" font-weight="bold" fill="#222">MPPT Controller</text>
+  </g>
+  <g id="s-system-software-supervisor-system-software-commsstack" class="lifeline PartDef" sysml:ref="System::Software::CommsStack">
+    <rect x="824" y="20" width="120" height="40" fill="#f5f5fa" stroke="#3a3a4a" stroke-width="1.4"/>
+    <line x1="884" y1="60" x2="884" y2="912" stroke="#3a3a4a" stroke-width="1.2" stroke-dasharray="6,4"/>
+    <text x="884" y="33" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" font-style="italic" fill="#3a3a4a">«part def»</text>
+    <text x="884" y="49" text-anchor="middle" font-size="12" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" font-weight="bold" fill="#222">Comms Stack</text>
+  </g>
+  <g id="s-system-software-supervisor-system-software-gridcontroller" class="lifeline PartDef" sysml:ref="System::Software::GridController">
+    <rect x="1024" y="20" width="120" height="40" fill="#f5f5fa" stroke="#3a3a4a" stroke-width="1.4"/>
+    <line x1="1084" y1="60" x2="1084" y2="912" stroke="#3a3a4a" stroke-width="1.2" stroke-dasharray="6,4"/>
+    <text x="1084" y="33" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" font-style="italic" fill="#3a3a4a">«part def»</text>
+    <text x="1084" y="49" text-anchor="middle" font-size="12" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" font-weight="bold" fill="#222">Grid Controller</text>
+  </g>
+  <g id="s-system-software-supervisor-split" class="fragment" sysml:ref="System::Software::Supervisor::split">
+    <rect x="60" y="272" width="648" height="160" fill="none" stroke="#666" stroke-width="1.4"/>
+    <path d="M 60,272 L 103,272 L 103,302 L 97,308 L 60,308 z" fill="#f5f5fa" stroke="#666" stroke-width="1.2"/>
+    <text x="81.5" y="285" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" font-style="italic" fill="#666">«par»</text>
+    <text x="69" y="301" text-anchor="middle" font-size="12" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" font-weight="bold" fill="#222"></text>
+  </g>
+  <g id="s-system-software-supervisor-split-op2" class="operand" sysml:ref="System::Software::Supervisor::split">
+    <path d="M 60,360 L 708,360" fill="none" stroke="#666" stroke-width="1.2" stroke-dasharray="5,4"/>
+    <text x="69" y="376" text-anchor="middle" font-size="12" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" font-weight="bold" fill="#222"></text>
+  </g>
+  <g id="s-system-software-supervisor-decide" class="fragment" sysml:ref="System::Software::Supervisor::decide">
+    <rect x="60" y="492" width="1048" height="160" fill="none" stroke="#666" stroke-width="1.4"/>
+    <path d="M 60,492 L 156,492 L 156,522 L 150,528 L 60,528 z" fill="#f5f5fa" stroke="#666" stroke-width="1.2"/>
+    <text x="80" y="505" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" font-style="italic" fill="#666">«alt»</text>
+    <text x="108" y="521" text-anchor="middle" font-size="12" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" font-weight="bold" fill="#222">[retries == 0]</text>
+  </g>
+  <g id="s-system-software-supervisor-decide-op2" class="operand" sysml:ref="System::Software::Supervisor::decide">
+    <path d="M 60,580 L 1108,580" fill="none" stroke="#666" stroke-width="1.2" stroke-dasharray="5,4"/>
+    <text x="86" y="596" text-anchor="middle" font-size="12" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" font-weight="bold" fill="#222">[else]</text>
+  </g>
+  <g id="s-system-software-supervisor-flush" class="fragment" sysml:ref="System::Software::Supervisor::flush">
+    <rect x="20" y="664" width="928" height="236" fill="none" stroke="#666" stroke-width="1.4"/>
+    <path d="M 20,664 L 109,664 L 109,694 L 103,700 L 20,700 z" fill="#f5f5fa" stroke="#666" stroke-width="1.2"/>
+    <text x="44" y="677" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" font-style="italic" fill="#666">«loop»</text>
+    <text x="64.5" y="693" text-anchor="middle" font-size="12" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" font-weight="bold" fill="#222">[retries &lt; 3]</text>
+  </g>
+  <g id="s-system-software-supervisor-giveup" class="fragment" sysml:ref="System::Software::Supervisor::giveUp">
+    <rect x="60" y="800" width="848" height="88" fill="none" stroke="#666" stroke-width="1.4"/>
+    <path d="M 60,800 L 149,800 L 149,830 L 143,836 L 60,836 z" fill="#f5f5fa" stroke="#666" stroke-width="1.2"/>
+    <text x="87" y="813" text-anchor="middle" font-size="9" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" font-style="italic" fill="#666">«break»</text>
+    <text x="104.5" y="829" text-anchor="middle" font-size="12" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" font-weight="bold" fill="#222">[retries &gt; 1]</text>
+  </g>
+  <path id="e-system-software-supervisor-logfault" class="edge asyncMessage" sysml:ref="System::Software::Supervisor::logFault" sysml:source="s-system-software-supervisor" sysml:target="s-system-software-supervisor-system-software-eventlogger" marker-end="url(#arrow-open)" d="M 84,100 L 284,100" fill="none" stroke="#555" stroke-width="1.4"/>
+    <text x="184" y="93" text-anchor="middle" font-size="10" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" fill="#555" stroke="#fff" stroke-width="3" paint-order="stroke">record(code: Integer)</text>
+  <path id="e-system-software-supervisor-confirm" class="edge message" sysml:ref="System::Software::Supervisor::confirm" sysml:source="s-system-software-supervisor" sysml:target="s-system-software-supervisor-system-software-eventlogger" marker-end="url(#arrow-filled)" d="M 84,148 L 284,148" fill="none" stroke="#555" stroke-width="1.4"/>
+    <text x="184" y="141" text-anchor="middle" font-size="10" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" fill="#555" stroke="#fff" stroke-width="3" paint-order="stroke">lastCode(): Integer</text>
+  <path id="e-system-software-supervisor-confirm-return" class="edge return" sysml:ref="System::Software::Supervisor::confirm" sysml:source="s-system-software-supervisor-system-software-eventlogger" sysml:target="s-system-software-supervisor" stroke-dasharray="6,3" marker-end="url(#arrow-open)" d="M 284,196 L 84,196" fill="none" stroke="#555" stroke-width="1.4"/>
+    <text x="184" y="189" text-anchor="middle" font-size="10" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" fill="#555" stroke="#fff" stroke-width="3" paint-order="stroke">Integer</text>
+  <path id="e-system-software-supervisor-latch" class="edge message" sysml:ref="System::Software::Supervisor::latch" sysml:source="s-system-software-supervisor" sysml:target="s-system-software-supervisor" marker-end="url(#arrow-filled)" d="M 84,244 L 124,244 L 124,260 L 84,260" fill="none" stroke="#555" stroke-width="1.4"/>
+    <text x="124" y="245" text-anchor="middle" font-size="10" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" fill="#555" stroke="#fff" stroke-width="3" paint-order="stroke">enterFault(reason: Integer)</text>
+  <path id="e-system-software-supervisor-openrelays" class="edge message" sysml:ref="System::Software::Supervisor::openRelays" sysml:source="s-system-software-supervisor" sysml:target="s-system-software-supervisor-system-software-protectionmanager" marker-end="url(#arrow-filled)" d="M 84,332 L 484,332" fill="none" stroke="#555" stroke-width="1.4"/>
+    <text x="284" y="325" text-anchor="middle" font-size="10" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" fill="#555" stroke="#fff" stroke-width="3" paint-order="stroke">openRelays(Trip)</text>
+  <path id="e-system-software-supervisor-stoptracking" class="edge message" sysml:ref="System::Software::Supervisor::stopTracking" sysml:source="s-system-software-supervisor" sysml:target="s-system-software-supervisor-system-software-mpptcontroller" marker-end="url(#arrow-filled)" d="M 84,404 L 684,404" fill="none" stroke="#555" stroke-width="1.4"/>
+    <text x="384" y="397" text-anchor="middle" font-size="10" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" fill="#555" stroke="#fff" stroke-width="3" paint-order="stroke">stopTracking(Shutdown)</text>
+  <path id="e-system-software-supervisor-awaitrearm" class="edge message" sysml:ref="System::Software::Supervisor::awaitRearm" sysml:source="s-system-software-supervisor-system-software-commsstack" sysml:target="s-system-software-supervisor" marker-end="url(#arrow-filled)" d="M 884,464 L 84,464" fill="none" stroke="#555" stroke-width="1.4"/>
+    <text x="484" y="457" text-anchor="middle" font-size="10" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" fill="#555" stroke="#fff" stroke-width="3" paint-order="stroke">awaitRearm(Rearm) {timeout 2 s}</text>
+  <path id="e-system-software-supervisor-restart" class="edge message" sysml:ref="System::Software::Supervisor::restart" sysml:source="s-system-software-supervisor" sysml:target="s-system-software-supervisor-system-software-gridcontroller" marker-end="url(#arrow-filled)" d="M 84,552 L 1084,552" fill="none" stroke="#555" stroke-width="1.4"/>
+    <text x="584" y="545" text-anchor="middle" font-size="10" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" fill="#555" stroke="#fff" stroke-width="3" paint-order="stroke">restart(Enable)</text>
+  <path id="e-system-software-supervisor-report" class="edge message" sysml:ref="System::Software::Supervisor::report" sysml:source="s-system-software-supervisor" sysml:target="s-system-software-supervisor-system-software-commsstack" marker-end="url(#arrow-filled)" d="M 84,624 L 884,624" fill="none" stroke="#555" stroke-width="1.4"/>
+    <text x="484" y="617" text-anchor="middle" font-size="10" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" fill="#555" stroke="#fff" stroke-width="3" paint-order="stroke">report(GridLost)</text>
+  <path id="e-system-software-supervisor-drainlog" class="edge message" sysml:ref="System::Software::Supervisor::drainLog" sysml:source="s-system-software-supervisor" sysml:target="s-system-software-supervisor-system-software-eventlogger" marker-end="url(#arrow-filled)" d="M 84,724 L 284,724" fill="none" stroke="#555" stroke-width="1.4"/>
+    <text x="184" y="717" text-anchor="middle" font-size="10" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" fill="#555" stroke="#fff" stroke-width="3" paint-order="stroke">drain()</text>
+  <path id="e-system-software-supervisor-drainlog-return" class="edge return" sysml:ref="System::Software::Supervisor::drainLog" sysml:source="s-system-software-supervisor-system-software-eventlogger" sysml:target="s-system-software-supervisor" stroke-dasharray="6,3" marker-end="url(#arrow-open)" d="M 284,772 L 84,772" fill="none" stroke="#555" stroke-width="1.4"/>
+    <text x="184" y="765" text-anchor="middle" font-size="10" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" fill="#555" stroke="#fff" stroke-width="3" paint-order="stroke">pending: Integer</text>
+  <path id="e-system-software-supervisor-alarm" class="edge message" sysml:ref="System::Software::Supervisor::alarm" sysml:source="s-system-software-supervisor" sysml:target="s-system-software-supervisor-system-software-commsstack" marker-end="url(#arrow-filled)" d="M 84,860 L 884,860" fill="none" stroke="#555" stroke-width="1.4"/>
+    <text x="484" y="853" text-anchor="middle" font-size="10" font-family="Helvetica, Arial, Liberation Sans, DejaVu Sans, sans-serif" fill="#555" stroke="#fff" stroke-width="3" paint-order="stroke">alarm(Shutdown)</text>
+</svg>
