@@ -32,9 +32,11 @@ pub fn compute(elements: &[RawElement], config: &ValidateConfig, results: Option
     top.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
     let top: Vec<Value> = top.into_iter().take(5).map(|(c, n)| json!({ "code": c, "count": n })).collect();
 
-    let rollup = crate::matrix::requirement_rollup(elements, results);
+    // The matrix roll-up, which counts a requirement the budget roll-up verifies as verified (GH #570).
+    let rollup = crate::matrix::requirement_rollup_detail(elements, results);
     let requirements = elements.iter().filter(|e| e.frontmatter.element_type == Some(ElementType::Requirement)).count();
-    let unverified = rollup.values().filter(|v| **v == "unverified").count();
+    let unverified = rollup.values().filter(|(v, _)| *v == "unverified").count();
+    let budget_verified = rollup.values().filter(|(_, by_budget)| *by_budget).count();
 
     // Configurations whose variant has an error.
     let configs: Vec<&RawElement> = elements.iter().filter(|e| e.frontmatter.element_type == Some(ElementType::Configuration)).collect();
@@ -73,7 +75,7 @@ pub fn compute(elements: &[RawElement], config: &ValidateConfig, results: Option
         "errors": errors,
         "warnings": warnings,
         "topCodes": top,
-        "requirements": { "total": requirements, "orphan": count("W005"), "unverified": unverified },
+        "requirements": { "total": requirements, "orphan": count("W005"), "unverified": unverified, "budgetVerified": budget_verified },
         "staleEvidence": { "suspectLinks": count("W090"), "staleResults": count("W091") },
         "configurations": { "total": configs.len(), "failingValidation": failing },
         "clickThrough": click_through,
@@ -113,6 +115,9 @@ pub fn cmd_health(elements: &[RawElement], config: &ValidateConfig, results: Opt
     println!("# Project health: {}\n", out["status"].as_str().unwrap_or(""));
     println!("- {} error(s), {} warning(s)", out["errors"], out["warnings"]);
     println!("- requirements: {} total, {} orphan, {} unverified", r["total"], r["orphan"], r["unverified"]);
+    if r["budgetVerified"].as_u64().unwrap_or(0) > 0 {
+        println!("  ({} verified by budget analysis, not a TestCase)", r["budgetVerified"]);
+    }
     println!("- stale evidence: {} suspect link(s), {} stale result(s)", out["staleEvidence"]["suspectLinks"], out["staleEvidence"]["staleResults"]);
     println!("- configurations: {} total, {} failing validation", out["configurations"]["total"], out["configurations"]["failingValidation"]);
     for c in out["clickThrough"].as_array().into_iter().flatten() {

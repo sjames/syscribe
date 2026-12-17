@@ -14,7 +14,14 @@ Rows are requirements, columns are Configurations; cells are covered (✓), gap
 (✗), or N/A (—). When a results sidecar is present, a covered cell shows ✓ for
 covered-and-passing vs ▣ for covered-but-not-passing. A per-config and overall
 coverage-% footer is printed. With no feature model, falls back to a flat
-requirement/test view. A Configuration with a `derivedFrom:` base contributes
+requirement/test view.
+
+A cell no non-draft TestCase covers is `budget` when the budget roll-up of that
+Configuration's projected model verifies the requirement (`verificationMethod:
+analysis` and every `budgetChecks:` entry passes, the rule `validate` and
+`requirement-coverage` apply; REQ-TRS-BUD-007): verified by budget analysis, not
+a TestCase, and counted as covered. In the flat view the row shows `budget`, and
+its JSON row carries `"verifiedBy": "budget"`. A Configuration with a `derivedFrom:` base contributes
 its effective (inherited + own) selection, spec §9.8.
 
 `--stage <stage>` shows the grid as it can be known at that binding stage (ADR-SYS-BT-001):

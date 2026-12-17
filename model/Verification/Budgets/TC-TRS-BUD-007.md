@@ -11,7 +11,7 @@ tags:
   - budgets
 ---
 
-The validator half is in `budget_checks.rs`; `requirement-coverage`, `trace`, `show` and `budgets --json` are in `crates/syscribe/tests/budget_checks_cli.rs`.
+The validator half is in `budget_checks.rs`; `requirement-coverage`, `trace`, `show`, `budgets --json`, `health`, `matrix` and `who-verifies` are in `crates/syscribe/tests/budget_checks_cli.rs`.
 
 ```gherkin
 Feature: A margin requirement is verified by the budget roll-up
@@ -39,4 +39,7 @@ Feature: A margin requirement is verified by the budget roll-up
 
   Scenario: requirement-coverage, trace and show
     Then requirement-coverage shows budget-pass or budget-fail, with and without --config
+
+  Scenario: health, matrix and who-verifies
+    Then health does not count it as unverified, the matrix cell is budget, and who-verifies shows the budget analysis
 ```

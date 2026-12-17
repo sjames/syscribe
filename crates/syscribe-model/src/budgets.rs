@@ -590,6 +590,17 @@ pub fn evaluate(elements: &[RawElement], resolver: &Resolver, default_margin: f6
     Evaluation { rows, cpu, requirements, findings }
 }
 
+/// The ids (else qualified names) of the requirements the budget roll-up verifies: `verificationMethod: analysis` and
+/// every `budgetChecks:` entry passes ([`RequirementBudget::verified_by_analysis`]). The one rule `validate`
+/// (`W002`/`W003`), `requirement-coverage`, `health`, `matrix` and `who-verifies` apply (REQ-TRS-BUD-007, GH #565,
+/// GH #570); `model_root` supplies the `[budgets] margin` default. Evaluate it on a projected model for a variant.
+pub fn verified_by_budget(elements: &[RawElement], resolver: &Resolver, model_root: Option<&std::path::Path>) -> BTreeSet<String> {
+    if !elements.iter().any(|e| e.frontmatter.budget_checks.is_some()) {
+        return BTreeSet::new();
+    }
+    evaluate(elements, resolver, project_margin(model_root)).verified_ids()
+}
+
 pub fn check(elements: &[RawElement], resolver: &Resolver, default_margin: f64) -> Vec<Finding> {
     evaluate(elements, resolver, default_margin).findings
 }

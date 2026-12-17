@@ -10,6 +10,11 @@ Configurations whose variant fails validation. `status` is `error` when there is
 `warning` for warnings or unverified requirements, else `ok`. Each non-zero metric lists the command that shows the
 detail (`clickThrough`), and `elapsedMs` says what the call cost.
 
+A requirement counts as verified by the same roll-up `matrix` uses: a non-draft TestCase covers it in every
+Configuration it applies to, or the budget roll-up verifies it (`verificationMethod: analysis` and every
+`budgetChecks:` entry passes, REQ-TRS-BUD-007). `requirements.budgetVerified` says how many are verified by budget
+analysis alone, not by a TestCase.
+
 Parameter values files written by `params export` are not registered in the model, so stale ones are not counted
 here; `params check <FILE> --config <C>` checks one.
 

@@ -123,3 +123,72 @@ fn budgets_json_names_the_requirements_that_check_each_row() {
     let by: Vec<&str> = ram["checkedBy"].as_array().unwrap().iter().map(|c| c["requirement"].as_str().unwrap()).collect();
     assert_eq!(by, ["REQ-001", "REQ-002"], "{ram}");
 }
+
+// ── GH #570: health, matrix and who-verifies apply the same rule ─────────────
+
+fn json_of(root: &PathBuf, args: &[&str]) -> serde_json::Value {
+    let (o, c) = run(root, args);
+    assert_eq!(c, 0, "{o}");
+    serde_json::from_str(&o).unwrap_or_else(|e| panic!("{e}: {o}"))
+}
+
+#[test]
+fn health_counts_a_budget_verified_requirement_as_verified() {
+    let r = model("30 kB");
+    let v = json_of(&r, &["health", "--json"]);
+    // REQ-002 (verificationMethod: test, no TestCase) is the only unverified one
+    assert_eq!(v["requirements"]["unverified"], 1, "{v}");
+    assert_eq!(v["requirements"]["budgetVerified"], 1, "{v}");
+    let (t, c) = run(&r, &["health"]);
+    assert_eq!(c, 0, "{t}");
+    assert!(t.contains("1 unverified") && t.contains("1 verified by budget analysis"), "{t}");
+}
+
+#[test]
+fn matrix_marks_a_budget_verified_cell_per_configuration() {
+    let row = |v: &serde_json::Value, id: &str| v["rows"].as_array().unwrap().iter().find(|r| r["id"] == id).cloned().unwrap_or_else(|| panic!("{id} in {v}"));
+    // 30 kB: within the margin in both configurations
+    let v = json_of(&model("30 kB"), &["matrix", "--json"]);
+    let one = row(&v, "REQ-001");
+    assert_eq!((one["cells"]["CONF-SMALL"].as_str(), one["cells"]["CONF-BIG"].as_str()), (Some("budget"), Some("budget")), "{v}");
+    assert_eq!(row(&v, "REQ-002")["cells"]["CONF-SMALL"], "gap", "{v}");
+    assert_eq!(v["coverage"]["overall"]["covered"], 2, "a budget cell is covered: {v}");
+    assert!(!v["gaps"].as_array().unwrap().iter().any(|g| g["requirement"] == "REQ-001"), "{v}");
+    // 50 kB: 50 % without Extra passes, 90 % with it fails — the roll-up is evaluated per configuration
+    let r = model("50 kB");
+    let v = json_of(&r, &["matrix", "--json"]);
+    let one = row(&v, "REQ-001");
+    assert_eq!((one["cells"]["CONF-SMALL"].as_str(), one["cells"]["CONF-BIG"].as_str()), (Some("budget"), Some("gap")), "{v}");
+    let (t, c) = run(&r, &["matrix"]);
+    assert_eq!(c, 0, "{t}");
+    let line = t.lines().find(|l| l.starts_with("| REQ-001")).unwrap_or_else(|| panic!("{t}"));
+    assert!(line.contains("budget"), "{t}");
+    assert!(t.contains("budget analysis"), "the legend says what a budget cell is: {t}");
+}
+
+#[test]
+fn flat_matrix_marks_a_budget_verified_row() {
+    let r = model("30 kB");
+    std::fs::remove_dir_all(r.join("Features")).unwrap();
+    std::fs::remove_dir_all(r.join("Configs")).unwrap();
+    std::fs::remove_file(r.join("Sw/Extra.md")).unwrap();
+    let v = json_of(&r, &["matrix", "--json"]);
+    let one = v["rows"].as_array().unwrap().iter().find(|x| x["id"] == "REQ-001").unwrap();
+    assert_eq!((one["verified"].as_bool(), one["verifiedBy"].as_str()), (Some(true), Some("budget")), "{v}");
+    assert_eq!(v["coverage"]["overall"]["covered"], 1, "{v}");
+    let (t, _) = run(&r, &["matrix"]);
+    assert!(t.lines().any(|l| l.starts_with("| REQ-001") && l.contains("budget")), "{t}");
+    // health on the flat model agrees
+    assert_eq!(json_of(&r, &["health", "--json"])["requirements"]["unverified"], 1);
+}
+
+#[test]
+fn who_verifies_shows_the_budget_analysis() {
+    let r = model("30 kB");
+    let (t, c) = run(&r, &["who-verifies", "REQ-001"]);
+    assert_eq!(c, 0, "{t}");
+    assert!(t.contains("verified by the budget roll-up (budget analysis, not a TestCase)"), "{t}");
+    assert!(t.contains("Hw::Mcu ram 70.0% <= 80.0% (the part's margin): pass"), "{t}");
+    let (t2, _) = run(&r, &["who-verifies", "REQ-002"]);
+    assert!(t2.contains("do not stand in for a TestCase") && t2.contains("No test cases verify this requirement."), "{t2}");
+}

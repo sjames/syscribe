@@ -61,6 +61,20 @@ fn is_value_type(e: &RawElement) -> bool {
     )
 }
 
+/// The definitions an element's operation signatures name: each parameter's `typedBy:` (or `type:` when it is not a
+/// usage kind), each `returnType:` and each `errors:` entry, resolved from the model root as `W404` and `E670`
+/// resolve them. A reference that resolves to nothing is left out. `W007` counts these as uses (REQ-TRS-OPS-004,
+/// GH #574).
+pub(crate) fn signature_types<'a>(owner: &RawElement, elements: &'a [RawElement], resolver: &Resolver) -> Vec<&'a RawElement> {
+    let mut refs_named: Vec<String> = Vec::new();
+    for op in owner.frontmatter.operations.iter().flatten().filter_map(Yaml::as_mapping) {
+        refs_named.extend(params(op.get("parameters").and_then(Yaml::as_sequence), "in").into_iter().filter_map(|p| p.typed_by.map(str::to_string)));
+        refs_named.extend(s(op, "returnType").map(str::to_string));
+        refs_named.extend(op.get("errors").map(refs).unwrap_or_default());
+    }
+    refs_named.iter().filter_map(|r| resolver.resolve_ref(elements, r.trim())).collect()
+}
+
 pub fn check(elements: &[RawElement], resolver: &Resolver) -> Vec<Finding> {
     let mut out: Vec<Finding> = Vec::new();
     for owner in elements.iter().filter(|e| e.frontmatter.operations.is_some()) {

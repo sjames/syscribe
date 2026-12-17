@@ -7211,6 +7211,11 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
                 // entry) names the action it performs by `subsets:`, read alongside `typedBy:`.
                 collect_typed_by_refs(list, elements, &resolver, &elem.qualified_name, &mut referenced_defs);
             }
+
+            // GH #574 (REQ-TRS-OPS-004): an operation's parameter types, return type and error types.
+            for target in crate::operations::signature_types(elem, elements, &resolver) {
+                referenced_defs.insert(target.qualified_name.clone());
+            }
         }
         // GH #491/#492: a calculation another expression reads (by name or call), or one exported as a
         // build variable, is used.

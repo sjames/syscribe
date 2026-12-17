@@ -29,10 +29,15 @@
             "type": "string"
           },
           "cells": {
-            "type": "object"
+            "type": "object",
+            "description": "State per configuration: covered, passing, failing, planned, gap, open, na, or budget (verified by budget analysis, not a TestCase; GH #570)."
           },
           "verified": {
             "type": "boolean"
+          },
+          "verifiedBy": {
+            "const": "budget",
+            "description": "Flat view only: present when the row is verified by budget analysis, not a TestCase (GH #570)."
           }
         }
       }

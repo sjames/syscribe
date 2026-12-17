@@ -66,6 +66,10 @@
         },
         "unverified": {
           "type": "integer"
+        },
+        "budgetVerified": {
+          "type": "integer",
+          "description": "Requirements verified by budget analysis alone, not by a TestCase (REQ-TRS-BUD-007, GH #570)."
         }
       }
     },

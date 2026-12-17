@@ -7,6 +7,11 @@
 Lists the TestCases that verify a requirement, with their test level, Gherkin
 scenario count, and status.
 
+A requirement with `budgetChecks:` also gets a **Budget analysis** line: whether
+the budget roll-up verifies it (`verificationMethod: analysis` and every check
+passes, REQ-TRS-BUD-007) — budget analysis, not a TestCase — and each check with
+its utilisation, limit and result.
+
 Evidence status: this command lists every TestCase that links to the requirement
 whatever its status (draft, approved, active, retired). `audit` and `matrix`
 count non-draft TestCases; `verification-depth` and `behavioral-coverage` count only `active`

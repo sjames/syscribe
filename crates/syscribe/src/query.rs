@@ -2634,6 +2634,20 @@ pub fn cmd_who_verifies(
     println!("**Title:** {}", title);
     println!();
 
+    // Budget analysis (REQ-TRS-BUD-007, GH #570): the budget roll-up verifies the requirement under the rule
+    // `validate` applies (`budgets::verified_by_budget`); shown apart from the TestCases, which it is not.
+    if elem.frontmatter.budget_checks.is_some() {
+        let root = syscribe_model::vis::derive::context::model_root();
+        let ev = syscribe_model::budgets::evaluate(elements, resolver, syscribe_model::budgets::project_margin(root.as_deref()));
+        if let Some(b) = ev.for_requirement(id) {
+            println!("**Budget analysis:** {}", b.verdict_text());
+            for c in &b.checks {
+                println!("- {}", c.describe());
+            }
+            println!();
+        }
+    }
+
     let verifiers = val.verified_by.get(id).cloned().unwrap_or_default();
     if verifiers.is_empty() {
         println!("No test cases verify this requirement.");

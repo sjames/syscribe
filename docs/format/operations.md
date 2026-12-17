@@ -39,6 +39,7 @@ The `operations:` field declares callable operations (synchronous) or receptions
 ## Rules
 
 - `isAsync: true` and `returnType:` are mutually exclusive. An async reception cannot return a value.
+- A definition named by a parameter's `typedBy` (or `type`), a `returnType` or an `errors` entry is used, so it raises no **W007** (GH #574).
 - `typedBy` on a parameter and `returnType` at the operation level are checked against the model resolver. Unresolved types fire **W404** (warning, not error — standard library types such as `ScalarValues::Boolean` and `ScalarValues::Integer` are common unregistered external namespaces).
 
 ## Example — PortDef with sync query and async reception

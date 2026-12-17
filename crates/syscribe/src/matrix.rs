@@ -8,13 +8,16 @@
 //!   selections (it does not exist in this variant);
 //! * `covered` — the requirement is active and a non-draft TestCase that runs in this
 //!   configuration verifies it;
+//! * `budget` — the requirement is active, no non-draft TestCase covers it, and the budget roll-up of this
+//!   configuration's projected model verifies it (`verificationMethod: analysis`, every `budgetChecks:` entry
+//!   passes; REQ-TRS-BUD-007, GH #570) — budget analysis, not a TestCase; counted as covered;
 //! * `gap` — the requirement is active but no such TestCase exists.
 //!
 //! When the variability dimension is dormant (REQ-TRS-VAR-001) the command
 //! prints a notice and falls back to a flat requirement/testcase view.
 
 use serde_json::json;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use syscribe_model::{
     element::{ElementType, RawElement},
     results::ResultsData,
@@ -229,6 +232,7 @@ fn cell_state(
     tcs: &[(Option<FeatureExpr>, Vec<String>, TcVerdict, bool)],
     evidence: Option<&ResultsData>,
     open: &std::collections::HashSet<String>,
+    budget: &BTreeSet<String>,
 ) -> &'static str {
     // A feature still open at the viewed stage is unknown, not false (REQ-TRS-BT-035). With
     // nothing open this is the plain two-valued grid.
@@ -270,7 +274,10 @@ fn cell_state(
         }
     }
     // A non-draft TestCase is real coverage; a draft-only link is `planned` intent.
-    if nondraft_covered {
+    if !nondraft_covered && budget.contains(&disp_id(r)) {
+        // Verified by budget analysis in this configuration, not by a TestCase (GH #570).
+        "budget"
+    } else if nondraft_covered {
         if evidence.is_some() && any_pass {
             "passing"
         } else if evidence.is_some() && any_fail {
@@ -338,6 +345,26 @@ fn column_tcs(
         .collect()
 }
 
+/// Per configuration column, the requirements the budget roll-up of that configuration's projected model verifies
+/// (`budgets::verified_by_budget`, the rule `validate` and `requirement-coverage` apply; GH #570). A flat model is
+/// one column over the whole model. Nothing is projected when no requirement declares `budgetChecks:`.
+fn column_budgets(elements: &[RawElement], cfg_sel: &[(String, BTreeMap<String, bool>)]) -> Vec<BTreeSet<String>> {
+    if !elements.iter().any(|e| e.frontmatter.budget_checks.is_some()) {
+        return vec![BTreeSet::new(); cfg_sel.len()];
+    }
+    let root = syscribe_model::vis::derive::context::model_root();
+    let verified = |els: &[RawElement]| syscribe_model::budgets::verified_by_budget(els, &syscribe_model::resolver::Resolver::new(els), root.as_deref());
+    if !variability::is_active(elements) {
+        return vec![verified(elements); cfg_sel.len()];
+    }
+    cfg_sel.iter().map(|(_, sel)| verified(&syscribe_model::projection::project(elements, sel))).collect()
+}
+
+/// The requirements the budget roll-up verifies in the flat (no-feature-model) view.
+fn flat_budget(elements: &[RawElement]) -> BTreeSet<String> {
+    column_budgets(elements, &[(String::new(), BTreeMap::new())]).pop().unwrap_or_default()
+}
+
 /// Compute the active (feature-model) coverage grid: the configuration columns,
 /// the per-requirement cell states (honouring tag/status/`--gaps-only` filters),
 /// and the coverage rollup. Shared by the text and JSON renderers.
@@ -392,6 +419,7 @@ fn active_grid(
     let pkg = variability::package_conditions(elements);
     let ids: Vec<String> = cfg_sel.iter().map(|(id, _)| id.clone()).collect();
     let col_tcs = column_tcs(elements, &pkg, &feat_alias, evidence, &ids);
+    let col_budget = column_budgets(elements, &cfg_sel);
 
     // Materialise each retained row's cell states once: (id, [state per column]).
     // `--gaps-only` keeps only rows that have at least one `gap` cell (dropping
@@ -403,7 +431,8 @@ fn active_grid(
                 .iter()
                 .zip(col_tcs.iter())
                 .zip(open_sets.iter())
-                .map(|(((_, sel), tcs), open)| cell_state(r, sel, &pkg, &feat_alias, tcs, evidence, open))
+                .zip(col_budget.iter())
+                .map(|((((_, sel), tcs), open), budget)| cell_state(r, sel, &pkg, &feat_alias, tcs, evidence, open, budget))
                 .collect();
             (disp_id(r), cells)
         })
@@ -434,21 +463,30 @@ fn dormant_json(elements: &[RawElement], status: Option<&str>, gaps_only: bool) 
         let rkeys = keys(r);
         tcs.iter().any(|ver| ver.iter().any(|v| rkeys.iter().any(|k| k == v)))
     };
+    // Verified by budget analysis, not a TestCase (GH #570).
+    let budget = flat_budget(elements);
+    let by_budget = |id: &str, cov: bool| !cov && budget.contains(id);
     let grid: Vec<(String, bool)> = reqs
         .iter()
         .map(|r| (disp_id(r), verified_by(r)))
-        .filter(|(_, cov)| !gaps_only || !*cov)
+        .filter(|(id, cov)| !gaps_only || !(*cov || by_budget(id, *cov)))
         .collect();
-    let covered = grid.iter().filter(|(_, c)| *c).count() as u32;
+    let covered = grid.iter().filter(|(id, c)| *c || by_budget(id, *c)).count() as u32;
     let applicable = grid.len() as u32;
     let pct = Coverage::pct(covered, applicable);
     let rows: Vec<_> = grid
         .iter()
-        .map(|(id, cov)| with_repo(json!({ "id": id, "verified": cov }), id))
+        .map(|(id, cov)| {
+            let mut row = json!({ "id": id, "verified": *cov || by_budget(id, *cov) });
+            if by_budget(id, *cov) {
+                row["verifiedBy"] = json!("budget");
+            }
+            with_repo(row, id)
+        })
         .collect();
     let gaps: Vec<_> = grid
         .iter()
-        .filter(|(_, cov)| !*cov)
+        .filter(|(id, cov)| !*cov && !by_budget(id, *cov))
         .filter_map(|(id, _)| reqs.iter().find(|r| &disp_id(r) == id).map(|r| gap_entry(elements, r, "gap", None)))
         .collect();
     json!({
@@ -565,6 +603,15 @@ pub fn requirement_rollup(
     elements: &[RawElement],
     results: Option<&ResultsData>,
 ) -> std::collections::HashMap<String, &'static str> {
+    requirement_rollup_detail(elements, results).into_iter().map(|(k, (state, _))| (k, state)).collect()
+}
+
+/// [`requirement_rollup`], with whether the requirement is verified by budget analysis alone: every applicable
+/// cell is `budget`, none a TestCase (GH #570). `health` reports how many there are.
+pub fn requirement_rollup_detail(
+    elements: &[RawElement],
+    results: Option<&ResultsData>,
+) -> std::collections::HashMap<String, (&'static str, bool)> {
     let alias = variability::feature_id_to_qname(elements);
     let pkg = variability::package_conditions(elements);
     // Project over the model's Configurations; a flat model collapses over a
@@ -581,14 +628,18 @@ pub fn requirement_rollup(
     };
     let ids: Vec<String> = cfgs.iter().map(|(id, _)| id.clone()).collect();
     let col_tcs = column_tcs(elements, &pkg, &alias, results, &ids);
+    let col_budget = column_budgets(elements, &cfgs);
     let mut out = std::collections::HashMap::new();
     for r in elements.iter().filter(|e| is_type(e, ElementType::Requirement)) {
         let cells: Vec<&'static str> = cfgs
             .iter()
             .zip(col_tcs.iter())
-            .map(|((_, sel), tcs)| cell_state(r, sel, &pkg, &alias, tcs, results, &std::collections::HashSet::new()))
+            .zip(col_budget.iter())
+            .map(|(((_, sel), tcs), budget)| cell_state(r, sel, &pkg, &alias, tcs, results, &std::collections::HashSet::new(), budget))
             .collect();
-        out.insert(disp_id(r), rollup_cells(&cells));
+        let state = rollup_cells(&cells);
+        let by_budget = state == "verified" && cells.iter().filter(|c| **c != "na").all(|c| *c == "budget");
+        out.insert(disp_id(r), (state, by_budget));
     }
     out
 }
@@ -605,6 +656,7 @@ fn rollup_cells(cells: &[&'static str]) -> &'static str {
     if active.contains(&"planned") {
         return "planned";
     }
+    // `covered`, `passing` and `budget` (verified by budget analysis, GH #570).
     "verified"
 }
 
@@ -662,6 +714,8 @@ fn cmd_matrix_inner(
         // evidence-less "covered" cell, and visually distinct from a true gap.
         "failing" => "▣",
         "gap" => "✗",
+        // Verified by budget analysis, not a TestCase (GH #570).
+        "budget" => "budget",
         // Not decidable at the viewed stage (matrix --stage).
         "open" => "?",
         _ => "—",
@@ -687,10 +741,11 @@ fn cmd_matrix_inner(
     }
     println!();
     let open_note = if STAGE.with(|s| s.borrow().is_some()) { " · ? not yet decided at this stage" } else { "" };
+    let budget_note = if grid.iter().any(|(_, cells)| cells.contains(&"budget")) { " · budget verified by budget analysis, not a TestCase" } else { "" };
     if evidence.is_some() {
-        println!("Legend: ✓ covered, passing · ▣ covered, not passing · ✗ gap · — N/A{open_note}");
+        println!("Legend: ✓ covered, passing · ▣ covered, not passing · ✗ gap · — N/A{budget_note}{open_note}");
     } else {
-        println!("Legend: ✓ covered · ✗ gap · — N/A{open_note}");
+        println!("Legend: ✓ covered · ✗ gap · — N/A{budget_note}{open_note}");
     }
     println!();
     coverage.print_footer();
@@ -726,7 +781,7 @@ impl Coverage {
                     // Coverage counts linked coverage (issue #21 leaves the
                     // footer semantics unchanged): both "covered" and "passing"
                     // are covered/applicable.
-                    "covered" | "passing" => {
+                    "covered" | "passing" | "budget" => {
                         covered += 1;
                         applicable += 1;
                     }
@@ -778,6 +833,7 @@ impl Coverage {
         let pkg = variability::package_conditions(elements);
         let ids: Vec<String> = cfg_sel.iter().map(|(id, _)| id.clone()).collect();
         let col_tcs = column_tcs(elements, &pkg, &feat_alias, evidence, &ids);
+        let col_budget = column_budgets(elements, &cfg_sel);
 
         let grid: Vec<(String, Vec<&'static str>)> = reqs
             .iter()
@@ -785,7 +841,8 @@ impl Coverage {
                 let cells: Vec<&'static str> = cfg_sel
                     .iter()
                     .zip(col_tcs.iter())
-                    .map(|((_, sel), tcs)| cell_state(r, sel, &pkg, &feat_alias, tcs, evidence, &std::collections::HashSet::new()))
+                    .zip(col_budget.iter())
+                    .map(|(((_, sel), tcs), budget)| cell_state(r, sel, &pkg, &feat_alias, tcs, evidence, &std::collections::HashSet::new(), budget))
                     .collect();
                 (disp_id(r), cells)
             })
@@ -795,8 +852,9 @@ impl Coverage {
     }
 
     /// Flat fallback rollup (no feature model): every requirement is applicable;
-    /// covered when a non-draft TestCase verifies it. A single synthetic column.
+    /// covered when a non-draft TestCase verifies it or the budget roll-up does (GH #570). A single synthetic column.
     fn rollup_flat(elements: &[RawElement]) -> Coverage {
+        let budget = flat_budget(elements);
         let reqs: Vec<&RawElement> = elements
             .iter()
             .filter(|e| is_type(e, ElementType::Requirement))
@@ -812,7 +870,7 @@ impl Coverage {
         for r in &reqs {
             applicable += 1;
             let rkeys = keys(r);
-            if tcs.iter().any(|ver| ver.iter().any(|v| rkeys.iter().any(|k| k == v))) {
+            if tcs.iter().any(|ver| ver.iter().any(|v| rkeys.iter().any(|k| k == v))) || budget.contains(&disp_id(r)) {
                 covered += 1;
             }
         }
@@ -931,14 +989,25 @@ fn cmd_matrix_dormant(
     };
 
     // Flat view: every requirement is "applicable" (no N/A dimension). A row is
-    // covered or a gap; `--gaps-only` keeps only the gap rows.
-    let grid: Vec<(String, bool)> = reqs
+    // covered, verified by budget analysis (GH #570) or a gap; `--gaps-only` keeps only the gap rows.
+    let budget = flat_budget(elements);
+    let grid: Vec<(String, &str)> = reqs
         .iter()
-        .map(|r| (disp_id(r), verified_by(r)))
-        .filter(|(_, cov)| !gaps_only || !*cov)
+        .map(|r| {
+            let id = disp_id(r);
+            let state = if verified_by(r) {
+                "✓"
+            } else if budget.contains(&id) {
+                "budget"
+            } else {
+                "✗"
+            };
+            (id, state)
+        })
+        .filter(|(_, st)| !gaps_only || *st == "✗")
         .collect();
 
-    let covered = grid.iter().filter(|(_, c)| *c).count() as u32;
+    let covered = grid.iter().filter(|(_, st)| *st != "✗").count() as u32;
     let applicable = grid.len() as u32;
     let pct = Coverage::pct(covered, applicable);
 
@@ -951,10 +1020,14 @@ fn cmd_matrix_dormant(
     println!();
     println!("| Requirement | Covered |");
     println!("|---|---|");
-    for (id, cov) in &grid {
-        println!("| {} | {} |", row_label(id), if *cov { "✓" } else { "✗" });
+    for (id, st) in &grid {
+        println!("| {} | {} |", row_label(id), st);
     }
     println!();
+    if grid.iter().any(|(_, st)| *st == "budget") {
+        println!("Legend: ✓ covered · budget verified by budget analysis, not a TestCase · ✗ gap");
+        println!();
+    }
     println!("Coverage (covered / applicable):");
     println!("  Overall: {covered}/{applicable} ({})", Coverage::fmt_pct(pct));
 }

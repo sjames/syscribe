@@ -29,6 +29,11 @@ fn root() -> Option<PathBuf> {
     ROOT.read().ok().and_then(|g| g.clone())
 }
 
+/// The registered model root, if any (the `matrix` roll-up reads `[budgets] margin` from its `.syscribe.toml`).
+pub fn model_root() -> Option<PathBuf> {
+    root()
+}
+
 /// The model's `[cyber]` configuration (the default when no root is registered).
 pub fn cyber_config() -> CyberConfig {
     root().map(|r| CyberConfig::load(&r)).unwrap_or_default()
