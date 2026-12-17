@@ -91,12 +91,15 @@ fn an_n_ary_connect_statement_keeps_every_end() {
     }
 }
 
+/// GH #577 (`REQ-TRS-SYSMLV2-110`): read since then as the action's child package (it was counted
+/// in `W543` before).
 #[test]
-fn a_package_nested_in_an_action_def_is_counted() {
+fn a_package_nested_in_an_action_def_is_its_child_package() {
     let els = load("package P { action def M { package Inner { part def Z; } } }");
     assert!(codes(&els, "W541").is_empty(), "{:?}", codes(&els, "W541"));
-    let w = codes(&els, "W543").join("\n");
-    assert!(w.contains("nested package x1"), "{w}");
+    assert_eq!(find(&els, "S::P::M::Inner").frontmatter.element_type, Some(ElementType::Package));
+    assert_eq!(find(&els, "S::P::M::Inner::Z").frontmatter.element_type, Some(ElementType::PartDef));
+    assert!(codes(&els, "W543").is_empty(), "{:?}", codes(&els, "W543"));
 }
 
 #[test]

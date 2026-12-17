@@ -16,6 +16,10 @@ amendments:
     by: claude
     reason: 'Records the GH #572 export forms for operation calls, after:, timeout: and loops (REQ-TRS-SYSMLV2-109); widens the @SyscribeStep keys, no earlier decision reversed'
     kind: clarification
+  - date: 2026-12-17
+    by: claude
+    reason: 'Records the GH #577 mappings of body members sysml-v2-parser 0.62 parses (REQ-TRS-SYSMLV2-110) and the kinds counted in W543; no earlier decision reversed'
+    kind: clarification
 ---
 
 ## Context
@@ -1167,3 +1171,27 @@ widened by four keys rather than a second annotation type:
   and an equal value. `isParallel` has no syntax and travels in the annotation.
 
 The ratchet now also exports `model_gti`'s actions (its state machines still degrade and stay out).
+
+## Addendum: body members 0.62 parses, mapped or counted (REQ-TRS-SYSMLV2-110)
+
+GitHub #577: after the 0.62 migration several body members were counted in `W543` although Syscribe
+has a target for them, and some were still dropped with no count. A member is now mapped only where
+the target round-trips through `export-sysml` (the exporter already writes an element's children,
+packages included, inside its body, and the 0.62 parser reads them back there); everything else is
+counted under its own kind.
+
+- **Mapped.** The usages of the outermost state's body are its children (a sub-state is a
+  `subStates:` entry and owns no elements, so usages there are counted as `sub-state member`). A
+  package in an action, part, state, occurrence or requirement body is a `Package` owned by that
+  element — the same element a package directory under the element's directory is; the format never
+  restricted a package's owner to a package. Behavioural and case variants are usages with
+  `isVariant`/`variantOf`, as part variants are. `action n while/loop/for` keeps `n`. The usages of a
+  case, occurrence, connection and view body are children; an occurrence's `perform` is `performs:`,
+  a connection def's `end` features are `ends:`.
+- **Counted, no target.** Reference and cross subsetting (also on step, loop-node, perform, flow,
+  subject, end and literal declarations); allocation end-feature names and n-ary allocation ends; a
+  `variant perform` and the bare `variant name;`; action-body statements in case and constraint bodies;
+  a constraint body's features (the exporter writes a constraint's children after its expression, which
+  does not read back); flow and allocation body members; an interface usage's `end port`.
+- **Open, for the owner.** A field for reference/cross subsetting, for allocation end names and for
+  n-ary allocations would let those map; none was invented here.
