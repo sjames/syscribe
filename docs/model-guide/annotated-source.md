@@ -127,6 +127,13 @@ marker to silence it.
 The synthesized element's qualified name is `<owning package qname>::<id or name>`, same rule as any
 other synthesized element nested under its owning package.
 
+**Suspect links.** A marker element has no `.md` of its own, so the baselines of its links
+(`satisfies:`, an `implementedBy: path#symbol`, …) are stored on the package's `_index.md`, under
+`elementBaselines:` keyed by the element's qualified name (GH #573, `REQ-TRS-SUS-LINKS-009`).
+`suspect accept <element> <target>`, `--all` and `--all-unbaselined` write there; `validate`
+(`W090`) and `suspect list` read there. Never put `traceBaselines:` in a marker by hand; an entry
+for a qualified name the scan no longer produces is `W097`.
+
 ## 5. Validation codes
 
 | Code | Meaning |

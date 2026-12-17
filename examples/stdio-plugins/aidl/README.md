@@ -41,11 +41,11 @@ cargo build -p syscribe   # once
 python3 examples/stdio-plugins/aidl/test_aidl_plugin.py
 ```
 
-`validate` reports **0 errors and 5 `W007` warnings** ("defined but never used
-as a supertype or type") on `IMediaCallback`, `IMediaService`, `MediaItem`,
-`INavigationService` and `Waypoint`: `W007` does not count a type used only
-as an operation parameter or return type, and nothing in this small model
-types a part or port by them. The cross-package import, every operation
+`validate` reports **0 errors and 2 `W007` warnings** ("defined but never used
+as a supertype or type") on the two services, `IMediaService` and
+`INavigationService`: nothing in this small model types a part or port by
+them. The types used only in operation signatures (`IMediaCallback`,
+`MediaItem`, `Waypoint`) count as used. The cross-package import, every operation
 type and every `implementedBy:` resolve: no `W404`, `W023` or `W089`.
 
 ## What the plugin emits
@@ -81,10 +81,24 @@ The full mapping table is in `docs/model-guide/stdio-plugins.md`, section 11.
   `.syscribe.toml` lets `W089` check the declaration is still in it (no
   built-in matcher covers `.aidl`, so without the pattern `W089` is silent).
   `W023` and `W089` look at the `InterfaceDef`s only, as for any element.
-  Symbol drift (`traceBaselines:` + `W090`) does not work for plugin-emitted
-  elements yet: `suspect list` shows their links as unbaselined, but
-  `suspect accept` would write the baselines into `Interfaces/_index.md`,
-  where they are never compared. Leave them unbaselined.
+- Symbol drift works as for any element: `suspect accept` stores the
+  baseline in `Interfaces/_index.md`, under `elementBaselines:` keyed by the
+  element's qualified name (the elements have no file of their own), and
+  `validate` reports a later change to the declaration as `W090`:
+
+  ```bash
+  M=examples/stdio-plugins/aidl/model
+  ./target/debug/syscribe -m $M suspect list                 # six unbaselined declarations
+  ./target/debug/syscribe -m $M suspect accept \
+      Interfaces::com::example::car::media::MediaItem \
+      Interfaces/com/example/car/media/MediaItem.aidl#MediaItem
+  # edit a field of MediaItem, then:
+  ./target/debug/syscribe -m $M validate                     # W090 on Interfaces/_index.md
+  ```
+
+  An edit outside the declaration (the file's header comment, another
+  declaration) does not make it suspect. The checked-in example carries no
+  baselines; try this on a copy.
 
 ## Diagnostics
 

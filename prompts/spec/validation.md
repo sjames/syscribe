@@ -969,11 +969,12 @@ Dormant unless `.syscribe.toml` declares `[bindingTimes]`; the built-in vocabula
 | `W750` | A `[bindingTimes.<name>]` entry in `.syscribe.toml` is malformed — a name that is not a basic name or that redeclares a built-in stage, an unknown key, a non-string value, neither `after:` nor `before:`, a neighbour that is not a declared stage (or is itself ignored), a cyclic order, `after:` not earlier than `before:`, or the same position as another stage (see below); the entry is ignored whole and the rest of the vocabulary stays in force |
 | `W751` | `params check`: the values file was generated from a different model state (its `projection-hash` header differs from the contract's), or carries none — regenerate it with `params export`; gate with `--deny W751` (§9.8) |
 
-## Suspect links (W090, ADR-SYS-SUSLINK-001)
+## Suspect links (W090, W097, ADR-SYS-SUSLINK-001)
 
 | Code | Condition |
 |---|---|
-| `W090` | Suspect link: a trace-link target's normative content (body + normative frontmatter) changed since the source's `traceBaselines:` entry for it was captured — or, for an `implementedBy:` entry `path#symbol` baselined under that key, the code symbol's source text changed (GH #564; message `suspect code symbol`). Review, then re-baseline with `suspect accept <src> <tgt>` (the target as written, e.g. `repo:src/x.rs#parse`). Unbaselined links and symbols are silent; a baselined symbol that is no longer found is `W089`/`W023`, not `W090`. Gate with `--deny W090` |
+| `W090` | Suspect link: a trace-link target's normative content (body + normative frontmatter) changed since the source's `traceBaselines:` entry for it was captured (for an element with no `.md` of its own — a `foreignFormat:` plugin's, an `annotationFormat:` package's or a `sysmlSubmodel: true` package's — the `elementBaselines:` entry for it on its anchor `_index.md`, GH #573) — or, for an `implementedBy:` entry `path#symbol` baselined under that key, the code symbol's source text changed (GH #564; message `suspect code symbol`). Review, then re-baseline with `suspect accept <src> <tgt>` (the target as written, e.g. `repo:src/x.rs#parse`). Unbaselined links and symbols are silent; a baselined symbol that is no longer found is `W089`/`W023`, not `W090`. Gate with `--deny W090` |
+| `W097` | (GH #573) An anchor's `elementBaselines:` entry (on the `_index.md` of a `foreignFormat:`/`annotationFormat:`/`sysmlSubmodel: true` package, or on a `FeatureModel` sheet) is keyed by a qualified name that is not an element without a file of its own under that anchor (a plugin, annotated-source or SysML v2 element, or a `featureTree:` entry): it was renamed or removed, so the entry is never read. Fix: remove the entry, then baseline the element's links again with `suspect accept <element> <target>` under its current name. Gate with `--deny W097` |
 
 ## Item and question references (W092–W094, GH #453)
 

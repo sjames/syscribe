@@ -158,6 +158,43 @@ New field on `RawFrontmatter` (`crates/syscribe-model/src/element.rs:291`):
 `trace_baselines: Option<BTreeMap<String, String>>` (`traceBaselines`), keyed by
 target id/qname → algorithm-prefixed hash. `BTreeMap` for deterministic output.
 
+### Elements without a file of their own (GH #573)
+
+Some sources have no `.md` to hold the map: the elements a `foreignFormat:` stdio
+plugin emits, the elements of an `annotationFormat:` package, and the elements read
+from the `.sysml`/`.kerml` files of a `sysmlSubmodel: true` package. Their baselines
+live on the **anchor** — the package `_index.md` that declares the plugin, annotation
+format or submodel — keyed by the element's qualified name (`REQ-TRS-SUS-LINKS-009`):
+
+```yaml
+# Interfaces/_index.md — the anchor of a foreignFormat: aidl package
+elementBaselines:
+  "Interfaces::com::example::car::media::MediaItem":
+    Interfaces/com/example/car/media/MediaItem.aidl#MediaItem: "blake3:1dc5…"
+```
+
+`crates/syscribe-model/src/fileless.rs` is the one place that maps such an element to
+its anchor (`fileless::anchors`, built from the three subsystems' provenance sets
+`plugins::synthesized_qnames`, `annotations::synthesized_qnames` and
+`sysmlv2::synthesized_qnames`, plus the `featureTree:` entries of a `FeatureModel` sheet); `suspect::scan_with` and `code_symbols::scan` read
+the stored hashes through `Anchors::stored_baselines`, and the CLI's
+`suspect::baseline_slot` writes there, so `suspect accept`, `--all`,
+`--all-unbaselined`, `validate` (`W090`), `suspect list`, MCP and the LSP code action
+agree. An element's own `traceBaselines:` (if its source format carries one) is still
+read for a key the anchor lacks. `elementBaselines` is excluded from the projection;
+on any element other than such an anchor it is `W047`; an entry for a qualified name
+that is not one of the anchor's elements (renamed or removed) is `W097`.
+
+Before GH #573, `suspect accept` wrote a plugin element's baseline into the anchor's
+**own** `traceBaselines:`, where nothing compared it. Such a key is not migrated: it is
+read only for the anchor's own links, so the element's link shows as unbaselined until
+it is accepted again; the stray key can then be deleted by hand.
+
+The `FeatureDef`s a `FeatureModel` sheet's `featureTree:` explodes into had the same
+bug (their baselines landed on the sheet's own `traceBaselines:`); they go through the
+same map, with the sheet as anchor. Rows of an FMEA/TARA sheet still cannot be
+baselined: a row's id differs from its sheet's, and the `suspect` command refuses them.
+
 ---
 
 ## 5. Propagation (Axis 3)

@@ -1710,6 +1710,11 @@ pub struct ColdFrontmatter3 {
     /// (`ADR-SYS-LINKPROV-001`). Raw YAML so a malformed map is reported (`E332`) rather than lost;
     /// parsed by [`crate::link_provenance`].
     pub link_provenance: Option<serde_yaml::Value>,
+    /// On the `_index.md` anchor of a `foreignFormat:`/`annotationFormat:`/`sysmlSubmodel: true`
+    /// package: the suspect-link baselines of the elements it synthesizes, which have no file of
+    /// their own — `<element qname>: {<target as authored>: blake3:<hex>}` (GH #573,
+    /// REQ-TRS-SUS-LINKS-009; see [`crate::fileless`]). On any other element it is `W047`.
+    pub element_baselines: Option<std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>>,
 }
 
 /// `include:`: a list (the members of a derived diagram's subject, or an annotated package's globs), or, on a
@@ -2497,6 +2502,11 @@ struct ColdWire {
     /// (`ADR-SYS-LINKPROV-001`). Raw YAML so a malformed map is reported (`E332`) rather than lost;
     /// parsed by [`crate::link_provenance`].
     pub link_provenance: Option<serde_yaml::Value>,
+    /// On the `_index.md` anchor of a `foreignFormat:`/`annotationFormat:`/`sysmlSubmodel: true`
+    /// package: the suspect-link baselines of the elements it synthesizes, which have no file of
+    /// their own — `<element qname>: {<target as authored>: blake3:<hex>}` (GH #573,
+    /// REQ-TRS-SUS-LINKS-009; see [`crate::fileless`]). On any other element it is `W047`.
+    pub element_baselines: Option<std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>>,
 }
 
 impl ColdWire {
@@ -2822,6 +2832,7 @@ impl ColdWire {
                     rate_status: w.rate_status,
                     amendments: w.amendments,
                     link_provenance: w.link_provenance,
+                    element_baselines: w.element_baselines,
                 }),
             }),
         }

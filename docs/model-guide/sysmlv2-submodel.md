@@ -142,6 +142,23 @@ The mapper carries the target string verbatim into the synthesized element's
 unresolvable target is the same dangling-reference finding already raised for any other
 unresolved `verifies:` (`E102`) or `satisfies:` (`E114`; `E512` in a `[repos]` model).
 
+### Suspect links on SysML v2 elements
+
+An element read from a `.sysml`/`.kerml` file has no `.md` of its own, so the baselines of its
+links (a `satisfy`, an `@SyscribeImplementedBy` `path#symbol`, …) are stored on the
+`sysmlSubmodel: true` package's `_index.md`, under `elementBaselines:` keyed by the element's
+qualified name (GH #573, `REQ-TRS-SUS-LINKS-009`):
+
+```yaml
+elementBaselines:
+  "PropulsionSubsystem::Propulsion::RotorAssembly":
+    REQ-DRONE-ENDUR-001: "blake3:…"
+```
+
+`suspect accept <element> <target>`, `--all` and `--all-unbaselined` write there; `validate`
+reports a changed target as `W090` (on the `.sysml` file) and `suspect list` reads the same map. An
+entry for a qualified name the submodel no longer contains is `W097`.
+
 ### A native `TestCase` → a SysMLv2 element
 
 A native `TestCase`'s existing `verifies:` field resolves against the qname index of any ingested

@@ -28,6 +28,7 @@ const EXCLUDED_KEYS: &[&str] = &[
     "extRef",         // external-tool pointer
     "title",          // removed label field (parsed only for E025)
     "traceBaselines", // the baselines themselves
+    "elementBaselines", // GH #573: an anchor's baselines of its elements without a file of their own
     "layout",         // diagram layout coordinates
     "shapes",         // diagram geometry
     "edges",          // diagram geometry
@@ -374,9 +375,12 @@ pub fn scan(elements: &[RawElement], resolver: &Resolver) -> Vec<SuspectLink> {
 /// config's, REQ-TRS-LINKTYPE-011).
 pub fn scan_with(elements: &[RawElement], resolver: &Resolver, link_types: &LinkTypeRegistry) -> Vec<SuspectLink> {
     let mut out: Vec<SuspectLink> = Vec::new();
+    // An element without a file of its own keeps its baselines on its anchor (GH #573).
+    let anchors = crate::fileless::anchors(elements);
 
     for src in elements {
         let fm = &src.frontmatter;
+        let baselines = anchors.stored_baselines(elements, src);
         // `implementedBy: path#symbol` entries are code symbols (GH #564), classified by
         // [`crate::code_symbols::scan`], which needs the model's paths and matchers.
         let mut seen: HashSet<String> = fm
@@ -392,11 +396,7 @@ pub fn scan_with(elements: &[RawElement], resolver: &Resolver, link_types: &Link
             if !seen.insert(target_ref.clone()) {
                 continue;
             }
-            let stored = fm
-                .trace_baselines
-                .as_ref()
-                .and_then(|m| m.get(&target_ref))
-                .cloned();
+            let stored = baselines.get(&target_ref).cloned();
 
             let (current, state) = match resolve_target(elements, resolver, &target_ref) {
                 None => (
@@ -437,14 +437,12 @@ pub fn scan_with(elements: &[RawElement], resolver: &Resolver, link_types: &Link
             })
             .map(|c| c.raw)
             .collect();
-        if let Some(tb) = &fm.trace_baselines {
-            item_keys.extend(tb.keys().filter(|k| k.contains('#')).cloned());
-        }
+        item_keys.extend(baselines.keys().filter(|k| k.contains('#')).cloned());
         for key in item_keys {
             if !seen.insert(key.clone()) {
                 continue;
             }
-            let stored = fm.trace_baselines.as_ref().and_then(|m| m.get(&key)).cloned();
+            let stored = baselines.get(&key).cloned();
             let current = item_link_hash(elements, resolver, &key);
             let state = match (&current, &stored) {
                 (None, _) => if stored.is_some() { LinkState::Unresolved } else { LinkState::Unbaselined },

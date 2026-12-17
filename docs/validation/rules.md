@@ -720,12 +720,16 @@ The stage vocabulary behind `bindingTime:` is the built-in `compile < load < run
 
 A trace-link source may store `traceBaselines:` — target id → content hash of the target's
 normative projection (body + normative frontmatter, editorial fields excluded). **Opt-in:**
-un-baselined links stay silent in `validate` and are listed only by `suspect list`. See
+un-baselined links stay silent in `validate` and are listed only by `suspect list`. An element
+with no `.md` of its own (a `foreignFormat:` plugin's, an `annotationFormat:` package's or a
+`sysmlSubmodel: true` package's) keeps its baselines on the anchor `_index.md`, under
+`elementBaselines: {<element qname>: {<target>: blake3:…}}` (GH #573). See
 [Suspect links](../design/suspect-links.md).
 
 | Code | Condition |
 |---|---|
-| W090 | Suspect link: a trace-link target's normative content changed since the source's `traceBaselines:` entry for it was captured — or the source text of a baselined `implementedBy: path#symbol` code symbol changed (GH #564). Review, then re-baseline with `suspect accept <src> <tgt>`. Gate with `--deny W090` |
+| W090 | Suspect link: a trace-link target's normative content changed since the source's `traceBaselines:` entry for it was captured (for an element with no file of its own, its anchor's `elementBaselines:` entry) — or the source text of a baselined `implementedBy: path#symbol` code symbol changed (GH #564). Review, then re-baseline with `suspect accept <src> <tgt>`. Gate with `--deny W090` |
+| W097 | An anchor's `elementBaselines:` entry is keyed by a qualified name that is not an element without a file of its own under that anchor — the element was renamed or removed, so the entry is never read (GH #573). Remove the entry and baseline the element's links again with `suspect accept` under its current name. Gate with `--deny W097` |
 
 ## Item and question references (W092–W094, GH #453)
 

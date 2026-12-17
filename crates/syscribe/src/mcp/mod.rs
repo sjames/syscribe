@@ -4635,7 +4635,10 @@ impl SyscribeMcp {
 
     #[tool(
         description = "Baseline a reviewed trace link: capture the target's current content \
-        hash into the source's traceBaselines, clearing its suspect flag (W090). Obeys the \
+        hash into the source's traceBaselines (for an element with no file of its own — a \
+        plugin's, annotated-source package's or SysML v2 submodel's — into its anchor package \
+        _index.md's elementBaselines, keyed by its qualified name), clearing its suspect flag \
+        (W090). Obeys the \
         write guard — dry_run defaults to true (returns a diff + validation delta, clearing \
         the link shows the W090 under resolvedWarnings; nothing is written). Pass \
         dry_run:false to commit. source/target accept a stable id or qualified name; target may \

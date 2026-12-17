@@ -1551,6 +1551,11 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
         if fm.amendments.is_some() && !crate::amendments::hosts(fm.element_type.as_ref()) {
             unknown_keys.push("amendments");
         }
+        // `elementBaselines:` belongs to the `_index.md` anchor of a `foreignFormat:`/`annotationFormat:`/
+        // `sysmlSubmodel: true` package (GH #573, REQ-TRS-SUS-LINKS-009).
+        if fm.element_baselines.is_some() && crate::fileless::anchor_kind(elem).is_none() {
+            unknown_keys.push(crate::fileless::FIELD);
+        }
         // ADR-SYS-OVERLAY-001: `importedFrom:` is a field of a package `_index.md`
         // (a malformed value is W572, not W047); `sourceStatus:`/`origin:` are
         // source-owned fields of a base file in an imported subtree.
@@ -10585,6 +10590,12 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
                 ),
             ));
         }
+    }
+
+    // REQ-TRS-SUS-LINKS-009 — W097: an anchor's `elementBaselines:` entry for a qualified name that is
+    // not one of its elements without a file of their own (renamed or removed), so it is never read.
+    for (file, msg) in crate::fileless::stale_entries(authored_elements) {
+        findings.push(warning("W097", &file, &msg));
     }
 
     // ── Configuration inheritance through `derivedFrom:` (§9.8, GH #137) ─────

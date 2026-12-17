@@ -380,8 +380,10 @@ they do in the real tree.
   (replaces the function-level verdicts, keeps any session-log ones); dry-run
   returns the verdict delta.
 - `suspect_accept {source, target, dry_run?}` — baseline one reviewed trace link
-  (capture the target's content hash into the source's `traceBaselines:`); a
-  cleared link's `W090` is reported under `resolvedWarnings`.
+  (capture the target's content hash into the source's `traceBaselines:`, or,
+  for a plugin, annotated-source or SysML v2 element with no file of its own,
+  into its anchor `_index.md`'s `elementBaselines:`); a cleared link's `W090`
+  is reported under `resolvedWarnings`.
 
 ## Resources & prompts
 

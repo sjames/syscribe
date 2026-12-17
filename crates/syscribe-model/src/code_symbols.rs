@@ -6,7 +6,8 @@
 //!   `W009` uses (`W089`; no generic text fallback, so a file whose extension no matcher covers is
 //!   not judged), and
 //! - extends suspect-link detection (`ADR-SYS-SUSLINK-001`) to the symbol: the element's
-//!   `traceBaselines:` may hold the entry, as written, mapped to `blake3:<hex>` of the symbol's
+//!   `traceBaselines:` (or, for an element without a file of its own, its anchor's
+//!   `elementBaselines:`, [`crate::fileless`]) may hold the entry, as written, mapped to `blake3:<hex>` of the symbol's
 //!   source text ([`crate::matchers::MatcherConfig::symbol_extent`]); a different current hash is
 //!   suspect (`W090`).
 //!
@@ -102,14 +103,20 @@ pub fn missing(elements: &[RawElement], config: &ValidateConfig) -> Vec<(String,
 /// `W023`/`W089` own it) and left out when not.
 pub fn scan(elements: &[RawElement], config: &ValidateConfig) -> Vec<SuspectLink> {
     let mut out = Vec::new();
+    // An element without a file of its own keeps its baselines on its anchor (GH #573).
+    let anchors = crate::fileless::anchors(elements);
     for e in elements {
         let fm = &e.frontmatter;
+        if !fm.implemented_by.iter().flatten().any(|x| split(x).is_some()) {
+            continue;
+        }
+        let baselines = anchors.stored_baselines(elements, e);
         let mut seen = std::collections::HashSet::new();
         for entry in fm.implemented_by.iter().flatten() {
             if split(entry).is_none() || !seen.insert(entry.as_str()) {
                 continue;
             }
-            let stored = fm.trace_baselines.as_ref().and_then(|m| m.get(entry)).cloned();
+            let stored = baselines.get(entry).cloned();
             let (current, state) = match lookup(config, entry) {
                 Lookup::Found(h) => {
                     let state = match &stored {

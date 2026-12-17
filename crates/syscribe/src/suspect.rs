@@ -3,12 +3,12 @@
 //!
 //! `suspect list`   — report suspect and unbaselined trace links (read-only).
 //! `suspect accept` — capture/refresh a target's projection hash into the
-//!                    source's `traceBaselines` map, clearing the suspect flag.
+//!                    source's `traceBaselines` map (or, for an element without a file of
+//!                    its own, its anchor's `elementBaselines`), clearing the suspect flag.
 //!
 //! The detection/projection logic lives in `syscribe_model::suspect`; this module
 //! owns the CLI surface and the surgical file write-back.
 
-use std::collections::BTreeMap;
 use std::path::Path;
 
 use syscribe_model::element::RawElement;
@@ -104,12 +104,14 @@ pub fn plan_accept(
 ) -> Result<AcceptPlan, String> {
     let source = suspect::resolve_target(elems, resolver, source_ref)
         .ok_or_else(|| format!("source `{source_ref}` does not resolve to any element"))?;
+    let anchors = syscribe_model::fileless::anchors(elems);
+    let is_row = || cannot_hold_baselines(elems, &anchors, source);
 
     // A code symbol (GH #564, REQ-TRS-CODESYM-002): an `implementedBy:` entry `path#symbol`.
     let code_entry = syscribe_model::code_symbols::split(target_ref)
         .and(source.frontmatter.implemented_by.iter().flatten().find(|e| e.trim() == target_ref.trim()));
     if let Some(entry) = code_entry.cloned() {
-        if is_sheet_row(source) {
+        if is_row() {
             return Err(format!("cannot baseline links of `{source_ref}`: {ROW_SOURCE_MSG}"));
         }
         let cfg = syscribe_model::code_symbols::path_config(code_root);
@@ -148,7 +150,7 @@ pub fn plan_accept(
             )
         })?;
 
-    if is_sheet_row(source) {
+    if is_row() {
         return Err(format!("cannot baseline links of `{source_ref}`: {ROW_SOURCE_MSG}"));
     }
     let tgt = suspect::resolve_target(elems, resolver, &authored_key)
@@ -192,7 +194,7 @@ fn plan_accept_item(
         Ok(_) => return Err(format!("`{target_ref}` is not an item")),
         Err(why) => return Err(why),
     };
-    if is_sheet_row(source) {
+    if cannot_hold_baselines(elems, &syscribe_model::fileless::anchors(elems), source) {
         return Err(format!("cannot baseline links of `{source_ref}`: {ROW_SOURCE_MSG}"));
     }
     // The key is the citation exactly as written in the source body (or an existing key).
@@ -200,7 +202,8 @@ fn plan_accept_item(
         c.part == Part::Anchor(slug.clone())
             && ri::resolve_elem(elems, resolver, &c.elem).map(|e| &e.qualified_name) == Some(&target.qualified_name)
     });
-    let existing = source.frontmatter.trace_baselines.as_ref().and_then(|m| {
+    let stored = syscribe_model::fileless::anchors(elems).stored_baselines(elems, source);
+    let existing = Some(&stored).and_then(|m| {
         m.keys().find(|k| {
             ri::parse_ref(k).is_some_and(|(e, p)| {
                 p == Part::Anchor(slug.clone())
@@ -286,13 +289,20 @@ pub fn is_sheet_row(elem: &RawElement) -> bool {
 
 const ROW_SOURCE_MSG: &str = "the source is a row exploded from a sheet (e.g. a TARA/FMEA row), which cannot carry a `traceBaselines:` entry";
 
+/// True when the links of `source` cannot be baselined: it is a sheet row ([`is_sheet_row`]) rather than an
+/// element without a file of its own, whose baselines go to its anchor (GH #573).
+fn cannot_hold_baselines(elems: &[RawElement], anchors: &syscribe_model::fileless::Anchors, source: &RawElement) -> bool {
+    anchors.anchor_of(elems, &source.qualified_name).is_none() && is_sheet_row(source)
+}
+
 /// Drop links whose source is a sheet row, reporting them on stderr.
 fn without_sheet_rows<'a>(elems: &[RawElement], links: Vec<&'a SuspectLink>) -> Vec<&'a SuspectLink> {
     let by_qname: std::collections::HashMap<&str, &RawElement> =
         elems.iter().map(|e| (e.qualified_name.as_str(), e)).collect();
+    let anchors = syscribe_model::fileless::anchors(elems);
     let (rows, ok): (Vec<_>, Vec<_>) = links
         .into_iter()
-        .partition(|l| by_qname.get(l.source_qname.as_str()).is_some_and(|e| is_sheet_row(e)));
+        .partition(|l| by_qname.get(l.source_qname.as_str()).is_some_and(|e| cannot_hold_baselines(elems, &anchors, e)));
     if !rows.is_empty() {
         eprintln!("skipped {} link(s) — {ROW_SOURCE_MSG}:", rows.len());
         for l in &rows {
@@ -302,8 +312,7 @@ fn without_sheet_rows<'a>(elems: &[RawElement], links: Vec<&'a SuspectLink>) -> 
     ok
 }
 
-/// `suspect accept --all` — re-baseline every currently-suspect link. Groups the
-/// writes per source file so a source with several suspect links is written once.
+/// `suspect accept --all` — re-baseline every currently-suspect link.
 fn accept_all(elems: &[RawElement], resolver: &Resolver, model_root: &Path) -> i32 {
     let links = scan_all(elems, resolver, model_root);
     let suspect: Vec<&SuspectLink> =
@@ -314,34 +323,16 @@ fn accept_all(elems: &[RawElement], resolver: &Resolver, model_root: &Path) -> i
         println!("no suspect links to accept");
         return 0;
     }
-
-    // (file written: the source's own, or an imported source's overlay) -> [(target_ref, new_hash)]
-    let mut by_file: BTreeMap<(String, Option<String>), Vec<(String, String)>> = BTreeMap::new();
-    for l in &suspect {
-        if let Some(hash) = &l.current {
-            let file = match baseline_file(elems, model_root, &l.source_qname, &l.source_file) {
-                Ok(f) => f,
-                Err(e) => {
-                    eprintln!("error: {e}");
-                    return 1;
-                }
-            };
-            by_file.entry(file).or_default().push((l.target_ref.clone(), hash.clone()));
+    match write_links(elems, model_root, &suspect) {
+        Ok(count) => {
+            println!("{} {count} suspect link(s)", syscribe_model::fsio::verb("re-baselined", "would re-baseline"));
+            0
+        }
+        Err(e) => {
+            eprintln!("error: {e}");
+            1
         }
     }
-
-    let mut count = 0usize;
-    for ((file, initial), entries) in &by_file {
-        for (target, hash) in entries {
-            if let Err(e) = write_baseline_init(Path::new(file), initial.as_deref(), target, hash) {
-                eprintln!("error: failed to write baseline to {file}: {e}");
-                return 1;
-            }
-            count += 1;
-        }
-    }
-    println!("{} {count} suspect link(s)", syscribe_model::fsio::verb("re-baselined", "would re-baseline"));
-    0
 }
 
 /// `suspect accept --all-unbaselined` — onboarding: baseline every link that has
@@ -362,34 +353,29 @@ fn accept_all_unbaselined(elems: &[RawElement], resolver: &Resolver, model_root:
         println!("no unbaselined links to onboard");
         return 0;
     }
-
-    // (file written: the source's own, or an imported source's overlay) -> [(target_ref, new_hash)]
-    let mut by_file: BTreeMap<(String, Option<String>), Vec<(String, String)>> = BTreeMap::new();
-    for l in &onboard {
-        if let Some(hash) = &l.current {
-            let file = match baseline_file(elems, model_root, &l.source_qname, &l.source_file) {
-                Ok(f) => f,
-                Err(e) => {
-                    eprintln!("error: {e}");
-                    return 1;
-                }
-            };
-            by_file.entry(file).or_default().push((l.target_ref.clone(), hash.clone()));
+    match write_links(elems, model_root, &onboard) {
+        Ok(count) => {
+            println!("{} {count} previously-unbaselined link(s)", syscribe_model::fsio::verb("baselined", "would baseline"));
+            0
+        }
+        Err(e) => {
+            eprintln!("error: {e}");
+            1
         }
     }
+}
 
+/// Write the current hash of every link in `links` to its slot ([`baseline_slot`]); returns how many.
+fn write_links(elems: &[RawElement], model_root: &Path, links: &[&SuspectLink]) -> Result<usize, String> {
     let mut count = 0usize;
-    for ((file, initial), entries) in &by_file {
-        for (target, hash) in entries {
-            if let Err(e) = write_baseline_init(Path::new(file), initial.as_deref(), target, hash) {
-                eprintln!("error: failed to write baseline to {file}: {e}");
-                return 1;
-            }
-            count += 1;
-        }
+    for l in links {
+        let Some(hash) = &l.current else { continue };
+        let slot = baseline_slot(elems, model_root, &l.source_qname, &l.source_file)?;
+        write_baseline_at(&slot, &l.target_ref, hash)
+            .map_err(|e| format!("failed to write baseline to {}: {e}", slot.file))?;
+        count += 1;
     }
-    println!("{} {count} previously-unbaselined link(s)", syscribe_model::fsio::verb("baselined", "would baseline"));
-    0
+    Ok(count)
 }
 
 /// The file the `traceBaselines` of the source `source_qname` (whose own file is `source_file`) are written to,
@@ -404,25 +390,50 @@ pub fn baseline_file(elems: &[RawElement], model_root: &Path, source_qname: &str
     Ok((view.file_path.clone(), initial))
 }
 
-/// Write the baseline of `plan` to its file ([`baseline_file`]); returns the file written.
-pub fn write_plan(elems: &[RawElement], model_root: &Path, plan: &AcceptPlan) -> Result<String, String> {
-    let (file, initial) = baseline_file(elems, model_root, &plan.source_qname, &plan.source_file)?;
-    write_baseline_init(Path::new(&file), initial.as_deref(), &plan.authored_key, &plan.hash).map_err(|e| e.to_string())?;
-    Ok(file)
+/// Where the baselines of one source are written: a file, the text to start from when it does not exist
+/// yet, and the frontmatter key path of the map that holds `<target>: <hash>` entries.
+pub struct BaselineSlot {
+    pub file: String,
+    pub initial: Option<String>,
+    /// `["traceBaselines"]`, or `["elementBaselines", <element qname>]` on an anchor.
+    pub path: Vec<String>,
 }
 
-/// Write (create or overwrite) a single `traceBaselines` entry into a source
-/// file's frontmatter (REQ-TRS-SUS-LINKS-005).
+/// The [`BaselineSlot`] of the source `source_qname`: for an element without a file of its own (a plugin's,
+/// an annotated-source package's or a SysML v2 submodel's), its anchor `_index.md`'s `elementBaselines:` entry
+/// for it (GH #573, REQ-TRS-SUS-LINKS-009); otherwise the `traceBaselines:` of [`baseline_file`].
+pub fn baseline_slot(elems: &[RawElement], model_root: &Path, source_qname: &str, source_file: &str) -> Result<BaselineSlot, String> {
+    let anchors = syscribe_model::fileless::anchors(elems);
+    if let Some(anchor) = anchors.anchor_of(elems, source_qname) {
+        return Ok(BaselineSlot {
+            file: anchor.file_path.clone(),
+            initial: None,
+            path: vec![syscribe_model::fileless::FIELD.to_string(), source_qname.to_string()],
+        });
+    }
+    let (file, initial) = baseline_file(elems, model_root, source_qname, source_file)?;
+    Ok(BaselineSlot { file, initial, path: vec!["traceBaselines".to_string()] })
+}
+
+/// Write the baseline of `plan` to its slot ([`baseline_slot`]); returns the file written.
+pub fn write_plan(elems: &[RawElement], model_root: &Path, plan: &AcceptPlan) -> Result<String, String> {
+    let slot = baseline_slot(elems, model_root, &plan.source_qname, &plan.source_file)?;
+    write_baseline_at(&slot, &plan.authored_key, &plan.hash).map_err(|e| e.to_string())?;
+    Ok(slot.file)
+}
+
+/// Write (create or overwrite) the entry `target_key: hash` of the map at `slot.path` in `slot.file`'s
+/// frontmatter (REQ-TRS-SUS-LINKS-005, -009). Starts from `slot.initial` when the file does not exist yet
+/// (a new overlay).
 ///
-/// Prefers a **surgical** edit: only the `traceBaselines` block is added or
-/// patched; every other byte — field order, quoting, list indentation, the body —
-/// is preserved, so re-baselining produces a minimal diff (the ADR's diff-churn
-/// goal). Falls back to a whole-frontmatter YAML round-trip only when the surgical
-/// edit can't be applied safely (e.g. an inline `traceBaselines: {...}` or CRLF).
-///
-/// Starts from `initial` when `file` does not exist yet (a new overlay).
-pub fn write_baseline_init(file: &Path, initial: Option<&str>, target_key: &str, hash: &str) -> anyhow::Result<()> {
-    let content = match (std::fs::read_to_string(file), initial) {
+/// Prefers a **surgical** edit: only that map's block is added or patched; every
+/// other byte — field order, quoting, list indentation, the body — is preserved,
+/// so re-baselining produces a minimal diff (the ADR's diff-churn goal). Falls
+/// back to a whole-frontmatter YAML round-trip only when the surgical edit can't
+/// be applied safely (e.g. an inline `traceBaselines: {...}` or CRLF).
+pub fn write_baseline_at(slot: &BaselineSlot, target_key: &str, hash: &str) -> anyhow::Result<()> {
+    let file = Path::new(&slot.file);
+    let content = match (std::fs::read_to_string(file), slot.initial.as_deref()) {
         (Ok(c), _) => c,
         (Err(_), Some(i)) => {
             if let Some(parent) = file.parent().filter(|p| !p.as_os_str().is_empty()) {
@@ -432,39 +443,47 @@ pub fn write_baseline_init(file: &Path, initial: Option<&str>, target_key: &str,
         }
         (Err(e), None) => return Err(e.into()),
     };
-    let new_content = match surgical_insert(&content, target_key, hash) {
-        Some(c) if baseline_present(&c, target_key, hash) => c,
-        _ => roundtrip_insert(&content, target_key, hash)?,
+    let mut path: Vec<&str> = slot.path.iter().map(String::as_str).collect();
+    path.push(target_key);
+    let new_content = match surgical_insert(&content, &path, hash) {
+        Some(c) if baseline_present(&c, &path, hash) => c,
+        _ => roundtrip_insert(&content, &path, hash)?,
     };
     syscribe_model::fsio::write(file, new_content)?;
     Ok(())
 }
 
-/// True if `content`'s frontmatter parses and carries `target_key → hash`.
-fn baseline_present(content: &str, target_key: &str, hash: &str) -> bool {
+/// True if `content`'s frontmatter parses and carries `hash` at the key `path`.
+fn baseline_present(content: &str, path: &[&str], hash: &str) -> bool {
     let (fm_opt, _) = split_frontmatter(content);
-    match fm_opt.and_then(|fm| parse_frontmatter(fm).ok()) {
-        Some(fm) => fm
-            .trace_baselines
-            .as_ref()
-            .and_then(|m| m.get(target_key))
-            .map(|v| v == hash)
-            .unwrap_or(false),
-        None => false,
+    let Some(fm) = fm_opt else { return false };
+    if parse_frontmatter(fm).is_err() {
+        return false;
     }
+    let Ok(doc) = serde_yaml::from_str::<serde_yaml::Value>(fm) else { return false };
+    let mut v = &doc;
+    for k in path {
+        match v.get(*k) {
+            Some(x) => v = x,
+            None => return false,
+        }
+    }
+    v.as_str() == Some(hash)
 }
 
-/// Surgically add/patch the `traceBaselines` entry in the frontmatter text,
+/// Surgically add/patch the entry at `path` in the frontmatter text,
 /// re-splicing it into `content` by byte offset so delimiters and the body are
 /// byte-identical. Returns `None` when it declines (no frontmatter, CRLF, or an
-/// inline `traceBaselines`), signalling the caller to fall back.
-fn surgical_insert(content: &str, key: &str, hash: &str) -> Option<String> {
+/// inline mapping on the way), signalling the caller to fall back.
+fn surgical_insert(content: &str, path: &[&str], hash: &str) -> Option<String> {
     let (fm_opt, _body) = split_frontmatter(content);
     let fm = fm_opt?;
     if fm.contains('\r') {
         return None; // CRLF: let the round-trip normalize it
     }
-    let new_fm = edit_frontmatter_text(fm, key, hash)?;
+    let mut lines: Vec<String> = fm.split('\n').map(str::to_string).collect();
+    upsert_lines(&mut lines, None, path, &format!("\"{hash}\""))?;
+    let new_fm = lines.join("\n");
 
     // Re-splice by byte offset: fm is a sub-slice of content, so the opener,
     // closing delimiter, and body around it are preserved exactly.
@@ -478,53 +497,72 @@ fn surgical_insert(content: &str, key: &str, hash: &str) -> Option<String> {
     Some(out)
 }
 
-/// Edit the frontmatter YAML *text* (no reserialization). Appends a
-/// `traceBaselines` block if absent, patches the target's line if present, or adds
-/// a new child line under an existing block. `None` if an inline `traceBaselines`
-/// mapping is detected (unsafe to text-edit).
-fn edit_frontmatter_text(fm: &str, key: &str, hash: &str) -> Option<String> {
-    let value = format!("\"{hash}\"");
-    let written_key = yaml_key(key);
-    let mut lines: Vec<String> = fm.split('\n').map(str::to_string).collect();
+fn indent_of(l: &str) -> usize {
+    l.len() - l.trim_start().len()
+}
 
-    // A top-level `traceBaselines:` block header is the exact line (no indent, no
-    // inline content). Anything else (e.g. `traceBaselines: {}`) → decline.
-    let header = lines.iter().position(|l| l == "traceBaselines:");
-    if header.is_none() && lines.iter().any(|l| l.trim_start().starts_with("traceBaselines:")) {
-        return None;
-    }
-
-    match header {
-        None => {
-            // Append a fresh block. `fm` carries no trailing newline.
-            Some(format!("{fm}\ntraceBaselines:\n  {written_key}: {value}"))
+/// Edit the frontmatter YAML *text* (no reserialization): set the scalar at the key
+/// `path` (first key at the top level) to `value`. Below `parent` (a block-mapping
+/// header line; `None` = the top level), find the line of `path[0]` at the block's
+/// child indent and patch it, or recurse into it; when absent, insert it — at the end
+/// of the frontmatter at the top level, else right below the header — creating the
+/// intermediate block headers on the way. `None` when a key on the way holds an
+/// inline value (e.g. `traceBaselines: {}`), which is unsafe to text-edit.
+fn upsert_lines(lines: &mut Vec<String>, parent: Option<usize>, path: &[&str], value: &str) -> Option<()> {
+    let (key, rest) = path.split_first()?;
+    // The block's line range and child indent.
+    let (start, end, child_indent) = match parent {
+        None => (0, lines.len(), String::new()),
+        Some(p) => {
+            let p_ind = indent_of(&lines[p]);
+            let mut end = p + 1;
+            let mut child: Option<String> = None;
+            while end < lines.len() {
+                let l = &lines[end];
+                if !l.trim().is_empty() {
+                    let ind = indent_of(l);
+                    if ind <= p_ind {
+                        break;
+                    }
+                    if child.is_none() {
+                        child = Some(l[..ind].to_string());
+                    }
+                }
+                end += 1;
+            }
+            (p + 1, end, child.unwrap_or_else(|| format!("{}  ", &lines[p][..p_ind])))
         }
-        Some(idx) => {
-            let mut child_indent: Option<String> = None;
-            let mut key_line: Option<usize> = None;
-            for i in (idx + 1)..lines.len() {
-                let l = &lines[i];
-                let indent_len = l.len() - l.trim_start().len();
-                if l.trim().is_empty() {
-                    continue;
-                }
-                if indent_len == 0 {
-                    break; // dedent to top level → end of the block
-                }
-                if child_indent.is_none() {
-                    child_indent = Some(l[..indent_len].to_string());
-                }
-                if line_key(l.trim_start()).as_deref() == Some(key) {
-                    key_line = Some(i);
-                    break;
-                }
+    };
+    let found = (start..end).find(|&i| {
+        let l = &lines[i];
+        !l.trim().is_empty() && indent_of(l) == child_indent.len() && line_key(l.trim_start()).as_deref() == Some(*key)
+    });
+    let written_key = yaml_key(key);
+    match (found, rest.is_empty()) {
+        (Some(i), true) => {
+            lines[i] = format!("{child_indent}{written_key}: {value}");
+            Some(())
+        }
+        (Some(i), false) => {
+            // A nested block header must be exactly `<key>:` with nothing inline.
+            if !lines[i].trim_end().ends_with(':') {
+                return None;
             }
-            let indent = child_indent.unwrap_or_else(|| "  ".to_string());
-            match key_line {
-                Some(i) => lines[i] = format!("{indent}{written_key}: {value}"),
-                None => lines.insert(idx + 1, format!("{indent}{written_key}: {value}")),
+            upsert_lines(lines, Some(i), rest, value)
+        }
+        (None, _) => {
+            // At the top level, an inline or oddly indented occurrence → decline.
+            if parent.is_none() && lines.iter().any(|l| line_key(l.trim_start()).as_deref() == Some(*key)) {
+                return None;
             }
-            Some(lines.join("\n"))
+            let at = if parent.is_none() { lines.len() } else { start };
+            if rest.is_empty() {
+                lines.insert(at, format!("{child_indent}{written_key}: {value}"));
+                Some(())
+            } else {
+                lines.insert(at, format!("{child_indent}{written_key}:"));
+                upsert_lines(lines, Some(at), rest, value)
+            }
         }
     }
 }
@@ -557,24 +595,23 @@ fn line_key(t: &str) -> Option<String> {
 
 /// Fallback writer: round-trip the whole frontmatter through an order-preserving
 /// YAML value. Reformats cosmetically but is always correct.
-fn roundtrip_insert(content: &str, target_key: &str, hash: &str) -> anyhow::Result<String> {
+fn roundtrip_insert(content: &str, path: &[&str], hash: &str) -> anyhow::Result<String> {
     let (fm_opt, body) = split_frontmatter(content);
     let fm = fm_opt.ok_or_else(|| anyhow::anyhow!("no frontmatter block"))?;
 
     let mut doc: serde_yaml::Value = serde_yaml::from_str(fm)?;
-    let map = doc
+    let (last, parents) = path.split_last().ok_or_else(|| anyhow::anyhow!("empty key path"))?;
+    let mut map = doc
         .as_mapping_mut()
         .ok_or_else(|| anyhow::anyhow!("frontmatter is not a mapping"))?;
-
-    let tb_key = serde_yaml::Value::String("traceBaselines".to_string());
-    let entry = map
-        .entry(tb_key)
-        .or_insert_with(|| serde_yaml::Value::Mapping(serde_yaml::Mapping::new()));
-    let tb = entry
-        .as_mapping_mut()
-        .ok_or_else(|| anyhow::anyhow!("traceBaselines is not a mapping"))?;
-    tb.insert(
-        serde_yaml::Value::String(target_key.to_string()),
+    for k in parents {
+        let entry = map
+            .entry(serde_yaml::Value::String(k.to_string()))
+            .or_insert_with(|| serde_yaml::Value::Mapping(serde_yaml::Mapping::new()));
+        map = entry.as_mapping_mut().ok_or_else(|| anyhow::anyhow!("{k} is not a mapping"))?;
+    }
+    map.insert(
+        serde_yaml::Value::String(last.to_string()),
         serde_yaml::Value::String(hash.to_string()),
     );
 

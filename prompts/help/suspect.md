@@ -40,6 +40,23 @@ file). Editing that function makes it suspect; editing the rest of the file does
 not. A symbol that is no longer found is W089 (or W023 for a missing file), not
 W090.
 
+**Elements without a file of their own (GH #573).** An element a `foreignFormat:`
+plugin emits, an element of an `annotationFormat:` package, or one read from a
+`.sysml`/`.kerml` file of a `sysmlSubmodel: true` package has no `.md` of its own.
+Its baselines live on the anchor — the package `_index.md` that declares the
+plugin, annotation format or submodel — under its qualified name:
+
+    elementBaselines:
+      "Interfaces::media::MediaItem":
+        Interfaces/media/MediaItem.aidl#MediaItem: "blake3:…"
+
+`accept`, `--all` and `--all-unbaselined` write there, and `list` and W090 read
+there. An entry for a qualified name the anchor no longer emits is W097.
+A baseline that an earlier release wrote into the anchor's own `traceBaselines:`
+is not read for the element: its link is listed as unbaselined; accept it again
+and delete the stray key. A `FeatureModel` sheet's `featureTree:` entries keep
+theirs on the sheet the same way. Rows of an FMEA/TARA sheet cannot be baselined.
+
 Detection is **opt-in and additive**: a link with no baseline is never flagged
 during `validate`. `suspect list` still surfaces unbaselined links so coverage
 gaps stay discoverable.
@@ -51,7 +68,8 @@ gaps stay discoverable.
 
     accept <source> <target>
         Re-baseline one link: capture <target>'s current projection hash into
-        <source>'s `traceBaselines` map. <source> and <target> may be a stable id
+        <source>'s `traceBaselines` map (for an element without a file of its own,
+        its anchor's `elementBaselines`). <source> and <target> may be a stable id
         or a qualified name. It is an error if <target> is not referenced by any
         trace link on <source>. <target> may be an item anchor `REQ-X#slug` that
         <source>'s body cites; the key stored is the citation as written.
@@ -70,6 +88,9 @@ gaps stay discoverable.
 ## VALIDATION
 W090 is a Warning: draft-visible, non-fatal by default, and gateable in CI with
 `--deny W090` (exit code 2 when a suspect link exists).
+W097 (an `elementBaselines:` entry for a qualified name that is not one of the
+anchor's elements) is a Warning too; `elementBaselines:` anywhere but such an
+anchor is W047.
 
 ## EXAMPLES
     syscribe -m model/ suspect list

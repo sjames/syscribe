@@ -118,6 +118,24 @@ outside any `foreignFormat:` package — `E104` still rejects that, unchanged. E
 cross-reference kind (`satisfies:`, `derivedFrom:`, `allocatedTo:`, …) has no such gate in either
 direction.
 
+### Suspect links
+
+A plugin-emitted element's links (including `implementedBy: path#symbol` entries) can be baselined
+like any other (`ADR-SYS-SUSLINK-001`). It has no file of its own, so `suspect accept <element>
+<target>`, `--all` and `--all-unbaselined` store the baseline on the anchor `_index.md`, under its
+qualified name (GH #573, `REQ-TRS-SUS-LINKS-009`):
+
+```yaml
+elementBaselines:
+  "Interfaces::com::example::car::media::MediaItem":
+    Interfaces/com/example/car/media/MediaItem.aidl#MediaItem: "blake3:…"
+```
+
+`validate` reports a later change as `W090` on the anchor, and `suspect list` reads the same map.
+An entry for a qualified name the plugin no longer emits is `W097`. A baseline an earlier release
+wrote into the anchor's own `traceBaselines:` is not read for the element (its link shows as
+unbaselined): accept the link again and delete that key.
+
 ## 5. Trust model
 
 A plugin is a plain OS subprocess with **full access** — filesystem, network, everything the
@@ -255,9 +273,10 @@ them:
   kept, so Syscribe reports it as `W404`.
 - **Trace.** Every declaration carries `implementedBy: <path relative to the model root>#<Name>`,
   so `W023` checks the file exists and, with a `[matchers]` pattern for the extension, `W089` checks
-  the declaration is still in it (both on `InterfaceDef`, as for any element). Symbol drift
-  (`traceBaselines:`/`W090`) is not available for plugin-emitted elements: `suspect accept` would
-  write their baselines into the anchor `_index.md`, where they are not compared.
+  the declaration is still in it (both on `InterfaceDef`, as for any element). Symbol drift works
+  too: `suspect accept <element> <path>#<Name>` (or `--all-unbaselined`) stores the baseline on the
+  anchor `_index.md`, under `elementBaselines:` keyed by the element's qualified name, and `W090`
+  reports a later change to the declaration (see *Suspect links* below).
 - **Diagnostics** name the file and line (`"message": "Interfaces/a/IFoo.aidl:3: unknown annotation
   @Frobnicate ignored"`, plus `source_ref`), and the plugin keeps every declaration it could read.
 - **Re-runnable.** The same files give the same envelope: files in sorted order, declarations in file
