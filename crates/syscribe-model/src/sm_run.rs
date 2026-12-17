@@ -670,6 +670,12 @@ impl<'m> Run<'m> {
                 if stale {
                     continue;
                 }
+                if let Ev::Signal(t) = ev {
+                    if matches!(self.m.transitions[t].trigger, Trigger::Timer { .. }) {
+                        // counted when dispatched, not when it came due: a signal cancelled in the queue never fired
+                        self.cov.borrow_mut().timers_fired.insert(t);
+                    }
+                }
                 match self.select(Some(&ev))? {
                     Some(sel) => self.microstep(sel, Some(&ev), cause)?,
                     None => {
@@ -693,7 +699,6 @@ impl<'m> Run<'m> {
         due.sort_by(|a, b| a.partial_cmp(b).unwrap());
         self.timers.retain(|t| t.0 > self.time);
         for (_, _, t) in due {
-            self.cov.borrow_mut().timers_fired.insert(t);
             self.internal.push_back(Ev::Signal(t));
         }
         for i in 0..self.watches.len() {
@@ -1135,6 +1140,18 @@ impl<'m> Run<'m> {
         }
         self.timers.retain(|t| m.transitions[t.1].source != s);
         self.watches.retain(|w| m.transitions[w.trans].source != s);
+        // A timer or change signal that came due but is still waiting in the run-to-completion queue belongs to
+        // this activation of `s` too: leaving cancels it, so a re-entry in the same macrostep cannot fire it (GH #512).
+        let mut cov = self.cov.borrow_mut();
+        self.internal.retain(|ev| match ev {
+            Ev::Signal(t) if m.transitions[*t].source == s => {
+                if matches!(m.transitions[*t].trigger, Trigger::Timer { .. }) {
+                    cov.timers_cancelled.insert(*t);
+                }
+                false
+            }
+            _ => true,
+        });
         Ok(())
     }
 

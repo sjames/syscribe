@@ -5,6 +5,7 @@ supertype: Parts::Part
 domain: software
 satisfies:
   - REQ-TRS-ACTSEND-001
+  - REQ-TRS-SMEXEC-002
 implementedBy:
   - repo:crates/syscribe-model/src/sm_run.rs
   - repo:crates/syscribe-model/src/act_run.rs

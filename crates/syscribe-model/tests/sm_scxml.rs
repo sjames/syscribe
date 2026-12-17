@@ -73,7 +73,7 @@ fn structure_and_data_map_onto_scxml() {
 fn triggers_guards_and_actions_are_translated() {
     let (doc, _) = export(&machine(MACHINE));
     // after: send in onentry, cancel in onexit, transition on the timer event
-    assert!(doc.contains("<send id=\"timer_t0\" event=\"timer.t0\" delay=\"2000ms\"/>"), "{doc}");
+    assert!(doc.contains("<send id=\"timer_t0\" event=\"timer.t0\" delay=\"2000ms\"><param name=\"gen\" expr=\"gen_t0\"/></send>"), "{doc}");
     assert!(doc.contains("<cancel sendid=\"timer_t0\"/>"), "{doc}");
     assert!(doc.contains("event=\"timer.t0\""), "{doc}");
     // guard: and/or/not, ==

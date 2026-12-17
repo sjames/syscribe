@@ -8,7 +8,8 @@ Lowers the machine (see `syscribe help compile`) and writes an SCXML document eq
 independent engines and tools can run or check it. Substates map to `<state>`, `<parallel>` and
 `<final>`; variables to a `<datamodel>` of SI base-unit numbers; guards and assignments to
 ECMAScript (units flattened); `after` to `<send delay>` in `<onentry>` with `<cancel>` in
-`<onexit>`; `done` to `done.state.<id>`; an internal transition to a targetless one.
+`<onexit>` (each entry also increments a `gen_t<id>` counter that the event carries and the transition
+checks, so an event of an earlier activation that was already queued is ignored); `done` to `done.state.<id>`; an internal transition to a targetless one.
 
 A `when` change trigger is a SysML v2 one-shot observation, while SCXML eventless transitions are
 level-triggered, so the export arms an `armed_<id>` flag on entry and raises a `signal.<id>` event

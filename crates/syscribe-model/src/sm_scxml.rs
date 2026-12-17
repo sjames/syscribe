@@ -194,7 +194,8 @@ impl Out {
                         }
                         // the variables of the datamodel hold SI values, so seconds * 1000 is the CSS2 time in milliseconds
                         let e = ecma(&d.ast, None, &mut self.warnings);
-                        self.line(depth + 1, &format!("<send id=\"timer_t{0}\" event=\"timer.t{0}\" delayexpr=\"{1}\"/>", t.id, esc(&format!("(({e}) * 1000) + 'ms'"))));
+                        self.line(depth + 1, &format!("<assign location=\"gen_t{0}\" expr=\"gen_t{0} + 1\"/>", t.id));
+                        self.line(depth + 1, &format!("<send id=\"timer_t{0}\" event=\"timer.t{0}\" delayexpr=\"{1}\"><param name=\"gen\" expr=\"gen_t{0}\"/></send>", t.id, esc(&format!("(({e}) * 1000) + 'ms'"))));
                     }
                     Trigger::Timer { delay_seconds, .. } => {
                         if (delay_seconds * 1000.0).fract().abs() > 1e-9 {
@@ -203,7 +204,8 @@ impl Out {
                         if t.internal {
                             self.warnings.push(format!("transition t{}: an internal `after` transition is re-armed after it fires in syscribe, but the SCXML <send> is not repeated", t.id));
                         }
-                        self.line(depth + 1, &format!("<send id=\"timer_t{0}\" event=\"timer.t{0}\" delay=\"{1}ms\"/>", t.id, num((delay_seconds * 1000.0).round())));
+                        self.line(depth + 1, &format!("<assign location=\"gen_t{0}\" expr=\"gen_t{0} + 1\"/>", t.id));
+                        self.line(depth + 1, &format!("<send id=\"timer_t{0}\" event=\"timer.t{0}\" delay=\"{1}ms\"><param name=\"gen\" expr=\"gen_t{0}\"/></send>", t.id, num((delay_seconds * 1000.0).round())));
                     }
                     Trigger::Change { .. } => self.line(depth + 1, &format!("<assign location=\"armed_t{}\" expr=\"true\"/>", t.id)),
                     _ => {}
@@ -258,8 +260,16 @@ impl Out {
         if let Some(e) = &event {
             attrs.push_str(&format!(" event=\"{}\"", esc(e)));
         }
-        if let Some(g) = &t.guard {
-            let c = self.cond(g, bind);
+        // A timer event carries the activation it was armed in. SCXML's <cancel> cannot recall an event whose delay
+        // has already passed and that waits in the external queue, so an event of an earlier activation (two timers
+        // due at once, or an event and a timer at the same instant, then an exit and re-entry) is ignored (GH #512).
+        let fresh = matches!(t.trigger, Trigger::Timer { .. }).then(|| format!("_event.data.gen === gen_t{}", t.id));
+        let guard = t.guard.as_ref().map(|g| self.cond(g, bind));
+        let cond = match (fresh, guard) {
+            (Some(f), Some(g)) => Some(format!("{f} && ({g})")),
+            (f, g) => f.or(g),
+        };
+        if let Some(c) = cond {
             attrs.push_str(&format!(" cond=\"{}\"", esc(&c)));
         }
         if let Some(target) = t.target {
@@ -301,6 +311,9 @@ pub fn export(m: &Machine) -> (String, Vec<String>) {
     }
     for t in m.transitions.iter().filter(|t| matches!(t.trigger, Trigger::Change { .. })) {
         o.line(2, &format!("<data id=\"armed_t{}\" expr=\"false\"/>", t.id));
+    }
+    for t in m.transitions.iter().filter(|t| matches!(t.trigger, Trigger::Timer { .. })) {
+        o.line(2, &format!("<data id=\"gen_t{}\" expr=\"0\"/>", t.id));
     }
     o.line(1, "</datamodel>");
     if use_initial_element {
