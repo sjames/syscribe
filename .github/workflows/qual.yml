@@ -41,6 +41,10 @@ jobs:
 
     steps:
       - uses: actions/checkout@v6
+        with:
+          # Full history: `commit:` evidence (E728/E719) and the git-history
+          # checks (W324, W096, suspect/amendment audits) resolve commits.
+          fetch-depth: 0
 
       - uses: dtolnay/rust-toolchain@stable
 
