@@ -18,8 +18,7 @@ questions:
     answeredAt: 2026-12-16T13:12:47Z
     answeredBy: sjames
 evidence:
-  - path: repo:docs/research/authoring-benchmark.md
-  - path: repo:docs/research/benchmark-runs/2026-12-16
+  - commit: 948204186fa7
 ---
 
 `docs/research/authoring-benchmark.md` (`REQ-TRS-BENCH-005`). The baseline was run on 2026-12-16 at the owner's request (Haiku 5.5 and Sonnet 5.5 through `claude -p`, both tiers); the scores are in `docs/research/benchmark-runs/2026-12-16/` and the analysis in the page.

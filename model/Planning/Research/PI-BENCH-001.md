@@ -18,8 +18,7 @@ questions:
     answeredAt: 2026-12-16T13:10:22Z
     answeredBy: sjames
 evidence:
-  - path: repo:docs/research/authoring-benchmark.md
-  - path: repo:docs/research/benchmark-runs/2026-12-16
+  - commit: 948204186fa7
 ---
 
 SysMBench reports the best model at about 62% F1 generating SysML, with under 150 public SysML v2 examples to learn from. The same kind of tasks, scored by `validate`, would test whether Markdown plus YAML is easier for language models to write.
