@@ -139,6 +139,9 @@ body {
   letter-spacing: 0.01em;
 }
 
+/* Material marks the active tab on the item and makes the link inherit the
+   primary-bg text colour, which is white in the light scheme. */
+.md-tabs__item--active .md-tabs__link,
 .md-tabs__link--active,
 .md-tabs__link:hover {
   color: var(--sml-text);
@@ -473,6 +476,12 @@ body {
   font-family: var(--md-code-font);
   font-size: 0.80rem;
   color: var(--sml-text);
+}
+
+/* Same cause: both default to the primary-bg text colour. */
+.md-search__input::placeholder,
+.md-search__input + .md-search__icon {
+  color: var(--sml-text-2);
 }
 
 .md-search-result__article,

@@ -4,740 +4,260 @@
 {% block hero %}{% endblock %}
 
 {% block content %}
+{# Every terminal block on this page is output from syscribe 0.66.0 run on
+   examples/chat-to-code, with PI-RL-006 set back to in_progress and its evidence
+   removed. Long lines are wrapped and nothing else is changed. The refusal needs the
+   [agents] table shown above it. The PI-RL-006 file is shown without its blockedBy: and
+   itemType: lines. Re-run them if the wording changes. #}
+{% set gh = "https://github.com/sjames/syscribe" %}
+
 <style>
-  /* Landing page — scoped to .sml-home */
-  .sml-home { width: 100%; font-family: "Inter", sans-serif; color: var(--sml-text); }
-  .sml-mono { font-family: "JetBrains Mono", ui-monospace, monospace; }
+  .md-typeset .sy { max-width: 1040px; margin: 0 auto; padding: 56px 8px 72px; color: var(--sml-text); font-size: 17px; line-height: 1.6; }
+  .md-typeset .sy p, .md-typeset .sy li, .md-typeset .sy td, .md-typeset .sy dd { font-size: 17px; line-height: 1.6; color: var(--sml-text); }
+  .md-typeset .sy p { max-width: 66ch; margin: 0 0 1em; }
+  .md-typeset .sy h1 { font-size: clamp(34px, 4.4vw, 50px); line-height: 1.1; font-weight: 700; letter-spacing: -0.025em; margin: 0 0 22px; max-width: 17ch; text-wrap: balance; }
+  .md-typeset .sy h2 { font-size: 27px; line-height: 1.25; border: 0; padding: 0; margin: 0 0 14px; letter-spacing: -0.015em; max-width: 30ch; }
+  .md-typeset .sy section { margin-top: 84px; }
+  .md-typeset .sy a { color: var(--sml-accent-hi); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; border: 0; }
+  .md-typeset .sy a:hover { text-decoration-thickness: 2px; }
+  .md-typeset .sy a:focus-visible { outline: 2px solid var(--sml-accent-hi); outline-offset: 3px; }
+  .md-typeset .sy :not(pre) > code { background: none; border: 0; padding: 0; color: inherit; font-size: 0.9em; }
 
-  /* ── Hero ─────────────────────────────────────────────── */
-  .sml-hero {
-    position: relative;
-    padding: 72px 40px 64px;
-    border-bottom: 1px solid var(--sml-border);
-    overflow: hidden;
-  }
-  .sml-hero__grid {
-    position: absolute; inset: 0;
-    background-image: radial-gradient(var(--sml-bg-2) 1px, transparent 1px);
-    background-size: 24px 24px;
-    -webkit-mask-image: linear-gradient(180deg, black 0%, black 65%, transparent 100%);
-    mask-image: linear-gradient(180deg, black 0%, black 65%, transparent 100%);
-    pointer-events: none;
-  }
-  .sml-hero__reg {
-    position: absolute; width: 14px; height: 14px;
-    border-color: var(--sml-border); border-style: solid;
-  }
-  .sml-hero__reg--tl { top: 24px; left: 24px; border-width: 1px 0 0 1px; }
-  .sml-hero__reg--tr { top: 24px; right: 24px; border-width: 1px 1px 0 0; }
-  .sml-hero__reg--bl { bottom: 24px; left: 24px; border-width: 0 0 1px 1px; }
-  .sml-hero__reg--br { bottom: 24px; right: 24px; border-width: 0 1px 1px 0; }
+  .md-typeset .sy pre { margin: 0 0 1em; padding: 16px 18px; background: var(--sml-bg-1); color: var(--sml-text); font: 13.5px/1.6 var(--md-code-font); overflow-x: auto; white-space: pre; }
+  .sy pre b { font-weight: 600; }
+  .sy pre i { font-style: normal; color: var(--sml-text-2); }
+  .sy pre .no { font-weight: 600; color: #F08A7E; }
+  [data-md-color-scheme="default"] .sy pre .no { color: var(--sml-red); }
 
-  .sml-hero__inner { position: relative; max-width: 1200px; margin: 0 auto; }
+  .sy-top { display: grid; grid-template-columns: minmax(0, 9fr) minmax(0, 11fr); gap: 52px; align-items: start; }
+  .sy-top pre { margin-top: 6px !important; }
+  .sy-side { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 44px; align-items: start; margin-top: 22px; }
 
-  .sml-hero__caption {
-    display: flex; gap: 24px; margin-bottom: 56px;
-    color: var(--sml-text-3); font-size: 11px; letter-spacing: 0.08em;
-    font-family: "JetBrains Mono", ui-monospace, monospace;
-  }
-  .sml-hero__caption .accent { color: var(--sml-accent); }
+  .md-typeset .sy table.sy-log { display: table; width: 100%; border: 0; border-collapse: collapse; margin: 26px 0 22px; background: none; box-shadow: none; }
+  .md-typeset .sy .sy-log th { text-align: left; font-size: 15px; font-weight: 600; color: var(--sml-text-2); padding: 0 28px 8px 0; background: none; text-transform: none; letter-spacing: 0; border: 0; }
+  .md-typeset .sy .sy-log td { vertical-align: top; padding: 13px 28px 13px 0; border: 0; border-top: 1px solid var(--sml-border); background: none; }
+  .sy-log td:first-child { width: 54%; }
 
-  .sml-hero__headline {
-    font-size: clamp(48px, 6.4vw, 88px);
-    line-height: 0.98; letter-spacing: -0.035em; font-weight: 500;
-    margin-bottom: 28px;
-  }
-  .sml-hero__headline .muted { color: var(--sml-text-2); }
+  .md-typeset .sy dl { margin: 22px 0 0; max-width: 74ch; }
+  .md-typeset .sy dt { font-weight: 650; margin-top: 20px; }
+  .md-typeset .sy dd { margin: 3px 0 0; }
 
-  .sml-hero__sub {
-    font-size: 18px; color: var(--sml-text-2); line-height: 1.55;
-    max-width: 680px; margin-bottom: 44px;
-  }
-
-  .sml-hero__ctas {
-    display: flex; gap: 12px; align-items: center; margin-bottom: 72px; flex-wrap: wrap;
-  }
-  .sml-btn-primary {
-    background: var(--sml-accent); color: var(--sml-on-accent); border: none;
-    padding: 13px 22px; border-radius: 4px; text-decoration: none;
-    font-family: "Inter", sans-serif; font-size: 14px; font-weight: 600;
-    letter-spacing: -0.005em; display: inline-flex; align-items: center; gap: 8px;
-    transition: opacity 0.15s;
-  }
-  .sml-btn-primary:hover { opacity: 0.85; color: var(--sml-on-accent); }
-  .sml-btn-secondary {
-    background: transparent; color: var(--sml-text); border: 1px solid var(--sml-border);
-    padding: 13px 22px; border-radius: 4px; text-decoration: none;
-    font-family: "Inter", sans-serif; font-size: 14px; font-weight: 500;
-    display: inline-flex; align-items: center; gap: 8px; transition: border-color 0.15s;
-  }
-  .sml-btn-secondary:hover { border-color: var(--sml-text-2); color: var(--sml-text); }
-  .sml-hero__clone {
-    font-family: "JetBrains Mono", ui-monospace, monospace;
-    font-size: 12px; color: var(--sml-text-3); margin-left: auto;
-  }
-
-  /* ── Spec rows ────────────────────────────────────────── */
-  .sml-spec-table {
-    border: 1px solid var(--sml-border); border-radius: 4px; background: var(--sml-bg-1);
-  }
-  .sml-spec-row {
-    display: grid; grid-template-columns: 60px 260px 1fr;
-    align-items: baseline; padding: 20px 24px;
-    border-bottom: 1px solid var(--sml-border);
-  }
-  .sml-spec-row:last-child { border-bottom: none; }
-  .sml-spec-row__code {
-    font-family: "JetBrains Mono", ui-monospace, monospace;
-    font-size: 11px; color: var(--sml-text-3); letter-spacing: 0.06em;
-  }
-  .sml-spec-row__label {
-    font-family: "JetBrains Mono", ui-monospace, monospace;
-    font-size: 11px; color: var(--sml-text-2); letter-spacing: 0.08em;
-  }
-  .sml-spec-row__value {
-    font-family: "JetBrains Mono", ui-monospace, monospace;
-    font-size: 18px; font-weight: 500; letter-spacing: -0.01em;
-    margin-bottom: 4px; color: var(--sml-text);
-  }
-  .sml-spec-row__value--accent { color: var(--sml-accent); }
-  .sml-spec-row__sub { font-size: 13px; color: var(--sml-text-2); line-height: 1.5; }
-
-  /* ── Two-column why ───────────────────────────────────── */
-  .sml-why {
-    padding: 96px 40px; border-bottom: 1px solid var(--sml-border);
-  }
-  .sml-why__inner {
-    max-width: 1200px; margin: 0 auto;
-    display: grid; grid-template-columns: 1fr 1fr; gap: 80px;
-  }
-  @media (max-width: 900px) {
-    .sml-why__inner { grid-template-columns: 1fr; gap: 48px; }
-  }
-  .sml-section-tag {
-    font-family: "JetBrains Mono", ui-monospace, monospace;
-    font-size: 11px; color: var(--sml-accent); letter-spacing: 0.12em;
-  }
-  .sml-section-h {
-    font-size: clamp(28px, 2.8vw, 40px); font-weight: 500;
-    line-height: 1.05; letter-spacing: -0.025em;
-    margin-top: 14px; margin-bottom: 22px; color: var(--sml-text);
-  }
-  .sml-why__body {
-    color: var(--sml-text-2); font-size: 15px; line-height: 1.65; margin-bottom: 18px;
-  }
-
-  .sml-metrics {
-    margin-top: 36px;
-    display: grid; grid-template-columns: 1fr 1fr;
-    border: 1px solid var(--sml-border);
-  }
-  .sml-metric {
-    padding: 16px 18px;
-    border-right: 1px solid var(--sml-border);
-    border-bottom: 1px solid var(--sml-border);
-    background: var(--sml-bg-1);
-  }
-  .sml-metric:nth-child(even)       { border-right: none; }
-  .sml-metric:nth-last-child(-n+2)  { border-bottom: none; }
-  .sml-metric__key {
-    font-family: "JetBrains Mono", ui-monospace, monospace;
-    font-size: 10px; color: var(--sml-text-3); letter-spacing: 0.08em; text-transform: uppercase;
-  }
-  .sml-metric__val {
-    font-size: 22px; font-weight: 500; margin-top: 6px; color: var(--sml-text);
-  }
-  .sml-metric__val--accent { color: var(--sml-accent); }
-
-  /* ── Code block ───────────────────────────────────────── */
-  .sml-code-block {
-    background: var(--sml-bg); border: 1px solid var(--sml-border); border-radius: 6px; overflow: hidden;
-  }
-  .sml-code-block__header {
-    display: flex; align-items: center; gap: 10px; padding: 10px 14px;
-    border-bottom: 1px solid var(--sml-border); background: var(--sml-bg-1);
-  }
-  .sml-code-block__filename {
-    font-family: "JetBrains Mono", ui-monospace, monospace;
-    font-size: 11.5px; color: var(--sml-text-2);
-  }
-  .sml-code-block__badge {
-    font-family: "JetBrains Mono", ui-monospace, monospace;
-    font-size: 10.5px; color: var(--sml-text-3);
-    border: 1px solid var(--sml-border); padding: 1px 6px; border-radius: 3px;
-    margin-left: auto;
-  }
-  .sml-code-block__pre {
-    margin: 0; padding: 18px 0; overflow-x: auto;
-    font-family: "JetBrains Mono", ui-monospace, monospace;
-    font-size: 12.5px; line-height: 1.75;
-  }
-  .sml-code-line {
-    display: flex; padding: 0 14px;
-  }
-  .sml-code-line__num {
-    display: inline-block; width: 28px; color: var(--sml-text-3);
-    text-align: right; margin-right: 18px; user-select: none; flex-shrink: 0;
-  }
-  .sml-code-block__footer {
-    border-top: 1px solid var(--sml-border); padding: 10px 14px;
-    display: flex; align-items: center; gap: 16px; background: var(--sml-bg-1);
-  }
-  .sml-code-block__cmd {
-    font-family: "JetBrains Mono", ui-monospace, monospace;
-    font-size: 11px; color: var(--sml-text-2);
-  }
-  .sml-code-block__result {
-    font-family: "JetBrains Mono", ui-monospace, monospace;
-    font-size: 11px; color: var(--sml-accent); margin-left: auto;
-  }
-
-  /* ── Quick start ─────────────────────────────────────── */
-  .sml-qs { padding: 96px 40px; border-bottom: 1px solid var(--sml-border); }
-  .sml-qs__inner { max-width: 1200px; margin: 0 auto; }
-  .sml-qs__steps {
-    display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px;
-    border: 1px solid var(--sml-border); margin-top: 36px;
-    background: var(--sml-border);
-  }
-  @media (max-width: 960px) {
-    .sml-qs__steps { grid-template-columns: 1fr 1fr; }
-  }
-  @media (max-width: 560px) {
-    .sml-qs__steps { grid-template-columns: 1fr; }
-  }
-  .sml-qs__step {
-    padding: 28px 24px; background: var(--sml-bg-1);
-    display: flex; flex-direction: column; gap: 12px;
-  }
-  .sml-qs__num {
-    font-family: "JetBrains Mono", ui-monospace, monospace;
-    font-size: 10px; color: var(--sml-accent); letter-spacing: 0.14em;
-  }
-  .sml-qs__title {
-    font-size: 14px; font-weight: 600; color: var(--sml-text);
-    letter-spacing: -0.01em; line-height: 1.3;
-  }
-  .sml-qs__body {
-    font-size: 13px; color: var(--sml-text-2); line-height: 1.6; flex: 1;
-  }
-  .sml-qs__cmd {
-    font-family: "JetBrains Mono", ui-monospace, monospace;
-    font-size: 11.5px; color: var(--sml-text);
-    background: var(--sml-bg); border: 1px solid var(--sml-border);
-    border-radius: 3px; padding: 10px 12px; line-height: 1.7;
-    white-space: pre; overflow-x: auto;
-  }
-  .sml-qs__cmd .qs-comment { color: var(--sml-text-3); }
-  .sml-qs__cmd .qs-accent  { color: var(--sml-accent); }
-  .sml-qs__link {
-    font-size: 12px; color: var(--sml-accent); text-decoration: none;
-    display: inline-flex; align-items: center; gap: 4px; margin-top: 4px;
-  }
-  .sml-qs__link:hover { text-decoration: underline; color: var(--sml-accent); }
-
-  /* ── Comparison ───────────────────────────────────────── */
-  .sml-compare { padding: 96px 40px; border-bottom: 1px solid var(--sml-border); }
-  .sml-compare__inner { max-width: 1200px; margin: 0 auto; }
-  .sml-compare__table {
-    border: 1px solid var(--sml-border); background: var(--sml-bg-1); margin-top: 36px;
-  }
-  .sml-compare__row {
-    display: grid; grid-template-columns: 1.4fr 1fr 1fr 1fr 1fr;
-    border-bottom: 1px solid var(--sml-border);
-  }
-  .sml-compare__row:last-child { border-bottom: none; }
-  .sml-compare__cell {
-    padding: 14px 18px; font-size: 13px;
-    border-left: 1px solid var(--sml-border); color: var(--sml-text-2);
-  }
-  .sml-compare__cell:first-child { border-left: none; color: var(--sml-text); font-size: 13.5px; }
-  .sml-compare__cell--sml {
-    color: var(--sml-text); font-weight: 500;
-    font-family: "JetBrains Mono", ui-monospace, monospace;
-    font-size: 12.5px; background: var(--sml-accent-d);
-  }
-  .sml-compare__head {
-    font-family: "JetBrains Mono", ui-monospace, monospace;
-    font-size: 11px; letter-spacing: 0.08em; color: var(--sml-text-3); font-weight: 400;
-    text-transform: uppercase;
-  }
-  .sml-compare__head--sml { color: var(--sml-accent); }
-  .sml-compare__footnote {
-    font-family: "JetBrains Mono", ui-monospace, monospace;
-    font-size: 11px; color: var(--sml-text-3); margin-top: 16px; display: block;
-  }
-
-  /* ── Origin ──────────────────────────────────────────── */
-  .sml-origin { padding: 96px 40px; border-bottom: 1px solid var(--sml-border); }
-  .sml-origin__inner { max-width: 720px; margin: 0 auto; }
-  .sml-origin__body {
-    color: var(--sml-text-2); font-size: 16px; line-height: 1.7; margin-bottom: 20px;
-  }
-  .sml-origin__body:last-child { margin-bottom: 0; }
-
-  /* ── Features grid ────────────────────────────────────── */
-  .sml-features { padding: 96px 40px; border-bottom: 1px solid var(--sml-border); }
-  .sml-features__inner { max-width: 1200px; margin: 0 auto; }
-  .sml-features__grid {
-    display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px;
-    border: 1px solid var(--sml-border); margin-top: 36px;
-    background: var(--sml-border);
-  }
-  @media (max-width: 900px) {
-    .sml-features__grid { grid-template-columns: 1fr 1fr; }
-  }
-  .sml-feature {
-    padding: 28px 24px;
-    background: var(--sml-bg-1);
-  }
-  .sml-feature__icon {
-    font-family: "JetBrains Mono", ui-monospace, monospace;
-    font-size: 11px; color: var(--sml-accent); letter-spacing: 0.1em;
-    margin-bottom: 14px;
-  }
-  .sml-feature__title {
-    font-size: 15px; font-weight: 600; color: var(--sml-text);
-    margin-bottom: 8px; letter-spacing: -0.01em;
-  }
-  .sml-feature__body {
-    font-size: 13px; color: var(--sml-text-2); line-height: 1.6;
+  @media (max-width: 860px) {
+    .md-typeset .sy { padding-top: 30px; }
+    .md-typeset .sy section { margin-top: 60px; }
+    .sy-top, .sy-side { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+    .md-typeset .sy pre { font-size: 12px; padding: 14px; }
+    .md-typeset .sy .sy-log thead { display: none; }
+    .md-typeset .sy .sy-log td { display: block; width: auto; padding: 12px 0 0; }
+    .md-typeset .sy .sy-log td + td { border-top: 0; padding: 4px 0 14px; color: var(--sml-text-2); }
   }
 </style>
 
-<div class="sml-home">
+<div class="sy">
 
-  <!-- HERO -->
-  <section class="sml-hero">
-    <div class="sml-hero__grid"></div>
-    <div class="sml-hero__reg sml-hero__reg--tl"></div>
-    <div class="sml-hero__reg sml-hero__reg--tr"></div>
-    <div class="sml-hero__reg sml-hero__reg--bl"></div>
-    <div class="sml-hero__reg sml-hero__reg--br"></div>
-
-    <div class="sml-hero__inner">
-      <div class="sml-hero__caption">
-        <span class="sml-mono">SYSMLv2 · MARKDOWN · YAML</span>
-        <span class="sml-mono">APACHE-2.0</span>
-        <span class="sml-mono">DOC-SML-001</span>
-        <span style="flex:1"></span>
-        <span class="sml-mono accent">● ACTIVE DEVELOPMENT</span>
-      </div>
-
-      <div class="sml-hero__headline">
-        Models that<br>
-        engineers<br>
-        <span class="muted">actually read.</span>
-      </div>
-
-      <p class="sml-hero__sub">
-        Syscribe is a plain-text modeling format that maps SysMLv2 semantics onto
-        Markdown files with YAML frontmatter. Version-controlled, diff-friendly,
-        LLM-readable — with a built-in validation engine, traceability queries,
-        an MCP server for LLM agents, and a web browser.
+  <div class="sy-top">
+    <div>
+      <h1>Make your coding agent prove it’s done</h1>
+      <p>
+        Syscribe keeps a project’s requirements, decisions, tasks and tests as Markdown
+        files in your git repo. Your agent reads them before it starts, updates them as it
+        works, and gets checked against them before it calls a task finished.
       </p>
-
-      <div class="sml-hero__ctas">
-        <a href="format/" class="sml-btn-primary">
-          Read the format spec
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 12h14M13 5l7 7-7 7"/></svg>
-        </a>
-        <a href="model-guide/" class="sml-btn-secondary">Start modeling</a>
-        <a href="guides/" class="sml-btn-secondary">Practitioner guide</a>
-        <span class="sml-hero__clone sml-mono">git clone github.com/sjames/syscribe</span>
-      </div>
-
-      <div class="sml-spec-table">
-        <div class="sml-spec-row">
-          <span class="sml-spec-row__code">01</span>
-          <span class="sml-spec-row__label">FORMAT BASIS</span>
-          <div>
-            <div class="sml-spec-row__value sml-spec-row__value--accent">Markdown + YAML frontmatter</div>
-            <div class="sml-spec-row__sub">Each element is a .md file; directory path encodes namespace; body is documentation</div>
-          </div>
-        </div>
-        <div class="sml-spec-row">
-          <span class="sml-spec-row__code">02</span>
-          <span class="sml-spec-row__label">SEMANTICS</span>
-          <div>
-            <div class="sml-spec-row__value sml-spec-row__value--accent">SysMLv2-aligned</div>
-            <div class="sml-spec-row__sub">PartDef, PortDef, InterfaceDef, Requirement, TestCase, ADR, Allocation, FeatureDef, safety &amp; security analysis, PlanningItem, Diagram — 70+ element types (<code style="font-size:11px;">syscribe spec types</code>)</div>
-          </div>
-        </div>
-        <div class="sml-spec-row">
-          <span class="sml-spec-row__code">03</span>
-          <span class="sml-spec-row__label">TRACEABILITY</span>
-          <div>
-            <div class="sml-spec-row__value">§12 — enforced traceability rules</div>
-            <div class="sml-spec-row__sub">OSLC link direction · breakdown ADR · leaf assignment · domain classification · HW/SW independence · deployment allocation · implementation trace · suspect links · release baselines</div>
-          </div>
-        </div>
-        <div class="sml-spec-row">
-          <span class="sml-spec-row__code">04</span>
-          <span class="sml-spec-row__label">VALIDATION</span>
-          <div>
-            <div class="sml-spec-row__value">400+ error &amp; warning codes</div>
-            <div class="sml-spec-row__sub">Cross-reference resolution, coverage, safety/security consistency, feature-model SAT analysis, multi-repo drift — full catalogue in <code style="font-size:11px;">syscribe spec validation</code></div>
-          </div>
-        </div>
-        <div class="sml-spec-row">
-          <span class="sml-spec-row__code">05</span>
-          <span class="sml-spec-row__label">WEB BROWSER</span>
-          <div>
-            <div class="sml-spec-row__value">Axum + Askama + HTMX</div>
-            <div class="sml-spec-row__sub">Server-rendered tree browser, element detail, BDD/IBD/StateMachine/Mermaid diagrams, validated in-browser editing — or a static site via <code style="font-size:11px;">export-html</code></div>
-          </div>
-        </div>
-        <div class="sml-spec-row" style="border-bottom:none">
-          <span class="sml-spec-row__code">06</span>
-          <span class="sml-spec-row__label">TOOLCHAIN</span>
-          <div>
-            <div class="sml-spec-row__value">Rust · prebuilt binaries · zero config</div>
-            <div class="sml-spec-row__sub">One CLI for validation and queries, an MCP server for LLM agents, an LSP server for editors, and a GitHub Action for CI: <code style="font-size:11px;">syscribe -m model/ validate</code></div>
-          </div>
-        </div>
-      </div>
+      <p>
+        It works with Claude Code and anything else that speaks MCP or can run a command.
+        Open source, one binary, no account.
+      </p>
+      <p><a href="#start">Set it up</a> or <a href="{{ gh }}/tree/main/examples/chat-to-code">read a full example project</a>.</p>
     </div>
+<pre><i>$</i> <b>syscribe -m model done PI-RL-006</b>
+# PI-RL-006 — not ready
+
+n/a  steps       no child items
+ok   questions   none open
+ok   blockers    none unmet
+<span class="no">MISS evidence    E719: leaf PlanningItem is
+                 `status: done` but has no
+                 non-waived, resolving
+                 `evidence:` entry</span>
+ok   validate    no errors
+ok   gates       no stereotype gate tripped
+n/a  trace-code  no [traceCode] table
+ok   status      this invocation may set
+                 status done
+
+Not done: fix the MISS lines, then run this again.</pre>
+  </div>
+
+  <section>
+    <h2>A rate limiter, from first message to passing tests</h2>
+    <p>
+      This is a real Claude Code session with Syscribe connected. It took nine messages
+      and left about 100 lines of Python, 17 tests, and the files that explain them.
+      These are parts of seven of the messages.
+    </p>
+    <table class="sy-log">
+      <thead><tr><th>Typed by the human</th><th>What the agent did</th></tr></thead>
+      <tbody>
+        <tr><td>“Which algorithm should we use — fixed window, sliding window, or token bucket? Give me the trade-offs and a recommendation, but don’t change the model yet.”</td><td>Compared the three and recommended one. Wrote nothing.</td></tr>
+        <tr><td>“Token bucket it is. Please write the design down”</td><td>Recorded the decision with the options that lost, and a three-part design.</td></tr>
+        <tr><td>“Keep it lean — I’d rather have 6-8 good requirements than 20.”</td><td>Wrote eight, each derived one pointing at the decision behind it.</td></tr>
+        <tr><td>“Then plan the work”</td><td>Created one parent item and six tasks, ordered by what blocks what.</td></tr>
+        <tr><td>“marking items done with evidence only once the tests actually pass”</td><td>Stopped. <code>pytest</code> wasn’t installed and it wasn’t allowed to install it, so it said so and left the task in progress.</td></tr>
+        <tr><td>“I’ve installed pytest into .venv […] Continue the plan from where you stopped”</td><td>Picked the same task back up and worked through the plan.</td></tr>
+        <tr><td>“give me the final plan tree, coverage and validation result”</td><td>Seven of seven items done, eight of eight requirements verified.</td></tr>
+      </tbody>
+    </table>
+    <p>
+      The <a href="{{ gh }}/tree/main/examples/chat-to-code">example’s README</a> has all nine
+      messages in full, and a list of things in the result that a reviewer should question.
+    </p>
   </section>
 
-  <!-- WHY -->
-  <section class="sml-why">
-    <div class="sml-why__inner">
+  <section>
+    <h2>A task is a file you can review</h2>
+    <div class="sy-side">
       <div>
-        <span class="sml-section-tag">§ 01 — WHY</span>
-        <div class="sml-section-h">Systems models that live in your repository.</div>
-        <p class="sml-why__body">
-          Traditional MBSE tools keep models in proprietary binary formats: opaque to diff,
-          hostile to code review, and invisible to the LLMs that increasingly assist
-          engineering work. Syscribe puts the model in plain text where it belongs —
-          readable in any editor, diffable in any VCS, and parseable by any tool.
+        <p>
+          This is the thread-safety task from that session. It names its parent, the test
+          that covers it, the decision it relied on and the code it produced. The next
+          session, or a different agent, starts from this file and not from a summary of an
+          old chat. The output at the top of this page is the same task with its evidence
+          taken out.
         </p>
-        <p class="sml-why__body">
-          The format enforces SysMLv2 semantics through YAML frontmatter schema validation
-          and cross-reference resolution, so you get modeling rigour without a heavyweight
-          IDE. Requirements carry stable REQ-* IDs that survive renames. TestCases carry
-          TC-* IDs traceable back to requirements. ADRs carry ADR-* IDs that justify
-          every decomposition decision.
+        <p>
+          <code>syscribe next</code> lists the tasks that are free to start and says why the
+          others aren’t. <code>syscribe context</code> prints what an agent needs to know
+          about one of them. If two agents are running, <code>syscribe claim</code> tells
+          each what the other has taken.
         </p>
-        <p class="sml-why__body">
-          Because every element is a separate file, it has a stable URL in any git host.
-          A GitHub permalink to <code style="font-size:11px;">Requirements/Safety/REQ-ENG-SAFE-001.md</code>
-          points to that exact requirement at that exact commit — forever. JIRA tickets,
-          Confluence pages, code review comments, and CI reports can all link directly
-          to a specific requirement, test case, or architecture decision, pinned to a
-          branch tip, release tag, or commit hash.
+        <p>
+          Everything goes through git, so you review it in the same pull request as the code.
         </p>
-        <div class="sml-metrics">
-          <div class="sml-metric">
-            <span class="sml-metric__key">Element types</span>
-            <div class="sml-metric__val">70+</div>
-          </div>
-          <div class="sml-metric">
-            <span class="sml-metric__key">Validation codes</span>
-            <div class="sml-metric__val sml-metric__val--accent">400+</div>
-          </div>
-          <div class="sml-metric">
-            <span class="sml-metric__key">Diagram kinds</span>
-            <div class="sml-metric__val">BDD · IBD · SM</div>
-          </div>
-          <div class="sml-metric">
-            <span class="sml-metric__key">Demo models</span>
-            <div class="sml-metric__val sml-metric__val--accent">4 bundled</div>
-          </div>
-          <div class="sml-metric">
-            <span class="sml-metric__key">Backend</span>
-            <div class="sml-metric__val">Rust</div>
-          </div>
-          <div class="sml-metric">
-            <span class="sml-metric__key">Config required</span>
-            <div class="sml-metric__val">Zero</div>
-          </div>
-        </div>
       </div>
+<pre><i>---
+type:</i> PlanningItem
+<i>id:</i> PI-RL-006
+<i>name:</i> Make the limiter thread-safe
+<i>parent:</i> PI-RL-001
+<i>status:</i> done
+<i>assignedTo:</i> claude
+<i>evidence:
+-</i> <i>ref:</i> TC-RL-004
+<i>-</i> <i>ref:</i> ADR-RL-004
+<i>-</i> <i>path:</i> ../src/ratelimit.py
+<i>---</i>
 
+Decide locking granularity (one lock or one
+per key), which ADR-RL-003 left open, and
+record it as a new ADR. […]</pre>
+    </div>
+  </section>
+
+  <section>
+    <h2>Some decisions stay yours</h2>
+    <div class="sy-side">
       <div>
-        <div class="sml-code-block">
-          <div class="sml-code-block__header">
-            <span class="sml-code-block__filename">model_auto/Requirements/Safety/REQ-ENG-SAFE-001.md</span>
-            <span class="sml-code-block__badge">yaml · Requirement</span>
-          </div>
-          <pre class="sml-code-block__pre">{% set lines = [
-            ("---",                                          "punct"),
-            ("type: Requirement",                           "key"),
-            ("id: REQ-ENG-SAFE-001",                        "accent"),
-            ("name: Safety monitor shall detect all",       "str"),
-            ("  safety faults within 100 ms",               "str"),
-            ("status: approved",                            "key"),
-            ("reqDomain: software",                         "key"),
-            ("asilLevel: D",                                "str"),
-            ("verificationMethod: test",                    "key"),
-            ("derivedFrom:",                                "key"),
-            ("  - REQ-ENG-SAFE-000",                        "accent"),
-            ("breakdownAdr: ADR-ENG-SAFE-001",              "accent"),
-            ("derivedFromSafetyGoal: SG-ENG-001",           "accent"),
-            ("---",                                         "punct"),
-            ("",                                            ""),
-            ("The safety monitor software component",       "body"),
-            ("**shall** detect any single-point safety",    "body"),
-            ("fault within 100 ms of fault onset.",         "body"),
-          ] %}{% for (line, kind) in lines %}<span class="sml-code-line"><span class="sml-code-line__num">{{ loop.index }}</span><span style="color:{% if kind == 'accent' %}var(--sml-accent){% elif kind == 'key' or kind == 'str' %}var(--sml-text){% elif kind == 'punct' %}var(--sml-text-2){% else %}var(--sml-text-2){% endif %}">{{ line if line else "&nbsp;" }}</span></span>
-{% endfor %}</pre>
-          <div class="sml-code-block__footer">
-            <span class="sml-code-block__cmd">$ syscribe -m model_auto/ validate</span>
-            <span class="sml-code-block__result">✓ 0 errors</span>
-          </div>
-        </div>
-        <p style="margin-top:18px; font-size:13px; color:var(--sml-text-3); line-height:1.6;">
-          Stable <code style="font-size:11px;">REQ-*</code> IDs survive moves between packages. Derivation, the
-          breakdown ADR, safety-goal linkage and domain are checked across the whole model by the validation engine.
+        <p>
+          Add an <code>[agents]</code> table to <code>.syscribe.toml</code> and agents can no
+          longer approve their own requirements, accept their own design decisions, or close
+          a task without evidence. You can also lock whole directories.
         </p>
+        <p>
+          When an agent needs a decision from you, it records the question on the task. You
+          can reserve questions so that only a person may answer them.
+        </p>
+        <p><a href="model-guide/new-project/#4-decide-what-the-agent-may-do-alone">How to set this up</a></p>
+      </div>
+      <div>
+<pre><i>[agents]</i>
+require_by = true
+require_before_done = ["evidence", "validate"]
+human_only_status = { Requirement = ["approved"],
+                      ADR = ["accepted"] }</pre>
+<pre><i>$</i> <b>syscribe -m model set REQ-RL-005 \
+    status=approved --by claude</b>
+<span class="no">Refusing: refused by [agents] human_only_status:
+a Requirement is set to `approved` by a person;</span>
+a person can edit the file directly, or run the
+command with --as-human.</pre>
       </div>
     </div>
   </section>
 
-  <!-- FEATURES -->
-  <section class="sml-features">
-    <div class="sml-features__inner">
-      <span class="sml-section-tag">§ 02 — CAPABILITIES</span>
-      <div class="sml-section-h">Everything a systems model needs.</div>
-
-      <div class="sml-features__grid">
-        <div class="sml-feature">
-          <div class="sml-feature__icon">STRUCT</div>
-          <div class="sml-feature__title">Structural hierarchy</div>
-          <div class="sml-feature__body">PartDef, ItemDef, PortDef, InterfaceDef, ConnectionDef — full SysMLv2 structural decomposition in plain files.</div>
-        </div>
-        <div class="sml-feature">
-          <div class="sml-feature__icon">REQ</div>
-          <div class="sml-feature__title">Native requirements</div>
-          <div class="sml-feature__body">Stable REQ-* IDs, lifecycle status, SIL/ASIL fields, normative text, derivation trees, domain classification.</div>
-        </div>
-        <div class="sml-feature">
-          <div class="sml-feature__icon">TC</div>
-          <div class="sml-feature__title">Test cases</div>
-          <div class="sml-feature__body">TC-* IDs, L1–L5 test levels, Gherkin scenarios, testFunctions cross-reference, active/retired lifecycle.</div>
-        </div>
-        <div class="sml-feature">
-          <div class="sml-feature__icon">ADR</div>
-          <div class="sml-feature__title">Architecture decisions</div>
-          <div class="sml-feature__body">ADR-* IDs with proposed/accepted/deprecated/superseded status. Every requirement decomposition cites an accepted ADR.</div>
-        </div>
-        <div class="sml-feature">
-          <div class="sml-feature__icon">DIAG</div>
-          <div class="sml-feature__title">Multiple diagram kinds</div>
-          <div class="sml-feature__body">BDD, IBD, StateMachine, Requirement diagrams via structured frontmatter. Mermaid diagrams via fenced code blocks.</div>
-        </div>
-        <div class="sml-feature">
-          <div class="sml-feature__icon">OP</div>
-          <div class="sml-feature__title">Interface operations</div>
-          <div class="sml-feature__body">Synchronous operations and async receptions on PortDef and InterfaceDef — typed parameters, return types, isQuery flag.</div>
-        </div>
-        <div class="sml-feature">
-          <div class="sml-feature__icon">ALLOC</div>
-          <div class="sml-feature__title">Allocations</div>
-          <div class="sml-feature__body">Function-to-component and requirement-to-component allocation with cross-reference validation and domain checks.</div>
-        </div>
-        <div class="sml-feature">
-          <div class="sml-feature__icon">PLE</div>
-          <div class="sml-feature__title">Product-line engineering</div>
-          <div class="sml-feature__body">FeatureDef/Configuration elements with appliesWhen conditioning, SAT-backed feature analysis, and per-variant validation — variant modeling without a separate tool.</div>
-        </div>
-        <div class="sml-feature">
-          <div class="sml-feature__icon">LIVE</div>
-          <div class="sml-feature__title">Live browser</div>
-          <div class="sml-feature__body">Axum server with file-system watcher. HTMX partial updates — tree navigation, element detail, and editable diagrams without a page reload.</div>
-        </div>
-        <div class="sml-feature">
-          <div class="sml-feature__icon">SAFE</div>
-          <div class="sml-feature__title">Safety &amp; security analysis</div>
-          <div class="sml-feature__body">HARA, safety goals, fault trees, FMEA, TARA and cybersecurity goals as model elements — integrity levels checked against the requirements they drive.</div>
-        </div>
-        <div class="sml-feature">
-          <div class="sml-feature__icon">TRACE</div>
-          <div class="sml-feature__title">Traceability that survives change</div>
-          <div class="sml-feature__body">Suspect links flag a reviewed trace whose target has since changed; release baselines freeze a git-anchored, content-hashed snapshot and detect drift.</div>
-        </div>
-        <div class="sml-feature">
-          <div class="sml-feature__icon">LLM</div>
-          <div class="sml-feature__title">Built for LLM agents</div>
-          <div class="sml-feature__body">An embedded authoring prompt, an MCP server with guarded writes (dry-run, validation delta, commit gate), and native PlanningItem work tracking with claim/release for multi-agent work.</div>
-        </div>
-        <div class="sml-feature">
-          <div class="sml-feature__icon">INGEST</div>
-          <div class="sml-feature__title">Bring other sources in</div>
-          <div class="sml-feature__body">Native SysMLv2 textual submodels, foreign formats via stdio plugins, and model elements declared in source-code comments — all merged into one validated graph.</div>
-        </div>
-        <div class="sml-feature">
-          <div class="sml-feature__icon">REPO</div>
-          <div class="sml-feature__title">Multi-repository composition</div>
-          <div class="sml-feature__body">Import peer repositories, resolve references by stable ID, gate on git ref drift, and consolidate lower-tier product lines through sub-configurations.</div>
-        </div>
-        <div class="sml-feature">
-          <div class="sml-feature__icon">LINK</div>
-          <div class="sml-feature__title">User-defined link types</div>
-          <div class="sml-feature__body">Declare project relationships in <code style="font-size:11px;">.syscribe.toml</code> with source/target types, cardinality and acyclicity — validated and walkable with <code style="font-size:11px;">follow</code>.</div>
-        </div>
-      </div>
-    </div>
+  <section>
+    <h2>What it can’t do</h2>
+    <dl>
+      <dt>It can’t tell a good test from a bad one.</dt>
+      <dd>It checks that the evidence exists and is linked to the right requirement. In the
+        rate limiter session, the first thread-safety test caught a deliberately broken
+        version in only 4 of 40 runs. The agent noticed and fixed it, but Syscribe would
+        have accepted either.</dd>
+      <dt>It isn’t a sandbox.</dt>
+      <dd>The rules apply to Syscribe’s own commands and MCP tools. An agent with a shell can
+        still edit the files directly, or claim to be a person. Run
+        <code>syscribe validate</code> in CI. It also goes through recent git history and flags
+        commits that broke the rules, as long as it can tell they were an agent’s.</dd>
+      <dt>We haven’t shown that it makes agents write better code.</dt>
+      <dd>We have measured whether they can write the files. Haiku 5.5 and Sonnet 5.5 produced a
+        valid model in all 68 runs. They were much weaker at deciding how the parts of a
+        system connect. <a href="research/authoring-benchmark/">The benchmark and its results</a>
+        are in the docs.</dd>
+    </dl>
   </section>
 
-  <!-- QUICK START -->
-  <section class="sml-qs">
-    <div class="sml-qs__inner">
-      <span class="sml-section-tag">§ 03 — QUICK START</span>
-      <div class="sml-section-h">Up and running in four steps.</div>
-
-      <div class="sml-qs__steps">
-
-        <div class="sml-qs__step">
-          <span class="sml-qs__num">STEP 01 — INSTALL</span>
-          <div class="sml-qs__title">Get the toolchain</div>
-          <p class="sml-qs__body">
-            Prebuilt <code style="font-size:11px;">syscribe</code> binaries are on the GitHub releases page.
-            To build from source (needed for the web server), use Rust stable.
-          </p>
-          <div class="sml-qs__cmd"><span class="qs-comment"># clone the repo</span>
-git clone github.com/sjames/syscribe
-cd syscribe
-
-<span class="qs-comment"># build the CLI and the web server</span>
-cargo build --workspace</div>
-        </div>
-
-        <div class="sml-qs__step">
-          <span class="sml-qs__num">STEP 02 — VALIDATE</span>
-          <div class="sml-qs__title">Run the validator</div>
-          <p class="sml-qs__body">
-            Point it at any of the bundled demo models. The full report covers
-            element inventory, requirements traceability, and all findings.
-          </p>
-          <div class="sml-qs__cmd"><span class="qs-comment"># Engine ECU (ISO 26262 / 21434)</span>
-syscribe <span class="qs-accent">-m model_auto/</span>
-
-<span class="qs-comment"># SIL 4 railway interlocking</span>
-syscribe <span class="qs-accent">-m model_sil/</span>
-
-<span class="qs-comment"># findings only</span>
-syscribe -m model_auto/ validate</div>
-          <a class="sml-qs__link" href="cli/">
-            CLI reference
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 12h14M13 5l7 7-7 7"/></svg>
-          </a>
-        </div>
-
-        <div class="sml-qs__step">
-          <span class="sml-qs__num">STEP 03 — BROWSE</span>
-          <div class="sml-qs__title">Open the web browser</div>
-          <p class="sml-qs__body">
-            The server watches for file-system changes and reloads automatically.
-            Browse the tree, read rendered documentation, and edit diagrams in place.
-          </p>
-          <div class="sml-qs__cmd"><span class="qs-comment"># start the server</span>
-syscribe-server <span class="qs-accent">-m model_auto/</span>
-
-<span class="qs-comment"># open in browser</span>
-http://localhost:3000/</div>
-          <a class="sml-qs__link" href="browser/">
-            Browser docs
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 12h14M13 5l7 7-7 7"/></svg>
-          </a>
-        </div>
-
-        <div class="sml-qs__step">
-          <span class="sml-qs__num">STEP 04 — QUERY</span>
-          <div class="sml-qs__title">Explore with queries</div>
-          <p class="sml-qs__body">
-            Trace a requirement end-to-end, find what a component satisfies,
-            or get the next available ID before adding a new element.
-          </p>
-          <div class="sml-qs__cmd"><span class="qs-comment"># full trace for a requirement</span>
-syscribe -m model_auto/ \
-  trace <span class="qs-accent">REQ-ENG-SAFE-001</span>
-
-<span class="qs-comment"># what does this component satisfy?</span>
-syscribe -m model_auto/ \
-  why System::Software::SafetyMonitor
-
-<span class="qs-comment"># next available ID</span>
-syscribe -m model_auto/ \
-  next-id <span class="qs-accent">REQ-ENG-SAFE</span></div>
-          <a class="sml-qs__link" href="demo-model/engine-ecu/">
-            Engine ECU demo
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 12h14M13 5l7 7-7 7"/></svg>
-          </a>
-        </div>
-
-      </div>
-    </div>
+  <section id="start">
+    <h2>Set it up</h2>
+    <p>Install the binary on Linux or macOS. Windows builds are on the <a href="{{ gh }}/releases">releases page</a>.</p>
+<pre>curl -fsSL https://raw.githubusercontent.com/sjames/syscribe/main/install.sh | sh</pre>
+    <p>In your project, create an empty model and connect Claude Code to it.</p>
+<pre>mkdir model
+printf -- '---\ntype: Package\nname: MyProject\n---\n' &gt; model/_index.md
+claude mcp add syscribe -- "$HOME/.local/bin/syscribe" -m "$PWD/model" mcp</pre>
+    <p>Then tell the agent what you want to build. The rate limiter session opened with this:</p>
+    <p>
+      “Set the model up for this project (id prefix RL) and tell me briefly what you set up
+      and what we should talk about next. Don’t invent design decisions yet.”
+    </p>
+    <p>
+      <a href="model-guide/new-project/">Start a project with an agent</a> covers the rest:
+      other MCP clients, agents without MCP, the rules you can set, and working through a plan.
+    </p>
   </section>
 
-  <!-- COMPARISON -->
-  <section class="sml-compare">
-    <div class="sml-compare__inner">
-      <span class="sml-section-tag">§ 04 — POSITIONING</span>
-      <div class="sml-section-h">Compared to existing modeling approaches.</div>
-
-      <div class="sml-compare__table">
-        <div class="sml-compare__row">
-          <div class="sml-compare__cell sml-compare__head"></div>
-          <div class="sml-compare__cell sml-compare__head sml-compare__head--sml">SYSCRIBE</div>
-          <div class="sml-compare__cell sml-compare__head">CAPELLA</div>
-          <div class="sml-compare__cell sml-compare__head">PAPYRUS</div>
-          <div class="sml-compare__cell sml-compare__head">CAMEO</div>
-        </div>
-        {% set rows = [
-          ("Model format",       "Plain Markdown + YAML",   "Proprietary XMI", "UML2/XMI",       "Proprietary"),
-          ("VCS-friendly diff",  "Yes — line-level",        "Binary / XML",    "XML (partial)",   "Binary"),
-          ("LLM-readable",       "Yes — native text",       "No",              "No",              "No"),
-          ("Validation engine",  "Built-in (Rust, CI-able)","GUI warnings",    "OCL constraints", "Built-in"),
-          ("Web browser",        "Included",                "No",              "No",              "No"),
-          ("Cost",               "Open source",             "Free (Eclipse)",  "Free (Eclipse)",  "Commercial"),
-          ("SysMLv2 alignment",  "Semantic subset",         "SysML 1.x",       "SysML 1.x",       "SysML 1.x / 2"),
-        ] %}{% for row in rows %}
-        <div class="sml-compare__row">
-          <div class="sml-compare__cell">{{ row[0] }}</div>
-          <div class="sml-compare__cell sml-compare__cell--sml">{{ row[1] }}</div>
-          <div class="sml-compare__cell">{{ row[2] }}</div>
-          <div class="sml-compare__cell">{{ row[3] }}</div>
-          <div class="sml-compare__cell">{{ row[4] }}</div>
-        </div>
-        {% endfor %}
-      </div>
-      <span class="sml-compare__footnote">
-        Feature comparison based on public documentation, 2026-05.
-        Syscribe is a semantic <em>subset</em> of SysMLv2 — not a full implementation.
-      </span>
-    </div>
+  <section>
+    <h2>If you build things that can hurt people</h2>
+    <p>
+      Syscribe started as a systems modelling tool, and all of that is still here. It
+      follows SysMLv2 semantics and covers
+      <a href="guides/iso-26262/">ISO 26262</a>, <a href="guides/iec-61508/">IEC 61508</a> and
+      <a href="guides/iso-21434/">ISO/SAE 21434</a> work, along with
+      <a href="guides/feature-modeling/">product lines</a> and release baselines. The
+      <a href="demo-model/">demo models</a> include an engine controller, a railway
+      interlocking, a drone and a solar inverter. Start with the
+      <a href="guides/">practitioner guide</a>.
+    </p>
   </section>
 
-  <!-- ORIGIN -->
-  <section class="sml-origin">
-    <div class="sml-origin__inner">
-      <span class="sml-section-tag">§ 05 — ORIGIN</span>
-      <div class="sml-section-h">Why I built this.</div>
-
-      <p class="sml-origin__body">
-        I started using LLMs for development as soon as they were usable. The speed was unlike
-        anything I'd seen — hard problems that would have taken weeks collapsed into days. But
-        I came from automotive engineering, and I couldn't stop asking the uncomfortable
-        questions: who reviewed this decision? what requirement does this satisfy? how do I
-        know it's correct?
-      </p>
-      <p class="sml-origin__body">
-        The automotive world has spent decades building processes — HARA, FMEA, traceability
-        matrices, change notices — that exist because overconfident engineering kills people.
-        An LLM that generates requirements with no formal check is just a faster way to produce
-        undetectable mistakes. The obvious fix — slow the LLM down with process overhead —
-        defeats the point.
-      </p>
-      <p class="sml-origin__body">
-        Syscribe is my answer to that tension. Plain text so the LLM can write it. A validator
-        so it can't silently be wrong. Git so every decision has an author, a date, and a diff.
-        The speed of LLM-assisted authoring with the rigour that automotive engineering actually
-        requires — not as a compromise, but as a design choice.
-      </p>
-    </div>
+  <section>
+    <h2>Why I built this</h2>
+    <p>
+      I started using LLMs for development as soon as they were usable. Hard problems that
+      would have taken weeks collapsed into days. But I came from automotive engineering,
+      and I couldn’t stop asking the uncomfortable questions: who reviewed this decision?
+      What requirement does this satisfy? How do I know it’s correct?
+    </p>
+    <p>
+      The automotive world has spent decades building processes that exist because
+      overconfident engineering kills people. An LLM that generates requirements with no
+      formal check is just a faster way to produce undetectable mistakes. Slowing it down
+      with process overhead defeats the point.
+    </p>
+    <p>
+      So: plain text, because an LLM can write it. A validator, because it will get things
+      wrong. Git, because every decision should have an author, a date and a diff.
+    </p>
   </section>
 
 </div>
+
 {% endblock %}

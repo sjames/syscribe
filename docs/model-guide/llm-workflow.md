@@ -4,7 +4,7 @@
 
 Syscribe is designed to be written by an LLM and checked by the validator. The LLM handles the creative work of turning a description into a structured model; the validator is the ground truth on every rule. Neither alone is sufficient — but together they produce a correct, traceable model faster than either a human or a tool could alone.
 
-This page explains the full workflow, from loading the prompt to generating diagrams.
+This page explains the full workflow, from loading the prompt to generating diagrams. It suits writing a whole model from a description. To build a project step by step with an agent connected over MCP, see [Start a project with an agent](new-project.md).
 
 ---
 

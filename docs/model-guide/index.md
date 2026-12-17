@@ -4,11 +4,13 @@
 
 This guide walks through building a Syscribe model from scratch — from a directory skeleton to a fully traced, validated system description.
 
+Working with a coding agent? [Start a project with an agent](new-project.md) is the shorter way in.
+
 ## Prerequisites
 
-- Rust toolchain (stable, 1.75+)
-- `cargo` available on `$PATH`
+- The `syscribe` binary. The [README](https://github.com/sjames/syscribe#installation) has an install script, prebuilt binaries and source builds.
 - A text editor with YAML syntax highlighting
+- For the web browser only: `syscribe-server`, which is built from source and needs a stable Rust toolchain
 
 ## Directory skeleton
 
@@ -39,19 +41,19 @@ System requirements for the XYZ project.
 ## Running the validator
 
 ```bash
-cargo run --package syscribe -- -m model/
+syscribe -m model/
 ```
 
 This prints a full Markdown report to stdout with all errors, warnings, and a traceability matrix. Pipe it to a file for review:
 
 ```bash
-cargo run --package syscribe -- -m model/ > reports/validation.md
+syscribe -m model/ > reports/validation.md
 ```
 
 ## Running the web browser
 
 ```bash
-cargo run --package syscribe-server -- -m model/
+syscribe-server -m model/
 # Listening on http://127.0.0.1:3000
 ```
 
@@ -103,6 +105,7 @@ Its shape:
 
 ## Further reading
 
+- [Start a project with an agent](new-project.md) — an empty model, the MCP connection, the `[agents]` policy, and the `next`/`claim`/`done` loop
 - [Requirements & Test Cases](requirements.md) — stable IDs, lifecycle, Gherkin
 - [Traceability](traceability.md) — the seven §12 rules, including `implementedBy:`/`W023`, plus suspect-link detection (`traceBaselines:`/`W090`, the `suspect` commands) and link provenance and review (`linkProvenance:`, `link-review`)
 - [Value References](value-references.md) — cite a design value as `{{Elem.attr}}` instead of copying it; `E331`, copied values (`W095`), stale copies from git history (`W096`), `refs Elem.attr`

@@ -55,6 +55,7 @@ nav:
       - Full Specification: format/spec.md
   - Modeling Guide:
       - model-guide/index.md
+      - Start a Project with an Agent: model-guide/new-project.md
       - Requirements & Test Cases: model-guide/requirements.md
       - Test Plans: model-guide/testplans.md
       - Traceability: model-guide/traceability.md

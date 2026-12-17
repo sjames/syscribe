@@ -47,6 +47,8 @@ claude mcp add syscribe -- "$HOME/.local/bin/syscribe" -m "$PWD/syscribe/model_a
 
 Other MCP clients (Claude Desktop, …): [connect with a JSON block](#agent-native--the-mcp-server).
 
+That serves a demo model. To use Syscribe on your own project, follow [Start a project with an agent](https://sjames.github.io/syscribe/model-guide/new-project/).
+
 **Ways to use it:**
 - **MCP server:** let an LLM agent read, analyze and safely edit the model with `syscribe -m model/ mcp` ([setup](#agent-native--the-mcp-server)).
 - **CLI:** validate, query, trace and report on a model (`syscribe -m model/ …`).
