@@ -265,8 +265,9 @@ fn accept(elems: &[RawElement], resolver: &Resolver, model_root: &Path, args: &[
     }
     let file = write(elems, model_root, src, &[(key.clone(), e)])?;
     // What was reviewed is the target as it is now: baseline it, so a later change raises W090. A link whose
-    // target is not a model element (an `implementedBy:` path) has nothing to baseline.
-    let baselined = match crate::suspect::plan_accept(elems, resolver, source, &key) {
+    // target is not a model element (an `implementedBy:` path) has nothing to baseline, unless it names a
+    // code symbol (`path#symbol`, GH #564), whose source text is baselined.
+    let baselined = match crate::suspect::plan_accept(elems, resolver, model_root, source, &key) {
         Ok(plan) => {
             crate::suspect::write_plan(elems, model_root, &plan).map_err(|e| format!("the review was written, but its baseline was not: {e}"))?;
             ", baselined"

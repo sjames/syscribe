@@ -377,7 +377,15 @@ pub fn scan_with(elements: &[RawElement], resolver: &Resolver, link_types: &Link
 
     for src in elements {
         let fm = &src.frontmatter;
-        let mut seen: HashSet<String> = HashSet::new();
+        // `implementedBy: path#symbol` entries are code symbols (GH #564), classified by
+        // [`crate::code_symbols::scan`], which needs the model's paths and matchers.
+        let mut seen: HashSet<String> = fm
+            .implemented_by
+            .iter()
+            .flatten()
+            .filter(|e| crate::code_symbols::split(e).is_some())
+            .cloned()
+            .collect();
 
         for (kind, target_ref) in trace_links_with(fm, link_types) {
             // One baseline entry per target regardless of link kind.
@@ -457,12 +465,32 @@ pub fn scan_with(elements: &[RawElement], resolver: &Resolver, link_types: &Link
         }
     }
 
-    out.sort_by(|a, b| {
+    sort_links(&mut out);
+    out
+}
+
+/// The deterministic order of a suspect report: source label, qualified name, target, kind.
+pub fn sort_links(links: &mut [SuspectLink]) {
+    links.sort_by(|a, b| {
         a.source_label()
             .cmp(b.source_label())
             .then_with(|| a.source_qname.cmp(&b.source_qname))
             .then_with(|| a.target_ref.cmp(&b.target_ref))
             .then_with(|| a.kind.cmp(b.kind))
     });
+}
+
+/// Every suspect-trackable link: the trace links of [`scan_with`] and the `implementedBy:
+/// path#symbol` code symbols of [`crate::code_symbols::scan`] (GH #564), in report order.
+/// `config` supplies the paths and `[matchers]` the code symbols resolve with.
+pub fn scan_all(
+    elements: &[RawElement],
+    resolver: &Resolver,
+    link_types: &LinkTypeRegistry,
+    config: &crate::config::ValidateConfig,
+) -> Vec<SuspectLink> {
+    let mut out = scan_with(elements, resolver, link_types);
+    out.extend(crate::code_symbols::scan(elements, config));
+    sort_links(&mut out);
     out
 }

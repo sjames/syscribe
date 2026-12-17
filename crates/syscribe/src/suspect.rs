@@ -25,7 +25,7 @@ pub fn cmd_suspect(
     rest: &[String],
 ) -> i32 {
     match sub {
-        "list" => cmd_list(elems, resolver),
+        "list" => cmd_list(elems, resolver, model_root),
         "accept" => cmd_accept(elems, resolver, model_root, rest),
         "" => {
             eprintln!("Usage: syscribe -m <root> suspect <list|accept> ...");
@@ -39,9 +39,16 @@ pub fn cmd_suspect(
     }
 }
 
+/// Every suspect-trackable link of the model at `model_root`: trace links and `implementedBy:
+/// path#symbol` code symbols (GH #564), in report order.
+pub fn scan_all(elems: &[RawElement], resolver: &Resolver, model_root: &Path) -> Vec<SuspectLink> {
+    let cfg = syscribe_model::code_symbols::path_config(model_root);
+    suspect::scan_all(elems, resolver, &syscribe_model::link_types::active(), &cfg)
+}
+
 /// `suspect list` — deterministic, read-only report of suspect + unbaselined links.
-fn cmd_list(elems: &[RawElement], resolver: &Resolver) -> i32 {
-    let links = suspect::scan(elems, resolver);
+fn cmd_list(elems: &[RawElement], resolver: &Resolver, model_root: &Path) -> i32 {
+    let links = scan_all(elems, resolver, model_root);
 
     let suspect: Vec<&SuspectLink> =
         links.iter().filter(|l| l.state == LinkState::Suspect).collect();
@@ -83,17 +90,39 @@ pub struct AcceptPlan {
 /// Resolve a `(source, target)` pair to a concrete baseline write. Shared by the
 /// CLI `suspect accept` and the MCP `suspect_accept` tool so both surfaces agree
 /// on resolution, the stored key, and the hash. `source`/`target` accept a stable
-/// id or a qualified name. Errors (as human-readable strings) when the source does
-/// not resolve, the target is not referenced by any trace link on the source, or
-/// the target does not resolve.
+/// id or a qualified name; `target` may also be an `implementedBy: path#symbol` entry
+/// of the source, as written (GH #564), whose file resolves against `code_root` (the
+/// live model root, even when the baseline is written into a candidate copy). Errors
+/// (as human-readable strings) when the source does not resolve, the target is not
+/// referenced by any trace link on the source, or the target does not resolve.
 pub fn plan_accept(
     elems: &[RawElement],
     resolver: &Resolver,
+    code_root: &Path,
     source_ref: &str,
     target_ref: &str,
 ) -> Result<AcceptPlan, String> {
     let source = suspect::resolve_target(elems, resolver, source_ref)
         .ok_or_else(|| format!("source `{source_ref}` does not resolve to any element"))?;
+
+    // A code symbol (GH #564, REQ-TRS-CODESYM-002): an `implementedBy:` entry `path#symbol`.
+    let code_entry = syscribe_model::code_symbols::split(target_ref)
+        .and(source.frontmatter.implemented_by.iter().flatten().find(|e| e.trim() == target_ref.trim()));
+    if let Some(entry) = code_entry.cloned() {
+        if is_sheet_row(source) {
+            return Err(format!("cannot baseline links of `{source_ref}`: {ROW_SOURCE_MSG}"));
+        }
+        let cfg = syscribe_model::code_symbols::path_config(code_root);
+        return match syscribe_model::code_symbols::lookup(&cfg, &entry) {
+            syscribe_model::code_symbols::Lookup::Found(hash) => {
+                Ok(AcceptPlan { source_file: source.file_path.clone(), source_qname: source.qualified_name.clone(), authored_key: entry, hash })
+            }
+            syscribe_model::code_symbols::Lookup::Missing => Err(format!("`{entry}`: the file does not define the symbol (W089) — nothing to baseline")),
+            syscribe_model::code_symbols::Lookup::NotJudged => Err(format!(
+                "`{entry}`: the file is missing, unreadable or has no [matchers] pattern for its language — nothing to baseline"
+            )),
+        };
+    }
 
     // Item-granular link (GH #453, REQ-TRS-ITEMREF-005): `REQ-X#slug`.
     if let Some((elem_part, part)) = syscribe_model::req_items::parse_ref(target_ref) {
@@ -221,7 +250,7 @@ fn cmd_accept(
     }
     let (source_ref, target_ref) = (positionals[0], positionals[1]);
 
-    let plan = match plan_accept(elems, resolver, source_ref, target_ref) {
+    let plan = match plan_accept(elems, resolver, model_root, source_ref, target_ref) {
         Ok(p) => p,
         Err(e) => {
             eprintln!("error: {e}");
@@ -276,7 +305,7 @@ fn without_sheet_rows<'a>(elems: &[RawElement], links: Vec<&'a SuspectLink>) -> 
 /// `suspect accept --all` — re-baseline every currently-suspect link. Groups the
 /// writes per source file so a source with several suspect links is written once.
 fn accept_all(elems: &[RawElement], resolver: &Resolver, model_root: &Path) -> i32 {
-    let links = suspect::scan(elems, resolver);
+    let links = scan_all(elems, resolver, model_root);
     let suspect: Vec<&SuspectLink> =
         links.iter().filter(|l| l.state == LinkState::Suspect).collect();
 
@@ -320,7 +349,7 @@ fn accept_all(elems: &[RawElement], resolver: &Resolver, model_root: &Path) -> i
 /// touches an existing baseline, so it cannot silently clear an outstanding
 /// suspect flag; it is idempotent (a second run finds nothing unbaselined).
 fn accept_all_unbaselined(elems: &[RawElement], resolver: &Resolver, model_root: &Path) -> i32 {
-    let links = suspect::scan(elems, resolver);
+    let links = scan_all(elems, resolver, model_root);
     // Unbaselined links with a resolvable target carry a computed `current` hash;
     // unresolvable targets have `current == None` and are skipped.
     let onboard: Vec<&SuspectLink> = links
@@ -455,6 +484,7 @@ fn surgical_insert(content: &str, key: &str, hash: &str) -> Option<String> {
 /// mapping is detected (unsafe to text-edit).
 fn edit_frontmatter_text(fm: &str, key: &str, hash: &str) -> Option<String> {
     let value = format!("\"{hash}\"");
+    let written_key = yaml_key(key);
     let mut lines: Vec<String> = fm.split('\n').map(str::to_string).collect();
 
     // A top-level `traceBaselines:` block header is the exact line (no indent, no
@@ -467,7 +497,7 @@ fn edit_frontmatter_text(fm: &str, key: &str, hash: &str) -> Option<String> {
     match header {
         None => {
             // Append a fresh block. `fm` carries no trailing newline.
-            Some(format!("{fm}\ntraceBaselines:\n  {key}: {value}"))
+            Some(format!("{fm}\ntraceBaselines:\n  {written_key}: {value}"))
         }
         Some(idx) => {
             let mut child_indent: Option<String> = None;
@@ -484,22 +514,45 @@ fn edit_frontmatter_text(fm: &str, key: &str, hash: &str) -> Option<String> {
                 if child_indent.is_none() {
                     child_indent = Some(l[..indent_len].to_string());
                 }
-                let t = l.trim_start();
-                if let Some(colon) = t.find(':') {
-                    if t[..colon].trim() == key {
-                        key_line = Some(i);
-                        break;
-                    }
+                if line_key(l.trim_start()).as_deref() == Some(key) {
+                    key_line = Some(i);
+                    break;
                 }
             }
             let indent = child_indent.unwrap_or_else(|| "  ".to_string());
             match key_line {
-                Some(i) => lines[i] = format!("{indent}{key}: {value}"),
-                None => lines.insert(idx + 1, format!("{indent}{key}: {value}")),
+                Some(i) => lines[i] = format!("{indent}{written_key}: {value}"),
+                None => lines.insert(idx + 1, format!("{indent}{written_key}: {value}")),
             }
             Some(lines.join("\n"))
         }
     }
+}
+
+/// `key` as a YAML mapping key: plain when that reads back as the same string, otherwise
+/// double-quoted. A `repo:path#symbol` code-symbol key (GH #564) holds a `:` and is quoted.
+fn yaml_key(key: &str) -> String {
+    let plain = !key.is_empty()
+        && !key.contains(':')
+        && !key.contains(" #")
+        && !key.starts_with(|c: char| "-?[]{},&*!|>'\"%@`# ".contains(c))
+        && key.trim() == key;
+    if plain { key.to_string() } else { serde_json::to_string(key).unwrap_or_else(|_| format!("\"{key}\"")) }
+}
+
+/// The key of a `key: value` mapping line (already left-trimmed): a quoted key up to its closing
+/// quote, else the text before the first `": "` (or a trailing `:`).
+fn line_key(t: &str) -> Option<String> {
+    if let Some(rest) = t.strip_prefix('"') {
+        let end = rest.find("\":")?;
+        return serde_json::from_str::<String>(&t[..end + 2]).ok();
+    }
+    if let Some(rest) = t.strip_prefix('\'') {
+        let end = rest.find("':")?;
+        return Some(rest[..end].replace("''", "'"));
+    }
+    let end = t.find(": ").or_else(|| t.strip_suffix(':').map(str::len))?;
+    Some(t[..end].trim().to_string())
 }
 
 /// Fallback writer: round-trip the whole frontmatter through an order-preserving

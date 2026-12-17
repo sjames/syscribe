@@ -779,7 +779,8 @@ The `lint-docs` command scans external `.md`/`.svg` docs, and the other text fil
 | `W248` | A feature parameter used in a state-machine expression has no `value:` or `default:`, so `validate` checks those expressions in the base model with a stand-in of the parameter's type; one finding per parameter, on its FeatureDef, naming the machines (not for a `runtime` or derived/`bindTo:` parameter, nor in the `--config` lens, where `W017` covers it). `validate --config` checks them at the bound value |
 | `W027` | (`validate`) a `Configuration` binds a parameter whose `bindingTime: runtime` (resolved by the running system, not at configuration time); gate with `--deny W027` |
 | `W048` | (§9.6a) `featureTree:`/`crossTreeConstraints:` is declared on an element whose `type:` is not `FeatureModel`, or `parameterConstraints:` on anything other than `Package`/`LibraryPackage`/`Namespace`/`FeatureModel` — the field is inert and ignored |
-| `W023` | (§12.8) a non-`draft` `Part`/`PartDef`/`Interface`/`InterfaceDef` has an `implementedBy:` path that does not exist on disk. Opt-in (only when `implementedBy:` is present); draft-suppressed; remote (`scheme://`) targets and package-registry references (`crates.io:tokio@1.38.0`, `npm:…`, `pypi:…`, `maven:…`, `nuget:…`, `github:org/repo@v1`) accepted as external and not checked. Path resolution matches `sourceFile`. Gate with `--deny W023`. |
+| `W023` | (§12.8) a non-`draft` `Part`/`PartDef`/`Interface`/`InterfaceDef` has an `implementedBy:` path that does not exist on disk. Opt-in (only when `implementedBy:` is present); draft-suppressed; remote (`scheme://`) targets and package-registry references (`crates.io:tokio@1.38.0`, `npm:…`, `pypi:…`, `maven:…`, `nuget:…`, `github:org/repo@v1`) accepted as external and not checked. Path resolution matches `sourceFile`. For a `path#symbol` entry only the path part is checked. Gate with `--deny W023`. |
+| `W089` | (§12.8, GH #564) an `implementedBy:` entry `path#symbol` on a non-`draft` `Part`/`PartDef`/`Interface`/`InterfaceDef` whose local file exists but does not define the symbol: no capture group 1 of the `[matchers]` function patterns for the file's extension (the patterns `W009` uses) equals the symbol's last segment (split on `::`, `.`, `#`, `/`). Silent when no matcher covers the extension (there is no generic text match), for remote URIs and package-registry references, and when the file is missing (`W023`). Gate with `--deny W089`. |
 
 ## Coverage policy (E898)
 
@@ -968,7 +969,7 @@ Dormant unless `.syscribe.toml` declares `[bindingTimes]`; the built-in vocabula
 
 | Code | Condition |
 |---|---|
-| `W090` | Suspect link: a trace-link target's normative content (body + normative frontmatter) changed since the source's `traceBaselines:` entry for it was captured. Review, then re-baseline with `suspect accept <src> <tgt>`. Unbaselined links are silent. Gate with `--deny W090` |
+| `W090` | Suspect link: a trace-link target's normative content (body + normative frontmatter) changed since the source's `traceBaselines:` entry for it was captured — or, for an `implementedBy:` entry `path#symbol` baselined under that key, the code symbol's source text changed (GH #564; message `suspect code symbol`). Review, then re-baseline with `suspect accept <src> <tgt>` (the target as written, e.g. `repo:src/x.rs#parse`). Unbaselined links and symbols are silent; a baselined symbol that is no longer found is `W089`/`W023`, not `W090`. Gate with `--deny W090` |
 
 ## Item and question references (W092–W094, GH #453)
 

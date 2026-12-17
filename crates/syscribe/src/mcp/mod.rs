@@ -4554,6 +4554,8 @@ impl SyscribeMcp {
         description = "List suspect trace links (a baselined link whose target's content \
         changed since review, i.e. the W090 set) and, by default, links that have no \
         baseline yet. Each entry gives the source (id + qname), target ref, and link kind. \
+        Includes `implementedBy: path#symbol` code symbols (kind implementedBy) whose source \
+        changed since baselined, or that have no baseline. \
         Read-only; deterministic ordering. See suspect_accept to clear a suspect link.",
         annotations(read_only_hint = true)
     )]
@@ -4562,7 +4564,7 @@ impl SyscribeMcp {
         Parameters(args): Parameters<SuspectListArgs>,
     ) -> Result<CallToolResult, ErrorData> {
         let store = self.store.read().await;
-        let links = syscribe_model::suspect::scan(&store.elements, &store.resolver);
+        let links = crate::suspect::scan_all(&store.elements, &store.resolver, &store.model_root);
         let to_json = |l: &syscribe_model::suspect::SuspectLink| {
             json!({
                 "source": l.source_label(),
@@ -4634,7 +4636,8 @@ impl SyscribeMcp {
         the link shows the W090 under resolvedWarnings; nothing is written). Pass \
         dry_run:false to commit. source/target accept a stable id or qualified name; target may \
         also be an anchored requirement item the source's body cites (REQ-X#slug), baselining \
-        that item only (a by-number REQ-X#5 is refused).",
+        that item only (a by-number REQ-X#5 is refused), or an `implementedBy:` entry \
+        `path#symbol` of the source, as written, baselining that code symbol's source text.",
         annotations(read_only_hint = false)
     )]
     async fn suspect_accept(
@@ -4647,13 +4650,15 @@ impl SyscribeMcp {
         // Resolve against the live model first so an unresolved source / non-referenced
         // target is a clean tool error (no candidate staging).
         if let Err(e) =
-            crate::suspect::plan_accept(&store.elements, &store.resolver, &args.source, &args.target)
+            crate::suspect::plan_accept(&store.elements, &store.resolver, &store.model_root, &args.source, &args.target)
         {
             return tool_error(e);
         }
 
         let extra = extra_map(json!({ "source": args.source, "target": args.target }));
         let (source_ref, target_ref) = (args.source.clone(), args.target.clone());
+        // A code symbol's file is read from the live model's roots, not the candidate copy (GH #564).
+        let code_root = store.model_root.clone();
         // The baseline is recomputed against whichever tree the guard applies to
         // (temp candidate, then the real model on commit), so hashes match the
         // model actually being written.
@@ -4661,7 +4666,7 @@ impl SyscribeMcp {
             let elems = syscribe_model::walker::walk_model(root).map_err(|e| e.to_string())?;
             let resolver = Resolver::new(&elems);
             let plan =
-                crate::suspect::plan_accept(&elems, &resolver, &source_ref, &target_ref)?;
+                crate::suspect::plan_accept(&elems, &resolver, &code_root, &source_ref, &target_ref)?;
             // plan.source_file is the absolute path under `root` produced by walk_model; an imported
             // source's baselines go to its overlay (ADR-SYS-OVERLAY-001 point 6).
             crate::suspect::write_plan(&elems, root, &plan).map(|_| ())

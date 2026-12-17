@@ -381,7 +381,8 @@ pub fn named_paths(elements: &[RawElement], config: &ValidateConfig, repo_root: 
             }
         };
         for v in e.frontmatter.implemented_by.as_deref().unwrap_or(&[]) {
-            add(v, "implementedBy");
+            // `path#symbol` names the file `path` (GH #564).
+            add(crate::code_symbols::path_part(v), "implementedBy");
         }
         if let Some(v) = &e.frontmatter.source_file {
             add(v, "sourceFile");

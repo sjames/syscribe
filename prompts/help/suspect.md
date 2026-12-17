@@ -31,6 +31,15 @@ reordered. A by-number reference (`REQ-X#5`, `REQ-X item 5`) cannot be baselined
 the number moves when an item is inserted — so `accept` refuses it and asks for an
 anchor; a question reference (`PI-Y#Q3`) cannot be baselined either.
 
+**Code symbols (GH #564).** An `implementedBy:` entry `path#symbol` (e.g.
+`repo:src/frame.rs#parse_frame`) is tracked too, keyed by the entry as written.
+Its baseline hashes the symbol's source text, delimited with the `[matchers]`
+function patterns (W009's): from the line where the definition starts to its
+closing brace (or, without balanced braces, to the next definition or end of
+file). Editing that function makes it suspect; editing the rest of the file does
+not. A symbol that is no longer found is W089 (or W023 for a missing file), not
+W090.
+
 Detection is **opt-in and additive**: a link with no baseline is never flagged
 during `validate`. `suspect list` still surfaces unbaselined links so coverage
 gaps stay discoverable.
@@ -46,6 +55,8 @@ gaps stay discoverable.
         or a qualified name. It is an error if <target> is not referenced by any
         trace link on <source>. <target> may be an item anchor `REQ-X#slug` that
         <source>'s body cites; the key stored is the citation as written.
+        <target> may also be an `implementedBy:` entry `path#symbol` of
+        <source>, as written; its symbol's current source text is hashed.
 
     accept --all
         Re-baseline every currently-suspect link across the model in one pass

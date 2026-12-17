@@ -188,7 +188,7 @@ fn local_insert(store: &LspStore, elem: &syscribe_model::element::RawElement, li
 /// tool already calls. No dry-run: the codeAction click that got here already is the
 /// human-in-the-loop confirmation (ADR-SYS-LSP-003).
 pub(super) fn execute_suspect_accept(store: &LspStore, source_ref: &str, target_ref: &str) -> Result<(), String> {
-    let plan = crate::suspect::plan_accept(&store.elements, &store.resolver, source_ref, target_ref)?;
+    let plan = crate::suspect::plan_accept(&store.elements, &store.resolver, &store.model_root, source_ref, target_ref)?;
     // An imported source's `traceBaselines` go to its overlay (ADR-SYS-OVERLAY-001 point 6).
     crate::suspect::write_plan(&store.elements, &store.model_root, &plan).map(|_| ())
 }

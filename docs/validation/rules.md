@@ -281,18 +281,20 @@ A `Package` may declare `appliesWhen:` to gate its whole subtree; an element's *
 | E316 | A `refines:` operand on a `UseCaseDef`/`UseCase` — or on a behavioral definition `ActionDef`/`Action`/`StateDef`/`State` — does not resolve, or resolves to an element that is not a `Requirement`/`RequirementDef`. **Base-format check** — runs regardless of the MagicGrid profile. The `refinedBy` reverse index includes refining behavioral elements alongside refining use cases. |
 | E319 | Results-gated: `verified` Requirement has an active verifying TestCase that FAILED in the ingested results |
 
-## §12.8 Implementation trace (W023)
+## §12.8 Implementation trace (W023, W089)
 
 The optional `implementedBy:` field on a `Part`, `PartDef`, `Interface`, or `InterfaceDef` records the source artifact(s) that realise an architecture element — the downstream leg of the V-model (`Requirement ─satisfies→ Architecture ─implementedBy→ Code ─verifies→ Test`). For interface-typed elements this typically points to a header file, IDL file, or protocol spec document.
 
 | Code | Condition |
 |---|---|
-| W023 | A non-`draft` `Part`/`PartDef`/`Interface`/`InterfaceDef` has an `implementedBy:` path that does not exist on disk |
+| W023 | A non-`draft` `Part`/`PartDef`/`Interface`/`InterfaceDef` has an `implementedBy:` path that does not exist on disk (for `path#symbol`, the path part) |
+| W089 | A non-`draft` `Part`/`PartDef`/`Interface`/`InterfaceDef` has an `implementedBy:` entry `path#symbol` whose file exists but does not define the symbol, by the `[matchers]` patterns `W009` uses (GH #564) |
 
 - **Opt-in** — the check runs only when `implementedBy:` is present; elements without it are never flagged.
 - **Draft-suppressed** — elements with `status: draft` are skipped (the implementation may not exist yet).
 - **Path resolution** is identical to `sourceFile` (`classify_source`): model-/repo-relative, `model:`/`repo:` prefixes, absolute, and `file://` paths are checked on disk; remote URIs (`scheme://`) and package-registry references (`crates.io:tokio@1.38.0`, `npm:lodash@4.17.21`, `github:org/repo@v1` — the forms `sbom` turns into purls) are accepted as external pointers and not verified locally. `implementedBy:` accepts a single string or a list; each entry is checked independently.
 - **Gateable** — `validate --deny W023` exits non-zero when any W023 is present.
+- **Code symbols (W089)** — an entry may name one definition in the file as `path#symbol` (`repo:src/frame.rs#parse_frame`). The symbol's last segment (split on `::`, `.`, `#`, `/`) must be captured by one of the `[matchers]` function patterns for the file's extension — the same patterns as `W009`, overridable per extension in `.syscribe.toml`. There is no generic text fallback: a file whose extension no matcher covers is not judged. Silent on `draft` elements, for remote URIs and package references, and when the file is missing (`W023`). Gate with `--deny W089`. A baselined symbol is also drift-checked (`W090`, see *Suspect links*).
 
 ## §3 External references (W028)
 
@@ -720,7 +722,7 @@ un-baselined links stay silent in `validate` and are listed only by `suspect lis
 
 | Code | Condition |
 |---|---|
-| W090 | Suspect link: a trace-link target's normative content changed since the source's `traceBaselines:` entry for it was captured. Review, then re-baseline with `suspect accept <src> <tgt>`. Gate with `--deny W090` |
+| W090 | Suspect link: a trace-link target's normative content changed since the source's `traceBaselines:` entry for it was captured — or the source text of a baselined `implementedBy: path#symbol` code symbol changed (GH #564). Review, then re-baseline with `suspect accept <src> <tgt>`. Gate with `--deny W090` |
 
 ## Item and question references (W092–W094, GH #453)
 

@@ -147,6 +147,81 @@ impl MatcherConfig {
     }
 }
 
+impl MatcherConfig {
+    /// Whether a language-specific matcher covers `path`'s extension. Unlike [`Self::resolve`],
+    /// code-symbol checks (`W089`, GH #564) have no generic fallback: no matcher, no judgement.
+    pub fn covers(&self, path: &Path) -> bool {
+        self.by_ext.contains_key(&ext_of(path))
+    }
+
+    /// The source text of the definition of `symbol` in `path` (REQ-TRS-CODESYM-002), for an
+    /// `implementedBy: path#symbol` entry. `symbol` is matched by its last segment
+    /// ([`function_leaf`]), against capture group 1 of the extension's patterns; the first
+    /// definition in the file wins.
+    ///
+    /// The extent starts at the beginning of the line where the matching pattern's match starts.
+    /// It ends at the end of the line holding the brace that closes the first `{` after that point,
+    /// by plain brace counting, when that brace comes before the next matched definition (of any
+    /// name). Otherwise — a declaration with no body, a brace-less language, or braces that do not
+    /// balance (e.g. a `'{'` literal) — it ends just before the line of the next matched
+    /// definition, or at the end of the file. CRLF is normalized to LF and the text trimmed.
+    ///
+    /// `None`: not judged (no matcher for the extension, or the file is unreadable).
+    /// `Some(None)`: the file was searched and does not define the symbol.
+    pub fn symbol_extent(&self, path: &Path, symbol: &str) -> Option<Option<String>> {
+        let patterns = self.by_ext.get(&ext_of(path))?;
+        let raw = std::fs::read_to_string(path).ok()?;
+        let content = raw.replace("\r\n", "\n");
+        let leaf = function_leaf(symbol);
+
+        // Every matched definition: (match start, match end, name).
+        let mut defs: Vec<(usize, usize, &str)> = Vec::new();
+        for re in patterns {
+            for caps in re.captures_iter(&content) {
+                if let (Some(m), Some(name)) = (caps.get(0), caps.get(1)) {
+                    defs.push((m.start(), m.end(), name.as_str()));
+                }
+            }
+        }
+        defs.sort_by_key(|d| d.0);
+        let Some(&(start, end, _)) = defs.iter().find(|d| d.2 == leaf) else { return Some(None) };
+
+        let line_start = content[..start].rfind('\n').map_or(0, |i| i + 1);
+        // The next definition is the first whose match starts on a later line than this one ends.
+        let window_end = defs
+            .iter()
+            .filter(|d| d.0 >= end)
+            .map(|d| content[..d.0].rfind('\n').map_or(0, |i| i + 1))
+            .find(|&ls| ls > line_start)
+            .unwrap_or(content.len());
+        let window = &content[line_start..window_end];
+
+        let mut stop = window.len();
+        if let Some(open) = window[start - line_start..].find('{').map(|i| i + start - line_start) {
+            let mut depth = 0usize;
+            for (i, c) in window[open..].char_indices() {
+                match c {
+                    '{' => depth += 1,
+                    '}' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            let close = open + i;
+                            stop = window[close..].find('\n').map_or(window.len(), |n| close + n);
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        Some(Some(window[..stop].trim().to_string()))
+    }
+}
+
+fn ext_of(path: &Path) -> String {
+    path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default()
+}
+
 /// True when `needle` appears in `haystack` bounded by non-identifier characters
 /// (so `acquire_ok` does not match inside `acquire_ok_extended`). Used by the
 /// generic fallback for file types without a language-specific matcher.

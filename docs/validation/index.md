@@ -40,7 +40,7 @@ Ranges are inclusive and name the codes actually in use; gaps inside a range are
 | E050, W050 | Build-system integration (§9.9) | Conflicting `buildExports` variables (`E050`); selected feature exporting nothing (`W050`, catalogued but not currently emitted) |
 | E200–E251 | Product lines (§9) | Configuration and FeatureDef fields, parameter binding (E202–E207, E222, E229, E230), derived parameters and constraint evaluation (E248–E251), `appliesWhen` (E209, E228), feature-model constraints (E212, E213, E219–E221), `feature-check --deep` (E223–E225, E227), `--config` escapes (E226), single-file feature models (E231–E233), Configuration inheritance (E215, E234–E237) |
 | W011–W027, W048, W239–W240, W245–W246, W248 | Product-line warnings (§9) | Dead/always-selected features, untested active requirements, unbound parameters, false-optional, escaping/violable references, orphan features, runtime bindings, empty gating packages, misplaced feature-model fields, machine parameters with no default |
-| W023, W028, W029 | Implementation and external refs | Missing `implementedBy:` path (§12.8), duplicate `extRef`, unmeasured `wcet:` claim |
+| W023, W028, W029, W089 | Implementation and external refs | Missing `implementedBy:` path or `path#symbol` symbol (§12.8), duplicate `extRef`, unmeasured `wcet:` claim |
 | W030–W040 | Safety↔security | Co-engineering, cyber-risk treatment and CAL, HW metrics, freedom from interference, attack-tree feasibility, responsibility and independent assessment, orphan GSN nodes |
 | W041–W047, W049, W051, W052, W056, W057, W058, W059, W065, W066, W068, W069 | Schema hygiene | Nested `custom_fields`, non-basic names, standard-library typos and unit/quantity mismatches, stereotype tagged values, `[ids.prefixes]` entries, unrecognised frontmatter keys |
 | E300–E304 | ADR | ID pattern, required fields, status enum, reqDomain/domain enums |
@@ -62,7 +62,7 @@ Ranges are inclusive and name the codes actually in use; gaps inside a range are
 | E550–E553, W550–W553 | Stdio plugins | Missing command or `[plugins]` entry, plugin kind mismatch, results-plugin failure, execution failure, bad envelope, dropped elements |
 | E560–E561, W560–W563 | Annotated source | Bad `annotationFormat:` config, invalid marker YAML, skipped blocks, conflicting ingestion modes, auto-filled `implementedBy:` |
 | E570–E574, W570–W572 | Imported requirements and overlays | Dangling, unsupported or duplicate overlays, source-owned field in an overlay, local field in a base file, stale `baseHash`, overlay inside an imported subtree, malformed `importedFrom:`/`origin:` |
-| W090 | Suspect links | A baselined trace-link target changed since review |
+| W090 | Suspect links | A baselined trace-link target, or `implementedBy:` code symbol, changed since review |
 | W092–W094 | Item and question references | A citation (`REQ-X#slug`, `REQ-X#5`, `PI-Y#Qn`) of a missing item/question or a duplicate anchor; an open question cited by a non-draft element; an answered question still cited as "to confirm" |
 | E331, W095, W096, W098 | Value references (§5.8) | An unresolvable value reference in an external `.tex`/`.typ`/`.adoc`/`.html`/`.txt` document, from `lint-docs` (W098); an unresolvable `{{Elem.attr}}` (E331); a literal copy of a linked attribute's current value (W095, opt-in `[references] copied_values`); a literal equal to a previous value from git history (W096) |
 | W091 | Stale results | A recorded test result predates a change to its TestCase or to a requirement it verifies |

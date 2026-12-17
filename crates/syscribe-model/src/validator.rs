@@ -3719,7 +3719,9 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
             );
             let is_draft = fm.status.as_deref() == Some("draft");
             if is_arch && !is_draft {
-                for path in impls {
+                for entry in impls {
+                    // `path#symbol` (GH #564): the path part is what must exist; the symbol is W089's.
+                    let path = crate::code_symbols::path_part(entry);
                     if let crate::config::SourceLocation::Local(p) = config.classify_source(path) {
                         if !p.exists() {
                             findings.push(warning("W023", &file, &format!(
@@ -10522,8 +10524,28 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
     // Hashes are taken over the authored elements (never the effective view), and
     // custom `links:` targets count as trace links unless their type opts out
     // (`suspect = false`, REQ-TRS-LINKTYPE-011).
-    for link in crate::suspect::scan_with(authored_elements, &resolver, &config.link_types) {
-        if matches!(link.state, crate::suspect::LinkState::Suspect) {
+    // `implementedBy: path#symbol` code symbols are tracked the same way (GH #564,
+    // REQ-TRS-CODESYM-002): the stored hash is of the symbol's source text.
+    for link in crate::suspect::scan_all(authored_elements, &resolver, &config.link_types, config) {
+        if !matches!(link.state, crate::suspect::LinkState::Suspect) {
+            continue;
+        }
+        if crate::code_symbols::is_code_link(&link) {
+            findings.push(warning(
+                "W090",
+                &link.source_file,
+                &format!(
+                    "suspect code symbol: `{}` implementedBy `{}` — the code symbol's source changed since \
+                     the baseline was captured; review and re-run `suspect accept {} {}`",
+                    link.source_label(),
+                    link.target_ref,
+                    link.source_label(),
+                    link.target_ref,
+                ),
+            ));
+            continue;
+        }
+        {
             findings.push(warning(
                 "W090",
                 &link.source_file,
@@ -10581,6 +10603,11 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
     }
 
     // Software component and unit levels (REQ-TRS-UNIT-001..002, GH #371).
+    // W089 (GH #564, REQ-TRS-CODESYM-001): an `implementedBy: path#symbol` symbol the file does not define.
+    for (file, msg) in crate::code_symbols::missing(elements, config) {
+        findings.push(warning("W089", &file, &msg));
+    }
+
     for (is_error, code, file, msg) in crate::unit_level::check(elements, &resolver) {
         findings.push(if is_error { error(code, &file, &msg) } else { warning(code, &file, &msg) });
     }

@@ -236,6 +236,34 @@ item above it or reordering the list does not. A by-number reference (`REQ-X#5`,
 cannot be baselined — the number moves when an item is inserted — and `suspect accept` refuses it
 with a hint to add an anchor; a question reference (`PI-Y#Q3`) cannot be baselined either.
 
+### Code-symbol baselines
+
+An `implementedBy:` entry may name one definition in a file, `path#symbol` (GH #564,
+`REQ-TRS-CODESYM-001..002`). Such an entry is suspect-trackable: its `traceBaselines:` key is the
+entry as written, and its value hashes the **symbol's source text**:
+
+```yaml
+implementedBy:
+  - repo:src/frame.rs#parse_frame
+traceBaselines:
+  "repo:src/frame.rs#parse_frame": "blake3:…"
+```
+
+The symbol is found with the `[matchers]` function patterns `W009` uses (no generic text
+fallback; a file whose extension no matcher covers is not judged). Its extent runs from the start
+of the line where the pattern matched to the end of the line holding the brace that closes the
+first `{` after it (plain brace counting). Without a `{`, or when the braces do not balance before
+the next matched definition, it runs to just before the next matched definition, or to the end of
+the file. Line endings are normalised and the text trimmed. A brace counter is enough for the
+built-in languages (Rust, C/C++, Java, Kotlin, shell) and cheap; a full parser (tree-sitter)
+would be more exact but heavy, and the fallback keeps brace-less languages usable.
+
+`suspect list` shows suspect and unbaselined symbols (kind `implementedBy`); `suspect accept
+<elem> <path#symbol>`, `--all` and `--all-unbaselined` capture them; `validate` raises `W090`
+("suspect code symbol") on a mismatch. A baselined symbol that cannot be hashed — file missing,
+no matcher, symbol gone — is not `W090`: `W023`/`W089` report it. The code lives in
+`crates/syscribe-model/src/code_symbols.rs` and `MatcherConfig::symbol_extent`.
+
 ---
 
 ## 7. Integration points (summary)
