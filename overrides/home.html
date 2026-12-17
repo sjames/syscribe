@@ -198,10 +198,8 @@ command with --as-human.</pre>
         <code>syscribe validate</code> in CI. It also goes through recent git history and flags
         commits that broke the rules, as long as it can tell they were an agent’s.</dd>
       <dt>We haven’t shown that it makes agents write better code.</dt>
-      <dd>We have measured whether they can write the files. Haiku 5.5 and Sonnet 5.5 produced a
-        valid model in all 68 runs. They were much weaker at deciding how the parts of a
-        system connect. <a href="research/authoring-benchmark/">The benchmark and its results</a>
-        are in the docs.</dd>
+      <dd>Syscribe checks that the model an agent writes is valid and traceable. It does not
+        judge whether the design it describes is a good one.</dd>
     </dl>
   </section>
 

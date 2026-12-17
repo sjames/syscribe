@@ -1393,7 +1393,7 @@ declaration) the file is still reported as one `W541` and contributes nothing, a
 
 ## 34. Redefinition shorthand, directed features, action parameters and flows — `REQ-TRS-SYSMLV2-101`..`-108`
 
-Found by the benchmark's SysML v2 control arm (GH #555..#558, `PI-SYSMLV2-READ-001`): forms the
+Found by authoring SysML v2 directly (GH #555..#558, `PI-SYSMLV2-READ-001`): forms the
 official SysML-v2-Release examples use that the reader used to drop.
 
 | SysML v2 | Native |
