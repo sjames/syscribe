@@ -115193,6 +115193,37 @@ Trying to resolve bindings for "${k2(e3.serviceIdentifier)}"`), new Error(s4);
     }
   }
 
+  // src/interface-shape.ts
+  function glyphNum(v3) {
+    const r3 = Math.round(v3 * 100) / 100;
+    return String(r3 === 0 ? 0 : r3);
+  }
+  function glyphRound(v3) {
+    const r3 = Math.round(v3 * 100) / 100;
+    return r3 === 0 ? 0 : r3;
+  }
+  function interfaceGlyph(glyph, side, x3, y3, size) {
+    const h3 = size / 2;
+    const cx = x3 + h3;
+    const cy = y3 + h3;
+    const [dx, dy] = side === "east" ? [-1, 0] : side === "north" ? [0, 1] : side === "south" ? [0, -1] : [1, 0];
+    const at2 = (off) => [cx - dx * off, cy - dy * off];
+    if (glyph === "provided") {
+      const r3 = h3 * 7 / 12;
+      const [bx, by] = at2(h3 - r3);
+      return { ball: { cx: glyphRound(bx), cy: glyphRound(by), r: glyphRound(r3) } };
+    }
+    if (glyph === "required") {
+      const r3 = h3 * 2 / 3;
+      const [ox, oy] = at2(h3);
+      const [px, py] = [dy, -dx];
+      const cup = `M ${glyphNum(ox + px * r3)},${glyphNum(oy + py * r3)} A ${glyphNum(r3)},${glyphNum(r3)} 0 0 1 ${glyphNum(ox - px * r3)},${glyphNum(oy - py * r3)}`;
+      const [sx, sy] = at2(h3 - r3);
+      return { cup, stem: `M ${glyphNum(cx)},${glyphNum(cy)} L ${glyphNum(sx)},${glyphNum(sy)}` };
+    }
+    return void 0;
+  }
+
   // src/views.tsx
   function fallbackNodeStyle(elementType, kind) {
     switch (elementType) {
@@ -115585,6 +115616,15 @@ Trying to resolve bindings for "${k2(e3.serviceIdentifier)}"`), new Error(s4);
       const unresolved = p3.resolved === false;
       const style = p3.style ?? fallbackPortStyle(p3.direction);
       const glyph = style.glyph ?? p3.direction ?? "none";
+      const side = p3.side ?? (glyph === "provided" ? "east" : "west");
+      const iface = interfaceGlyph(glyph, side, 0, 0, size);
+      if (iface) {
+        const stroke = selected ? "#1d4ed8" : style.stroke;
+        const width = selected ? 2 : 1.4;
+        const dash = unresolved ? "2,2" : void 0;
+        const ivnode = /* @__PURE__ */ (0, import_sprotty.svg)("g", { "class-sysml-port": true, "class-selected": selected, "data-sysml-ref": p3.ref }, /* @__PURE__ */ (0, import_sprotty.svg)("rect", { bboxElement: true, x: 0, y: 0, width: size, height: size, fill: "transparent", stroke: "none" }), iface.stem && /* @__PURE__ */ (0, import_sprotty.svg)("path", { d: iface.stem, fill: "none", stroke, "stroke-width": 1.2 }), iface.cup && /* @__PURE__ */ (0, import_sprotty.svg)("path", { d: iface.cup, fill: "none", stroke, "stroke-width": width, "stroke-dasharray": dash }), iface.ball && /* @__PURE__ */ (0, import_sprotty.svg)("circle", { cx: iface.ball.cx, cy: iface.ball.cy, r: iface.ball.r, fill: style.fill, stroke, "stroke-width": width, "stroke-dasharray": dash }), context.renderChildren(port));
+        return addClasses(ivnode, ["port", glyph]);
+      }
       const fill = glyph === "inout" ? "#fff" : style.fill;
       const vnode = /* @__PURE__ */ (0, import_sprotty.svg)("g", { "class-sysml-port": true, "class-selected": selected, "data-sysml-ref": p3.ref }, /* @__PURE__ */ (0, import_sprotty.svg)(
         "rect",
@@ -116680,6 +116720,7 @@ Trying to resolve bindings for "${k2(e3.serviceIdentifier)}"`), new Error(s4);
     { kind: "FaultTree", label: "Fault tree", subjectTypes: ["FaultTree", "SafetyGoal"], hint: "a fault tree, or the safety goal it analyses", deriveOnly: true },
     { kind: "AttackTree", label: "Attack tree", subjectTypes: ["AttackTree", "ThreatScenario"], hint: "an attack tree, or the threat scenario it substantiates", deriveOnly: true },
     { kind: "Deployment", label: "Deployment", subjectTypes: ["Package", "PartDef", "Part"], hint: "a package of deployment nodes, or one node", deriveOnly: true },
+    { kind: "Component", label: "Component (provided/required interfaces)", subjectTypes: ["Package", "PartDef", "Part"], hint: "a package of part definitions with interface ports, or one part", deriveOnly: true },
     { kind: "SafetyCase", label: "Safety case (GSN)", subjectTypes: ["SafetyGoal", "Argument", "Package"], hint: "a safety goal, an argument, or a package of goals", deriveOnly: true },
     { kind: "Traceability", label: "Hazard-to-test traceability", subjectTypes: ["SafetyGoal", "HazardousEvent", "Requirement", "Package"], hint: "a safety goal, a hazardous event, a requirement, or a package of goals", deriveOnly: true },
     { kind: "ZoneConduit", label: "Zones and conduits (IEC 62443)", subjectTypes: ["Package", "Zone", "Conduit"], hint: "a package of zones, a zone, or a conduit", deriveOnly: true },

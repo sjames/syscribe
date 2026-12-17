@@ -959,7 +959,7 @@ Operations on a PortDef:
 
 Every diagram is a `type: Diagram` element in `Diagrams/`. Five authoring approaches:
 
-- **Derived** (`BDD`, `IBD`) — **preferred for these two kinds.** Declare only `diagramKind:` and `subject:` (BDD: a `Package`, `PartDef` or `ItemDef`; IBD: a `PartDef` or `Part`) and no `shapes:`; the blocks, compartments, ports, inheritance, composition and connections are derived from the model and follow it. `include:`/`exclude:` (qualified names or names relative to the subject) narrow the view. A `shapes:` block switches the diagram to the hand-listed manifest form below. `diagramKind: Deployment` (subject: a Package or a part with `deploymentKind:`) is derived only: deployment nodes nested by composition, each holding the software allocated to it with its ASIL/SIL and `replicated` badge; software deployed on no node is W734.
+- **Derived** (`BDD`, `IBD`) — **preferred for these two kinds.** Declare only `diagramKind:` and `subject:` (BDD: a `Package`, `PartDef` or `ItemDef`; IBD: a `PartDef` or `Part`) and no `shapes:`; the blocks, compartments, ports, inheritance, composition and connections are derived from the model and follow it. `include:`/`exclude:` (qualified names or names relative to the subject) narrow the view. A `shapes:` block switches the diagram to the hand-listed manifest form below. `diagramKind: Deployment` (subject: a Package or a part with `deploymentKind:`) is derived only: deployment nodes nested by composition, each holding the software allocated to it with its ASIL/SIL and `replicated` badge; software deployed on no node is W734. `diagramKind: Component` (subject: a Package or a PartDef/Part) is derived only: parts as components, a port typed by a `PortDef`/`InterfaceDef` drawn as a lollipop when provided and a socket when required — required means conjugated (`isConjugated: true`, `~Type`, or a `conjugates:` PortDef) or, unconjugated, `direction: in`; connections are labelled with the interface; a socket nothing provides is W422.
 - **PlantUML companion** (`pumlMode: companion`) — **preferred** for StateMachine, Sequence, and Requirement diagrams (and the manifest form of BDD/IBD). Syscribe generates a `.puml` source file; PlantUML renders it to SVG. Each shape carries a clickable hyperlink back to its element in the web browser. Set `pumlMode: companion`, `pumlFile:`, and add an `<img>` tag in the body referencing the anticipated SVG. Run `syscribe -m model/ plantuml` then `syscribe -m model/ plantuml render`.
 - **Mermaid** — for traceability trees, flow diagrams, simple state machines. Set `diagramKind: Mermaid`. Include a fenced ` ```mermaid ` block (error E400 if absent).
 - **Companion SVG** (`svgMode: companion`) — an SVG file next to the `.md`, saved from the browser (Save companion SVG) or rendered by `syscribe -m model/ plantuml render`. Commit the SVG as a companion file.
@@ -1044,8 +1044,9 @@ SVG conventions: root `<svg>` uses `xmlns:sysml="urn:syscribe:1.0"`. Each shape 
 | W417 | `include:`/`exclude:` on a manifest diagram (ignored), or an entry naming no member of the subject |
 | W418 | Derived diagram's `subject:` type is not valid for its `diagramKind:` — drawn empty |
 | W419 | A `flowKind:` or port `side:` that is not known, or set where it is not read |
-| W420 | `groupBy:` other than `domain`, or not on a derived IBD — ignored |
+| W420 | `groupBy:` other than `domain` (Component: `domain`/`package`), or not on a derived IBD or Component diagram — ignored |
 | W421 | A view (`include:` mapping, `style:`, `layout:` hint) that is malformed or names nothing — ignored |
+| W422 | A Component diagram's socket (required interface) that nothing connects to and nothing on the diagram provides |
 
 ---
 

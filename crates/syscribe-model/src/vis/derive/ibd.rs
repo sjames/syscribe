@@ -23,16 +23,16 @@ use super::super::manifest::Issue;
 use super::{applies_when_text, block_node, display_name, features_of, map_str, port_node, short_name, w418, w420, w421, yaml_strings, Feature, FeatureRole, Filters};
 
 /// One owned part usage of the subject (or, nested, of a usage's definition).
-struct Usage<'a> {
-    name: String,
+pub(crate) struct Usage<'a> {
+    pub(crate) name: String,
     /// The usage element when it is a child `Part` file; `None` for an inline feature.
-    element: Option<&'a RawElement>,
+    pub(crate) element: Option<&'a RawElement>,
     /// The definition the usage is typed by, when it resolves.
-    definition: Option<&'a RawElement>,
+    pub(crate) definition: Option<&'a RawElement>,
     /// Port features declared on the usage itself (inline features of a child
     /// `Part` element).
-    own_ports: Vec<Feature>,
-    multiplicity: Option<String>,
+    pub(crate) own_ports: Vec<Feature>,
+    pub(crate) multiplicity: Option<String>,
     /// The inline feature's own `appliesWhen:` (GH #336).
     applies_when: Option<String>,
     /// `role: external` (an actor) or `role: environment` (the test set-up) (GH #337).
@@ -41,7 +41,7 @@ struct Usage<'a> {
 
 /// The part usages `owner` declares: its inline part features, then (when `with_children`) its child
 /// `Part`/`Item` files.
-fn usages_of<'a>(owner: &'a RawElement, with_children: bool, elements: &'a [RawElement], resolver: &Resolver) -> Vec<Usage<'a>> {
+pub(crate) fn usages_of<'a>(owner: &'a RawElement, with_children: bool, elements: &'a [RawElement], resolver: &Resolver) -> Vec<Usage<'a>> {
     let mut usages: Vec<Usage> = features_of(owner, elements, resolver)
         .into_iter()
         .filter(|f| f.role == FeatureRole::Part)
@@ -107,7 +107,7 @@ pub const MAX_DEPTH: usize = 16;
 
 /// `base`, or `base-2`, `base-3`, … when a node already has that id: two members whose names map to the same
 /// id (a port and a part of one name, `a::b` and `a_b`) are both drawn.
-fn fresh_id(graph: &DiagramGraph, base: String) -> String {
+pub(crate) fn fresh_id(graph: &DiagramGraph, base: String) -> String {
     if graph.node(&base).is_none() {
         return base;
     }
@@ -341,7 +341,7 @@ pub fn generate(
 /// Edges from `owner`'s connection lists, its chains read relative to the usage `prefix` (the subject
 /// itself at the top). A chain `a.b` names port `b` of usage `a`; a single segment names a usage or a
 /// boundary port. Resolution is by the deterministic ids; a chain to a node not drawn makes no edge.
-fn connect(graph: &mut DiagramGraph, owner: &RawElement, prefix: &str, elements: &[RawElement], resolver: &Resolver) {
+pub(crate) fn connect(graph: &mut DiagramGraph, owner: &RawElement, prefix: &str, elements: &[RawElement], resolver: &Resolver) {
     let chain_to_id = |graph: &DiagramGraph, chain: &str| -> Option<String> {
         let qn = format!("{prefix}::{}", chain.trim().replace('.', "::"));
         let id = derived_shape_id(&qn);

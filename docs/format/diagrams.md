@@ -16,6 +16,7 @@ Diagrams are `type: Diagram` elements. The `diagramKind:` field selects the rend
 | `Requirement` | SVG (server / PlantUML) | Requirement diagram — requirements, derivation, and verification links |
 | `Sequence` | SVG (PlantUML) | Sequence diagram — lifelines, messages, returns |
 | `Deployment` | SVG (server / Mermaid / PlantUML) | Deployment diagram — deployment nodes (SoC, core, partition, container, process, thread) nested by composition, with the components allocated to each drawn inside it; derived only |
+| `Component` | SVG (server / Mermaid / PlantUML) | Component diagram — parts as components; a port typed by a `PortDef`/`InterfaceDef` is a lollipop when the part provides the interface and a socket when it requires it (conjugated, or `direction: in`); connections labelled with the interface; derived only |
 | `Mermaid` | Mermaid.js (client) | Any diagram expressible in Mermaid graph syntax |
 
 ## Structured diagrams (BDD, IBD, StateMachine, Action, Requirement, Sequence)
@@ -68,7 +69,7 @@ layout:
 
 `layout:` is optional. It holds pinned positions: a manifest diagram without it is laid out automatically (ELK) on export, and a `layout:` block only pins the shapes it names, leaving the rest to the auto-layout.
 
-## Derived diagrams (BDD, IBD, StateMachine, Action, Sequence, Requirement, Allocation, FeatureModel, Deployment)
+## Derived diagrams (BDD, IBD, StateMachine, Action, Sequence, Requirement, Allocation, FeatureModel, Deployment, Component)
 
 A `FeatureModel` diagram takes a `FeatureDef`, a `FeatureModel` sheet or a package of features as its `subject:` and draws the feature tree in FODA notation (spec §8.16.8.9); the same graph is the browser's `/features` page. A `BDD`, `IBD`, `StateMachine`, `Action` or `Sequence` diagram needs no manifest at all. Declare the kind
 and the subject, and the generator reads the content from the model every time the diagram is
@@ -237,6 +238,42 @@ GH #567; spec §8.16.8.12; worked example: `model_gti` `Diagrams::GtiDeployment`
 type: Diagram
 name: GtiDeployment
 diagramKind: Deployment
+subject: System
+---
+```
+
+**Component** — subject: a `PartDef`/`Part` (its parts, inside a boundary) or a `Package` (every
+`PartDef` under it with an interface port) (`REQ-TRS-VIS-033`, GH #367; spec §8.16.8.13; worked
+example: `model_gti` `Diagrams::GtiComponents`).
+
+- A port whose `typedBy:` is a `PortDef` or an `InterfaceDef` (a leading `~` allowed) is an
+  *interface port*. Which side of the interface it is on is **derived, never stored**:
+  - **required** (a socket) when it is conjugated — `isConjugated: true`, a `~` type
+    (`typedBy: "~Interfaces::DrivePort"`), or a type that is a conjugate `PortDef`
+    (`conjugates: Interfaces::DrivePort`) — or, unconjugated, when its `direction:` is `in`;
+  - **provided** (a lollipop) otherwise (`out`, `inout`, no direction). Conjugating a
+    conjugate `PortDef` gives back the provided side.
+- The *interface* is the port's type, or the `PortDef` a conjugate `PortDef` conjugates, so
+  `DriveRx` (`conjugates: DrivePort`) requires `DrivePort`.
+- A port with no interface type is a plain port, as in the IBD.
+- Connections come from the subject's `connections:`/`flowConnections:`/`bindingConnections:`
+  (a part subject), or from wherever a part definition connects usages of two drawn
+  components (a package subject). A connection touching an interface port is labelled with the
+  interface's name.
+- A package subject frames its components by package; `groupBy: domain` frames by `domain:`
+  (on a part subject, `groupBy: package` or `domain`).
+- **`W422`**: a socket no connection reaches whose interface no lollipop on the diagram
+  provides — something is required that nothing provides.
+- Lollipops sit on the east side, sockets on the west (unless the port's `side:` says
+  otherwise), so providers are laid out left of their consumers. The editor and the static SVG
+  draw a ball and a cup on a stem; PlantUML `() "port"` and `consumer --( provider : Interface`;
+  Mermaid a circle and a flag node.
+
+```yaml
+---
+type: Diagram
+name: GtiComponents
+diagramKind: Component
 subject: System
 ---
 ```
@@ -448,10 +485,11 @@ grid-tie inverter's renders.
 | Code | Condition |
 |---|---|
 | W417 | `include:`/`exclude:` on a manifest diagram (ignored), or an entry that names no member of the subject |
-| W418 | A derived diagram's `subject:` type is not valid for its `diagramKind:` (BDD: `Package`/`PartDef`/`ItemDef`; IBD: `PartDef`/`Part`; StateMachine: `StateDef`/`State`/`ExhibitState`; Action: `ActionDef`/`Action`; Requirement: `Package`/`RequirementDef`/`Requirement`; Allocation: `Package`/`AllocationDef`/`Allocation`; Sequence: `ActionDef`/`Action`/`UseCaseDef`/`UseCase`, or a `PartDef`/`Part` with `performs:`; Deployment: a `Package` covering a deployment node, or a `PartDef`/`Part` with a `deploymentKind`); the diagram is drawn empty |
+| W418 | A derived diagram's `subject:` type is not valid for its `diagramKind:` (BDD: `Package`/`PartDef`/`ItemDef`; IBD: `PartDef`/`Part`; StateMachine: `StateDef`/`State`/`ExhibitState`; Action: `ActionDef`/`Action`; Requirement: `Package`/`RequirementDef`/`Requirement`; Allocation: `Package`/`AllocationDef`/`Allocation`; Sequence: `ActionDef`/`Action`/`UseCaseDef`/`UseCase`, or a `PartDef`/`Part` with `performs:`; Deployment: a `Package` covering a deployment node, or a `PartDef`/`Part` with a `deploymentKind`; Component: a `PartDef`/`Part`, or a `Package` with a `PartDef` that has an interface port); the diagram is drawn empty |
 | W419 | A `flowKind:` or `side:` names no flow kind or side, or a `[diagram]` entry is malformed; the value is ignored |
-| W420 | `groupBy:` is not `domain`, or is set on a diagram that is not an IBD; ignored |
+| W420 | `groupBy:` is not `domain` (on a Component diagram, `domain` or `package`), or is set on a diagram that is not an IBD or a Component diagram; ignored |
 | W421 | A view is malformed: an unknown `include:` key or a value of the wrong shape, a kind, domain or feature that is none, the mapping form on a diagram that is not a derived IBD, a `style:` that names no style or sits on an element that is not a `Diagram`, a bad `layout:` hint; ignored |
+| W422 | A Component diagram's socket (a required interface) that no connection reaches and that no lollipop on the diagram provides |
 
 An unresolved `subject:` is still W401, and a derived diagram never raises W402/W403 for the
 shapes it generates.
@@ -555,6 +593,7 @@ theme = "spacelab"                    # any PlantUML built-in theme
 | `Action` | Activity-style diagram of the action's steps and flows |
 | `Allocation` | Allocation diagram — allocated elements and their targets |
 | `Deployment` | Deployment diagram — `node "…" <<soc>>` nesting nodes and the `component`s allocated to them |
+| `Component` | Component diagram — `component`s in `rectangle` frames, `() "port"` lollipops, sockets as `--(` labelled with the interface |
 | `UseCase` | Use-case diagram — `usecase` nodes, actors (manifest-sourced; there is no derived generator) |
 
 `Mermaid` and unknown kinds are skipped with a warning.

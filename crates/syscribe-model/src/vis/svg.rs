@@ -28,7 +28,7 @@ use super::layout::{self, Bounds, EdgeRoute, Layout, LayoutError};
 use super::metrics::DIAGRAM_FAMILIES;
 use super::shape;
 use super::size::{carried_size, size_graph_default, LabelRole, Sizes};
-use super::style::{edge_style_in, node_style, port_style, tone_colors, ArrowHead, NodeStyle, EDGE_STROKE};
+use super::style::{edge_style_in, node_style, port_style, port_style_of, tone_colors, ArrowHead, NodeStyle, EDGE_STROKE};
 
 /// Margin around the drawing, in user units.
 const MARGIN: f64 = 20.0;
@@ -415,6 +415,30 @@ impl Drawer<'_> {
         let style = node_style(node);
         let dash = if style.dashed { " stroke-dasharray=\"4,3\"" } else { "" };
         match node.kind {
+            NodeKind::Port if matches!(port_style_of(node).glyph, "provided" | "required") => {
+                // a Component diagram's interface port (GH #367): a lollipop or a socket on the side it sits on
+                let ps = port_style_of(node);
+                let side = node.parent.as_deref().and_then(|p| self.rect(p)).map(|p| side_of(r, &p)).unwrap_or(if ps.glyph == "provided" { "east" } else { "west" });
+                if let Some(g) = super::shape::interface_glyph(ps.glyph, side, r.x, r.y, r.w.min(r.h)) {
+                    if let Some(stem) = &g.stem {
+                        out.push_str(&format!("    <path class=\"stem\" d=\"{stem}\" fill=\"none\" stroke=\"{}\" stroke-width=\"1.2\"/>\n", ps.stroke));
+                    }
+                    if let Some(cup) = &g.cup {
+                        out.push_str(&format!("    <path class=\"socket\" d=\"{cup}\" fill=\"none\" stroke=\"{}\" stroke-width=\"1.4\"{dash}/>\n", ps.stroke));
+                    }
+                    if let Some((cx, cy, rad)) = g.ball {
+                        out.push_str(&format!(
+                            "    <circle class=\"lollipop\" cx=\"{}\" cy=\"{}\" r=\"{}\" fill=\"{}\" stroke=\"{}\" stroke-width=\"1.4\"{dash}/>\n",
+                            num(cx),
+                            num(cy),
+                            num(rad),
+                            ps.fill,
+                            ps.stroke
+                        ));
+                    }
+                }
+                self.labels_of(node, &style, out);
+            }
             NodeKind::Port => {
                 let ps = port_style(node.direction);
                 out.push_str(&format!(

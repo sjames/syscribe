@@ -39,7 +39,8 @@ export interface NodeStyle {
     strokeWidth?: number;
 }
 
-export type PortGlyph = 'in' | 'out' | 'inout' | 'none';
+/** `provided`/`required`: a Component diagram's lollipop and socket (GH #367). */
+export type PortGlyph = 'in' | 'out' | 'inout' | 'none' | 'provided' | 'required';
 
 export interface PortStyle {
     fill: string;

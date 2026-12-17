@@ -79,6 +79,7 @@ or `syscribe help --search <keyword>` to find a command by what it does.
     Record test results              syscribe -m model/ ingest-results <file>
     Requirement verdicts             syscribe -m model/ requirement-coverage --config <CONF>
     Verify a margin req by budgets   budgetChecks: [{element: <hw part>, resource: ram|flash|nvm|cpu, maxUtilisation?}] + verificationMethod: analysis  ->  syscribe -m model/ budgets; W694 when over (syscribe help budgets)
+    Draw provided/required interfaces  type ports by a PortDef/InterfaceDef, conjugate the consumer's (isConjugated: true, ~Type or a conjugates: PortDef), then a Diagram with diagramKind: Component + subject: <package or part>  ->  syscribe -m model/ diagram export <Diagram> --format svg; W422 = a socket nothing provides
     Draw what runs on which node     deploymentKind: on hw parts, allocate software to them, then a Diagram with diagramKind: Deployment + subject: <package or node>  ->  syscribe -m model/ diagram export <Diagram> --format svg; W734 = software deployed nowhere
     Coverage incl. peer-repo reqs    syscribe -m model/ requirement-coverage --repos   (also coverage --repos, matrix --repos; peer requirements your elements reference, judged by your evidence)
     Compare two variants             syscribe -m model/ diff --config <A> --config <B>

@@ -34,6 +34,7 @@ import { Point } from 'sprotty-protocol';
 import { isContainerKind, PORT_SIZE } from './layout';
 import { ArrowHead, ConfigState, EdgeStyle, FeatureMark, FeatureState, LabelRole, NodeMark, NodeStyle, PortStyle } from './types';
 import { safetySymbol } from './safety-shape';
+import { interfaceGlyph } from './interface-shape';
 
 /** Extra fields sprotty's `SModelFactory` copies onto the instance verbatim
  * from the schemas in `types.ts` — not part of the `S*Impl` classes
@@ -647,6 +648,26 @@ export class SysmlPortView extends ShapeView implements IView {
         const unresolved = p.resolved === false;
         const style = p.style ?? fallbackPortStyle(p.direction);
         const glyph = style.glyph ?? p.direction ?? 'none';
+        // a Component diagram's interface port (GH #367): a lollipop or a socket, the stem toward the component
+        const side = (p as unknown as { side?: string | null }).side ?? (glyph === 'provided' ? 'east' : 'west');
+        const iface = interfaceGlyph(glyph, side, 0, 0, size);
+        if (iface) {
+            const stroke = selected ? '#1d4ed8' : style.stroke;
+            const width = selected ? 2 : 1.4;
+            const dash = unresolved ? '2,2' : undefined;
+            const ivnode = (
+                <g class-sysml-port={true} class-selected={selected} data-sysml-ref={p.ref}>
+                    <rect bboxElement={true} x={0} y={0} width={size} height={size} fill="transparent" stroke="none" />
+                    {iface.stem && <path d={iface.stem} fill="none" stroke={stroke} stroke-width={1.2} />}
+                    {iface.cup && <path d={iface.cup} fill="none" stroke={stroke} stroke-width={width} stroke-dasharray={dash} />}
+                    {iface.ball && (
+                        <circle cx={iface.ball.cx} cy={iface.ball.cy} r={iface.ball.r} fill={style.fill} stroke={stroke} stroke-width={width} stroke-dasharray={dash} />
+                    )}
+                    {context.renderChildren(port)}
+                </g>
+            );
+            return addClasses(ivnode, ['port', glyph]);
+        }
         const fill = glyph === 'inout' ? '#fff' : style.fill;
         const vnode = (
             <g class-sysml-port={true} class-selected={selected} data-sysml-ref={p.ref}>

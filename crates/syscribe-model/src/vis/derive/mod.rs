@@ -17,6 +17,7 @@ pub mod allocation;
 pub mod analysis;
 pub mod attack_tree;
 pub mod bdd;
+pub mod component;
 pub mod context;
 pub mod deployment;
 pub mod fault_tree;
@@ -50,6 +51,10 @@ pub(crate) fn w420(message: String) -> Issue {
 
 pub(crate) fn w421(message: String) -> Issue {
     Issue { code: "W421", message }
+}
+
+pub(crate) fn w422(message: String) -> Issue {
+    Issue { code: "W422", message }
 }
 
 /// The `include:`/`exclude:` member filters of a derived diagram.
@@ -130,8 +135,8 @@ pub fn derive_with(
     let mut issues = Vec::new();
     let mut filters = Filters::of(elem);
     filters.cyber = cyber.clone();
-    if filters.group_by.is_some() && kind != DiagramKind::Ibd {
-        issues.push(w420(format!("`groupBy` is read only by an IBD; this is a {} diagram — ignored", kind.as_str())));
+    if filters.group_by.is_some() && !matches!(kind, DiagramKind::Ibd | DiagramKind::Component) {
+        issues.push(w420(format!("`groupBy` is read only by an IBD or a Component diagram; this is a {} diagram — ignored", kind.as_str())));
     }
     if filters.view.is_some() && kind != DiagramKind::Ibd {
         issues.push(w421(format!("the mapping form of `include` (kinds, domains, tags, features) is read only by an IBD; this is a {} diagram — only its `members` apply", kind.as_str())));
@@ -177,6 +182,8 @@ pub fn generate_into(
         DiagramKind::ThreatGraph => threat_graph::generate(graph, subject, elements, resolver, filters, issues),
         // GH #567: deployment nodes and what runs on them.
         DiagramKind::Deployment => deployment::generate(graph, subject, elements, resolver, filters, issues),
+        // GH #367: provided and required interfaces.
+        DiagramKind::Component => component::generate(graph, subject, elements, resolver, filters, issues),
         // UseCase and Custom have no generator.
         DiagramKind::UseCase | DiagramKind::Custom => {}
     }
@@ -261,6 +268,8 @@ pub(crate) struct Feature {
     pub applies_when: Option<String>,
     /// A part usage's `role:` (`external`, `environment`; GH #332, GH #337).
     pub usage_role: Option<String>,
+    /// A port's `isConjugated: true` (GH #367); a `~` type is read from `typed_by`.
+    pub conjugated: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -308,6 +317,7 @@ pub(crate) fn features_of(e: &RawElement, elements: &[RawElement], resolver: &Re
             side: map_str(m, "side").and_then(Side::parse),
             applies_when: m.get(serde_yaml::Value::String("appliesWhen".into())).map(applies_when_text),
             usage_role: map_str(m, "role").map(str::to_string),
+            conjugated: m.get(serde_yaml::Value::String("isConjugated".into())).and_then(|v| v.as_bool()) == Some(true),
         });
     }
     out

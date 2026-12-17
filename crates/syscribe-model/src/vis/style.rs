@@ -89,7 +89,9 @@ pub struct PortStyle {
     pub fill: String,
     pub stroke: String,
     /// `"in"`, `"out"`, `"inout"` or `"none"`: which direction glyph the
-    /// client draws (`inout` is the half-filled square).
+    /// client draws (`inout` is the half-filled square); `"provided"` (a
+    /// lollipop) or `"required"` (a socket) for an interface port of a
+    /// Component diagram (GH #367).
     pub glyph: &'static str,
 }
 
@@ -356,6 +358,17 @@ pub fn port_style(direction: Option<PortDirection>) -> PortStyle {
         None => ("#ddd", "none"),
     };
     PortStyle { fill: fill.to_string(), stroke: stroke.to_string(), glyph }
+}
+
+/// The style of a port node: a Component diagram's interface port (stereotype `provided` or `required`, GH #367)
+/// is a lollipop (white ball) or a socket (open cup), drawn by the writers with [`super::shape::interface_glyph`];
+/// any other port is the [`port_style`] square of its direction.
+pub fn port_style_of(node: &Node) -> PortStyle {
+    match node.stereotype.as_deref() {
+        Some("provided") => PortStyle { fill: "#fff".to_string(), stroke: "#1f497d".to_string(), glyph: "provided" },
+        Some("required") => PortStyle { fill: "none".to_string(), stroke: "#1f497d".to_string(), glyph: "required" },
+        _ => port_style(node.direction),
+    }
 }
 
 #[cfg(test)]

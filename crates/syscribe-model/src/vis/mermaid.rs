@@ -118,6 +118,8 @@ pub fn render_mermaid(graph: &DiagramGraph, links: &dyn Fn(&str) -> Option<Strin
         | DiagramKind::ZoneConduit
         | DiagramKind::ThreatGraph => render_flowchart(graph, "LR", links),
         DiagramKind::Deployment => render_flowchart(graph, "TD", links),
+        // a lollipop is a circle and a socket an open flag shape (GH #367)
+        DiagramKind::Component => render_flowchart(graph, "LR", links),
         DiagramKind::Action
         | DiagramKind::Custom
         | DiagramKind::FeatureModel
@@ -230,6 +232,8 @@ fn flow_node(node: &Node) -> String {
         NodeKind::Context => format!("{id}([\"{label}\"])"),
         NodeKind::Justification => format!("{id}((\"J: {label}\"))"),
         NodeKind::Assumption => format!("{id}((\"A: {label}\"))"),
+        // a required interface (GH #367): Mermaid has no socket; the asymmetric flag is open on one side
+        NodeKind::Port if node.stereotype.as_deref() == Some("required") => format!("{id}>\"{label}\"]"),
         NodeKind::Port => format!("{id}(({}))", bare_or_quoted(&label)),
         NodeKind::UseCase => format!("{id}([\"{label}\"])"),
         NodeKind::Actor => format!("{id}[/\"{label}\"/]"),

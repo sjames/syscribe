@@ -1,6 +1,7 @@
 # Written by `syscribe diagram export --all`: the files it generated here. Do not edit.
 Diagrams/FirmwareIbd.svg
 Diagrams/GtiBdd.svg
+Diagrams/GtiComponents.svg
 Diagrams/GtiContextBdd.svg
 Diagrams/GtiContextIbd.svg
 Diagrams/GtiDeployment.svg

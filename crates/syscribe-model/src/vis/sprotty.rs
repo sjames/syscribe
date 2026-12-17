@@ -97,7 +97,7 @@ use super::ir::{
     PortConstraints, PortDirection, Rect, Side,
 };
 use super::size::{carried_size, size_graph_default, LabelBox, Sizes};
-use super::style::{edge_style_in, node_style, port_style, EdgeStyle, NodeStyle, PortStyle};
+use super::style::{edge_style_in, node_style, port_style_of, EdgeStyle, NodeStyle, PortStyle};
 
 /// The root element id. One editor instance hosts one graph at a time, so a
 /// constant id lets the client address the root without reading the JSON.
@@ -447,7 +447,7 @@ fn build_node(graph: &DiagramGraph, sizes: &Sizes, node: &Node, depth: usize) ->
         role: (element_type_ == TYPE_LABEL).then_some("free"),
         style: match element_type_ {
             TYPE_NODE => Some(SStyle::Node(node_style(node))),
-            TYPE_PORT => Some(SStyle::Port(port_style(node.direction))),
+            TYPE_PORT => Some(SStyle::Port(port_style_of(node))),
             _ => None,
         },
         banners: if element_type_ == TYPE_NODE { node.banners.clone() } else { Vec::new() },

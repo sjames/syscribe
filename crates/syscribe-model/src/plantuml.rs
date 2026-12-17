@@ -115,6 +115,7 @@ fn render_graph(element: &RawElement, graph: vis::DiagramGraph, cfg: Option<&Pla
             Some(render_analysis(&graph, &file_stem, cfg))
         }
         DiagramKind::Deployment => Some(render_deployment(&graph, &file_stem, cfg)),
+        DiagramKind::Component => Some(render_component(&graph, &file_stem, cfg)),
         DiagramKind::Custom => None,
     }
 }
@@ -580,6 +581,71 @@ fn render_deployment(graph: &DiagramGraph, id: &str, cfg: Option<&PlantumlConfig
     out.push('\n');
     for n in graph.roots() {
         decl(graph, n, 0, cfg, &mut out);
+    }
+    out.push_str("\n@enduml\n");
+    out
+}
+
+// ── Component (GH #367) ───────────────────────────────────────────────────────
+
+/// Components as `component`, nested in their boundary and frames as the IBD nests them; a provided interface as a
+/// `()` interface joined to its component with `--`; a socket joined to a lollipop as `consumer --( lollipop`
+/// labelled with the interface, and a socket nothing joins to a lollipop as `--(` to an invisible interface, so the
+/// cup still shows. Every other edge joins the two blocks, as in the IBD.
+fn render_component(graph: &DiagramGraph, id: &str, cfg: Option<&PlantumlConfig>) -> String {
+    let role = |nid: &str| graph.node(nid).filter(|n| n.kind == NodeKind::Port).and_then(|n| n.stereotype.as_deref()).filter(|s| matches!(*s, "provided" | "required"));
+    let owner = |nid: &str| -> String {
+        match graph.node(nid) {
+            Some(n) if n.kind == NodeKind::Port => n.parent.clone().unwrap_or_else(|| nid.to_string()),
+            _ => nid.to_string(),
+        }
+    };
+    let iface = |nid: &str| graph.node(nid).and_then(|n| n.lines.first().cloned()).unwrap_or_default();
+    let container_ids: HashSet<&str> = graph.nodes.iter().filter(|n| n.kind != NodeKind::Port).filter_map(|n| n.parent.as_deref()).collect();
+
+    let mut out = format!("@startuml {id}\n");
+    out.push_str(&style_preamble(cfg));
+    out.push('\n');
+    for n in graph.roots().filter(|n| n.kind != NodeKind::Port) {
+        if container_ids.contains(n.id.as_str()) {
+            render_ibd_container(n, graph, &container_ids, cfg, 0, &mut out);
+        } else {
+            let url = element_url(&n.element_ref, cfg);
+            out.push_str(format!("component \"{}\" as {} {url}", n.label, sanitize_id(&n.id)).trim_end());
+            out.push('\n');
+        }
+    }
+    out.push('\n');
+    // the lollipops
+    for p in graph.nodes.iter().filter(|n| role(&n.id) == Some("provided")) {
+        out.push_str(&format!("() \"{}\" as {}\n", p.label.replace('"', "'"), sanitize_id(&p.id)));
+        out.push_str(&format!("{} -- {}\n", sanitize_id(&owner(&p.id)), sanitize_id(&p.id)));
+    }
+    // the edges; a socket joined to a lollipop is an assembly
+    let mut joined: HashSet<&str> = HashSet::new();
+    for e in &graph.edges {
+        let ends = [(e.source.as_str(), e.target.as_str()), (e.target.as_str(), e.source.as_str())];
+        if let Some((l, s)) = ends.into_iter().find(|(a, b)| role(a) == Some("provided") && role(b) == Some("required")) {
+            joined.insert(s);
+            let label = e.label.clone().unwrap_or_else(|| iface(l));
+            out.push_str(&format!("{} --( {} : {label}\n", sanitize_id(&owner(s)), sanitize_id(l)));
+            continue;
+        }
+        let (src, tgt) = (owner(&e.source), owner(&e.target));
+        if src == tgt {
+            continue;
+        }
+        // a lollipop meets a plain port: the line ends on the ball
+        let src = if role(&e.source) == Some("provided") { e.source.clone() } else { src };
+        let tgt = if role(&e.target) == Some("provided") { e.target.clone() } else { tgt };
+        let connector = if e.kind == EdgeKind::Binding { ".." } else { "--" };
+        let label = e.label.clone().unwrap_or_else(|| e.kind.as_str().to_string());
+        out.push_str(&format!("{} {connector} {} : {label}\n", sanitize_id(&src), sanitize_id(&tgt)));
+    }
+    // a socket no lollipop is joined to still shows its cup
+    for s in graph.nodes.iter().filter(|n| role(&n.id) == Some("required") && !joined.contains(n.id.as_str())) {
+        out.push_str(&format!("() \"{}\" as {} #transparent;line:transparent\n", s.label.replace('"', "'"), sanitize_id(&s.id)));
+        out.push_str(&format!("{} --( {} : {}\n", sanitize_id(&owner(&s.id)), sanitize_id(&s.id), iface(&s.id)));
     }
     out.push_str("\n@enduml\n");
     out

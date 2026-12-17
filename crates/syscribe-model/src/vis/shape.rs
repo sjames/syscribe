@@ -85,6 +85,55 @@ fn circle_path(cx: f64, cy: f64, r: f64) -> String {
     format!("M {},{} A {},{} 0 1 0 {},{} A {},{} 0 1 0 {},{} Z", n(cx - r), n(cy), n(r), n(r), n(cx + r), n(cy), n(r), n(r), n(cx - r), n(cy))
 }
 
+/// The lollipop or socket of a Component diagram's interface port (GH #367), inside the port's box.
+#[derive(Debug, Clone, PartialEq)]
+pub struct InterfaceGlyph {
+    /// A provided interface's ball: `(cx, cy, r)`, white-filled.
+    pub ball: Option<(f64, f64, f64)>,
+    /// A required interface's cup: an open arc (`d` attribute), unfilled.
+    pub cup: Option<String>,
+    /// The stem joining the cup to the component's border (`d` attribute).
+    pub stem: Option<String>,
+}
+
+/// The glyph of an interface port whose box is `(x, y, size, size)` and which sits on the `side` (`west`, `east`,
+/// `north`, `south`) of its component; `glyph` is the port style's `provided` or `required`, anything else `None`.
+///
+/// The box straddles the border (ELK's `port.borderOffset` is minus half its size), so its centre is on the border.
+/// A ball (radius 7/12 of the half-size) sits in the outer half, touching the outer edge, where an edge ends. A cup
+/// (radius 2/3 of the half-size) is centred on the outer edge, so an edge ends between its arms, opens outward, and
+/// a stem joins its back to the border. `frontend/src/interface-shape.ts` mirrors this string for string.
+pub fn interface_glyph(glyph: &str, side: &str, x: f64, y: f64, size: f64) -> Option<InterfaceGlyph> {
+    let h = size / 2.0;
+    let (cx, cy) = (x + h, y + h);
+    // towards the component
+    let (dx, dy) = match side {
+        "east" => (-1.0, 0.0),
+        "north" => (0.0, 1.0),
+        "south" => (0.0, -1.0),
+        _ => (1.0, 0.0),
+    };
+    let at = |off: f64| (cx - dx * off, cy - dy * off);
+    match glyph {
+        "provided" => {
+            let r = h * 7.0 / 12.0;
+            let (bx, by) = at(h - r);
+            Some(InterfaceGlyph { ball: Some(((bx * 100.0).round() / 100.0, (by * 100.0).round() / 100.0, (r * 100.0).round() / 100.0)), cup: None, stem: None })
+        }
+        "required" => {
+            let r = h * 2.0 / 3.0;
+            let (ox, oy) = at(h);
+            // perpendicular to the inward direction; the arc from one arm to the other bulges inward (sweep 1)
+            let (px, py) = (dy, -dx);
+            let cup = format!("M {},{} A {},{} 0 0 1 {},{}", n(ox + px * r), n(oy + py * r), n(r), n(r), n(ox - px * r), n(oy - py * r));
+            let (sx, sy) = at(h - r);
+            let stem = format!("M {},{} L {},{}", n(cx), n(cy), n(sx), n(sy));
+            Some(InterfaceGlyph { ball: None, cup: Some(cup), stem: Some(stem) })
+        }
+        _ => None,
+    }
+}
+
 /// The `(width, height)` of the event symbol hung under an event's box.
 fn event_symbol(kind: NodeKind) -> Option<(f64, f64)> {
     match kind {
@@ -355,6 +404,24 @@ mod tests {
         assert!(xor.extras.iter().filter(|e| matches!(e, Extra::Stroke(_))).count() == 2);
         let not = shape_of(NodeKind::GateNot, 0.0, 0.0, 100.0, 90.0).unwrap();
         assert!(not.extras.iter().any(|e| matches!(e, Extra::Circle { cx, cy, r } if *cx == 50.0 && *cy == 47.0 && *r == 5.0)));
+    }
+
+    #[test]
+    fn interface_glyphs_are_a_ball_and_a_cup_facing_away_from_the_component() {
+        // pinned identically by `frontend/test/interface-shape.test.mjs`
+        let west = interface_glyph("provided", "west", 0.0, 0.0, 12.0).unwrap();
+        assert_eq!(west, InterfaceGlyph { ball: Some((3.5, 6.0, 3.5)), cup: None, stem: None });
+        let east = interface_glyph("provided", "east", 0.0, 0.0, 12.0).unwrap();
+        assert_eq!(east.ball, Some((8.5, 6.0, 3.5)));
+        let w = interface_glyph("required", "west", 0.0, 0.0, 12.0).unwrap();
+        assert_eq!(w.cup.as_deref(), Some("M 0,2 A 4,4 0 0 1 0,10"));
+        assert_eq!(w.stem.as_deref(), Some("M 6,6 L 4,6"));
+        let e = interface_glyph("required", "east", 10.0, 20.0, 12.0).unwrap();
+        assert_eq!(e.cup.as_deref(), Some("M 22,30 A 4,4 0 0 1 22,22"));
+        assert_eq!(e.stem.as_deref(), Some("M 16,26 L 18,26"));
+        let s = interface_glyph("required", "south", 0.0, 0.0, 12.0).unwrap();
+        assert_eq!(s.cup.as_deref(), Some("M 2,12 A 4,4 0 0 1 10,12"));
+        assert!(interface_glyph("in", "west", 0.0, 0.0, 12.0).is_none());
     }
 
     #[test]

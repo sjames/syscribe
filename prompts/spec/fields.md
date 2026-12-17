@@ -330,7 +330,7 @@ requirement lacks the W002/W305 verification bar. `W311`: two active items overl
 
 | Field | Applies to | Type | Notes |
 |---|---|---|---|
-| `diagramKind` | Diagram | string | `BDD` · `IBD` · `StateMachine` · `Sequence` · `Requirement` · `FeatureModel` · `FaultTree` · `AttackTree` · `SafetyCase` · `Traceability` · `ZoneConduit` · `ThreatGraph` · `Deployment` · `Mermaid` · `PlantUML` |
+| `diagramKind` | Diagram | string | `BDD` · `IBD` · `StateMachine` · `Sequence` · `Requirement` · `FeatureModel` · `FaultTree` · `AttackTree` · `SafetyCase` · `Traceability` · `ZoneConduit` · `ThreatGraph` · `Deployment` · `Component` · `Mermaid` · `PlantUML` |
 | `subject` | Diagram | string | QName of the element the diagram depicts (W401 if unresolved) |
 | `pumlMode` | Diagram | string | Only value: `companion` (E403 otherwise). Generates a `.puml` via `syscribe plantuml`, rendered to SVG by `syscribe plantuml render`. Requires `diagramKind` (E404) and an `<img>` tag in the body (W413); `.puml` must exist (W414). |
 | `pumlFile` | Diagram | string | Path to the `.puml` companion source |
@@ -544,7 +544,7 @@ Fields defined in the full specification (`spec/markdown-sysml-format.md`) that 
 | `faultSet` | spec §12.14 | the FMEA rows (`FMEAEntry`) and fault-tree events (`FaultTreeEvent`) whose joint failure the decision is about, by id or qualified name. It names a set exactly as `inject` reports it: `[A, B]` explains the set `A + B`, not `A` alone |
 | `fixedIn` | VulnerabilityReport | version that fixes the vulnerability; a `mitigated`/`resolved`/`fixed`/`closed` report needs this or `mitigatedBy` (`W976`) |
 | `goal` | ResidualRisk | the `SafetyGoal`(s) the defeated invariant protects (spec §12.14) |
-| `groupBy` | derived IBD Diagram | `domain` frames the parts by their `domain:` (GH #336); `stereotype` frames them by a `frame = true` stereotype (GH #378) |
+| `groupBy` | derived IBD or Component Diagram | `domain` frames the parts by their `domain:` (GH #336); `stereotype` frames them by a `frame = true` stereotype (GH #378, IBD); `package` frames a Component diagram's parts by package, its default for a package subject (GH #367) |
 | `injection` | FMEAEntry row, FaultTreeEvent | injectable fault model for `inject`: a list of mappings with a `kind` (`stuck`, `offset`, `silent`, `drop`, `delay`, …); malformed is `E936` |
 | `layout` | spec §8.16.2 | Shape id → `{x, y, w, h}` pixel coordinates (an edge id → `{points: [[x, y], …]}` pins its routing). Entries are **pins** (`REQ-TRS-VIS-007`): a pinned shape keeps its position while the browser lays the unpinned rest out around it; `w`/`h` are optional. A key naming no shape or edge is `W416`; an entry without numeric `x`/`y` is `E405`. Two keys are *hints*, not shape ids: `flow` (`left-to-right` / `top-to-bottom`) and `layers` (bands in order); see §8.16.10. |
 | `maxStep` | PlantDef | longest integration sub-step; each communication step is split evenly below it |

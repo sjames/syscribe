@@ -17,7 +17,8 @@ is ELK, in the browser and embedded in this executable alike.
     mermaid    Mermaid text: BDD and Requirement diagrams become a
                `classDiagram`, IBD/Allocation/UseCase/Custom a `flowchart` with
                a `subgraph` per boundary and nested block (Deployment a
-               top-down `flowchart`, a `subgraph` per deployment node), StateMachine a
+               top-down `flowchart`, a `subgraph` per deployment node; Component
+               a `flowchart LR`, a lollipop a circle and a socket a flag node), StateMachine a
                `stateDiagram-v2`, Sequence a `sequenceDiagram`. Every node is
                preceded by `%% ref: <QualifiedName>`, so the `W408`/`W409`
                lints apply to the generated text exactly as to a hand-written
@@ -90,6 +91,7 @@ same bytes on every machine and checkout.
     syscribe -m model_auto/ diagram export Diagrams::TraceabilityEngine --format mermaid
     syscribe -m model_auto/ diagram export Diagrams::ThreatGraphEngine --format svg --out threats.svg
     syscribe -m model_gti/ diagram export Diagrams::GtiDeployment --format plantuml
+    syscribe -m model_gti/ diagram export Diagrams::GtiComponents --format plantuml
     syscribe -m model_gti/ diagram export --all --check
 
 ## NOTES
@@ -107,6 +109,17 @@ stereotype), and inside each node the components allocated to it in any form
 ASIL/SIL, a `[replicated]` badge and the parts they contain. A replicated component is
 drawn in each host; a software component deployed nowhere is not drawn — `validate`
 reports it as W734. PlantUML writes `node "…" <<soc>> { component "…" }`.
+
+`diagramKind: Component` (GH #367, spec §8.16.8.13) is derived from a `subject:` that is
+a `PartDef`/`Part` (its parts in a boundary, wired by its `connections:`) or a package
+(every `PartDef` under it with an interface port, framed by package, or by domain with
+`groupBy: domain`). A port typed by a `PortDef`/`InterfaceDef` is drawn as the interface
+the part provides (a lollipop) or requires (a socket); this is derived, never stored: a
+port is required when conjugated (`isConjugated: true`, a `~Type`, or a type with
+`conjugates:`) or, unconjugated, when `direction: in`; provided otherwise. Untyped ports
+stay plain ports. A connection touching an interface port is labelled with the interface;
+a socket nothing reaches and nothing on the diagram provides is W422. PlantUML writes
+`() "port"` lollipops and `consumer --( provider : Interface`.
 
 ## SEE ALSO
     plantuml, render, export-html, zones, hara, cyber-risk, budgets

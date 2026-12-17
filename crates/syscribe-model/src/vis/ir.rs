@@ -50,6 +50,11 @@ pub enum DiagramKind {
     /// `diagramKind: Deployment` — deployment nodes nested by composition, with the components allocated to each
     /// drawn inside it (`REQ-TRS-DEPL-005`, GH #567).
     Deployment,
+    /// `diagramKind: Component` — parts as components, a port typed by a `PortDef`/`InterfaceDef` drawn as the
+    /// interface it provides (a lollipop) or requires (a socket), derived from conjugation and direction
+    /// (`REQ-TRS-VIS-033`, GH #367). Such a port is a `Port` node whose stereotype is `provided` or `required` and
+    /// whose only line is the interface's name.
+    Component,
     /// `diagramKind: Custom`, the legacy `SVG` default, or no `diagramKind` at
     /// all: a manifest with no kind-specific conventions.
     Custom,
@@ -77,6 +82,7 @@ impl DiagramKind {
             Some("ZoneConduit") | Some("Zones") => Some(DiagramKind::ZoneConduit),
             Some("ThreatGraph") | Some("TARA") => Some(DiagramKind::ThreatGraph),
             Some("Deployment") => Some(DiagramKind::Deployment),
+            Some("Component") => Some(DiagramKind::Component),
             _ => None,
         }
     }
@@ -100,6 +106,7 @@ impl DiagramKind {
             DiagramKind::ZoneConduit => "ZoneConduit",
             DiagramKind::ThreatGraph => "ThreatGraph",
             DiagramKind::Deployment => "Deployment",
+            DiagramKind::Component => "Component",
             DiagramKind::Custom => "Custom",
         }
     }
@@ -832,7 +839,8 @@ impl LayoutHints {
                 overlay_kinds: vec![],
                 model_order: false,
             },
-            DiagramKind::Ibd => LayoutHints {
+            // Providers to the left of their consumers: lollipops sit east, sockets west (GH #367).
+            DiagramKind::Ibd | DiagramKind::Component => LayoutHints {
                 algorithm: LayoutAlgorithm::Layered,
                 direction: LayoutDirection::Right,
                 hierarchical: true,
