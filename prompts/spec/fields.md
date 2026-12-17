@@ -44,7 +44,7 @@ computed by the tool and never authored.
 | `isNegated` | Constraint | bool | `false` |
 | `isSemantic` | MetadataDef | bool | `false` |
 | `isDeploymentPackage` | PartDef/Part | bool | `false` |
-| `range` | AttributeDef | string | absent | Numeric interval of the type's values: `lo..hi`, `[lo, hi)`, … (GH #366) |
+| `range` | AttributeDef | string | absent | Numeric interval of the type's values: `lo..hi`, `[lo, hi)`, … (GH #366); also bounds a literal event payload value of an `ItemDef` field it types (`E935`, GH #571) |
 | `pattern` | AttributeDef | string | absent | Regular expression a string value must match in full (GH #366) |
 | `default` | AttributeDef | any | absent | Value taken when none is given; must satisfy `range`/`pattern` (GH #366) |
 | `ram`, `flash`, `nvm`, `stack` | PartDef/Part | size | absent | Static memory a software part uses; `stack` counts toward RAM (GH #368) |
@@ -384,9 +384,10 @@ field there is `E574`. Every local field lives in the element's overlay (`syscri
 | `responsibility` | All work products | string | Accountable party/organisation (ISO 26262-8 §5 DIA/CIA split); drives W038. Opt-in. |
 | `testExempt` | Any architecture element | string | Non-empty rationale suppressing W104 (no direct test). |
 | `ffiRationale` | PartDef/Part/etc. | string | Freedom-from-interference argument for mixed-criticality on a shared resource; suppresses W034. Opt-in. |
-| `traceBaselines` | Any link source | map | `<target id>: blake3:<hex>` — suspect-link baselines written by `suspect accept`; a changed target warns `W090`. A key may also be an item anchor `REQ-X#slug` cited in the body: its hash covers that one item (GH #453). For an element with no `.md` of its own (plugin, annotated-source, SysML v2 submodel), see `elementBaselines`. Never hand-edit. |
+| `traceBaselines` | Any link source | map | `<target id>: blake3:<hex>` — suspect-link baselines written by `suspect accept`; a changed target warns `W090`. A key may also be an item anchor `REQ-X#slug` cited in the body: its hash covers that one item (GH #453). For an element with no `.md` of its own (plugin, annotated-source, SysML v2 submodel), see `elementBaselines` (and `elementLinkProvenance` for `linkProvenance`). Never hand-edit. |
 | `elementBaselines` | Package `_index.md` declaring `foreignFormat:`, `annotationFormat:` or `sysmlSubmodel: true`; `FeatureModel` sheet with `featureTree:` | map | `<element qname>: {<target as authored>: blake3:<hex>}` — the suspect-link baselines of the elements the package's plugin, annotation scan or SysML v2 files produce, or of the sheet's `featureTree:` entries, which have no file of their own (GH #573); written by `suspect accept`, read by `W090`/`suspect list`. Elsewhere `W047`; an entry for a qualified name the anchor does not produce is `W097`. Never hand-edit. |
 | `linkProvenance` | Any link source | map | `<target as authored>: {method, by?, date?, note?, check?, reviewedBy?, reviewedAt?}` — how the link was asserted (`method`: `manual` \| `agent` \| `imported` \| `inferred` \| `unknown`), an external validator's verdict (`check: {by, verdict: confirmed\|rejected\|uncertain, date?, confidence?, rationale?}`) and the person who reviewed it. Write with `link-review record`/`accept`/`ingest`. `E332` malformed, `W330` no such link, `W331` a review that does not count, `W332` rejected and not reviewed. §3.20. |
+| `elementLinkProvenance` | Package `_index.md` declaring `foreignFormat:`, `annotationFormat:` or `sysmlSubmodel: true`; `FeatureModel` sheet with `featureTree:` | map | `<element qname>: {<target as authored>: {method, …}}` — the `linkProvenance:` of the elements the anchor produces, which have no file of their own (GH #575); written by `link-review record`/`accept`/`ingest`, read wherever `linkProvenance:` is. A review in such an element's own source does not count (`W331`). Elsewhere `W047`; an entry for a qualified name the anchor does not produce is `W097`. An agent may not write a review here. §3.20. |
 
 ## Custom fields
 

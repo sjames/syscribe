@@ -46,6 +46,8 @@ const EXCLUDED_KEYS: &[&str] = &[
     "amendments",
     // ADR-SYS-LINKPROV-001: who asserted or reviewed a link is not the content it links.
     "linkProvenance",
+    // GH #575: an anchor's link provenance of its elements without a file of their own.
+    "elementLinkProvenance",
     // ADR-SYS-OVERLAY-001: informational provenance of an imported base file. A re-import
     // that only re-stamps `origin.importedAt`, or a changed source status, is no change.
     "origin",

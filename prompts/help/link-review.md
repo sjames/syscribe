@@ -39,6 +39,20 @@ links (`trace`, `matrix`, `coverage`) still list every link; `trace` marks these
 A review is a person's: an agent (`--by` without `--as-human`, or any MCP client) may not write
 `reviewedBy`, nor drop or relabel an entry that still needs review.
 
+An element without a file of its own — a `foreignFormat:` plugin's, an `annotationFormat:` package's,
+a `sysmlSubmodel: true` package's, or a `featureTree:` entry — keeps its entries on its anchor (the
+package `_index.md`, or the `FeatureModel` sheet) under `elementLinkProvenance:`, keyed by its
+qualified name (GH #575). `record`, `accept` and `ingest` write there; the source file is never
+written:
+
+    elementLinkProvenance:
+      "Firmware::Ctl":
+        REQ-AN-001: {method: agent, by: agent-7, reviewedBy: alice, reviewedAt: 2026-12-17}
+
+A review written in such an element's own source (an annotation comment block, plugin output) does
+not count (`W331`), and an agent may not write one under `elementLinkProvenance:` either. The key on
+any other element is `W047`; an entry for a qualified name the anchor no longer produces is `W097`.
+
 ## COMMANDS
     list
         The links needing attention (rejected, unreviewed), with a count per state. Read-only.

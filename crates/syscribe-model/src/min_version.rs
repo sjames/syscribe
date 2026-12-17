@@ -105,6 +105,16 @@ const FEATURES: &[Feature] = &[
         uses: |e| e.frontmatter.link_provenance.is_some(),
     },
     Feature {
+        since: [0, 67, 0],
+        what: "`elementLinkProvenance:` (0.67.0)",
+        uses: |e| e.frontmatter.element_link_provenance.is_some(),
+    },
+    Feature {
+        since: [0, 67, 0],
+        what: "`elementBaselines:` (0.67.0)",
+        uses: |e| e.frontmatter.element_baselines.is_some(),
+    },
+    Feature {
         since: [0, 59, 0],
         what: "`amendments:` (0.59.0)",
         uses: |e| e.frontmatter.amendments.is_some(),

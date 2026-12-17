@@ -819,7 +819,7 @@ A **suspect link** is a trace link whose target changed after the link was last 
 
 | Field | YAML type | Required | Default | Description |
 |---|---|---|---|---|
-| `traceBaselines` | map of string → string | optional | absent | Key: the link target exactly as authored on the link (stable id or qualified name). Value: `blake3:<hex>` of the target's **normative projection** — its Markdown body plus its frontmatter minus the editorial fields `name`, `displayOrder`, `extRef`, `title`, `traceBaselines`, `layout`, `shapes`, `edges`, `svgFile`, `pumlFile`, and the workflow fields `claimedBy`, `claimedAt`, `assignedTo` and `status` (`status` is excluded only while it is ordinary lifecycle progress; it stays in the projection once it is a retiring status — `deprecated`, `superseded`, `obsolete`, `rejected`, `withdrawn`, `wont_fix`, `false_positive`, `not_affected`), and the amendment record `amendments` (§8.17.5 — recording an amendment is not itself a change), and `linkProvenance` (§3.20), and `elementBaselines` (below), and the import provenance fields `origin` and `sourceStatus` of an imported base file (§8.24.2 — a re-import that only re-stamps them is no change). One map covers every link kind on the element. |
+| `traceBaselines` | map of string → string | optional | absent | Key: the link target exactly as authored on the link (stable id or qualified name). Value: `blake3:<hex>` of the target's **normative projection** — its Markdown body plus its frontmatter minus the editorial fields `name`, `displayOrder`, `extRef`, `title`, `traceBaselines`, `layout`, `shapes`, `edges`, `svgFile`, `pumlFile`, and the workflow fields `claimedBy`, `claimedAt`, `assignedTo` and `status` (`status` is excluded only while it is ordinary lifecycle progress; it stays in the projection once it is a retiring status — `deprecated`, `superseded`, `obsolete`, `rejected`, `withdrawn`, `wont_fix`, `false_positive`, `not_affected`), and the amendment record `amendments` (§8.17.5 — recording an amendment is not itself a change), and `linkProvenance` and `elementLinkProvenance` (§3.20), and `elementBaselines` (below), and the import provenance fields `origin` and `sourceStatus` of an imported base file (§8.24.2 — a re-import that only re-stamps them is no change). One map covers every link kind on the element. |
 | `elementBaselines` | map of string → (map of string → string) | optional, only on an anchor (below) | absent | Key: the qualified name of an element that has no file of its own under this anchor. Value: that element's baselines, of the same shape as `traceBaselines`. |
 
 Frontmatter excerpt (the TestCase's Gherkin body is omitted; the hash is illustrative):
@@ -857,11 +857,11 @@ elementBaselines:
 ---
 ```
 
-`suspect accept <element> <target>`, `--all` and `--all-unbaselined` write there for such an element, for every kind of key (a target, a code symbol `path#symbol`, an item `REQ-X#slug`); `validate` and `suspect list` read there; `--all-unbaselined` never overwrites an entry. An element's own `traceBaselines:` (for a source format that can carry one) is still read for a key its anchor entry lacks. The anchor's own `traceBaselines:` holds the anchor's own links only: a key there that is really one of its elements' link targets — what releases before GH #573 wrote — is not read for the element, whose link shows as unbaselined until accepted again (remove the stray key by hand). The `FeatureDef`s a `FeatureModel` sheet's `featureTree:` explodes into (§9.6a) are treated the same way, with the sheet as their anchor: they carry the sheet's file but none of its frontmatter. `elementBaselines:` on any other element is `W047`; an entry keyed by a qualified name that is not an element without a file of its own under that anchor (renamed or removed) is **`W097`**. Rows of an FMEA/TARA sheet are not covered: their links cannot be baselined.
+`suspect accept <element> <target>`, `--all` and `--all-unbaselined` write there for such an element, for every kind of key (a target, a code symbol `path#symbol`, an item `REQ-X#slug`); `validate` and `suspect list` read there; `--all-unbaselined` never overwrites an entry. An element's own `traceBaselines:` (for a source format that can carry one) is still read for a key its anchor entry lacks. The anchor's own `traceBaselines:` holds the anchor's own links only: a key there that is really one of its elements' link targets — what releases before GH #573 wrote — is not read for the element, whose link shows as unbaselined until accepted again (remove the stray key by hand). The `FeatureDef`s a `FeatureModel` sheet's `featureTree:` explodes into (§9.6a) are treated the same way, with the sheet as their anchor: they carry the sheet's file but none of its frontmatter. `elementBaselines:` on any other element is `W047`; an entry keyed by a qualified name that is not an element without a file of its own under that anchor (renamed or removed) is **`W097`** (as is such an entry of `elementLinkProvenance:`, §3.20). Rows of an FMEA/TARA sheet are not covered: their links cannot be baselined.
 
 **Validation.** `validate` recomputes each baselined target's projection hash; a mismatch is warning **`W090`** (suspect link — review the source, then re-run `suspect accept`). The feature is opt-in and additive: a link with no baseline raises nothing in `validate` and is listed only by `suspect list`, and a baselined target that no longer resolves is left to the unresolved-reference checks rather than reported as `W090`. Gate CI on stale links with `--deny W090`.
 
-### 3.20 Link Provenance (`linkProvenance:`)
+### 3.20 Link Provenance (`linkProvenance:`, `elementLinkProvenance:`)
 
 A trace link says nothing about how it came to be: one an agent guessed and one an engineer reviewed look the same. The element that holds the link (the source, §12.1) may record the difference (`ADR-SYS-LINKPROV-001`):
 
@@ -916,9 +916,27 @@ a link without credit is ignored by `W002`, `W003`, `W300`, `W305`, `W306`, the 
 
 **Who may write what.** An agent — a command run with `--by` and without `--as-human`, or any MCP client — may record how a link was asserted. It may not write or change `reviewedBy`/`reviewedAt`, nor drop or relabel an entry that still needs review. `link-review accept` records a person's review and captures the target's suspect baseline (§3.19), so a later change to the target raises `W090`. With `require_reviewed_links` on, a link an agent adds with `set <element> satisfies.add` (also `verifies`, `derivedFrom`, `refines`) is recorded as `method: agent`; removing the link with `set` removes its entry.
 
+**Elements without a file of their own** (GH #575). An element a `foreignFormat:` plugin emits, the element of an `annotationFormat:` package's comment block, an element read from a `sysmlSubmodel: true` package's `.sysml`/`.kerml` files, and a `FeatureModel` sheet's `featureTree:` entry have no `.md` of their own. Their entries live on the same anchor as their baselines (§3.19), under `elementLinkProvenance:`, keyed by the element's qualified name, each value a map of the same shape as `linkProvenance:`:
+
+<!-- syscribe-example: expect W097 reason="the anchor alone, without the C file whose marker declares Firmware::Ctl" -->
+```yaml
+---
+type: Package
+name: Firmware
+annotationFormat: c-linecomment
+marker: '//\s*@syscribe\b'
+include: ["**/*.c"]
+elementLinkProvenance:
+  "Firmware::Ctl":
+    REQ-AN-001: {method: agent, by: agent-7, date: 2026-12-16, reviewedBy: alice, reviewedAt: 2026-12-17}
+---
+```
+
+`link-review accept|record|ingest` write there; the coverage gate, the states, `show`, `export-html`, `link-review list|export` and MCP `link_review_list` read there. For a target the anchor has no entry for, an element's own `linkProvenance:` (if its source format carries one, e.g. an annotation comment block) is read, but a review recorded there does not count (`W331`): the source is outside the write guard, so only the anchor holds a review. The rule above holds for `elementLinkProvenance:` exactly as for `linkProvenance:`, in the CLI write guard and in MCP, also for a key that names no element yet. `elementLinkProvenance:` on any other element is `W047`; an entry keyed by a qualified name that is not an element without a file of its own under that anchor is `W097`. The field takes no part in the suspect projection, and like `linkProvenance:` it is part of a release seal. `set <element> satisfies.add` does not apply: such an element's links are authored in its source.
+
 **External validation.** `link-review export` writes candidate links as JSON with the text and content hash of both ends; a validator outside Syscribe judges them; `link-review ingest` records each verdict as the link's `check`. A file with a malformed verdict, a verdict on a link the model does not have, or one whose hashes no longer match is refused whole.
 
-**Validation.** `E332` malformed field or entry; `W330` an entry for a target the element does not link to; `W331` a review that does not count; `W332` a rejected link nobody has reviewed. The field takes no part in the suspect projection.
+**Validation.** `E332` malformed field or entry; `W330` an entry for a target the element does not link to; `W331` a review that does not count; `W332` a rejected link nobody has reviewed. The same codes apply to an anchor's `elementLinkProvenance:` entries, reported on the anchor. Neither field takes part in the suspect projection.
 
 ---
 
@@ -1972,7 +1990,7 @@ features:
 A thermodynamic temperature value defaulting to Kelvin.
 ```
 
-**Value constraints** (`REQ-TRS-DATA-001`..`-003`, GH #366). An `AttributeDef` may constrain the values of the type it defines:
+**Value constraints** (`REQ-TRS-DATA-001`..`-004`, GH #366, #571). An `AttributeDef` may constrain the values of the type it defines:
 
 | Field | YAML type | Description |
 |---|---|---|
@@ -1981,7 +1999,7 @@ A thermodynamic temperature value defaulting to Kelvin.
 | `default` | any | The value taken when none is given; it must satisfy the constraints (`E681`) |
 | `unit` | string | The unit `range` is stated in; a bound value written with a unit is converted to it |
 
-A specialising `AttributeDef` (a *typedef*) inherits `range` and `pattern` and may narrow the range, never widen it (`E683`); an `ItemDef` whose features are attributes is a *struct*. A `value:` bound to an inline feature or an `Attribute` typed by a constrained type must satisfy the effective constraints (`E682`). A type that declares none of the fields adds no check, and the three fields on any other element type are `W047`. A derived `Class` diagram (§8.16.8.14) shows the effective range and unit after every attribute typed by such a type (`speed: Speed [m_per_s] {0..70}`).
+A specialising `AttributeDef` (a *typedef*) inherits `range` and `pattern` and may narrow the range, never widen it (`E683`); an `ItemDef` whose features are attributes is a *struct*. A `value:` bound to an inline feature or an `Attribute` typed by a constrained type must satisfy the effective constraints (`E682`). A literal event payload value given to an `ItemDef` field typed by a constrained type — a state machine's `send` through a port typed by a `PortDef` (§8.8.5), or a composite scenario's `<part> receives <Event> via <port> with <field> = <value>` step — must lie within its effective `range:`, converted to the type's `unit:` (else the field's), or it is `E935` (`REQ-TRS-DATA-004`, GH #571); a value that is an expression or a `{{…}}` placeholder is not checked. A type that declares none of the fields adds no check, and the three fields on any other element type are `W047`. A derived `Class` diagram (§8.16.8.14) shows the effective range and unit after every attribute typed by such a type (`speed: Speed [m_per_s] {0..70}`).
 
 ```yaml
 ---
@@ -7197,11 +7215,11 @@ A finding code's first letter is its severity: `E` = error, `W` = warning, `I` =
 |---|---|---|
 | `E050`, `W050` | Build-system integration (`buildExports:`) | §9.6–§9.9 fields; catalogue |
 | `E200`–`E251`, `W011`–`W027`, `W048`, `W239`–`W240`, `W245`–`W246`, `W248` | Product-line engineering, `feature-check`, the `--config` lens, single-file feature models, Configuration inheritance | §9.6a.3, §9.8, §9.10, §9.11 |
-| `W090`, `W097` | Suspect links (trace links and `implementedBy:` code symbols); `elementBaselines:` entries of an anchor package (`W097`) | §3.19, §12.8, §12.10.6; `ADR-SYS-SUSLINK-001` |
+| `W090`, `W097` | Suspect links (trace links and `implementedBy:` code symbols); `elementBaselines:`/`elementLinkProvenance:` entries of an anchor package (`W097`) | §3.19, §12.8, §12.10.6; `ADR-SYS-SUSLINK-001` |
 | `W092`–`W094` | Item and question references in prose (`REQ-X#slug`, `PI-Y#Qn`) | §5.7, §8.11.6 |
 | `E331`, `W095`, `W096`, `W098` | Value references in prose and scenarios (`{{Elem.attr}}`, `[references] copied_values`), and in external documents (`W098`, `[documents]`) | §5.8 |
 | `E330`, `W324`, `W325` | Amendment records on accepted ADRs and confirmed requirements (`amendments:`, `[traceability] require_amendments`) | §8.17.5 |
-| `E332`, `W330`–`W332` | Provenance and review of trace links (`linkProvenance:`, `[traceability] require_reviewed_links`) | §3.20 |
+| `E332`, `W330`–`W332` | Provenance and review of trace links (`linkProvenance:`, an anchor's `elementLinkProvenance:`, `[traceability] require_reviewed_links`) | §3.20 |
 | `W329` | Minimum syscribe version (`[syscribe] minVersion`, GH #496) | catalogue; `syscribe policy` |
 | `W326`–`W328` | Code trace, the reverse of the implementation trace (`[traceCode]`, `syscribe trace-code`) | §12.8.1 |
 | `W760`–`W762` | Agent policy (`[agents]` in `.syscribe.toml`) | catalogue; `syscribe policy`; `ADR-SYS-AGENTPOLICY-001` |
@@ -7310,7 +7328,7 @@ The remaining subsections tabulate the core codes; a few families (`W060`, `E865
 | `E320` | `ADR.supersedes:` names an element that does not resolve or is not an `ADR` |
 | `E321` | An `ADR` is on a `supersedes:` cycle (a self-reference included) |
 | `E330` | `amendments:` on an `ADR` or `Requirement` is malformed — not a list of mappings, an entry missing `date`/`by`/`reason`/`kind`, an unknown key, a `date` that is not an ISO date (`YYYY-MM-DD`), a `kind` other than `clarification`/`scope-change` — or an entry's `ref` resolves to nothing (not a question `PI-X#Qn` that exists, an element id or qualified name, or a commit of the model's repository). Fix: correct the entry, or add it with `syscribe set <id> amendment.add kind=clarification\|scope-change reason="…" [ref=…] --by <you>`, which checks it first (GH #454) |
-| `E332` | `linkProvenance:` is malformed (§3.20, `ADR-SYS-LINKPROV-001`): not a map from a link target to a mapping, an entry with no `method:`, a `method`/`verdict` outside its vocabulary, an unknown key, a date that is not ISO (`YYYY-MM-DD`), a `confidence` outside 0..1, or `reviewedAt:` without `reviewedBy:`. A malformed entry is ignored, so its link is unattributed |
+| `E332` | `linkProvenance:` (or an anchor's `elementLinkProvenance:`, GH #575) is malformed (§3.20, `ADR-SYS-LINKPROV-001`): not a map from a link target to a mapping, an entry with no `method:`, a `method`/`verdict` outside its vocabulary, an unknown key, a date that is not ISO (`YYYY-MM-DD`), a `confidence` outside 0..1, or `reviewedAt:` without `reviewedBy:`. A malformed entry is ignored, so its link is unattributed |
 | `E319` | Results-gated: `Requirement` at `verified` has an active verifying `TestCase` whose ingested verdict is Fail |
 | `E317` | A `metadata:` application does not resolve to a `MetadataDef` (§8.15.2) |
 | `E318` | A `metadata:` application's `MetadataDef` declares `annotates:` that excludes the annotated element's type (the abstract `Element`/`Definition`/`Usage` metaclasses match; standard-library metadata is recognised) |
@@ -7381,8 +7399,8 @@ The remaining subsections tabulate the core codes; a few families (`W060`, `E865
 | `W326` | Opt-in, `[traceCode] validate = true` (GH #451): a code unit under the `[traceCode]` roots (a cargo crate, a build directory or a file, per the `units` rules) that no `implementedBy:` or `sourceFile:` names — not the unit itself, a file inside it, or a directory containing it — and that is not in the trace-code baseline: code added without a design element or TestCase. Fix: add the design element (`implementedBy:`) or TestCase (`sourceFile:`) that names it; or, for accepted backlog, run `syscribe trace-code --write-baseline` and replace its `TODO` with the reason. Gate with `--deny W326`; `syscribe trace-code` lists the same set (exit 2) |
 | `W327` | Opt-in, `[traceCode] validate = true` (GH #451): a trace-code baseline entry that no longer describes untraced code — the unit is now traced, its path no longer exists, or it is no longer a code unit under the `[traceCode]` rules. The baseline only shrinks, so a fixed entry must be removed. Fix: `syscribe trace-code --write-baseline` drops every stale entry and keeps the other reasons. Gate with `--deny W327` |
 | `W328` | A malformed `[traceCode]` entry in `.syscribe.toml` (GH #451): the value is not a table, an unknown key (known: `roots`, `units`, `exclude`, `build_files`, `baseline`, `validate`, snake_case or camelCase), `roots` missing/empty or naming no directory, a `units` entry with an unknown `kind` (known: `cargo-crate`, `build-dir`, `file`) or key, a non-boolean `validate`, or an unreadable baseline file. The entry is ignored (`validate` keeps going; `syscribe trace-code` refuses to run, exit 1). Fix the entry; `syscribe help trace-code` shows the shape |
-| `W329` | A model uses a feature newer than the `[syscribe] minVersion` its `.syscribe.toml` declares (GH #496): a parameter with a `derivedFrom:` expression or a `buildVar:` on a `CalculationDef` (0.61.0), `linkProvenance:` (0.67.0), `amendments:` (0.59.0). Raise `minVersion` to the version named. Nothing when no `minVersion` is declared; gate with `--deny W329`. An older syscribe refuses a model whose minimum it does not meet |
-| `W330` | A `linkProvenance:` entry names a target the element does not link to: the link was removed, or the key is not written as on the link. Remove or correct the entry; gate with `--deny W330` |
+| `W329` | A model uses a feature newer than the `[syscribe] minVersion` its `.syscribe.toml` declares (GH #496): a parameter with a `derivedFrom:` expression or a `buildVar:` on a `CalculationDef` (0.61.0), `linkProvenance:` or `elementLinkProvenance:` (0.67.0), `amendments:` (0.59.0). Raise `minVersion` to the version named. Nothing when no `minVersion` is declared; gate with `--deny W329`. An older syscribe refuses a model whose minimum it does not meet |
+| `W330` | A `linkProvenance:` entry (or an anchor's `elementLinkProvenance:` entry for one of its elements) names a target the element does not link to: the link was removed, or the key is not written as on the link. Remove or correct the entry; gate with `--deny W330` |
 | `W331` | A recorded review of a trace link does not count: `reviewedBy:` matches `[agents] actors`, or names the actor that asserted the link. A person reviews it with `link-review accept <src> <tgt> --by <name> --as-human`; gate with `--deny W331` |
 | `W332` | An external check rejected a trace link (`linkProvenance.<target>.check.verdict: rejected`) and no person has reviewed it. Correct or remove the link, or review it with `link-review accept`; gate with `--deny W332` |
 | `W315` | A `done` `PlanningItem` achieves a non-Requirement work product (`SafetyGoal`, `CybersecurityGoal`, `ADR`, `Argument`, `TestPlan`, `Baseline`) whose status is still `draft`/`review`/`proposed` |
@@ -10330,7 +10348,7 @@ A malformed entry — `[planning]` not a table, an unknown key, or a value that 
 
 | Area | Fields | Section |
 |---|---|---|
-| Common / cross-cutting | `appliesWhen`, `domain`, `custom_fields`, `displayOrder`, `traceBaselines`, `linkProvenance`, `refines`, `rationale`, `locale`, `about`, `text`, `steps`, `valueKind`, `value`, `portionKind` | 3.8–3.20, 8.2–8.11, 12.10 |
+| Common / cross-cutting | `appliesWhen`, `domain`, `custom_fields`, `displayOrder`, `traceBaselines`, `linkProvenance`, `elementLinkProvenance`, `refines`, `rationale`, `locale`, `about`, `text`, `steps`, `valueKind`, `value`, `portionKind` | 3.8–3.20, 8.2–8.11, 12.10 |
 | Native `Requirement` | `reqClass`, `requirementKind`, `reqDomain`, `breakdownAdr`, `decompositionKind`, `dalLevel`, `decomposedFrom` | 8.11.6, 12.2, 12.5, 22.3 |
 | Native `TestCase` / `TestPlan` | `coverageTarget`, `securityTestMethod`, `scope`, `configurations`, `demonstrates`, `testCases`, `selection` | 8.12.5, 8.12.6 |
 | Structural extras | `isDeploymentPackage`, `operations`, `clients`, `suppliers`, `evaluate`, `buildVar`, `integral`, `objective`, `viewpoint` | 2.4, 8.3.4, 8.12, 8.14, 12.6, 22.2 |

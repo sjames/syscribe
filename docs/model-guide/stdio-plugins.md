@@ -136,6 +136,13 @@ An entry for a qualified name the plugin no longer emits is `W097`. A baseline a
 wrote into the anchor's own `traceBaselines:` is not read for the element (its link shows as
 unbaselined): accept the link again and delete that key.
 
+The link provenance of a plugin-emitted element (`linkProvenance:`, how a link was asserted and who
+reviewed it) lives on the same anchor, under `elementLinkProvenance:` keyed by the element's
+qualified name (GH #575); `link-review record`/`accept`/`ingest` write there. A plugin may emit
+`linkProvenance:` on an element (for example `method: imported`), and it is read for a target the
+anchor has no entry for, but a `reviewedBy:` in plugin output does not count (`W331`): a review is
+a person's, recorded with `link-review accept`.
+
 ## 5. Trust model
 
 A plugin is a plain OS subprocess with **full access** — filesystem, network, everything the

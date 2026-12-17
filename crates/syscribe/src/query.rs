@@ -596,7 +596,7 @@ fn review_suffix(
     target: &RawElement,
 ) -> String {
     use syscribe_model::link_provenance as lp;
-    if source.frontmatter.link_provenance.is_none() {
+    if source.frontmatter.link_provenance.is_none() && !elements.iter().any(|e| e.frontmatter.element_link_provenance.is_some()) {
         return String::new();
     }
     // A review by an agent is W331 in `validate`; here the policy is not at hand, and the claim is shown as made.
@@ -1259,7 +1259,8 @@ pub fn cmd_show(
     // Link provenance (ADR-SYS-LINKPROV-001): how each recorded link was asserted and whether it was reviewed.
     {
         let actors = syscribe_model::link_provenance::actors(config.model_root.as_deref());
-        let (entries, _) = syscribe_model::link_provenance::parse(fm);
+        // An element without a file of its own keeps them on its anchor (GH #575).
+        let entries = syscribe_model::link_provenance::entries_for(elements, elem);
         if !entries.is_empty() {
             println!();
             println!("## Link provenance");

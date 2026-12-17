@@ -1,7 +1,9 @@
 //! `syscribe link-review` — evidence codes on trace links (`ADR-SYS-LINKPROV-001`, `REQ-TRS-EVCODE-004..006`).
 //!
 //! `list` and `export` read; `record`, `accept` and `ingest` write `linkProvenance:` into the file of the
-//! element that holds the link (an imported element's overlay). The vocabulary, states and the rule that a
+//! element that holds the link (an imported element's overlay) — or, for an element without a file of its own
+//! (a plugin's, an annotated-source package's, a SysML v2 submodel's, a `featureTree:` entry), into its anchor's
+//! `elementLinkProvenance:` under its qualified name (GH #575). The vocabulary, states and the rule that a
 //! review is a person's live in `syscribe_model::link_provenance`.
 
 use std::path::Path;
@@ -163,25 +165,38 @@ fn find_link<'a>(elems: &'a [RawElement], resolver: &Resolver, source: &str, tar
         .or_else(|| links.iter().find(|(_, r)| tgt.is_some() && resolve(r).map(|t| &t.qualified_name) == tgt))
         .map(|(_, r)| r.clone())
         .ok_or_else(|| format!("`{source}` has no trace link to `{target}`"))?;
-    if crate::suspect::is_sheet_row(src) {
+    // An element without a file of its own keeps its entries on its anchor (GH #575); only a sheet row has nowhere.
+    if lp::Sources::new(elems).anchor_of(src).is_none() && crate::suspect::is_sheet_row(src) {
         return Err(format!("`{source}` is a row exploded from a sheet, which cannot carry `{}:`", lp::FIELD));
     }
     Ok((src, authored))
 }
 
-/// The current entry of a link; `Err` when it is there but malformed, so a write never discards it.
-fn current_entry(src: &RawElement, target: &str) -> Result<Option<Entry>, String> {
-    let (entries, problems) = lp::parse(&src.frontmatter);
+/// The current entry of a link, wherever it lives; `Err` when it is there but malformed, so a write never discards it.
+fn current_entry(elems: &[RawElement], src: &RawElement, target: &str) -> Result<Option<Entry>, String> {
+    let sources = lp::Sources::new(elems);
+    let (entries, problems) = sources.entries(src);
     if let Some(p) = problems.iter().find(|p| p.starts_with(&format!("`{target}`"))) {
-        return Err(format!("the `{}:` entry on {} is malformed (E332): {p}", lp::FIELD, lp::label(src)));
+        let field = if sources.anchor_of(src).is_some() { lp::ELEMENT_FIELD } else { lp::FIELD };
+        return Err(format!("the `{field}:` entry of {} is malformed (E332): {p}", lp::label(src)));
     }
     Ok(entries.into_iter().find(|(t, _)| t == target).map(|(_, e)| e))
 }
 
-/// Write entries of one source element; returns the file written. `baselines` are `traceBaselines` keys and hashes.
+/// Write entries of one source element; returns the file written: the element's own (or its overlay), or for an
+/// element without a file of its own its anchor's, under `elementLinkProvenance:` (GH #575).
 fn write(elems: &[RawElement], model_root: &Path, src: &RawElement, entries: &[(String, Entry)]) -> Result<String, String> {
-    crate::policy_gate::check_path(src);
-    let (file, initial) = crate::suspect::baseline_file(elems, model_root, &src.qualified_name, &src.file_path)?;
+    let anchor = lp::Sources::new(elems).anchor_of(src);
+    let (file, initial) = match anchor {
+        Some(a) => {
+            crate::policy_gate::check_path(a);
+            (a.file_path.clone(), None)
+        }
+        None => {
+            crate::policy_gate::check_path(src);
+            crate::suspect::baseline_file(elems, model_root, &src.qualified_name, &src.file_path)?
+        }
+    };
     let path = Path::new(&file);
     let old = match (std::fs::read_to_string(path), initial) {
         (Ok(c), _) => c,
@@ -190,7 +205,11 @@ fn write(elems: &[RawElement], model_root: &Path, src: &RawElement, entries: &[(
     };
     let mut new = old.clone();
     for (t, e) in entries {
-        new = lp::with_entry(&new, t, Some(e)).map_err(|m| format!("{file}: {m}"))?;
+        new = match anchor {
+            Some(_) => lp::with_element_entry(&new, &src.qualified_name, t, Some(e)),
+            None => lp::with_entry(&new, t, Some(e)),
+        }
+        .map_err(|m| format!("{file}: {m}"))?;
     }
     if crate::policy_gate::agent_active() {
         // Also under `--dry-run`, which never reaches the write-layer guard.
@@ -224,7 +243,7 @@ fn record(elems: &[RawElement], resolver: &Resolver, model_root: &Path, args: &[
     let (source, target) = two(args)?;
     check_filters(None, opt(args, "--method"))?;
     let (src, key) = find_link(elems, resolver, source, target)?;
-    let mut e = match current_entry(src, &key)? {
+    let mut e = match current_entry(elems, src, &key)? {
         // Saying again how the link was asserted is a new assertion: an earlier review or check was of the old one.
         Some(old) if opt(args, "--method").is_none_or(|m| m == old.method) => old,
         _ => Entry::new("unknown"),
@@ -257,7 +276,7 @@ fn accept(elems: &[RawElement], resolver: &Resolver, model_root: &Path, args: &[
         return Err("Refusing: a trace link is reviewed by a person, not by an agent — a person passes --as-human with --by <name>.".to_string());
     }
     let (src, key) = find_link(elems, resolver, source, target)?;
-    let mut e = current_entry(src, &key)?.unwrap_or_else(|| Entry::new("unknown"));
+    let mut e = current_entry(elems, src, &key)?.unwrap_or_else(|| Entry::new("unknown"));
     e.reviewed_by = Some(by.clone());
     e.reviewed_at = Some(today());
     if let Some(why) = e.review_problem(&lp::actors(Some(model_root))) {
@@ -347,7 +366,7 @@ fn ingest(elems: &[RawElement], resolver: &Resolver, model_root: &Path, args: &[
                     return Err(format!("the {end} {} has changed since it was exported — export again", lp::label(e)));
                 }
             }
-            let mut entry = current_entry(src, &key)?.unwrap_or_else(|| Entry::new("unknown"));
+            let mut entry = current_entry(elems, src, &key)?.unwrap_or_else(|| Entry::new("unknown"));
             entry.check = Some(Check { by: v.by, verdict: v.verdict.clone(), date: Some(v.date.unwrap_or_else(today)), confidence: v.confidence, rationale: v.rationale });
             // The field's own parser is the one set of rules for what a check may say.
             let entry = serde_yaml::to_value(&entry).map_err(|e| vec![e.to_string()]).and_then(|y| lp::parse_entry(&y)).map_err(|p| p.join("; "))?;

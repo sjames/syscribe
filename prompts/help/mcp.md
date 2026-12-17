@@ -230,8 +230,10 @@ These mirror the CLI corpus commands of the same name (`--json` output).
 - `suspect_list {include_unbaselined?}` — suspect trace links (the `W090` set)
   and, by default, links with no baseline yet.
 - `link_review_list {all?, state?, method?}` — trace links with how they were asserted and whether a
-  person reviewed them (`linkProvenance:`); by default the rejected and unreviewed ones. Reviewing is a
-  person's action: a write tool that sets or drops a review is refused (`refusedBy: link review`).
+  person reviewed them (`linkProvenance:`; for an element with no file of its own, its anchor's
+  `elementLinkProvenance:`); by default the rejected and unreviewed ones. Reviewing is a person's
+  action: a write tool that sets or drops a review is refused (`refusedBy: link review`), under
+  `elementLinkProvenance:` as under `linkProvenance:`.
 - `overlay_list {}` — every `type: Overlay` file of imported read-only requirements
   with its target, path and state (`current`/`stale`/`unbaselined`/`dangling`/
   `invalid`/`duplicate`); same data as `overlay list --json`. Refreshing `baseHash`

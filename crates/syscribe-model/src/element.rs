@@ -1715,6 +1715,11 @@ pub struct ColdFrontmatter3 {
     /// their own — `<element qname>: {<target as authored>: blake3:<hex>}` (GH #573,
     /// REQ-TRS-SUS-LINKS-009; see [`crate::fileless`]). On any other element it is `W047`.
     pub element_baselines: Option<std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>>,
+    /// On the same anchors as `elementBaselines:`: the link provenance of the elements it synthesizes, which have no
+    /// file of their own — `<element qname>: {<target as authored>: {method, …}}` (GH #575, REQ-TRS-EVCODE-002; see
+    /// [`crate::link_provenance`]). Raw YAML so a malformed map is reported (`E332`) rather than lost. On any other
+    /// element it is `W047`.
+    pub element_link_provenance: Option<serde_yaml::Value>,
 }
 
 /// `include:`: a list (the members of a derived diagram's subject, or an annotated package's globs), or, on a
@@ -2507,6 +2512,11 @@ struct ColdWire {
     /// their own — `<element qname>: {<target as authored>: blake3:<hex>}` (GH #573,
     /// REQ-TRS-SUS-LINKS-009; see [`crate::fileless`]). On any other element it is `W047`.
     pub element_baselines: Option<std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>>,
+    /// On the same anchors as `elementBaselines:`: the link provenance of the elements it synthesizes, which have no
+    /// file of their own — `<element qname>: {<target as authored>: {method, …}}` (GH #575, REQ-TRS-EVCODE-002; see
+    /// [`crate::link_provenance`]). Raw YAML so a malformed map is reported (`E332`) rather than lost. On any other
+    /// element it is `W047`.
+    pub element_link_provenance: Option<serde_yaml::Value>,
 }
 
 impl ColdWire {
@@ -2833,6 +2843,7 @@ impl ColdWire {
                     amendments: w.amendments,
                     link_provenance: w.link_provenance,
                     element_baselines: w.element_baselines,
+                    element_link_provenance: w.element_link_provenance,
                 }),
             }),
         }

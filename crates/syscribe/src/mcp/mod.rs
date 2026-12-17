@@ -4596,7 +4596,8 @@ impl SyscribeMcp {
 
     #[tool(
         description = "List trace links by how they were asserted and whether a person reviewed them \
-        (`linkProvenance:`): by default those needing attention — rejected by an external check, or asserted \
+        (`linkProvenance:`; for an element with no file of its own — a plugin's, annotated-source or SysML v2 \
+        submodel element — its anchor _index.md's `elementLinkProvenance:` keyed by its qualified name): by default those needing attention — rejected by an external check, or asserted \
         by an agent or inferred and not reviewed. Each entry gives source, target ref, kind, state and the \
         recorded provenance. Read-only; same data as `link-review list --json`. When you add a trace link with \
         a write tool, record it on the source as `linkProvenance: {<target>: {method: agent, by: <you>, date}}`; \

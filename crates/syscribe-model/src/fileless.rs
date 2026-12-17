@@ -174,29 +174,36 @@ pub fn element_entry<'a>(anchor: &'a RawElement, qname: &str) -> Option<&'a BTre
     anchor.frontmatter.element_baselines.as_ref().and_then(|m| m.get(qname))
 }
 
-/// `W097` (REQ-TRS-SUS-LINKS-009): `(file, message)` for every `elementBaselines:` key of an
-/// anchor that is not the qualified name of an element without a file of its own under that
-/// anchor — the element was renamed or removed, so the entry is never read.
+/// `W097` (REQ-TRS-SUS-LINKS-009, GH #575): `(file, message)` for every `elementBaselines:` or
+/// `elementLinkProvenance:` key of an anchor that is not the qualified name of an element without a
+/// file of its own under that anchor — the element was renamed or removed, so the entry is never read.
 pub fn stale_entries(elements: &[RawElement]) -> Vec<(String, String)> {
     let mut out = Vec::new();
-    let holders: Vec<&RawElement> =
-        elements.iter().filter(|e| e.frontmatter.element_baselines.is_some() && anchor_kind(e).is_some()).collect();
+    let holders: Vec<&RawElement> = elements
+        .iter()
+        .filter(|e| (e.frontmatter.element_baselines.is_some() || e.frontmatter.element_link_provenance.is_some()) && anchor_kind(e).is_some())
+        .collect();
     if holders.is_empty() {
         return out;
     }
     let map = anchors(elements);
     for a in holders {
-        for qname in a.frontmatter.element_baselines.iter().flat_map(|m| m.keys()) {
+        let baselines = a.frontmatter.element_baselines.iter().flat_map(|m| m.keys().cloned()).map(|q| (FIELD, q, "baseline the element's links again with `suspect accept`"));
+        let provenance = crate::link_provenance::parse_elements(&a.frontmatter)
+            .0
+            .into_iter()
+            .map(|(q, _)| (crate::link_provenance::ELEMENT_FIELD, q, "record its links' provenance again with `link-review`"));
+        for (field, qname, again) in baselines.chain(provenance) {
             let owned = map
-                .anchor_of(elements, qname)
+                .anchor_of(elements, &qname)
                 .is_some_and(|o| o.qualified_name == a.qualified_name && o.file_path == a.file_path);
             if !owned {
                 out.push((
                     a.file_path.clone(),
                     format!(
-                        "`{FIELD}:` entry `{qname}` names no element without a file of its own under `{}` \
-                         (renamed or removed?) — the entry is never read. Remove it, and baseline the element's \
-                         links again with `suspect accept` under its current name",
+                        "`{field}:` entry `{qname}` names no element without a file of its own under `{}` \
+                         (renamed or removed?) — the entry is never read. Remove it, and {again} under the \
+                         element's current name",
                         a.qualified_name
                     ),
                 ));

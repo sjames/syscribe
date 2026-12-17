@@ -1,5 +1,7 @@
 //! Data types with value constraints (`REQ-TRS-DATA-001`..`-003`, GH #366): `range:`, `pattern:` and `default:` on
-//! an `AttributeDef`, a subtype that stays within them, and values bound to features typed by it.
+//! an `AttributeDef`, a subtype that stays within them, and values bound to features typed by it. A literal event
+//! payload value is checked against its field type's range by [`payload_range_violation`] (`REQ-TRS-DATA-004`,
+//! GH #571; reported as `E935` by the typed-port and composite-scenario checks).
 //!
 //! Opt-in: a model that declares none of the three fields sees nothing new.
 
@@ -158,6 +160,43 @@ fn violation(v: &Yaml, eff: &Effective) -> Option<String> {
         }
     }
     None
+}
+
+/// REQ-TRS-DATA-004 (GH #571): why the literal payload value `text` lies outside the effective `range:` of the
+/// `AttributeDef` `type_ref` that types an `ItemDef` field, if it does. A value with a unit is read in the type's `unit:`
+/// (else `field_unit`, the field's own) and the message gives the converted value. `None` — not checked — for an
+/// expression or a `{{…}}` placeholder, a type that is not an `AttributeDef` or has no range, and a value whose
+/// dimension does not fit (the payload's kind/dimension check reports that).
+pub fn payload_range_violation(elements: &[RawElement], resolver: &Resolver, type_ref: &str, field_unit: Option<&str>, text: &str) -> Option<String> {
+    let text = text.trim();
+    if text.contains("{{") || !crate::expr::is_numeric_literal(text) {
+        return None;
+    }
+    let def = resolver.resolve_ref(elements, type_ref).filter(|d| d.frontmatter.element_type == Some(ElementType::AttributeDef))?;
+    let eff = effective(def, elements, resolver);
+    let (range, owner, raw) = eff.range.as_ref()?;
+    let unit = eff.unit.as_deref().or(field_unit).map(|u| u.trim().strip_prefix("SI::").unwrap_or(u.trim()));
+    let (x, converted) = match text.parse::<f64>() {
+        Ok(x) => (x, false),
+        Err(_) => match crate::expr::parse_value(text)? {
+            crate::expr::Value::Num(q) => match unit {
+                Some(u) => (crate::expr::to_unit(&q, u).ok()?, true),
+                None if q.dim == crate::units::Dim([0; 7]) => (q.v, false),
+                None => return None,
+            },
+            _ => return None,
+        },
+    };
+    if range.contains(x) {
+        return None;
+    }
+    // A value written in the type's own unit needs no conversion shown.
+    let same_unit = converted && unit.is_some_and(|u| text.trim_end().ends_with(u) && text[..text.len() - u.len()].trim().parse::<f64>().is_ok());
+    Some(if converted && !same_unit {
+        format!("`{text}` is {} {}, outside the range {raw} of {owner}", crate::expr::format_number(x), unit.unwrap_or_default())
+    } else {
+        format!("`{text}` is outside the range {raw} of {owner}")
+    })
 }
 
 pub fn check(elements: &[RawElement], resolver: &Resolver) -> Vec<Finding> {

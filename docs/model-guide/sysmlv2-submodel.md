@@ -159,6 +159,12 @@ elementBaselines:
 reports a changed target as `W090` (on the `.sysml` file) and `suspect list` reads the same map. An
 entry for a qualified name the submodel no longer contains is `W097`.
 
+The link provenance of such an element (who asserted a link and who reviewed it, `linkProvenance:`)
+lives on the same `_index.md`, under `elementLinkProvenance:` keyed by the element's qualified name
+(GH #575): `link-review record`/`accept`/`ingest` write there, and `require_reviewed_links`,
+`link-review list` and `show` read there. An entry for a qualified name the submodel no longer
+contains is `W097` too.
+
 ### A native `TestCase` → a SysMLv2 element
 
 A native `TestCase`'s existing `verifies:` field resolves against the qname index of any ingested

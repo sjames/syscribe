@@ -68,6 +68,20 @@ impl<'a> Ctx<'a> {
 pub struct Field {
     pub name: String,
     pub ty: Ty,
+    /// The field's `typedBy:`/`type:` as written: an `AttributeDef` whose `range:` a literal value must keep to
+    /// (REQ-TRS-DATA-004).
+    pub typed_by: Option<String>,
+    /// The field's own `unit:`.
+    pub unit: Option<String>,
+}
+
+impl Field {
+    /// REQ-TRS-DATA-004 (GH #571): why the literal value `text` lies outside the range of the `AttributeDef` that
+    /// types this field, if it does.
+    pub fn range_violation(&self, elements: &[RawElement], resolver: &Resolver, text: &str) -> Option<String> {
+        let t = self.typed_by.as_deref()?;
+        crate::data_types::payload_range_violation(elements, resolver, t, self.unit.as_deref(), text)
+    }
 }
 
 /// One item a port type carries: the event it names and, when its `ItemDef` resolves, the payload fields.
@@ -174,6 +188,8 @@ fn item_fields(elements: &[RawElement], resolver: &Resolver, def: &RawElement) -
             out.push(Field {
                 name: n.to_string(),
                 ty: field_ty(m),
+                typed_by: field(m, "typedBy").or_else(|| field(m, "type")).and_then(|v| v.as_str()).map(str::to_string),
+                unit: field(m, "unit").and_then(|v| v.as_str()).map(str::to_string),
             });
         }
     }
@@ -324,6 +340,12 @@ fn typed_ports_uncached(
         }
     }
     out
+}
+
+/// The payload fields of the event `event` carried by the typed port `port` of the part definition `def`, when its
+/// `ItemDef` resolves (REQ-TRS-DATA-004: a composite scenario's `receives … via <port> with …`).
+pub fn port_event_fields(elements: &[RawElement], resolver: &Resolver, ctx: &Ctx, def: &RawElement, port: &str, event: &str) -> Option<Vec<Field>> {
+    typed_ports(elements, resolver, ctx, def).iter().find(|p| p.name == port)?.item(event)?.fields.clone()
 }
 
 /// The `PortDef` (qualified name) port `name` of `def` is typed by, and whether the port is conjugated.
@@ -523,6 +545,9 @@ pub fn findings(
                                 e.src
                             ),
                         ));
+                    } else if let Some(why) = fd.range_violation(elements, resolver, &e.src) {
+                        // REQ-TRS-DATA-004: a literal outside the range of the field's AttributeDef
+                        out.push(("E935", format!("{q}: {ctx}: payload '{k}' of {event}: {why}")));
                     }
                 }
             }

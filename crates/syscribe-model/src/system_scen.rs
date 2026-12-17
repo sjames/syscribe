@@ -247,6 +247,35 @@ pub fn vocabulary_findings(doc: &str) -> Vec<(usize, String)> {
     out
 }
 
+/// REQ-TRS-DATA-004 (GH #571): `E935` findings of a composite TestCase body, `(line, message)`, for each literal value of
+/// a `<part> receives <Event> via <port> with <field> = <value>` step that lies outside the `range:` of the
+/// `AttributeDef` typing that field of the event's `ItemDef` (the port typed by a `PortDef`). Without `via` the port, and
+/// so the field's type, is not known, and the step is not checked; nor is a value that is an expression.
+pub fn payload_range_findings(elements: &[crate::element::RawElement], resolver: &crate::resolver::Resolver, spec: &crate::system::SystemSpec, doc: &str) -> Vec<(usize, String)> {
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut ctx: Option<crate::port_types::Ctx> = None;
+    for sc in crate::sm_scen::extract_scenarios(doc) {
+        for st in &sc.steps {
+            let Ok(SCmd::Receive { part, event, via: Some(port), fields }) = parse_step(st.kw, &st.text) else { continue };
+            if fields.is_empty() {
+                continue;
+            }
+            let Some(def) = spec.instance(&part).and_then(|i| resolver.resolve_ref(elements, &spec.instances[i].def)) else { continue };
+            let ctx = ctx.get_or_insert_with(|| crate::port_types::Ctx::new(elements));
+            let Some(known) = crate::port_types::port_event_fields(elements, resolver, ctx, def, &port, &event) else { continue };
+            for (k, v) in &fields {
+                let Some(why) = known.iter().find(|f| &f.name == k).and_then(|f| f.range_violation(elements, resolver, v)) else { continue };
+                // an outline's rows repeat the step's line with different values
+                if seen.insert((st.line, k.clone(), v.clone())) {
+                    out.push((st.line, format!("{part} receives {event} via {port}: payload '{k}': {why}")));
+                }
+            }
+        }
+    }
+    out
+}
+
 /// Run one scenario on a fresh system.
 pub fn run_system_scenario(model: &SystemModel, sc: &Scenario, opts: &Options) -> Verdict {
     run_system_scenario_faulted(model, sc, opts, &[])

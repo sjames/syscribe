@@ -22,6 +22,12 @@
 //! With `[traceability] require_reviewed_links = true` the validator asks [`uncredited`] which links
 //! give no coverage credit. A check is never a review: a confirmation adds no credit, a rejection
 //! withholds it until a person reviews the link.
+//!
+//! An element without a file of its own (a plugin's, an annotated-source package's, a SysML v2
+//! submodel's, a `featureTree:` entry — [`crate::fileless`]) keeps its entries on its anchor, under
+//! [`ELEMENT_FIELD`] keyed by its qualified name (GH #575). [`Sources`] reads both places. A review in
+//! such an element's own source (a comment block, plugin output, a `.sysml` file) does not count:
+//! only the anchor, a file the write guard sees, holds a review (`W331`).
 
 use std::collections::{HashMap, HashSet};
 
@@ -36,6 +42,9 @@ use crate::validator::{Finding, Severity};
 
 /// The frontmatter key.
 pub const FIELD: &str = "linkProvenance";
+/// The key on an anchor holding the entries of its elements without a file of their own:
+/// `<element qname>: {<target as authored>: {method, …}}` (GH #575).
+pub const ELEMENT_FIELD: &str = "elementLinkProvenance";
 /// How a link was asserted.
 pub const METHODS: &[&str] = &["manual", "agent", "imported", "inferred", "unknown"];
 /// What an external validator said of a link.
@@ -259,10 +268,44 @@ pub fn parse_entry(v: &Value) -> Result<Entry, Vec<String>> {
     })
 }
 
-/// The well-formed entries of an element, in authored order, and the problems in the others.
+/// The well-formed entries of an element's own `linkProvenance:`, in authored order, and the problems in the others.
 pub fn parse(fm: &RawFrontmatter) -> (Vec<(String, Entry)>, Vec<String>) {
+    parse_map(fm.link_provenance.as_ref())
+}
+
+/// An anchor's `elementLinkProvenance:`: the entries of each element, keyed by its qualified name in authored order,
+/// and the problems (each prefixed with the element's key).
+pub fn parse_elements(fm: &RawFrontmatter) -> (Vec<(String, Vec<(String, Entry)>)>, Vec<String>) {
     let (mut out, mut problems) = (Vec::new(), Vec::new());
-    match &fm.link_provenance {
+    match &fm.element_link_provenance {
+        None | Some(Value::Null) => {}
+        Some(Value::Mapping(m)) => {
+            for (k, v) in m {
+                let Some(qname) = text(k) else {
+                    problems.push("a key is not an element's qualified name".to_string());
+                    continue;
+                };
+                let (entries, p) = parse_map(Some(v));
+                problems.extend(p.into_iter().map(|p| format!("`{qname}`: {p}")));
+                out.push((qname, entries));
+            }
+        }
+        Some(_) => problems.push("must be a map from an element's qualified name to `{<target>: {method, …}}`".to_string()),
+    }
+    (out, problems)
+}
+
+/// The entries `anchor` records for the element `qname` under `elementLinkProvenance:`, and their problems.
+fn element_entries(anchor: &RawElement, qname: &str) -> (Vec<(String, Entry)>, Vec<String>) {
+    let (all, problems) = parse_elements(&anchor.frontmatter);
+    let prefix = format!("`{qname}`: ");
+    let problems = problems.into_iter().filter_map(|p| p.strip_prefix(&prefix).map(str::to_string)).collect();
+    (all.into_iter().find(|(q, _)| q == qname).map(|(_, e)| e).unwrap_or_default(), problems)
+}
+
+fn parse_map(v: Option<&Value>) -> (Vec<(String, Entry)>, Vec<String>) {
+    let (mut out, mut problems) = (Vec::new(), Vec::new());
+    match v {
         None | Some(Value::Null) => {}
         Some(Value::Mapping(m)) => {
             for (k, v) in m {
@@ -312,9 +355,66 @@ pub fn label(e: &RawElement) -> &str {
     e.frontmatter.id.as_deref().unwrap_or(&e.qualified_name)
 }
 
+/// Where the entries of each element are read (GH #575): its own `linkProvenance:` and, for an element without a file
+/// of its own, its anchor's `elementLinkProvenance:` entry, which wins for a target both name. Build once per model.
+pub struct Sources<'a> {
+    elements: &'a [RawElement],
+    anchors: crate::fileless::Anchors,
+}
+
+impl<'a> Sources<'a> {
+    pub fn new(elements: &'a [RawElement]) -> Self {
+        let anchors = if elements.iter().any(|e| crate::fileless::anchor_kind(e).is_some()) { crate::fileless::anchors(elements) } else { Default::default() };
+        Sources { elements, anchors }
+    }
+
+    /// The anchor of `e` when it has no file of its own.
+    pub fn anchor_of(&self, e: &RawElement) -> Option<&'a RawElement> {
+        if self.anchors.is_empty() {
+            return None;
+        }
+        self.anchors.anchor_of(self.elements, &e.qualified_name)
+    }
+
+    /// The entries recorded for `e`, and the problems of those it has: for an element without a file of its own, its
+    /// own entries with any review dropped (a review there does not count, `W331`), overridden per target by its
+    /// anchor's.
+    pub fn entries(&self, e: &RawElement) -> (Vec<(String, Entry)>, Vec<String>) {
+        let (mut out, mut problems) = parse(&e.frontmatter);
+        let Some(anchor) = self.anchor_of(e) else { return (out, problems) };
+        for (_, en) in out.iter_mut() {
+            en.reviewed_by = None;
+            en.reviewed_at = None;
+        }
+        let (theirs, p) = element_entries(anchor, &e.qualified_name);
+        problems.extend(p);
+        for (t, en) in theirs {
+            match out.iter_mut().find(|(o, _)| *o == t) {
+                Some(slot) => slot.1 = en,
+                None => out.push((t, en)),
+            }
+        }
+        (out, problems)
+    }
+}
+
+/// The entries recorded for `e` wherever they live ([`Sources::entries`]); build a [`Sources`] to look up many.
+pub fn entries_for(elements: &[RawElement], e: &RawElement) -> Vec<(String, Entry)> {
+    if e.frontmatter.link_provenance.is_none() && !elements.iter().any(|x| x.frontmatter.element_link_provenance.is_some()) {
+        return Vec::new();
+    }
+    Sources::new(elements).entries(e).0
+}
+
 /// Every link of one element with its state.
 pub fn links_of<'a>(elements: &'a [RawElement], resolver: &Resolver, source: &'a RawElement, reg: &LinkTypeRegistry, actors: &[String]) -> Vec<Link<'a>> {
-    let entries: HashMap<String, Entry> = parse(&source.frontmatter).0.into_iter().collect();
+    links_of_in(&Sources::new(elements), resolver, source, reg, actors)
+}
+
+/// [`links_of`] with the [`Sources`] of the model built once.
+pub fn links_of_in<'a>(sources: &Sources<'a>, resolver: &Resolver, source: &'a RawElement, reg: &LinkTypeRegistry, actors: &[String]) -> Vec<Link<'a>> {
+    let elements = sources.elements;
+    let entries: HashMap<String, Entry> = sources.entries(source).0.into_iter().collect();
     links(&source.frontmatter, reg)
         .into_iter()
         .map(|(kind, target_ref)| {
@@ -327,7 +427,8 @@ pub fn links_of<'a>(elements: &'a [RawElement], resolver: &Resolver, source: &'a
 
 /// Every link of the model, sorted by source, target and kind.
 pub fn scan<'a>(elements: &'a [RawElement], resolver: &Resolver, reg: &LinkTypeRegistry, actors: &[String]) -> Vec<Link<'a>> {
-    let mut out: Vec<Link> = elements.iter().flat_map(|e| links_of(elements, resolver, e, reg, actors)).collect();
+    let sources = Sources::new(elements);
+    let mut out: Vec<Link> = elements.iter().flat_map(|e| links_of_in(&sources, resolver, e, reg, actors)).collect();
     out.sort_by(|a, b| (label(a.source), &a.source.qualified_name, &a.target_ref, a.kind).cmp(&(label(b.source), &b.source.qualified_name, &b.target_ref, b.kind)));
     out
 }
@@ -354,8 +455,9 @@ impl Uncredited {
 /// spellings is credited when either link is.
 pub fn uncredited(elements: &[RawElement], resolver: &Resolver, reg: &LinkTypeRegistry, actors: &[String], count_unattributed: bool) -> Uncredited {
     let mut credited: HashMap<(String, String), bool> = HashMap::new();
+    let sources = Sources::new(elements);
     for e in elements {
-        for l in links_of(elements, resolver, e, reg, actors) {
+        for l in links_of_in(&sources, resolver, e, reg, actors) {
             let Some(t) = l.target else { continue };
             *credited.entry((e.qualified_name.clone(), t.qualified_name.clone())).or_insert(false) |= l.state.credited(count_unattributed);
         }
@@ -363,21 +465,23 @@ pub fn uncredited(elements: &[RawElement], resolver: &Resolver, reg: &LinkTypeRe
     Uncredited { pairs: credited.into_iter().filter(|(_, c)| !c).map(|(p, _)| p).collect() }
 }
 
-/// `E332`, `W330`, `W331`, `W332`.
+/// `E332`, `W330`, `W331`, `W332` — on an element's own `linkProvenance:`, and on an anchor's `elementLinkProvenance:`
+/// for each of its elements without a file of their own (GH #575; an entry for a qualified name that is not one of them
+/// is `W097`, [`crate::fileless::stale_entries`]).
 pub fn findings(elements: &[RawElement], reg: &LinkTypeRegistry, actors: &[String]) -> Vec<Finding> {
     let mut out = Vec::new();
-    for e in elements.iter().filter(|e| e.frontmatter.link_provenance.is_some()) {
+    if !elements.iter().any(|e| e.frontmatter.link_provenance.is_some() || e.frontmatter.element_link_provenance.is_some()) {
+        return out;
+    }
+    let sources = Sources::new(elements);
+    let entry_findings = |out: &mut Vec<Finding>, file: &str, field: &str, e: &RawElement, entries: &[(String, Entry)]| {
         let mut push = |code: &'static str, severity: Severity, message: String| {
-            out.push(Finding { code, file: e.file_path.clone(), message, severity });
+            out.push(Finding { code, file: file.to_string(), message, severity });
         };
-        let (entries, problems) = parse(&e.frontmatter);
-        for p in problems {
-            push("E332", Severity::Error, format!("`{FIELD}:` on {}: {p}", label(e)));
-        }
         let linked: HashSet<String> = links(&e.frontmatter, reg).into_iter().map(|(_, t)| t).collect();
-        for (target, entry) in &entries {
+        for (target, entry) in entries {
             if !linked.contains(target) {
-                push("W330", Severity::Warning, format!("`{FIELD}:` on {} has an entry for `{target}`, which it does not link to — the key is the target exactly as written on the link", label(e)));
+                push("W330", Severity::Warning, format!("`{field}:` on {} has an entry for `{target}`, which it does not link to — the key is the target exactly as written on the link", label(e)));
                 continue;
             }
             if let Some(why) = entry.review_problem(actors) {
@@ -388,6 +492,42 @@ pub fn findings(elements: &[RawElement], reg: &LinkTypeRegistry, actors: &[Strin
                 let who = c.map(|c| c.by.as_str()).unwrap_or("?");
                 let why = c.and_then(|c| c.rationale.as_deref()).map(|r| format!(" ({r})")).unwrap_or_default();
                 push("W332", Severity::Warning, format!("the link {} -> {target} was rejected by {who}{why} and no person has reviewed it — remove it, or review it with `link-review accept`", label(e)));
+            }
+        }
+    };
+    for e in elements.iter().filter(|e| e.frontmatter.link_provenance.is_some()) {
+        let (mut entries, problems) = parse(&e.frontmatter);
+        for p in problems {
+            out.push(Finding { code: "E332", file: e.file_path.clone(), message: format!("`{FIELD}:` on {}: {p}", label(e)), severity: Severity::Error });
+        }
+        if let Some(anchor) = sources.anchor_of(e) {
+            // The element has no file of its own: a review in its source is outside the write guard's reach.
+            for (target, entry) in entries.iter_mut().filter(|(_, en)| en.reviewed_by.is_some()) {
+                out.push(Finding {
+                    code: "W331",
+                    file: e.file_path.clone(),
+                    message: format!(
+                        "the review of the link {} -> {target} does not count: it is recorded in the element's own source, and an element without a file of its own keeps its reviews on its anchor {} (`{ELEMENT_FIELD}:`); have a person review it (`link-review accept`)",
+                        label(e),
+                        anchor.file_path
+                    ),
+                    severity: Severity::Warning,
+                });
+                entry.reviewed_by = None;
+                entry.reviewed_at = None;
+            }
+        }
+        entry_findings(&mut out, &e.file_path.clone(), FIELD, e, &entries);
+    }
+    for a in elements.iter().filter(|e| e.frontmatter.element_link_provenance.is_some()) {
+        let (per_element, problems) = parse_elements(&a.frontmatter);
+        for p in problems {
+            out.push(Finding { code: "E332", file: a.file_path.clone(), message: format!("`{ELEMENT_FIELD}:` on {}: {p}", label(a)), severity: Severity::Error });
+        }
+        for (qname, entries) in per_element {
+            let owned = elements.iter().find(|e| e.qualified_name == qname && sources.anchor_of(e).is_some_and(|o| o.qualified_name == a.qualified_name && o.file_path == a.file_path));
+            if let Some(e) = owned {
+                entry_findings(&mut out, &a.file_path, &format!("{ELEMENT_FIELD}: {qname}"), e, &entries);
             }
         }
     }
@@ -402,25 +542,48 @@ pub struct Snapshot {
     owner: String,
     entries: Vec<(String, Entry)>,
     linked: HashSet<String>,
+    /// The links are not known (an anchor's `elementLinkProvenance:` entry read from the file's text alone): every
+    /// entry is taken to be of a link that remains.
+    all_linked: bool,
 }
 
-fn snapshot(owner: &str, fm: &RawFrontmatter) -> Snapshot {
-    Snapshot {
-        owner: owner.to_string(),
-        entries: parse(fm).0,
-        linked: links(fm, &crate::link_types::active()).into_iter().map(|(_, t)| t).collect(),
-    }
+fn linked(fm: &RawFrontmatter) -> HashSet<String> {
+    links(fm, &crate::link_types::active()).into_iter().map(|(_, t)| t).collect()
 }
 
-/// The snapshots of every element with entries.
+/// One snapshot per key of an anchor's `elementLinkProvenance:`, owned by `<prefix><element qname>`.
+fn element_snapshots(prefix: &str, fm: &RawFrontmatter, all_linked: bool) -> Vec<Snapshot> {
+    parse_elements(fm)
+        .0
+        .into_iter()
+        .map(|(q, entries)| Snapshot { owner: format!("{prefix}{q}"), entries, linked: HashSet::new(), all_linked })
+        .collect()
+}
+
+/// The snapshots of every element with entries or links: its entries wherever they live ([`Sources`]), and — so that
+/// a review written under a key that names no element yet is caught too — every key of every `elementLinkProvenance:`
+/// as written.
 pub fn collect(elements: &[RawElement]) -> Vec<Snapshot> {
-    elements.iter().map(|e| snapshot(label(e), &e.frontmatter)).filter(|s| !s.entries.is_empty() || !s.linked.is_empty()).collect()
+    let sources = Sources::new(elements);
+    let mut out: Vec<Snapshot> = elements
+        .iter()
+        .map(|e| Snapshot { owner: label(e).to_string(), entries: sources.entries(e).0, linked: linked(&e.frontmatter), all_linked: false })
+        .filter(|s| !s.entries.is_empty() || !s.linked.is_empty())
+        .collect();
+    for a in elements.iter().filter(|e| e.frontmatter.element_link_provenance.is_some()) {
+        out.extend(element_snapshots(&format!("{}#{ELEMENT_FIELD}:", a.file_path), &a.frontmatter, false));
+    }
+    out
 }
 
-/// The snapshot of one file's text; the owner is left empty.
-fn of_content(content: &str) -> Snapshot {
+/// The snapshots of one file's text: its own entries (owner left empty) and one per key of its
+/// `elementLinkProvenance:` (owner the key; its links unknown, so every entry is taken as of a link that remains).
+fn of_content(content: &str) -> Vec<Snapshot> {
     let (fm, _) = crate::frontmatter::split_frontmatter(content);
-    fm.and_then(|f| crate::frontmatter::parse_frontmatter(f).ok()).map(|f| snapshot("", &f)).unwrap_or_default()
+    let Some(f) = fm.and_then(|f| crate::frontmatter::parse_frontmatter(f).ok()) else { return Vec::new() };
+    let mut out = vec![Snapshot { owner: String::new(), entries: parse(&f).0, linked: linked(&f), all_linked: false }];
+    out.extend(element_snapshots("", &f, true));
+    out
 }
 
 fn refuse(message: String) -> Refusal {
@@ -433,8 +596,15 @@ fn refuse(message: String) -> Refusal {
 /// An agent may not write or change a review, nor drop or relabel an entry that still needs one while the
 /// link remains.
 pub fn check_change(before: &[Snapshot], after: &[Snapshot]) -> Result<(), Refusal> {
+    // An owner gone from `after` has no entries left: an anchor's whole key removed, or an element deleted (whose links
+    // went with it, unless they are not known).
+    let gone: Vec<Snapshot> = before
+        .iter()
+        .filter(|b| !after.iter().any(|a| a.owner == b.owner))
+        .map(|b| Snapshot { owner: b.owner.clone(), entries: Vec::new(), linked: HashSet::new(), all_linked: b.all_linked })
+        .collect();
     let before: HashMap<&str, &Snapshot> = before.iter().map(|s| (s.owner.as_str(), s)).collect();
-    for a in after {
+    for a in after.iter().chain(&gone) {
         let b = before.get(a.owner.as_str());
         let source = if a.owner.is_empty() { String::new() } else { format!("{} -> ", a.owner) };
         for (t, e) in &a.entries {
@@ -443,7 +613,7 @@ pub fn check_change(before: &[Snapshot], after: &[Snapshot]) -> Result<(), Refus
                 return Err(refuse(format!("the review of the link {source}{t} is recorded by a person, not by an agent")));
             }
         }
-        for (t, old) in b.iter().flat_map(|b| &b.entries).filter(|(t, _)| a.linked.contains(t)) {
+        for (t, old) in b.iter().flat_map(|b| &b.entries).filter(|(t, _)| a.all_linked || a.linked.contains(t)) {
             let now = a.entries.iter().find(|(nt, _)| nt == t).map(|(_, e)| e);
             let relabelled = needs_review(&old.method) && !now.is_some_and(|n| needs_review(&n.method));
             let unrejected = old.check.as_ref().is_some_and(|c| c.verdict == "rejected") && !now.is_some_and(|n| n.check.is_some());
@@ -455,12 +625,11 @@ pub fn check_change(before: &[Snapshot], after: &[Snapshot]) -> Result<(), Refus
     Ok(())
 }
 
-/// [`check_change`] on the text of one file before (`None`: a new file) and after a write.
+/// [`check_change`] on the text of one file before (`None`: a new file) and after a write. Both `linkProvenance:` and
+/// an anchor's `elementLinkProvenance:` are judged (GH #575). The text is always parsed: a key written with a YAML
+/// escape (`"link\x50rovenance"`) is the same key, so no substring test may decide that there is nothing to judge.
 pub fn check_content(old: Option<&str>, new: &str) -> Result<(), Refusal> {
-    if !new.contains(FIELD) && !old.is_some_and(|o| o.contains(FIELD)) {
-        return Ok(());
-    }
-    check_change(&[old.map(of_content).unwrap_or_default()], &[of_content(new)])
+    check_change(&old.map(of_content).unwrap_or_default(), &of_content(new))
 }
 
 // ── Writing an entry ────────────────────────────────────────────────────────────────────────────
@@ -469,34 +638,70 @@ pub fn check_content(old: Option<&str>, new: &str) -> Result<(), Refusal> {
 /// the result is checked to change nothing else, and a file the line edit cannot handle (CRLF, a flow mapping
 /// closed at column 0) has its whole frontmatter re-serialised instead.
 pub fn with_entry(content: &str, target: &str, entry: Option<&Entry>) -> Result<String, String> {
+    with_entry_at(content, &[FIELD, target], entry)
+}
+
+/// [`with_entry`] for an element without a file of its own: `content` is its anchor's, and the entry is set under
+/// `elementLinkProvenance:` → `qname` → `target` (GH #575). An element left with no entry loses its key.
+pub fn with_element_entry(content: &str, qname: &str, target: &str, entry: Option<&Entry>) -> Result<String, String> {
+    with_entry_at(content, &[ELEMENT_FIELD, qname, target], entry)
+}
+
+/// Set (or, `None`, remove) the entry at the key `path` — a top-level key, then map keys — pruning maps left empty.
+fn set_at(map: &mut serde_yaml::Mapping, path: &[&str], entry: Option<&Entry>, field: &str) -> Result<(), String> {
+    match path {
+        [] => Ok(()),
+        [last] => {
+            match entry {
+                Some(e) => {
+                    map.insert(key(last), serde_yaml::to_value(e).map_err(|e| e.to_string())?);
+                }
+                None => {
+                    map.remove(key(last));
+                }
+            }
+            Ok(())
+        }
+        [first, rest @ ..] => {
+            let mut inner = match map.get(key(first)) {
+                None | Some(Value::Null) => serde_yaml::Mapping::new(),
+                Some(Value::Mapping(m)) => m.clone(),
+                Some(_) => return Err(format!("`{field}:` entry `{first}` is not a map (E332); fix it first")),
+            };
+            set_at(&mut inner, rest, entry, field)?;
+            if inner.is_empty() {
+                map.remove(key(first));
+            } else {
+                map.insert(key(first), Value::Mapping(inner));
+            }
+            Ok(())
+        }
+    }
+}
+
+fn with_entry_at(content: &str, path: &[&str], entry: Option<&Entry>) -> Result<String, String> {
+    let field = path[0];
     let (fm, body) = crate::frontmatter::split_frontmatter(content);
     let fm = fm.ok_or("the file has no frontmatter")?;
     let mut doc: serde_yaml::Mapping = serde_yaml::from_str(fm).map_err(|e| e.to_string())?;
-    let mut map = match doc.get(key(FIELD)) {
+    let mut map = match doc.get(key(field)) {
         None | Some(Value::Null) => serde_yaml::Mapping::new(),
         Some(Value::Mapping(m)) => m.clone(),
-        Some(_) => return Err(format!("`{FIELD}:` is not a map (E332); fix it first")),
+        Some(_) => return Err(format!("`{field}:` is not a map (E332); fix it first")),
     };
-    match entry {
-        Some(e) => {
-            map.insert(key(target), serde_yaml::to_value(e).map_err(|e| e.to_string())?);
-        }
-        None => {
-            map.remove(key(target));
-        }
-    }
+    set_at(&mut map, &path[1..], entry, field)?;
     let block = if map.is_empty() {
-        doc.remove(key(FIELD));
+        doc.remove(key(field));
         String::new()
     } else {
-        doc.insert(key(FIELD), Value::Mapping(map.clone()));
+        doc.insert(key(field), Value::Mapping(map.clone()));
         let mut one = serde_yaml::Mapping::new();
-        one.insert(key(FIELD), Value::Mapping(map));
+        one.insert(key(field), Value::Mapping(map));
         serde_yaml::to_string(&one).map_err(|e| e.to_string())?
     };
     if !fm.contains('\r') {
         let lines: Vec<&str> = fm.split('\n').collect();
-        let at = lines.iter().position(|l| l.starts_with(&format!("{FIELD}:")));
+        let at = lines.iter().position(|l| l.starts_with(&format!("{field}:")));
         let mut out: Vec<&str> = Vec::new();
         match at {
             None => {
@@ -579,7 +784,7 @@ mod tests {
         e.reviewed_by = Some("alice: the \"lead\"".into());
         let two = with_entry(&one, "REQ-A-001", Some(&e)).unwrap();
         assert!(two.contains("type: PartDef   # kept"));
-        assert_eq!(of_content(&two).entries, vec![("REQ-A-001".to_string(), e)]);
+        assert_eq!(of_content(&two)[0].entries, vec![("REQ-A-001".to_string(), e)]);
         assert_eq!(with_entry(&two, "REQ-A-001", None).unwrap(), DOC);
     }
 
@@ -587,9 +792,9 @@ mod tests {
     fn a_flow_map_and_crlf_are_handled() {
         let flow = DOC.replace("tags:\n- x\n", "linkProvenance: {REQ-B: {method: manual}}\n");
         let out = with_entry(&flow, "REQ-A-001", Some(&Entry::new("agent"))).unwrap();
-        assert_eq!(of_content(&out).entries.len(), 2);
+        assert_eq!(of_content(&out)[0].entries.len(), 2);
         let crlf = with_entry(&DOC.replace('\n', "\r\n"), "REQ-A-001", Some(&Entry::new("agent"))).unwrap();
-        assert_eq!(of_content(&crlf).entries.len(), 1);
+        assert_eq!(of_content(&crlf)[0].entries.len(), 1);
     }
 
     #[test]
@@ -606,5 +811,39 @@ mod tests {
         assert!(check_content(Some(&rejected), &with("{method: manual}")).is_err());
         let reviewed = with("{method: agent, reviewedBy: alice}");
         assert!(check_content(Some(&reviewed), &reviewed.replace("name: A", "name: B")).is_ok());
+    }
+
+    const ANCHOR: &str = "---\ntype: Package\nname: Fw\nannotationFormat: c\nmarker: '//@s'\n---\n\nAnchor.\n";
+
+    #[test]
+    fn an_element_entry_is_written_under_the_anchor_and_removed_with_its_key() {
+        let one = with_element_entry(ANCHOR, "Fw::Ctl", "REQ-A-001", Some(&Entry::new("agent"))).unwrap();
+        assert!(one.contains("elementLinkProvenance:\n  Fw::Ctl:\n    REQ-A-001:\n      method: agent\n"), "{one}");
+        let two = with_element_entry(&one, "Fw::Other", "REQ-B", Some(&Entry::new("manual"))).unwrap();
+        let fm = crate::frontmatter::parse_frontmatter(crate::frontmatter::split_frontmatter(&two).0.unwrap()).unwrap();
+        let parsed = parse_elements(&fm).0;
+        assert_eq!(parsed.len(), 2, "{two}");
+        let back = with_element_entry(&with_element_entry(&two, "Fw::Other", "REQ-B", None).unwrap(), "Fw::Ctl", "REQ-A-001", None).unwrap();
+        assert_eq!(back, ANCHOR);
+        assert!(with_element_entry(&ANCHOR.replace("---\n\n", "elementLinkProvenance: {Fw::Ctl: x}\n---\n\n"), "Fw::Ctl", "R", Some(&Entry::new("agent"))).is_err());
+    }
+
+    #[test]
+    fn an_agent_may_not_review_under_element_link_provenance() {
+        let with = |e: &str| ANCHOR.replace("---\n\n", &format!("elementLinkProvenance:\n  Fw::Ctl:\n    REQ-A-001: {e}\n---\n\n"));
+        let unreviewed = with("{method: agent}");
+        assert!(check_content(Some(ANCHOR), &unreviewed).is_ok(), "recording an agent's link is fine");
+        assert!(check_content(Some(&unreviewed), &with("{method: agent, reviewedBy: alice}")).is_err());
+        assert!(check_content(Some(ANCHOR), &with("{method: agent, reviewedBy: alice}")).is_err());
+        assert!(check_content(None, &with("{method: manual, reviewedBy: alice}")).is_err(), "a new file");
+        assert!(check_content(Some(&unreviewed), &with("{method: manual}")).is_err(), "relabelled");
+        assert!(check_content(Some(&unreviewed), ANCHOR).is_err(), "dropped: the links are not known, so kept");
+        // a review under a key that names no element yet, and one under an escaped key, are caught too
+        let ghost = ANCHOR.replace("---\n\n", "elementLinkProvenance:\n  Fw::Ghost:\n    REQ-A-001: {method: agent, reviewedBy: alice}\n---\n\n");
+        assert!(check_content(Some(ANCHOR), &ghost).is_err());
+        let escaped = ANCHOR.replace("---\n\n", "\"elementLink\\x50rovenance\":\n  Fw::Ctl:\n    REQ-A-001: {method: agent, reviewedBy: alice}\n---\n\n");
+        assert!(check_content(Some(ANCHOR), &escaped).is_err(), "{escaped}");
+        let reviewed = with("{method: agent, reviewedBy: alice}");
+        assert!(check_content(Some(&reviewed), &reviewed.replace("name: Fw", "name: Fw\ntags: [x]")).is_ok(), "an unrelated edit");
     }
 }

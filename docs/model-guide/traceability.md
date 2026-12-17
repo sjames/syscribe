@@ -289,6 +289,20 @@ and does not count.
 Turning the setting on in an existing model changes nothing by itself, because links with no entry
 still count. Add `unattributed_links = "uncounted"` only when the existing links have been recorded.
 
+An element with no `.md` of its own — one a `foreignFormat:` plugin emits, an annotated-source
+marker, an element of a `.sysml` submodel, a `featureTree:` entry — keeps its entries on its anchor
+(the package `_index.md`, or the `FeatureModel` sheet) under `elementLinkProvenance:`, keyed by its
+qualified name; `link-review accept` writes the review there and the gate reads it there (GH #575):
+
+```yaml
+elementLinkProvenance:
+  "Firmware::Ctl":
+    REQ-AN-001: {method: agent, by: agent-7, reviewedBy: alice, reviewedAt: 2026-12-17}
+```
+
+A review written in the element's own source (a marker comment, plugin output) does not count
+(`W331`), and an agent may not write one on the anchor either.
+
 ### Checking links with a language model
 
 Syscribe calls no model. It writes the candidates out and reads verdicts back:

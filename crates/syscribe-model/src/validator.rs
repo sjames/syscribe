@@ -1556,6 +1556,10 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
         if fm.element_baselines.is_some() && crate::fileless::anchor_kind(elem).is_none() {
             unknown_keys.push(crate::fileless::FIELD);
         }
+        // `elementLinkProvenance:` lives on the same anchors (GH #575, REQ-TRS-EVCODE-002).
+        if fm.element_link_provenance.is_some() && crate::fileless::anchor_kind(elem).is_none() {
+            unknown_keys.push(crate::link_provenance::ELEMENT_FIELD);
+        }
         // ADR-SYS-OVERLAY-001: `importedFrom:` is a field of a package `_index.md`
         // (a malformed value is W572, not W047); `sourceStatus:`/`origin:` are
         // source-owned fields of a base file in an imported subtree.
@@ -3616,9 +3620,13 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
                         }
                     }
                 } else if matches!(sf.element_type, Some(ElementType::Part) | Some(ElementType::PartDef)) {
-                    if crate::system::resolve(elements, &resolver, subject).0.is_some() {
+                    if let Some(spec) = crate::system::resolve(elements, &resolver, subject).0 {
                         for (line, msg) in crate::system_scen::vocabulary_findings(&elem.doc) {
                             findings.push(error("E886", &file, &format!("line {line} of the body: {msg}")));
+                        }
+                        // E935 (REQ-TRS-DATA-004): a literal payload value outside its field type's range
+                        for (line, msg) in crate::system_scen::payload_range_findings(elements, &resolver, &spec, &elem.doc) {
+                            findings.push(error("E935", &file, &format!("line {line} of the body: {msg}")));
                         }
                         // E937 (REQ-TRS-FAULT-001): a fault step names an FMEA row or fault-tree event that has a fault model
                         let named = crate::system_scen::fault_ids_in(&elem.doc);
@@ -5596,7 +5604,7 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
     // REQ-TRS-EVCODE-003 — the links that give no coverage credit under `[traceability]
     // require_reviewed_links` (empty without it). The reverse indices still hold them: only the
     // coverage checks ask, so a report that lists links lists every link.
-    let link_actors = if config.require_reviewed_links || elements.iter().any(|e| e.frontmatter.link_provenance.is_some()) {
+    let link_actors = if config.require_reviewed_links || elements.iter().any(|e| e.frontmatter.link_provenance.is_some() || e.frontmatter.element_link_provenance.is_some()) {
         crate::link_provenance::actors(config.model_root.as_deref())
     } else {
         Vec::new()
@@ -10592,8 +10600,8 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
         }
     }
 
-    // REQ-TRS-SUS-LINKS-009 — W097: an anchor's `elementBaselines:` entry for a qualified name that is
-    // not one of its elements without a file of their own (renamed or removed), so it is never read.
+    // REQ-TRS-SUS-LINKS-009 — W097: an anchor's `elementBaselines:` (or, GH #575, `elementLinkProvenance:`) entry for a
+    // qualified name that is not one of its elements without a file of their own (renamed or removed), so it is never read.
     for (file, msg) in crate::fileless::stale_entries(authored_elements) {
         findings.push(warning("W097", &file, &msg));
     }

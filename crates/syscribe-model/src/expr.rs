@@ -752,6 +752,26 @@ pub fn parse_statements(src: &str) -> Result<Vec<(String, Expr)>, ExprError> {
     split_statements(src)?.into_iter().map(|(n, rhs)| Ok((n, parse(&rhs)?))).collect()
 }
 
+/// Whether `text` is a numeric literal: one number with an optional sign and an optional unit (`300`, `-2.5`, `90 m/s`,
+/// `20 degC`) — not an expression that names a variable or combines numbers (REQ-TRS-DATA-004).
+pub fn is_numeric_literal(text: &str) -> bool {
+    let Ok(toks) = lex(text.trim()) else { return false };
+    let rest = match toks.as_slice() {
+        [Tok::Op("-" | "+"), Tok::Num(_), rest @ ..] | [Tok::Num(_), rest @ ..] => rest,
+        _ => return false,
+    };
+    // after the number only a unit: names that are units, joined by `*` and `/`
+    let mut want_unit = true;
+    for t in rest {
+        match t {
+            Tok::Id(u) if want_unit && unit_affine(u).is_some() => want_unit = false,
+            Tok::Op("*" | "/") if !want_unit => want_unit = true,
+            _ => return false,
+        }
+    }
+    rest.is_empty() || !want_unit
+}
+
 /// Read a binding value: `50ms`, `-3.5 V`, `true`, `'x'`, `ArmStatus::armed`, `12`.
 pub fn parse_value(text: &str) -> Option<Value> {
     let t = text.trim();
@@ -1170,4 +1190,19 @@ pub fn to_unit(q: &Quantity, unit: &str) -> Result<f64, ExprError> {
         _ => {}
     }
     Ok((q.v - offset) / scale)
+}
+
+#[cfg(test)]
+mod literal_tests {
+    use super::is_numeric_literal;
+
+    #[test]
+    fn numeric_literals_and_expressions() {
+        for lit in ["300", "-2.5", "+1e3", "90 m/s", "0.3 km", "20 degC", "5 kg*m/s"] {
+            assert!(is_numeric_literal(lit), "{lit}");
+        }
+        for not in ["n * 100", "300 m + n", "100 m * 3", "{{FEAT-X.d}}", "true", "'x'", "m", "3 /", "min(1, 2)", "2 3"] {
+            assert!(!is_numeric_literal(not), "{not}");
+        }
+    }
 }

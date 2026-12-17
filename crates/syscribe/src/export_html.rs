@@ -472,7 +472,8 @@ fn element_page(
     }
 
     // Link provenance (ADR-SYS-LINKPROV-001).
-    let (provenance, _) = syscribe_model::link_provenance::parse(fm);
+    // An element without a file of its own keeps them on its anchor (GH #575).
+    let provenance = syscribe_model::link_provenance::entries_for(elements, elem);
     if !provenance.is_empty() {
         body.push_str("<section id=\"link-provenance\">\n<h2>Link provenance</h2>\n<table class=\"fm-table\">\n<tr><th>Target</th><th>State</th><th>Provenance</th></tr>\n");
         for (target, e) in &provenance {

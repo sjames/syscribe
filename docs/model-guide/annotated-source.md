@@ -134,6 +134,13 @@ other synthesized element nested under its owning package.
 (`W090`) and `suspect list` read there. Never put `traceBaselines:` in a marker by hand; an entry
 for a qualified name the scan no longer produces is `W097`.
 
+**Link provenance.** For the same reason, how a marker element's links were asserted and who
+reviewed them (`linkProvenance:`, see [Traceability](traceability.md)) is stored on the package's
+`_index.md` under `elementLinkProvenance:`, keyed by the element's qualified name (GH #575):
+`link-review record`/`accept`/`ingest` write there, and `require_reviewed_links`, `link-review list`
+and `show` read there. A `reviewedBy:` written in a marker comment does not count (`W331`): the
+source file is outside the agent write guard, so only the anchor holds a review.
+
 ## 5. Validation codes
 
 | Code | Meaning |
