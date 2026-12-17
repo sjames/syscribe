@@ -2260,43 +2260,43 @@
             "tp": 7
           },
           "feature": {
-            "f1": 0.9375,
-            "generated": 15,
+            "f1": 1.0,
+            "generated": 17,
             "precision": 1.0,
-            "recall": 0.8824,
+            "recall": 1.0,
             "reference": 17,
-            "tp": 15
+            "tp": 17
           },
           "relation": {
-            "f1": 0.7937,
-            "generated": 30,
-            "precision": 0.8333,
-            "recall": 0.7576,
+            "f1": 0.8308,
+            "generated": 32,
+            "precision": 0.8438,
+            "recall": 0.8182,
             "reference": 33,
-            "tp": 25
+            "tp": 27
           },
           "value": {
-            "f1": 0.2,
-            "generated": 4,
-            "precision": 0.25,
-            "recall": 0.1667,
+            "f1": 0.5,
+            "generated": 6,
+            "precision": 0.5,
+            "recall": 0.5,
             "reference": 6,
-            "tp": 1
+            "tp": 3
           }
         },
         "codes": {
           "W104": 2
         },
         "errors": 0,
-        "f1": 0.8067,
+        "f1": 0.864,
         "loaded": true,
         "micro": {
-          "f1": 0.8067,
-          "generated": 56,
-          "precision": 0.8571,
-          "recall": 0.7619,
+          "f1": 0.864,
+          "generated": 62,
+          "precision": 0.871,
+          "recall": 0.8571,
           "reference": 63,
-          "tp": 48
+          "tp": 54
         },
         "strict": {
           "classes": {
@@ -2317,43 +2317,43 @@
               "tp": 7
             },
             "feature": {
-              "f1": 0.8125,
-              "generated": 15,
-              "precision": 0.8667,
+              "f1": 0.7647,
+              "generated": 17,
+              "precision": 0.7647,
               "recall": 0.7647,
               "reference": 17,
               "tp": 13
             },
             "relation": {
-              "f1": 0.7302,
-              "generated": 30,
-              "precision": 0.7667,
+              "f1": 0.7077,
+              "generated": 32,
+              "precision": 0.7188,
               "recall": 0.697,
               "reference": 33,
               "tp": 23
             },
             "value": {
               "f1": 0.0,
-              "generated": 4,
+              "generated": 6,
               "precision": 0.0,
               "recall": 0.0,
               "reference": 6,
               "tp": 0
             }
           },
-          "f1": 0.7227,
+          "f1": 0.688,
           "micro": {
-            "f1": 0.7227,
-            "generated": 56,
-            "precision": 0.7679,
+            "f1": 0.688,
+            "generated": 62,
+            "precision": 0.6935,
             "recall": 0.6825,
             "reference": 63,
             "tp": 43
           },
-          "validF1": 0.7227
+          "validF1": 0.688
         },
         "valid": true,
-        "validF1": 0.8067,
+        "validF1": 0.864,
         "warnings": 2
       },
       "seconds": 56.98,
