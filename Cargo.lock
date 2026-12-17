@@ -2930,9 +2930,9 @@ dependencies = [
 
 [[package]]
 name = "sysml-v2-parser"
-version = "0.57.0"
+version = "0.62.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "107a72a5ee4099e29ed49eb88be5fd9be80c4a0e7f02638caadb474d0bf146f1"
+checksum = "2698e2f554c37d9c589c463d6feb6051a20bf799cf63613c98ef6829563ebbb1"
 dependencies = [
  "log",
  "memchr",

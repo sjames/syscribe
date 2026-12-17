@@ -129,7 +129,8 @@ fn keyword_redefinition_in_an_item_def_body_is_read() {
 
 #[test]
 fn keyword_less_directed_feature_in_a_port_def_is_read_with_its_direction() {
-    let els = load("package P {\n attribute def Cmd;\n port def CmdPort {\n out cmd : Cmd;\n in attribute ack : Cmd;\n inout state[0..1] : Cmd;\n }\n}\n");
+    // `state` is a reserved word in the 0.58+ grammar, so the feature name is quoted.
+    let els = load("package P {\n attribute def Cmd;\n port def CmdPort {\n out cmd : Cmd;\n in attribute ack : Cmd;\n inout 'state'[0..1] : Cmd;\n }\n}\n");
     let cmd = find(&els, "S::P::CmdPort::cmd");
     assert_eq!(cmd.frontmatter.element_type, Some(ElementType::Attribute));
     assert_eq!(s(&cmd.frontmatter.typed_by), Some("Cmd"));

@@ -286,7 +286,7 @@ Per task, SysML scored higher on 6 of 17 tasks for Haiku and 3 of 17 for Sonnet.
 - The SysML v2 reader dropped redefinition shorthand, keyword-less directed features, action
   parameters and flows, and the subsetting of `perform action` (GitHub #555 to #558,
   `PI-SYSMLV2-READ-001`; fixed 2026-12-17). The keyword-less `redefines x = …;` in a definition
-  body is a parse error in `sysml-v2-parser` 0.57.0 itself; syscribe works around it.
+  body is a parse error in `sysml-v2-parser` 0.57.0 (and still in 0.62.0) itself; syscribe works around it.
 
 - A `connections:` list nested inside a `features:` entry is silently ignored. `validate`
   reports nothing (Haiku, BENCH-EPL-001), so the agent believes its model is complete

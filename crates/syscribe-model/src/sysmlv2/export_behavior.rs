@@ -155,7 +155,8 @@ fn step_annotation(fields: &[(&str, String)], pad: &str) -> String {
     }
     let mut s = format!("{pad}@SyscribeStep {{\n");
     for (k, v) in fields {
-        s.push_str(&format!("{pad}    {k} = '{}';\n", esc_single(v)));
+        // `via` is a reserved word in the 0.58+ grammar, so a key is written as a SysML name.
+        s.push_str(&format!("{pad}    {} = '{}';\n", sysml_ident(k), esc_single(v)));
     }
     s.push_str(&format!("{pad}}}\n"));
     s
@@ -724,7 +725,14 @@ fn behaviour_lines(entry: Option<&Value>, doa: Option<&Value>, exit: Option<&Val
     for (kw, v) in [("entry", entry), ("do", doa), ("exit", exit)] {
         let Some(v) = v else { continue };
         let n = v.as_str().filter(|n| !n.is_empty()).ok_or_else(|| format!("{kw}Action is not a plain action name"))?;
-        s.push_str(&format!("{pad}{kw} action {};\n", super::export::qualified(n)));
+        // A declaration takes a simple name (`entry action boot;`); a qualified name is written as
+        // the reference form (`entry M::Open;`), which the 0.58+ grammar requires and the reader
+        // maps back to the same `entryAction` value.
+        if n.contains("::") {
+            s.push_str(&format!("{pad}{kw} {};\n", super::export::qualified(n)));
+        } else {
+            s.push_str(&format!("{pad}{kw} action {};\n", super::export::qualified(n)));
+        }
     }
     Ok(s)
 }
@@ -848,7 +856,9 @@ fn substate(v: &Value, pad: &str, r: Refs) -> Result<(String, String, Value), St
         kept.insert(key("isInitial"), Value::Bool(true));
     }
     if get(m, "isFinal").and_then(Value::as_bool) == Some(true) {
-        markers.push_str(&format!("{pad}final {};\n", chain(name)));
+        // SysML v2 has no `final s;` member (the 0.59+ parser rejects it): a final substate is
+        // one with a completion transition to `done`, which the reader maps back to `isFinal`.
+        markers.push_str(&format!("{pad}transition first {} then done;\n", chain(name)));
         kept.insert(key("isFinal"), Value::Bool(true));
     }
     let stmt = if body.is_empty() { format!("{head};\n") } else { format!("{head} {{\n{body}{pad}}}\n") };

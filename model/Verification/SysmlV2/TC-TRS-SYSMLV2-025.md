@@ -12,8 +12,8 @@ testFunctions:
   - a_bare_concern_usage_becomes_a_real_concern_with_typed_by
   - subject_and_stakeholders_lift_from_a_concern_def_body
   - requires_and_assume_stay_unset_an_explicit_descope
-  - a_concern_nested_inside_a_part_def_body_stays_invisible
-  - a_concern_nested_inside_a_part_usage_body_stays_invisible
+  - a_concern_nested_inside_a_part_def_body_is_read
+  - a_concern_nested_inside_a_part_usage_body_is_read
 tags:
   - sysmlv2
 ---

@@ -23,7 +23,7 @@ blake3 = "1"
 # are the same bits on every platform (MIT/Apache).
 libm = "0.2.16"
 # Native SysML v2/KerML textual-notation AST parser (MIT, pure Rust; ADR-SYS-SYSMLV2-001).
-sysml-v2-parser = "0.57.0"
+sysml-v2-parser = "0.62.0"
 # Diagram text metrics (`vis::metrics`, REQ-TRS-VIS-017): system-font glyph advances.
 ab_glyph = "0.2.32"
 fontdb = "0.23.0"

@@ -127,7 +127,8 @@ fn via_and_to_export_as_native_statements_and_read_back() {
 #[test]
 fn the_deprecated_step_annotation_is_still_ingested() {
     let els = load(
-        "package P {\n  metadata def SyscribeStep { attribute via : String; }\n  action def A {\n    send tell : Cmd { @SyscribeStep { via = 'controlOut'; } }\n  }\n}\n",
+        // `via` is a reserved word in the 0.58+ grammar, so the feature name is quoted.
+        "package P {\n  metadata def SyscribeStep { attribute 'via' : String; }\n  action def A {\n    send tell : Cmd { @SyscribeStep { 'via' = 'controlOut'; } }\n  }\n}\n",
     );
     assert_eq!(st(entry(&find(&els, "S::P::A").frontmatter.sub_actions, "tell"), "via").as_deref(), Some("controlOut"));
 }

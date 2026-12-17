@@ -121,7 +121,8 @@ pub fn sysml_ident(name: &str) -> String {
     let mut chars = name.chars();
     let basic = chars.next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
         && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
-    if basic && !RESERVED.contains(&name) {
+    // The parser's own pinned inventory (0.58+) as well as ours: 0.62 reserves e.g. `standard`.
+    if basic && !RESERVED.contains(&name) && !sysml_v2_parser::ast::NameLanguage::Sysml.is_reserved(name) {
         return name.to_string();
     }
     let mut out = String::from("'");
@@ -138,6 +139,26 @@ pub fn sysml_ident(name: &str) -> String {
 /// A reference path with every name segment rendered by [`sysml_ident`] and the separators (`::`
 /// namespace, `.` feature chain) kept as written. Quoting each segment, not the whole path, is what
 /// keeps `Behavior::OpenDoor` from becoming the one quoted name `'Behavior::OpenDoor'` (GitHub #204).
+/// A binding member of the body of a `kind` usage, in a spelling the 0.62 grammar accepts there:
+/// `bind l = r;` (named: `binding n bind l = r;`) in a part, item, attribute, action, occurrence,
+/// enumeration, flow or allocation body; a calc body accepts only the KerML connector form
+/// `binding l = r;` (named: `binding n of l = r;`); any other body (port, state, connection,
+/// interface, constraint, requirement, case, view, ...) accepts neither, so `None` (the caller
+/// reports the binding as dropped). Only part bodies read a binding back.
+fn binding_member(kind: &str, name: Option<&str>, l: &str, r: &str) -> Option<String> {
+    match kind {
+        "calc" => Some(match name {
+            Some(n) => format!("binding {} of {l} = {r};", sysml_ident(n)),
+            None => format!("binding {l} = {r};"),
+        }),
+        "part" | "item" | "attribute" | "action" | "occurrence" | "enum" | "flow" | "allocation" => Some(match name {
+            Some(n) => format!("binding {} bind {l} = {r};", sysml_ident(n)),
+            None => format!("bind {l} = {r};"),
+        }),
+        _ => None,
+    }
+}
+
 pub(super) fn qualified(path: &str) -> String {
     let mut out = String::new();
     let mut seg = String::new();
@@ -854,8 +875,21 @@ impl Writer {
         );
         if accepts_verify && !fm.verifies.as_deref().unwrap_or(&[]).is_empty() {
             f.take("verifies");
+            // A verification case verifies through its objective: the 0.59+ grammar accepts `verify`
+            // only in a requirement body, which an `objective { }` is.
+            let in_case = matches!(
+                fm.element_type,
+                Some(ElementType::VerificationCaseDef) | Some(ElementType::VerificationCase)
+            );
+            let vpad = if in_case { format!("{inner}    ") } else { inner.clone() };
+            if in_case {
+                body.push_str(&format!("{inner}objective {{\n"));
+            }
             for v in fm.verifies.as_deref().unwrap_or(&[]) {
-                body.push_str(&format!("{inner}verify {};\n", self.reference(v)));
+                body.push_str(&format!("{vpad}verify {};\n", self.reference(v)));
+            }
+            if in_case {
+                body.push_str(&format!("{inner}}}\n"));
             }
         }
         self.push_behaviour_body(qname, elem, &mut f, &inner, &mut body);
@@ -980,7 +1014,8 @@ impl Writer {
             } else {
                 (target.as_str(), "")
             };
-            body.push_str(&format!("{pad}{}import {}{suffix};\n", if public { "public " } else { "" }, self.reference(base)));
+            // The 0.58+ grammar requires an explicit visibility; an import is private by default.
+            body.push_str(&format!("{pad}{}import {}{suffix};\n", if public { "public " } else { "private " }, self.reference(base)));
             if filter.is_some() {
                 self.drop_field(qname, &format!("imports[{i}].filter"), pad, body);
             }
@@ -1843,10 +1878,12 @@ impl Writer {
         let mut binds = String::new();
         for (i, b) in m.get(ykey("bindingConnections")).and_then(Y::as_sequence).into_iter().flatten().enumerate() {
             match b.as_mapping().and_then(|bm| Some((mstr(bm, "left")?, mstr(bm, "right")?, mstr(bm, "name")))) {
-                Some((l, r, n)) => {
-                    let named = n.map(|n| format!("binding {} ", sysml_ident(n))).unwrap_or_default();
-                    binds.push_str(&format!("{pad}    {named}bind {} = {};\n", feature_chain(l), feature_chain(r)));
-                }
+                Some((l, r, n)) => match binding_member(kind, n, &feature_chain(l), &feature_chain(r)) {
+                    Some(text) => binds.push_str(&format!("{pad}    {text}\n")),
+                    None => {
+                        keys.insert(format!("bindingConnections[{i}]"));
+                    }
+                },
                 None => {
                     keys.insert(format!("bindingConnections[{i}]"));
                 }

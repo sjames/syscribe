@@ -223,7 +223,7 @@ const STATES: &str = "package P {\n\
             state cruise;\n\
             state landed;\n\
             then cruise;\n\
-            final landed;\n\
+            transition first landed then done;\n\
             transition first flying accept Land if fuel > 0 do action report : Report then idle;\n\
         }\n\
         then idle;\n\
@@ -249,6 +249,8 @@ fn state_def_body_round_trips_through_ingestion() {
     let els = ingest(STATES);
     let orig = find(&els, "Imp::P::Flight");
     assert!(orig.frontmatter.sub_states.as_ref().is_some_and(|s| s.len() == 2));
+    let subs = serde_yaml::to_string(&yaml(&orig.frontmatter.sub_states)).unwrap();
+    assert!(subs.contains("name: landed\n") && subs.contains("isFinal: true"), "{subs}");
     let (text, back) = export_and_back(&els);
     assert!(!text.contains("not exported"), "{text}");
     for n in [
@@ -258,8 +260,9 @@ fn state_def_body_round_trips_through_ingestion() {
         "state idle {",
         "then idle;",
         "then cruise;",
-        "final landed;",
-        "transition first idle accept Go then flying;",
+        // `final s;` left the grammar in sysml-v2-parser 0.59: a final substate is a bare
+        // completion transition to `done`, read back as `isFinal: true`.
+        "transition first landed then done;",
         "if fuel > 0",
         "do action report : Report",
     ] {

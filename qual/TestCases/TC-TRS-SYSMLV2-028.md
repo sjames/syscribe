@@ -9,7 +9,7 @@ verifies:
 sourceFile: repo:crates/syscribe-model/tests/sysmlv2_cases.rs
 testFunctions:
   - a_case_def_and_usage_lift_subject_actors_objectives_result_and_doc
-  - case_and_verification_nested_in_a_part_usage_body_stay_invisible
+  - a_case_nested_in_a_part_usage_body_is_read
 tags:
   - sysmlv2
 ---

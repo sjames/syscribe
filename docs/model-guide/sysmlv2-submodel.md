@@ -336,7 +336,8 @@ What is **not** mapped, and why. `W543` counts **package-level** members — a f
 the anchor package's own body (§31) — per kind, under the kind name shown. Members *inside* a mapped
 definition's body that are outside the mapped set are skipped **and not counted** (last rows); the
 list below is exact as of `REQ-TRS-SYSMLV2-100`, checked line by line against the 0.57 AST and
-`ingest.rs`.
+`ingest.rs`; §35 lists what changed with `sysml-v2-parser` 0.62 (several body members that 0.57
+rejected are now read, and the rest of them are counted).
 
 | Construct (`W543` kind) | Why there is no mapping |
 |---|---|
@@ -344,7 +345,7 @@ list below is exact as of `REQ-TRS-SYSMLV2-100`, checked line by line against th
 | package-level `filter <expr>;` (`filter`) | No native target: `filter:` exists only on `View`/`expose`, and a package-level filter scopes imports, which the model does not carry. |
 | KerML declarations (`classifier`, `feature`, `type`, `struct`, `inv`, `connector`, a bare relationship, ...) (`KerML declaration`) | KerML is the semantic layer below SysML structure; mapping a KerML `feature` to a SysML usage would assert semantics the source did not state. |
 | a `metadata` application whose `about` target does not resolve (`metadata`) | Nothing in the submodel to attach it to. The application is still kept on its holder with `about:` set to the written target (§30), so the content is not lost; the count flags the dangling target. |
-| a `package`/`library package`/`namespace` declared with a qualified name (`package A::B { ... }`) (`qualified package`) | The parser accepts the form, but the language gives it no meaning (a declaration takes a simple name), so reading it as `A` nested in `B` — or the reverse — would invent a declaration the author never wrote. Counted once per declaration; its members are not ingested (`REQ-TRS-SYSMLV2-100`). An anonymous `package { }` or `alias for X;` is a parse error in 0.57, so neither can occur. |
+| a `package`/`library package`/`namespace` declared with a qualified name (`package A::B { ... }`) (`qualified package`) | The parser accepts the form, but the language gives it no meaning (a declaration takes a simple name), so reading it as `A` nested in `B` — or the reverse — would invent a declaration the author never wrote. Counted once per declaration; its members are not ingested (`REQ-TRS-SYSMLV2-100`). An anonymous `package { }` is a parse error, so it cannot occur; an anonymous `alias for X;` parses since 0.62 and is counted as `alias`. |
 | a package-level `ref`, `connect`, `binding`, `succession`, `exhibit`, `include`, `expose`, `perform`, `assert constraint`, keyword-less `name = expr;`, a user-defined-keyword declaration (`#kw def X`, `#kw x : X;`), and grammar the parser marks unsupported (`other package member`) | These are usage/relationship members of a *definition body* in the native format (`connections:`, `successionConnections:`, `performs:`, `exhibitsStates:`, `includes:`, `expose:` all live on an element); at package level there is no element to own them. Of these, only `connect`/`succession` (part bodies), `perform` (action bodies), `include` (use-case bodies) and `expose` (view bodies) are read inside a body — see the body row below for the rest. |
 | a `textual representation` (`rep`) (`textual representation`) | No native field for an opaque representation in another language. |
 | an unresolved package-level `satisfy`/`include` (`satisfy`, `include`) | No resolvable subject/target (§24, §25). |
@@ -1054,8 +1055,8 @@ take their counts from the ingestion pass itself, so an unresolved package-level
 carry `parser: {name, version, astVersion}`. A test compares the reported version with the pin in
 `crates/syscribe-model/Cargo.toml`, so it cannot go stale.
 
-**Parser version.** `sysml-v2-parser` is pinned at 0.57.0 (`REQ-TRS-SYSMLV2-073`). Behaviour is the
-same as on 0.54 apart from four documented, parser-driven differences, recorded in the
+**Parser version.** `sysml-v2-parser` is pinned at 0.62.0 (`REQ-TRS-SYSMLV2-073`; the move from
+0.57.0 is described in §35). On the earlier move to 0.57.0, behaviour stayed the same as on 0.54 apart from four documented, parser-driven differences, recorded in the
 `ADR-SYS-SYSMLV2-001` migration addendum: a bare package-level `attribute`/`port`/`item` is read as
 the usage it is (not a definition), constructs 0.54 rejected for the whole file (a `view` in a `part`
 usage, `then fork`/`join`/`decide`) no longer raise `W541`, a placeholder guard that is not an
@@ -1402,10 +1403,11 @@ package P {
 }
 ```
 
-**The keyword `redefines` without a kind keyword.** `sysml-v2-parser` 0.57.0 rejects a member that
-starts with the keyword `redefines` in a `part def`, `item def`/`attribute def`, `action def` and
-`state def` body (`unexpected keyword` — it accepts the same member spelled `:>>`, and accepts the
-keyword in a `part` usage body). Until the parser accepts it, the reader respells exactly the members
+**The keyword `redefines` without a kind keyword.** `sysml-v2-parser` 0.57.0 rejects, and 0.62.0
+still rejects, a member that starts with the keyword `redefines` in a `part def`, `item def`/`attribute
+def`, `action def`, `state def`, `interface def` and `connection def` body (`unexpected keyword`, or on
+0.62 for an `item def`/`attribute def` body an unexpected token at the keyword — it accepts the same
+member spelled `:>>`, and accepts the keyword in a `part` usage body). Until the parser accepts it, the reader respells exactly the members
 the parser rejected as `:>>` padded to the same width and parses again, so the member is read and
 every line and column in a `W541` still points into the file on disk. A member that still does not
 parse is reported as `W541` as before.
@@ -1452,3 +1454,48 @@ owner's `connections:` entry, so nothing holds it, and lifting it onto the owner
 `flowConnections:` would change both its owner and its endpoints (which name the interface's ends,
 not the owner's features). Name the interface usage to have its flows read. The other members of
 such a body (`ref` redefinitions, `end` features, ports, `perform`) are counted as for a named one.
+
+## 35. `sysml-v2-parser` 0.62
+
+The reader moved from `sysml-v2-parser` 0.57.0 to 0.62.0. The newer grammar accepts more of SysML
+v2, so files that raised `W541` on 0.57 now load: across the 252 files of the SysML v2 release corpus,
+249 load with no `W541` (221 on 0.57). Every construct that now parses is either read into the native
+construct its older form produced or counted into `W543`; none is dropped silently.
+
+**Read, as the older form was.**
+
+| SysML v2 | Native |
+|---|---|
+| `connect (a, b, c);` (n-ary connect statement) | one `connections:` entry with three `ends:`, as `connection ... connect (a, b, c)` gives |
+| `action stop terminate;`, `action s assign x := 1;` (a named terminate/assign node) | a `subActions:` entry carrying the declared name instead of `terminate_N`/`assign_N` |
+| `perform a;` in an `action` usage body | a `PerformAction` sub-action, as in an `action def` body |
+| `then while ...`, `then loop ...`, `then for ...` | the loop sub-action and the succession to it |
+| `return <expr>;` in a `calc def`/`constraint def` body | the `body:`/`expression:` text |
+| `status : Status;` and `ref c : C;` in a `metadata def` body | `features:` entries, as `attribute status : Status;` is |
+| `#T { k = v; }` members written without a keyword | the application's tagged values |
+| a part, item, attribute or interface usage in an interface (def/usage) body; a part, item, view, viewpoint or rendering def, or a case/analysis/use case/verification usage in an action body; an action, state, calc or constraint def/usage in a connection def body; a case or concern usage in a part usage body; a concern usage in a part def body; an attribute, part or item usage in a view (def) body | the same nested element as in a part body |
+| a namespace-level `calc c : T;` | a `Calculation` typed by `T` (0.57 read it as a `CalculationDef`) |
+| `allocate logical ::> a to physical ::> b` | `allocatedFrom: [a]`, `allocatedTo: [b]` — the subsetted elements (0.57 kept the end names `logical`/`physical`, which name no element) |
+
+**Counted in `W543`** (kind in brackets): a `references`/`crosses` clause on a usage
+(`reference subsetting`, `cross subsetting`) — there is no native field for either, and writing one
+as `subsets:` would export it back as `:>`; a package nested in an action, part usage, state,
+occurrence or requirement body (`nested package`); a user-defined-keyword declaration in a body
+(`extended usage`); a port, item, occurrence, connection, interface, allocation, flow, view or
+rendering usage in a state body (`state structure member`); an action-body statement in a case body
+(`case action member`) or constraint body (`constraint member`); a succession in an interface usage
+or view body (`succession`); a variant in a case, view or variant body (`variant`); a `perform` or
+`exhibit state` in a connection def body; a keyword-less reference usage, `perform` or `port` in an
+occurrence body; and an anonymous `alias for X;` (`alias`).
+
+**Changed on export.** The 0.62 grammar refuses some text the exporter used to write, so the writer
+changed to forms 0.62 reads back identically: an `isFinal` sub-state is written
+`transition first s then done;` (0.62 removed `final s;`; the reader turns exactly that transition back
+into `isFinal: true`); a qualified behaviour reference is `entry M::Open;` (not `entry action M::Open;`);
+a non-public import is `private import`; a verification case's `verifies:` is written inside
+`objective { verify X; }`; a calc's binding is `binding b of l = r;`; and a name that 0.62 reserves
+(`via`, `state`, `derived`, `standard`, ...) is quoted.
+
+**Now a parse error.** An `import` without a visibility keyword (`import X::*;`) and a reserved keyword
+used as an unquoted name raise `W541` on 0.62; write `private import` / `public import` and quote the
+name (`'state'`).

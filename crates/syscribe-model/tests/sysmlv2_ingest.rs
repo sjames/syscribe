@@ -170,7 +170,7 @@ fn remaining_fixed_set_kinds_map_attribute_port_connection_interface_item_requir
     // `*Usage`) is the parser's own disambiguation call, confirmed against its
     // actual AST output rather than assumed: since 0.55 every bare
     // `attribute`/`port`/`item`/`connection`/`requirement`/`allocation` is the
-    // `*Usage` it is in SysML v2 (0.54 read `attribute`/`port`/`item` as `*Def`; a bare `interface` is still an `InterfaceDef`). Either way, a Def's `:`/`:>` clause maps to `supertype` and a
+    // `*Usage` it is in SysML v2 (0.54 read `attribute`/`port`/`item` as `*Def`; since 0.58 a bare `interface` is an `Interface` usage too). Either way, a Def's `:`/`:>` clause maps to `supertype` and a
     // Usage's maps to `typed_by` — this test locks in that observed mapping.
     let root = tempdir();
     write(&root, "_index.md", "---\ntype: Package\nname: Root\n---\n");
@@ -208,15 +208,6 @@ fn remaining_fixed_set_kinds_map_attribute_port_connection_interface_item_requir
             .find(|e| e.qualified_name == qname)
             .unwrap_or_else(|| panic!("expected {qname}, got: {qnames:#?}"))
     };
-    let expect_supertype = |qname: &str, ty: ElementType, supertype: &str| {
-        let e = find(qname);
-        assert_eq!(e.frontmatter.element_type, Some(ty), "wrong type for {qname}");
-        assert_eq!(
-            e.frontmatter.supertype.as_ref().and_then(|v| v.as_str()),
-            Some(supertype),
-            "wrong supertype for {qname}"
-        );
-    };
     let expect_typed_by = |qname: &str, ty: ElementType, typed_by: &str| {
         let e = find(qname);
         assert_eq!(e.frontmatter.element_type, Some(ty), "wrong type for {qname}");
@@ -233,7 +224,9 @@ fn remaining_fixed_set_kinds_map_attribute_port_connection_interface_item_requir
     expect_typed_by("SysML2Legacy::Mixed::mass", ElementType::Attribute, "Real");
     expect_typed_by("SysML2Legacy::Mixed::fuelPort", ElementType::Port, "FuelPort");
     expect_typed_by("SysML2Legacy::Mixed::wiring", ElementType::Connection, "Wire");
-    expect_supertype("SysML2Legacy::Mixed::iface", ElementType::InterfaceDef, "SomeInterface");
+    // 0.58+ reads a bare package-level `interface x : T;` as the usage it is (0.57: an interface
+    // definition specializing `T`), like every other bare usage keyword above.
+    expect_typed_by("SysML2Legacy::Mixed::iface", ElementType::Interface, "SomeInterface");
     expect_typed_by("SysML2Legacy::Mixed::fuel", ElementType::Item, "Fuel");
     expect_typed_by(
         "SysML2Legacy::Mixed::enduranceReq",
@@ -618,8 +611,15 @@ fn a_parse_failure_in_one_file_does_not_abort_the_rest_of_the_subtree() {
         "good file's package should still be ingested: {:#?}",
         elements.iter().map(|e| &e.qualified_name).collect::<Vec<_>>()
     );
-    // Nothing at all came from the broken file.
-    assert!(!elements.iter().any(|e| e.qualified_name.contains("Broken")));
+    // sysml-v2-parser 0.58+ recovers an unterminated body as closed at end of input (0.57 lost the
+    // whole declaration), so the declarations written before the truncation are read -- and
+    // nothing else -- while the missing `}` is still a `W541` below.
+    let broken: Vec<&str> = elements
+        .iter()
+        .filter(|e| e.qualified_name.contains("Broken"))
+        .map(|e| e.qualified_name.as_str())
+        .collect();
+    assert_eq!(broken, ["SysML2Legacy::Broken", "SysML2Legacy::Broken::X"], "{broken:?}");
 
     let result = validate(&elements);
     let w541: Vec<_> = result.findings.iter().filter(|f| f.code == "W541").collect();

@@ -154,14 +154,9 @@ fn requires_and_assume_stay_unset_an_explicit_descope() {
 }
 
 #[test]
-fn a_concern_nested_inside_a_part_def_body_stays_invisible() {
+fn a_concern_nested_inside_a_part_def_body_is_read() {
     let root = tempdir();
     base_model(&root);
-    // `ConcernUsage` is reachable only from `PackageBodyElement` in this
-    // parser version -- confirmed absent from `PartDefBodyElement` too
-    // (broader than View/Viewpoint/Rendering, which at least reached
-    // `PartDefBodyElement`). Fails to parse outright, gracefully degrading
-    // to W541 rather than a crash or a synthesized element.
     write(
         &root,
         "SysML2Legacy/Nested.sysml",
@@ -173,18 +168,21 @@ fn a_concern_nested_inside_a_part_def_body_stays_invisible() {
          }\n",
     );
 
+    // sysml-v2-parser 0.62 parses a `concern` usage in a part def body (0.57 failed the whole
+    // file with `W541`); it is read exactly as a package-level one.
     let elements = walk_model(&root).unwrap();
-    assert!(
-        !elements.iter().any(|e| e.qualified_name.ends_with("::innerConcern")),
-        "a concern nested inside a part def body should stay invisible: {:#?}",
-        elements.iter().map(|e| &e.qualified_name).collect::<Vec<_>>()
-    );
+    let inner = elements
+        .iter()
+        .find(|e| e.qualified_name.ends_with("::Housing::innerConcern"))
+        .unwrap_or_else(|| panic!("{:#?}", elements.iter().map(|e| &e.qualified_name).collect::<Vec<_>>()));
+    assert_eq!(inner.frontmatter.element_type, Some(ElementType::Concern));
+    assert_eq!(inner.frontmatter.typed_by.as_ref().and_then(|v| v.as_str()), Some("SomeConcern"));
     let result = validate(&elements);
-    assert!(codes(&result.findings).contains(&"W541"), "{:#?}", result.findings);
+    assert!(!codes(&result.findings).contains(&"W541"), "{:#?}", result.findings);
 }
 
 #[test]
-fn a_concern_nested_inside_a_part_usage_body_stays_invisible() {
+fn a_concern_nested_inside_a_part_usage_body_is_read() {
     let root = tempdir();
     base_model(&root);
     write(
@@ -199,12 +197,15 @@ fn a_concern_nested_inside_a_part_usage_body_stays_invisible() {
          }\n",
     );
 
+    // sysml-v2-parser 0.62 parses a `concern` usage in a part usage body (0.57 failed the whole
+    // file with `W541`); it is read exactly as a package-level one.
     let elements = walk_model(&root).unwrap();
-    assert!(
-        !elements.iter().any(|e| e.qualified_name.ends_with("::innerConcern")),
-        "a concern nested inside a part usage body should stay invisible: {:#?}",
-        elements.iter().map(|e| &e.qualified_name).collect::<Vec<_>>()
-    );
+    let inner = elements
+        .iter()
+        .find(|e| e.qualified_name.ends_with("::housing::innerConcern"))
+        .unwrap_or_else(|| panic!("{:#?}", elements.iter().map(|e| &e.qualified_name).collect::<Vec<_>>()));
+    assert_eq!(inner.frontmatter.element_type, Some(ElementType::Concern));
+    assert_eq!(inner.frontmatter.typed_by.as_ref().and_then(|v| v.as_str()), Some("SomeConcern"));
     let result = validate(&elements);
-    assert!(codes(&result.findings).contains(&"W541"), "{:#?}", result.findings);
+    assert!(!codes(&result.findings).contains(&"W541"), "{:#?}", result.findings);
 }

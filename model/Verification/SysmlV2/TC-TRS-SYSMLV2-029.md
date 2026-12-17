@@ -11,7 +11,7 @@ sourceFile: repo:crates/syscribe-model/tests/sysmlv2_cases.rs
 testFunctions:
   - an_analysis_def_is_reachable_at_all_three_nesting_levels
   - a_verification_def_with_multiple_returns_takes_the_first_typed_one
-  - case_and_verification_nested_in_a_part_usage_body_stay_invisible
+  - a_case_nested_in_a_part_usage_body_is_read
 tags:
   - sysmlv2
 ---

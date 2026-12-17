@@ -384,7 +384,10 @@ fn qualified_names_are_not_quoted_whole() {
         ("M/Wire.md", "---\ntype: PartDef\nname: Wire\nconnections:\n  - from: M::Wire::a::p\n    to: b.q\n---\n"),
         ("M/dep.md", "---\ntype: Dependency\nname: dep\nclients: [M::Open]\nsuppliers: [M::Door]\n---\n"),
     ]);
-    has(&out, "entry action M::Open;");
+    // A declaration takes a simple name in the 0.58+ grammar, so a qualified entry action is the
+    // reference form (`entry M::Open;`), which reads back as the same `entryAction`.
+    has(&out, "entry M::Open;");
+    lacks(&out, "entry action M::Open;");
     lacks(&out, "'M::Open'");
     has(&out, "connection connect a.p to b.q;");
     lacks(&out, "'a.p'");

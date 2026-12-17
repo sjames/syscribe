@@ -165,7 +165,7 @@ fn a_verification_def_with_multiple_returns_takes_the_first_typed_one() {
 }
 
 #[test]
-fn case_and_verification_nested_in_a_part_usage_body_stay_invisible() {
+fn a_case_nested_in_a_part_usage_body_is_read() {
     let root = tempdir();
     base_model(&root);
     write(
@@ -180,12 +180,15 @@ fn case_and_verification_nested_in_a_part_usage_body_stay_invisible() {
          }\n",
     );
 
+    // sysml-v2-parser 0.62 parses a `case` usage in a part usage body (0.57 failed the whole
+    // file with `W541`); it is read exactly as one in a part def body or at package level.
     let elements = walk_model(&root).unwrap();
-    assert!(
-        !elements.iter().any(|e| e.qualified_name.ends_with("::innerCase")),
-        "a case nested inside a part usage body should stay invisible: {:#?}",
-        elements.iter().map(|e| &e.qualified_name).collect::<Vec<_>>()
-    );
+    let inner = elements
+        .iter()
+        .find(|e| e.qualified_name.ends_with("::housing::innerCase"))
+        .unwrap_or_else(|| panic!("{:#?}", elements.iter().map(|e| &e.qualified_name).collect::<Vec<_>>()));
+    assert_eq!(inner.frontmatter.element_type, Some(ElementType::Case));
+    assert_eq!(inner.frontmatter.typed_by.as_ref().and_then(|v| v.as_str()), Some("SomeCase"));
     let result = validate(&elements);
-    assert!(codes(&result.findings).contains(&"W541"), "{:#?}", result.findings);
+    assert!(!codes(&result.findings).contains(&"W541"), "{:#?}", result.findings);
 }

@@ -102,7 +102,7 @@ fn unresolved_include_is_dropped_and_counted_as_unmapped() {
 #[test]
 fn attribute_literal_values_and_units_map_onto_the_attribute() {
     let els = load(
-        "package P {\n part def M {\n attribute mass : Real = 12.5 [kg];\n attribute count : Integer = 3;\n attribute label : String = \"hi\";\n attribute on : Boolean = true;\n attribute derived : Real = mass + 1;\n attribute plain : Real;\n }\n}\n",
+        "package P {\n part def M {\n attribute mass : Real = 12.5 [kg];\n attribute count : Integer = 3;\n attribute label : String = \"hi\";\n attribute on : Boolean = true;\n attribute computed : Real = mass + 1;\n attribute plain : Real;\n }\n}\n",
     );
     let num = |q: &str| find(&els, q).frontmatter.value.as_ref().and_then(|v| v.as_f64());
     assert_eq!(num("S::P::M::mass"), Some(12.5));
@@ -112,7 +112,8 @@ fn attribute_literal_values_and_units_map_onto_the_attribute() {
     assert_eq!(find(&els, "S::P::M::label").frontmatter.value.as_ref().and_then(|v| v.as_str()), Some("hi"));
     assert_eq!(find(&els, "S::P::M::on").frontmatter.value.as_ref().and_then(|v| v.as_bool()), Some(true));
     // A non-literal expression and a value-less attribute map no value.
-    assert!(find(&els, "S::P::M::derived").frontmatter.value.is_none());
+    // (`derived` is a reserved word in the 0.62 grammar, so the attribute is named `computed`.)
+    assert!(find(&els, "S::P::M::computed").frontmatter.value.is_none());
     assert!(find(&els, "S::P::M::plain").frontmatter.value.is_none());
     // `unit:` is a recognised field: no W047 for it.
     let findings = validate(&els).findings;
@@ -149,7 +150,10 @@ fn report_counts_unresolved_package_level_satisfy_like_w543() {
 
 #[test]
 fn report_marks_unparsable_files_not_parsed() {
-    let els = load("package P { part def ;;; broken {{{");
+    // sysml-v2-parser 0.58+ accepts an anonymous `part def ;` and recovers the rest of
+    // `package P { part def ;;; broken {{{`, so that file is now partly read (with `W541`); a file
+    // with no recoverable member is the case this test is about.
+    let els = load("}}} not sysml {{{");
     let sub = &submodels(&els)[0];
     assert_eq!(sub.files_parsed(), 0);
     assert!(!sub.files[0].parsed);
