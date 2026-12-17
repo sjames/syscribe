@@ -112,7 +112,7 @@ One way to say each thing:
 
 | Field | Applies to | Type | Notes |
 |---|---|---|---|
-| `parameters` | ActionDef/CalcDef/etc. | list | Parameter declarations |
+| `parameters` | ActionDef/CalcDef/etc. | list | Parameter declarations: `{name, typedBy, direction, multiplicity?, type?}`; `type:` is the usage kind (`Item`/`Part`, for `in item fuel : Fuel;`), not the type (§8.7.2) |
 | `returnType` | CalculationDef/VerificationCaseDef | string | Return type QName |
 | `body` | CalculationDef/ActionDef | string | Expression body (opaque) |
 | `bodyLanguage` | CalculationDef/ActionDef | string | absent |

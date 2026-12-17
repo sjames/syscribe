@@ -1398,7 +1398,7 @@ parse is reported as `W541` as before.
 | SysML v2 | Native |
 |---|---|
 | `interface link : CmdIf connect a.p to b.q { flow of Cmd from p.cmd to q.cmd; }` | a `flowConnections:` entry on the `Interface` `link`, shaped as for an `interface def` |
-| `in item fuel : Fuel;` / `out part tanks : Tank[2];` in an `action def` or `action` body | the action's `parameters:` entries `{name, typedBy, direction, multiplicity?}`, not child elements (an undirected `item note : Fuel;` stays a child `Item`) |
+| `in item fuel : Fuel;` / `out part tanks : Tank[2];` in an `action def` or `action` body | the action's `parameters:` entries `{name, type: Item|Part, typedBy, direction, multiplicity?}` (`type:` since GH #569), not child elements (an undirected `item note : Fuel;` stays a child `Item`) |
 | `action pump { in item x : Fuel; }` in an action body | the `parameters:` of the `subActions:` entry `pump` |
 | `perform action drive :> Drive;` / `action pic :> PictureTaking::takePicture;` in an action body | `subActions: [{name: drive, kind: PerformAction, subsets: [Drive]}, ...]` (§8.7.3 `subsets`, checked by `E115`, a use for `W007`) |
 
@@ -1415,6 +1415,23 @@ already says it), so ingest → export → ingest gives back the same `flowConne
 `successionConnections:`. The `flowConnections:` of an `InterfaceDef` or `Interface` are written into
 its body. None of these is reported as a dropped field any more.
 
+**Since GH #569** (`REQ-TRS-SYSMLV2-105`..`-107`):
+
+| SysML v2 | Native |
+|---|---|
+| `in item fuel : Fuel;` / `out part tanks : Tank[2];` in an action body (or a sub-action's) | the `parameters:` entry also keeps the usage kind: `{name: fuel, type: Item, typedBy: Fuel, direction: in}` / `{name: tanks, type: Part, ...}`; `type:` names the usage kind as on a `features:` entry (`ADR-SYS-FMT-001`). An attribute or keyword-less parameter has no `type:` |
+| `perform action drive[2] :> Drive;` / `action spin[*] : Drive;` in an action body | the `subActions:` entry keeps `multiplicity: "2"` / `"*"` (§8.7.3) |
+
+`export-sysml` writes a parameter with `type: Item` or `type: Part` as `in item fuel : Fuel;` /
+`out part tanks : Tank [2];` (an action's own `parameters:` and a sub-action's), and a sub-action's
+`multiplicity:` as `action drive : T [2] :> S;`; ingest → export → ingest gives back the same
+entries.
+
 **Still not read.** A flow with no endpoints (`flow f : FlowDef;`) in an action, an `interface def`
 or an `interface` usage is counted as `flow` in `W543`, once per flow. A flow inside an anonymous
-`interface` usage is not read (the usage itself has no identity to hold it).
+`interface` usage (`interface : I connect a.p to b.q { flow ...; }`) is counted as
+`flow (anonymous interface)` in `W543`, once per flow, and not read: the usage is read only as its
+owner's `connections:` entry, so nothing holds it, and lifting it onto the owner's
+`flowConnections:` would change both its owner and its endpoints (which name the interface's ends,
+not the owner's features). Name the interface usage to have its flows read. The other members of
+such a body (`ref` redefinitions, `end` features, ports, `perform`) are counted as for a named one.

@@ -1,7 +1,7 @@
 ---
 type: Requirement
 id: REQ-TRS-SYSMLV2-107
-name: "A SysML v2 perform or action step inside an action keeps its subsetting"
+name: "A SysML v2 perform or action step inside an action keeps its subsetting and multiplicity"
 status: draft
 reqDomain: software
 reqClass: derived
@@ -23,5 +23,9 @@ tags:
    when typed.
 3. **Export.** The SysML v2 export shall write such an entry as `action <name> [: T] :> S;` and
    read it back identically.
+4. **Multiplicity.** `perform action n[m] : T;`, `perform action n[m] :> S;` and `action n[m] : T;`
+   inside an `action def` or `action` body shall give the `subActions:` entry `multiplicity: "<m>"`
+   (`2`, `0..1`, `1..*`, `*`, the text `REQ-TRS-SYSMLV2-048` gives a usage). The export shall write
+   it as `action <name> [: T] [<m>] [:> S];` and read it back identically (GitHub #569).
 
 Left over after GitHub #558 (GitHub #568).

@@ -2095,7 +2095,7 @@ A flow connection carrying fuel between a fuel source and consumer.
 
 #### 8.6.2 `flowConnections:` Schema
 
-The `flowConnections:` field on `PartDef` or `Part` elements, on an `ActionDef` or `Action` (item flows between its steps, `from: a.x` naming pin `x` of step `a`; §8.7) and on an `InterfaceDef` or `Interface` (flows between its ends, written by SysML v2 ingestion and exported back into the interface's body; `REQ-TRS-SYSMLV2-105`):
+The `flowConnections:` field on `PartDef` or `Part` elements, on an `ActionDef` or `Action` (item flows between its steps, `from: a.x` naming pin `x` of step `a`; §8.7) and on an `InterfaceDef` or `Interface` (flows between its ends, written by SysML v2 ingestion and exported back into the interface's body; `REQ-TRS-SYSMLV2-105`). A flow inside an *anonymous* SysML v2 `interface` usage has no `Interface` element to hold it (the usage becomes a `connections:` entry of its owner); ingestion does not move it onto the owner, whose features its endpoints do not name, and counts it in `W543` as `flow (anonymous interface)`:
 
 | Sub-field | YAML type | Required | Default | Description |
 |---|---|---|---|---|
@@ -2148,6 +2148,7 @@ Each entry in `parameters:`:
 | `direction` | string | **Required** | — | `in`, `out`, `inout`, or `return` |
 | `multiplicity` | string | optional | `"1"` | Cardinality |
 | `isReadonly` | bool | optional | `false` | Readonly flag |
+| `type` | string | optional | absent | The parameter's usage kind, as on a `features:` entry (§3.6.1, `ADR-SYS-FMT-001` point 3): `Item` or `Part` for `in item fuel : Fuel;` / `out part tanks : Tank;`; absent for an attribute (or keyword-less) parameter. The type itself is `typedBy`. Written back by the SysML v2 export as the `item`/`part` keyword (`REQ-TRS-SYSMLV2-106`) |
 
 #### 8.7.3 Sub-Action Schema
 
@@ -2161,7 +2162,7 @@ Each entry in `subActions:`:
 | `kind` | string | optional | `Action` | `Action`, `PerformAction`, `SendAction`, `AcceptAction`, `AssignmentAction`, `IfAction`, `LoopAction`, `TerminateAction` |
 | `parameters` | list | optional | absent | Parameter bindings for this invocation |
 | `guard` | string | optional | absent | Boolean guard expression (opaque) |
-| `multiplicity` | string | optional | `"1"` | Cardinality |
+| `multiplicity` | string | optional | `"1"` | Cardinality (`perform action drive[2] :> Drive;` → `multiplicity: "2"`; exported as `action drive [2] :> Drive;`, `REQ-TRS-SYSMLV2-107`) |
 | `isParallel` | bool | optional | `false` | For `LoopAction` and parallel composition |
 | `assign` | string | optional | absent | `AssignmentAction`: `name := expression; …` (expression language) |
 | `condition` | string | optional | absent | `IfAction`/`LoopAction` condition (expression language); a `while`/`until` loop requires it |

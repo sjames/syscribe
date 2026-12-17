@@ -20,4 +20,11 @@ reads a directed attribute: `{name, typedBy, direction}`, plus `multiplicity` wh
 `value` for a binding. Such a usage is no longer a child element of the action. An undirected
 `item`/`part` usage in an action body stays a child element.
 
+Such a parameter keeps its usage kind as `type: Item` or `type: Part` on the entry, as `type:` names
+the usage kind of a `features:` entry (`ADR-SYS-FMT-001` point 3); a directed attribute or
+keyword-less parameter (`in x : T;`) carries no `type:`. The SysML v2 export shall write an entry
+with `type: Item` or `type: Part` as `<direction> item <name> ...;` or `<direction> part <name>
+...;`, for an action's own `parameters:` and for those of a `subActions:` entry, so ingest → export
+→ ingest gives back the same entries (GitHub #569).
+
 Left over after GitHub #557 (GitHub #568).

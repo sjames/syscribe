@@ -1077,7 +1077,18 @@ impl Writer {
                     Some("return") => ("out", " // return parameter"),
                     _ => ("in", ""),
                 };
-                body.push_str(&format!("{pad}{dir} {}{typed}{mult};{note}\n", sysml_ident(pname)));
+                // GH #569 (`REQ-TRS-SYSMLV2-106`): `type:` is the parameter's usage kind.
+                let kw = match mstr(m, "type") {
+                    None => "",
+                    Some(k) => match super::export_behavior::parameter_kind_keyword(k) {
+                        Some(kw) => kw,
+                        None => {
+                            self.drop_field(qname, &format!("parameters[{pname}].type"), pad, body);
+                            ""
+                        }
+                    },
+                };
+                body.push_str(&format!("{pad}{dir} {kw}{}{typed}{mult};{note}\n", sysml_ident(pname)));
             } else {
                 // A requirement's parameters are plain attributes.
                 body.push_str(&format!("{pad}attribute {}{typed}{mult};\n", sysml_ident(pname)));

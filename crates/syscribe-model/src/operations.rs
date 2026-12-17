@@ -46,7 +46,8 @@ fn params<'a>(list: Option<&'a Vec<Yaml>>, default_direction: &'static str) -> V
             Some(Param {
                 name: s(m, "name")?,
                 direction: s(m, "direction").unwrap_or(default_direction),
-                typed_by: s(m, "typedBy").or_else(|| s(m, "type")),
+                // GH #569: an action parameter's `type: Item`/`type: Part` is its usage kind, not its type.
+                typed_by: s(m, "typedBy").or_else(|| s(m, "type").filter(|t| !crate::feature_keys::is_usage_kind(t))),
                 unit: s(m, "unit"),
             })
         })

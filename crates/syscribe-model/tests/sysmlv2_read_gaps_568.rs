@@ -3,6 +3,10 @@
 //! interface usage are read, directed `item`/`part` usages in an action are its parameters, a
 //! sub-action keeps `perform action n :> T`'s subsetting, and the derived sequence diagram follows
 //! an action performed only by `subsets:`.
+//!
+//! GH #569 (the remainders after #568): a directed `item`/`part` parameter keeps its kind
+//! (`type: Item`/`type: Part`) and round-trips through export, a flow in an anonymous interface
+//! usage is counted in `W543`, and a sub-action keeps its multiplicity.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -226,9 +230,9 @@ fn directed_item_and_part_usages_in_an_action_def_are_its_parameters() {
     assert_eq!(
         fill.frontmatter.parameters,
         Some(vec![
-            yaml("{name: fuel, typedBy: Fuel, direction: in}"),
-            yaml("{name: tanks, typedBy: Tank, direction: out, multiplicity: '2'}"),
-            yaml("{name: spare, typedBy: Fuel, direction: inout}"),
+            yaml("{name: fuel, type: Item, typedBy: Fuel, direction: in}"),
+            yaml("{name: tanks, type: Part, typedBy: Tank, direction: out, multiplicity: '2'}"),
+            yaml("{name: spare, type: Item, typedBy: Fuel, direction: inout}"),
         ])
     );
     for gone in ["fuel", "tanks", "spare"] {
@@ -238,7 +242,7 @@ fn directed_item_and_part_usages_in_an_action_def_are_its_parameters() {
     assert_eq!(find(&els, "S::P::Fill::note").frontmatter.element_type, Some(ElementType::Item));
     assert_eq!(
         find(&els, "S::P::refill").frontmatter.parameters,
-        Some(vec![yaml("{name: fuel, typedBy: Fuel, direction: in}")])
+        Some(vec![yaml("{name: fuel, type: Item, typedBy: Fuel, direction: in}")])
     );
     assert!(!els.iter().any(|e| e.qualified_name == "S::P::refill::fuel"));
 }
@@ -250,7 +254,7 @@ fn directed_item_and_part_usages_in_a_sub_action_are_its_parameters() {
     assert_eq!(subs[0]["name"].as_str(), Some("pump"));
     assert_eq!(
         subs[0]["parameters"],
-        yaml("[{name: x, typedBy: Fuel, direction: in}, {name: t, typedBy: Tank, direction: out}]")
+        yaml("[{name: x, type: Item, typedBy: Fuel, direction: in}, {name: t, type: Part, typedBy: Tank, direction: out}]")
     );
 }
 
@@ -365,4 +369,134 @@ fn a_succession_flow_of_a_part_def_round_trips_through_export() {
     let fl = find(&back, "Imp::Sys::P").frontmatter.flow_connections.clone().expect("flowConnections");
     assert_eq!(fl[0]["kind"].as_str(), Some("succession"), "{fl:?}");
     assert_eq!(fl[0]["name"].as_str(), Some("s"), "{fl:?}");
+}
+
+// ---- GH #569 ----
+
+/// REQ-TRS-SYSMLV2-106: the kind of a directed item/part parameter is kept and exported.
+#[test]
+fn directed_item_and_part_parameters_round_trip_through_export() {
+    let els = load(DIRECTED_ITEMS);
+    let (exp, back) = export_and_read(&els);
+    no_drops(&exp);
+    for line in ["in item fuel", "out part tanks", "inout item spare", "in item x", "out part t"] {
+        assert!(exp.text.contains(line), "missing `{line}`:\n{}", exp.text);
+    }
+    for q in ["P::Fill", "P::refill"] {
+        assert_eq!(
+            find(&back, &format!("Imp::S::{q}")).frontmatter.parameters,
+            find(&els, &format!("S::{q}")).frontmatter.parameters,
+            "{q}:\n{}",
+            exp.text
+        );
+    }
+    assert_eq!(
+        find(&back, "Imp::S::P::Fill").frontmatter.sub_actions,
+        find(&els, "S::P::Fill").frontmatter.sub_actions,
+        "{}",
+        exp.text
+    );
+}
+
+/// REQ-TRS-SYSMLV2-106: an attribute or keyword-less parameter carries no kind.
+#[test]
+fn attribute_parameters_carry_no_kind() {
+    let els = load(
+        "package P {\n attribute def Cmd;\n action def Go {\n in attribute a : Cmd;\n out b : Cmd;\n action s { in attribute c : Cmd; }\n }\n}\n",
+    );
+    let go = find(&els, "S::P::Go");
+    assert_eq!(
+        go.frontmatter.parameters,
+        Some(vec![yaml("{name: a, typedBy: Cmd, direction: in}"), yaml("{name: b, typedBy: Cmd, direction: out}")])
+    );
+    let subs = go.frontmatter.sub_actions.clone().expect("subActions");
+    assert_eq!(subs[0]["parameters"], yaml("[{name: c, typedBy: Cmd, direction: in}]"));
+}
+
+/// REQ-TRS-SYSMLV2-106: a native `type: Item`/`type: Part` parameter exports with its keyword.
+#[test]
+fn a_native_item_parameter_exports_with_its_kind() {
+    let els = native(&[
+        ("Sys/_index.md", "---\ntype: Package\nname: Sys\n---\n"),
+        ("Sys/Fuel.md", "---\ntype: ItemDef\nname: Fuel\n---\n"),
+        ("Sys/Tank.md", "---\ntype: PartDef\nname: Tank\n---\n"),
+        (
+            "Sys/Fill.md",
+            "---\ntype: ActionDef\nname: Fill\nparameters:\n  - {name: fuel, type: Item, typedBy: Sys::Fuel, direction: in}\n\
+             \x20 - {name: tanks, type: Part, typedBy: Sys::Tank, direction: out, multiplicity: '2'}\n\
+             subActions:\n  - {name: pump, kind: PerformAction, parameters: [{name: x, type: Item, typedBy: Sys::Fuel, direction: in}]}\n---\n",
+        ),
+    ]);
+    let (exp, back) = export_and_read(&els);
+    no_drops(&exp);
+    assert!(exp.text.contains("in item fuel : Sys::Fuel;"), "{}", exp.text);
+    assert!(exp.text.contains("out part tanks : Sys::Tank [2];"), "{}", exp.text);
+    assert!(exp.text.contains("in item x : Sys::Fuel;"), "{}", exp.text);
+    let fill = find(&back, "Imp::Sys::Fill");
+    assert_eq!(fill.frontmatter.parameters, find(&els, "Sys::Fill").frontmatter.parameters, "{}", exp.text);
+    assert_eq!(fill.frontmatter.sub_actions, find(&els, "Sys::Fill").frontmatter.sub_actions, "{}", exp.text);
+}
+
+/// REQ-TRS-SYSMLV2-105 point 4: flows in an anonymous interface usage are counted, not dropped
+/// silently, and the usage is still its owner's `connections:` entry.
+#[test]
+fn flows_in_an_anonymous_interface_usage_are_counted() {
+    let els = load(
+        "package P {\n\
+         attribute def Cmd;\n\
+         port def CmdPort { out attribute cmd : Cmd; }\n\
+         interface def CmdIf { end p : CmdPort; end q : ~CmdPort; }\n\
+         part def A { port p : CmdPort; }\n\
+         part def B { port q : ~CmdPort; }\n\
+         part def Sys {\n\
+             part a : A;\n\
+             part b : B;\n\
+             interface : CmdIf connect a.p to b.q {\n\
+                 flow of Cmd from p.cmd to q.cmd;\n\
+                 message ping from p.cmd to q.cmd;\n\
+             }\n\
+             interface connect b.q to a.p { flow of Cmd from q.cmd to p.cmd; }\n\
+         }\n}\n",
+    );
+    let sys = find(&els, "S::P::Sys");
+    assert_eq!(sys.frontmatter.connections.as_ref().map(Vec::len), Some(2), "{:?}", sys.frontmatter.connections);
+    assert!(sys.frontmatter.flow_connections.is_none());
+    let w = codes(&els, "W543");
+    assert!(w.iter().any(|m| m.contains("flow (anonymous interface) x3")), "{w:?}");
+}
+
+/// REQ-TRS-SYSMLV2-107 point 4: a sub-action keeps its multiplicity.
+const PERFORM_MULTIPLICITY: &str = "package P {\n\
+    action def Drive;\n\
+    action def Mission {\n\
+        perform action drive[2] :> Drive;\n\
+        perform action go[0..1] : Drive;\n\
+        action spin[*] : Drive;\n\
+        then perform action stop : Drive;\n\
+    }\n\
+}\n";
+
+#[test]
+fn a_perform_in_an_action_body_keeps_its_multiplicity() {
+    let els = load(PERFORM_MULTIPLICITY);
+    let subs = find(&els, "S::P::Mission").frontmatter.sub_actions.clone().expect("subActions");
+    assert_eq!(subs[0], yaml("{name: drive, kind: PerformAction, multiplicity: '2', subsets: [Drive]}"));
+    assert_eq!(subs[1], yaml("{name: go, kind: PerformAction, typedBy: Drive, multiplicity: '0..1'}"));
+    assert_eq!(subs[2], yaml("{name: spin, kind: PerformAction, typedBy: Drive, multiplicity: '*'}"));
+    assert_eq!(subs[3], yaml("{name: stop, kind: PerformAction, typedBy: Drive}"));
+    assert!(codes(&els, "W938").is_empty(), "{:?}", codes(&els, "W938"));
+}
+
+#[test]
+fn a_sub_action_multiplicity_round_trips_through_export() {
+    let els = load(PERFORM_MULTIPLICITY);
+    let (exp, back) = export_and_read(&els);
+    no_drops(&exp);
+    assert!(exp.text.contains("[2]") && exp.text.contains("[0..1]") && exp.text.contains("[*]"), "{}", exp.text);
+    assert_eq!(
+        find(&back, "Imp::S::P::Mission").frontmatter.sub_actions,
+        find(&els, "S::P::Mission").frontmatter.sub_actions,
+        "{}",
+        exp.text
+    );
 }

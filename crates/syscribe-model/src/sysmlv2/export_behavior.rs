@@ -208,6 +208,18 @@ fn with_list(mut m: Mapping, k: &str, kept: Vec<Value>) -> Value {
     Value::Mapping(m)
 }
 
+/// The keyword (with its trailing space) a parameter's usage kind (`type:`, GH #569,
+/// `REQ-TRS-SYSMLV2-106`) is written with: `in item fuel : Fuel;`. `None` for a kind an action
+/// parameter cannot be written as.
+pub(super) fn parameter_kind_keyword(kind: &str) -> Option<&'static str> {
+    match kind.trim() {
+        "Item" => Some("item "),
+        "Part" => Some("part "),
+        "Attribute" => Some("attribute "),
+        _ => None,
+    }
+}
+
 /// One `subActions:` entry as statement text and the value ingestion must give back.
 fn action_entry(v: &Value, c: &mut Counters, pad: &str, r: Refs) -> Result<(String, Value), String> {
     let m = v.as_mapping().ok_or("not a mapping")?;
@@ -236,13 +248,19 @@ fn action_entry(v: &Value, c: &mut Counters, pad: &str, r: Refs) -> Result<(Stri
 
     match kind {
         "PerformAction" => {
-            if !only_keys(m, &["name", "kind", "typedBy", "subsets", "parameters"]) {
+            if !only_keys(m, &["name", "kind", "typedBy", "multiplicity", "subsets", "parameters"]) {
                 return Err("unsupported fields".into());
             }
             let mut s = format!("{pad}action {}", sysml_ident(name));
             if let Some(t) = text(m, "typedBy") {
                 s.push_str(&format!(" : {}", r(t)));
                 base.insert(key("typedBy"), key(t));
+            }
+            // GH #569 (`REQ-TRS-SYSMLV2-107`): `action n : T [m] :> S;`, read back as the same
+            // `multiplicity:` text.
+            if let Some(x) = scalar(m, "multiplicity") {
+                s.push_str(&format!(" [{x}]"));
+                base.insert(key("multiplicity"), key(&x));
             }
             // GH #568 (`REQ-TRS-SYSMLV2-107`): `action n :> S;`, read back as the same `subsets:`.
             match get(m, "subsets") {
@@ -264,9 +282,10 @@ fn action_entry(v: &Value, c: &mut Counters, pad: &str, r: Refs) -> Result<(Stri
                 None => s.push_str(";\n"),
                 Some(Value::Sequence(ps)) => {
                     s.push_str(" {\n");
+                    let mut norm = Vec::new();
                     for p in ps {
                         let pm = p.as_mapping().ok_or("parameter is not a mapping")?;
-                        if !only_keys(pm, &["name", "direction", "typedBy", "multiplicity", "value"]) {
+                        if !only_keys(pm, &["name", "type", "direction", "typedBy", "multiplicity", "value"]) {
                             return Err("unsupported parameter fields".into());
                         }
                         let pn = text(pm, "name").ok_or("parameter has no name")?;
@@ -274,7 +293,18 @@ fn action_entry(v: &Value, c: &mut Counters, pad: &str, r: Refs) -> Result<(Stri
                             Some(d @ ("in" | "out" | "inout")) => d,
                             _ => return Err("parameter has no in/out/inout direction".into()),
                         };
-                        s.push_str(&format!("{pad}    {dir} {}", sysml_ident(pn)));
+                        // GH #569 (`REQ-TRS-SYSMLV2-106`): `type:` is the parameter's usage kind.
+                        let kw = match text(pm, "type") {
+                            None => "",
+                            Some(k) => parameter_kind_keyword(k).ok_or("parameter `type` is not Item, Part or Attribute")?,
+                        };
+                        // An attribute parameter is read back with no `type:` (the default kind).
+                        let mut nm = pm.clone();
+                        if text(pm, "type").map(str::trim) == Some("Attribute") {
+                            nm.remove(key("type"));
+                        }
+                        norm.push(Value::Mapping(nm));
+                        s.push_str(&format!("{pad}    {dir} {kw}{}", sysml_ident(pn)));
                         if let Some(x) = scalar(pm, "multiplicity") {
                             s.push_str(&format!("[{x}]"));
                         }
@@ -287,7 +317,7 @@ fn action_entry(v: &Value, c: &mut Counters, pad: &str, r: Refs) -> Result<(Stri
                         s.push_str(";\n");
                     }
                     s.push_str(&format!("{pad}}}\n"));
-                    base.insert(key("parameters"), Value::Sequence(ps.clone()));
+                    base.insert(key("parameters"), Value::Sequence(norm));
                 }
                 Some(_) => return Err("`parameters` is not a list".into()),
             }

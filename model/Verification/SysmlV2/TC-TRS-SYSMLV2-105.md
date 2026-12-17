@@ -15,6 +15,7 @@ testFunctions:
   - flows_inside_an_interface_usage_become_its_flow_connections
   - an_interface_usage_flow_without_endpoints_is_still_counted
   - interface_usage_flows_round_trip_through_export
+  - flows_in_an_anonymous_interface_usage_are_counted
 tags:
   - sysmlv2
 ---
@@ -61,4 +62,10 @@ Feature: SysML v2 succession flows and interface flows (TC-TRS-SYSMLV2-105)
     Given the interface usage above
     When it is exported to SysML v2 and read back
     Then the read-back interface has the same two flowConnections
+
+  Scenario: Flows in an anonymous interface usage are counted
+    Given part def Sys { interface : CmdIf connect a.p to b.q { flow of Cmd from p.cmd to q.cmd; message ping from p.cmd to q.cmd; } interface connect b.q to a.p { flow of Cmd from q.cmd to p.cmd; } }
+    When the submodel is ingested
+    Then P::Sys has two connections and no flowConnections
+    And W543 reports flow (anonymous interface) x3
 ```
