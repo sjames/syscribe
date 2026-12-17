@@ -310,6 +310,32 @@ impl<'a> Ctx<'a> {
 
     /// Walk a dotted feature chain from `start`; `Err(segment)` names the first
     /// segment that is not a member of the element reached so far.
+    /// The names an endpoint's first segment may take in `elem`: its inline features and its
+    /// direct child elements, sorted (REQ-TRS-FMT-003).
+    fn members_of(&self, elem: &RawElement) -> Vec<String> {
+        let mut v: Vec<String> = elem
+            .frontmatter
+            .features
+            .iter()
+            .flatten()
+            .filter_map(|f| match f {
+                serde_yaml::Value::Mapping(m) => map_str(m, "name").map(str::to_string),
+                _ => None,
+            })
+            .collect();
+        let prefix = format!("{}::", elem.qualified_name);
+        for e in self.elements {
+            if let Some(rest) = e.qualified_name.strip_prefix(prefix.as_str()) {
+                if !rest.contains("::") {
+                    v.push(rest.to_string());
+                }
+            }
+        }
+        v.sort();
+        v.dedup();
+        v
+    }
+
     fn walk_chain(&self, start: &'a RawElement, chain: &str) -> Result<(), String> {
         let norm = chain.replace("::", ".");
         let mut owner = Some(Node::local(start));
@@ -645,11 +671,7 @@ pub fn unresolved_structural_ref_findings(
                 if head.split('.').next().map(str::trim) == Some(seg.as_str()) {
                     // Always E127, `[repos]` or not: a member of the holding element
                     // is never a cross-repo reference (REQ-TRS-REPO-002).
-                    out.push(error(
-                        "E127",
-                        file,
-                        format!("unresolved connection endpoint reference '{c}': '{seg}' is not a member of the element it is looked up in"),
-                    ));
+                    out.push(error("E127", file, e127_message(&ctx, elem, c, &seg)));
                 } else {
                     // The owning part exists but the port named after it is not found on
                     // it: models often wire a sibling port loosely, so advise only.
@@ -1042,6 +1064,34 @@ pub fn behavior_ref_findings(
     out
 }
 
+/// The `E127` message (REQ-TRS-FMT-003): where the endpoint was looked up, what is there, and,
+/// for a `Connection` directly under a package, where the connection belongs.
+fn e127_message(ctx: &Ctx, elem: &RawElement, chain: &str, seg: &str) -> String {
+    const SHOWN: usize = 12;
+    let mut msg = format!(
+        "unresolved connection endpoint reference '{chain}': '{seg}' is not a member of '{}', the element it is looked up in",
+        elem.qualified_name
+    );
+    let members = ctx.members_of(elem);
+    if members.is_empty() {
+        msg.push_str("; it has no members");
+    } else {
+        let shown: Vec<&str> = members.iter().take(SHOWN).map(String::as_str).collect();
+        let more = if members.len() > SHOWN { format!(", … ({} more)", members.len() - SHOWN) } else { String::new() };
+        msg.push_str(&format!("; its members are {}{more}", shown.join(", ")));
+    }
+    let under_package = parent_qname(&elem.qualified_name)
+        .and_then(|p| ctx.resolver.get(ctx.elements, p))
+        .is_some_and(|o| matches!(o.frontmatter.element_type, None | Some(ElementType::Package | ElementType::LibraryPackage | ElementType::Namespace)));
+    if under_package && matches!(elem.frontmatter.element_type, Some(ElementType::Connection | ElementType::Interface | ElementType::Flow)) {
+        msg.push_str(
+            ". A connection directly under a package looks its endpoints up in itself: put it in the \
+             `connections:` of the part that owns both ends (`from: a.p`, `to: b.q`)",
+        );
+    }
+    msg
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1069,6 +1119,46 @@ mod tests {
             .collect();
         c.sort();
         c
+    }
+
+    fn e127_messages(elements: &[RawElement]) -> Vec<String> {
+        let resolver = Resolver::new(elements);
+        unresolved_structural_ref_findings(elements, &resolver, &ValidateConfig::default())
+            .into_iter()
+            .filter(|f| f.code == "E127")
+            .map(|f| f.message)
+            .collect()
+    }
+
+    // TC-TRS-FMT-003 (REQ-TRS-FMT-003)
+    #[test]
+    fn e127_names_the_lookup_element_and_its_members() {
+        let els = vec![
+            elem("P", "type: Package"),
+            elem("P::Port", "type: PortDef"),
+            elem("P::Ctl", "type: PartDef\nfeatures:\n  - name: rangeIn\n    type: Port\n    typedBy: P::Port\n"),
+            elem(
+                "P::Sys",
+                "type: PartDef\nfeatures:\n  - name: controller\n    type: Part\n    typedBy: P::Ctl\n  - name: radar\n    type: Part\n    typedBy: P::Ctl\nconnections:\n  - from: ctrl.rangeIn\n    to: radar.rangeIn\n",
+            ),
+        ];
+        let m = e127_messages(&els);
+        assert_eq!(m.len(), 1, "{m:?}");
+        assert!(m[0].contains("'P::Sys'") && m[0].contains("its members are controller, radar"), "{m:?}");
+        assert!(!m[0].contains("directly under a package"), "{m:?}");
+    }
+
+    // TC-TRS-FMT-003 (REQ-TRS-FMT-003)
+    #[test]
+    fn e127_on_package_level_connection_says_where_it_belongs() {
+        let els = vec![
+            elem("P", "type: Package"),
+            elem("P::RangeConnection", "type: Connection\nconnections:\n  - from: controller::rangeIn\n    to: radar.rangeOut\n"),
+        ];
+        let m = e127_messages(&els);
+        assert!(!m.is_empty(), "{m:?}");
+        assert!(m[0].contains("'P::RangeConnection'") && m[0].contains("no members"), "{m:?}");
+        assert!(m[0].contains("directly under a package") && m[0].contains("`connections:` of the part"), "{m:?}");
     }
 
     #[test]
