@@ -276,6 +276,30 @@ A tank.
         self.assertTrue(rep["valid"], rep["codes"])
         self.assertEqual(rep["strict"]["f1"], 1.0, rep["strict"]["classes"])
 
+    def test_nested_features_equal_owned_usage_file(self):
+        # A part usage with its own attribute: as a file under the owner, or inline with a
+        # nested `features:` list. Both are the same claims.
+        owner = ("---\ntype: PartDef\nname: Rig\nfeatures:\n"
+                 "  - name: probe\n    type: Part\n    typedBy: Structure::Tank\n")
+        filed = {"_index.md": "---\ntype: Package\nname: M\n---\nM.\n",
+                 "Structure/_index.md": "---\ntype: Package\nname: Structure\n---\nS.\n",
+                 "Structure/Tank.md": "---\ntype: PartDef\nname: Tank\n---\nT.\n",
+                 "Structure/Rig/_index.md": "---\ntype: PartDef\nname: Rig\n---\nR.\n",
+                 "Structure/Rig/probe.md": ("---\ntype: Part\nname: probe\ntypedBy: Structure::Tank\n"
+                                            "features:\n  - name: depth\n    type: Attribute\n"
+                                            "    typedBy: ScalarValues::Real\n    value: 3\n    unit: m\n---\nP.\n")}
+        inline = dict(filed)
+        inline.pop("Structure/Rig/_index.md")
+        inline.pop("Structure/Rig/probe.md")
+        inline["Structure/Rig.md"] = (owner + "    features:\n      - name: depth\n        type: Attribute\n"
+                                      "        typedBy: ScalarValues::Real\n        value: 3\n"
+                                      "        unit: m\n---\nR.\n")
+        a = score.extract(score.load(SYSCRIBE, self.variant("filed", filed))[0])
+        b = score.extract(score.load(SYSCRIBE, self.variant("inline", inline))[0])
+        for c in ("feature", "relation", "value"):
+            self.assertEqual(a[c], b[c], c)
+        self.assertIn(("probe", "depth", "3", "m"), b["value"])
+
     def test_named_connection_usage_is_one_connection(self):
         files = dict(BASE)
         files.pop("Structure/System.md")

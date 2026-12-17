@@ -232,31 +232,39 @@ def extract(elements):
                 else:
                     claims["relation"].add((subject, field, target(ref)))
 
-        for f in as_list(fm.get("features")):
-            if not isinstance(f, dict) or not f.get("name"):
-                continue
-            fname = norm(f["name"])
-            claims["feature"].add((key, fname))
-            # `type: Port` + `typedBy: X` and `type: X` are the same typing: score one claim,
-            # the explicit typedBy when present, otherwise a type that is not a usage keyword.
-            ftype = f.get("type")
-            ftyping = f.get("typedBy")
-            if not isinstance(ftyping, str) and isinstance(ftype, str) and ftype not in USAGE_TYPES:
-                ftyping = ftype
-            val = f.get("value", f.get("default"))
-            if not ftyping and ftype is None and val is not None:
-                # A value with no type is typed by the value: 120 Integer, 2.5 Real, true Boolean.
-                ftyping = scalar_type(val)
-            if isinstance(ftyping, str) and ftyping:
-                claims["relation"].add((key + "." + fname, "typedBy", target(ftyping)))
-            for field in RELATION_FIELDS:
-                if field == "typedBy":
+        def add_features(key, feats):
+            for f in as_list(feats):
+                if not isinstance(f, dict) or not f.get("name"):
                     continue
-                for ref in as_list(f.get(field)):
-                    if isinstance(ref, (str, int, float)):
-                        claims["relation"].add((key + "." + fname, field, target(ref)))
-            if val is not None and not isinstance(val, (dict, list)):
-                claims["value"].add((key, fname, value_key(val), leaf(f.get("unit", ""))))
+                fname = norm(f["name"])
+                claims["feature"].add((key, fname))
+                # `type: Port` + `typedBy: X` and `type: X` are the same typing: score one claim,
+                # the explicit typedBy when present, otherwise a type that is not a usage keyword.
+                ftype = f.get("type")
+                ftyping = f.get("typedBy")
+                if not isinstance(ftyping, str) and isinstance(ftype, str) and ftype not in USAGE_TYPES:
+                    ftyping = ftype
+                val = f.get("value", f.get("default"))
+                if not ftyping and ftype is None and val is not None:
+                    # A value with no type is typed by the value: 120 Integer, 2.5 Real, true Boolean.
+                    ftyping = scalar_type(val)
+                if isinstance(ftyping, str) and ftyping:
+                    claims["relation"].add((key + "." + fname, "typedBy", target(ftyping)))
+                for field in RELATION_FIELDS:
+                    if field == "typedBy":
+                        continue
+                    for ref in as_list(f.get(field)):
+                        if isinstance(ref, (str, int, float)):
+                            claims["relation"].add((key + "." + fname, field, target(ref)))
+                if val is not None and not isinstance(val, (dict, list)):
+                    claims["value"].add((key, fname, value_key(val), leaf(f.get("unit", ""))))
+
+                # A nested `features:` list is the inline usage's own features, keyed by its
+                # name exactly as if the usage were written as its own file under the owner.
+                if f.get("features"):
+                    add_features(fname, f["features"])
+
+        add_features(key, fm.get("features"))
 
         for c in as_list(fm.get("connections")) + as_list(fm.get("flowConnections")):
             if not isinstance(c, dict):

@@ -2,13 +2,13 @@
 
 - Agent: `bench/agents/claude-code.sh claude-sonnet-5-5`
 - syscribe 0.66.0
-- Tier: natural; scoring: aligned names (strict F1 in its own column)
+- Tier: natural; arm: syscribe; scoring: aligned names (strict F1 in its own column)
 
 | Group | Tasks | Mean validF1 | Mean F1 | Mean strict F1 | Valid fraction |
 |---|---|---|---|---|---|
-| **all** | 17 | 0.757 | 0.757 | 0.671 | 1.000 |
+| **all** | 17 | 0.760 | 0.760 | 0.669 | 1.000 |
 | set: tasks | 12 | 0.759 | 0.759 | 0.649 | 1.000 |
-| set: tasks-epl | 5 | 0.751 | 0.751 | 0.726 | 1.000 |
+| set: tasks-epl | 5 | 0.762 | 0.762 | 0.719 | 1.000 |
 | domain: Aerospace | 1 | 0.677 | 0.677 | 0.469 | 1.000 |
 | domain: Building Services | 1 | 0.905 | 0.905 | 0.905 | 1.000 |
 | domain: Embedded Device | 2 | 0.530 | 0.530 | 0.433 | 1.000 |
@@ -18,12 +18,12 @@
 | domain: Medical Health | 1 | 0.820 | 0.820 | 0.639 | 1.000 |
 | domain: Network Communication | 1 | 0.830 | 0.830 | 0.830 | 1.000 |
 | domain: Photography Technique | 2 | 0.875 | 0.875 | 0.803 | 1.000 |
-| domain: Vehicle Traffic | 6 | 0.774 | 0.774 | 0.693 | 1.000 |
+| domain: Vehicle Traffic | 6 | 0.784 | 0.784 | 0.687 | 1.000 |
 | difficulty: 1 | 2 | 0.763 | 0.763 | 0.692 | 1.000 |
 | difficulty: 2 | 4 | 0.838 | 0.838 | 0.747 | 1.000 |
 | difficulty: 3 | 4 | 0.644 | 0.644 | 0.623 | 1.000 |
 | difficulty: 4 | 4 | 0.800 | 0.800 | 0.686 | 1.000 |
-| difficulty: 5 | 3 | 0.736 | 0.736 | 0.601 | 1.000 |
+| difficulty: 5 | 3 | 0.755 | 0.755 | 0.590 | 1.000 |
 
 | Task | Set | validF1 | F1 | Errors | Agent |
 |---|---|---|---|---|---|
@@ -43,4 +43,4 @@
 | BENCH-EPL-002 | tasks-epl | 0.750 | 0.750 | 0 | exit 0 |
 | BENCH-EPL-003 | tasks-epl | 1.000 | 1.000 | 0 | exit 0 |
 | BENCH-EPL-004 | tasks-epl | 0.905 | 0.905 | 0 | exit 0 |
-| BENCH-EPL-005 | tasks-epl | 0.807 | 0.807 | 0 | exit 0 |
+| BENCH-EPL-005 | tasks-epl | 0.864 | 0.864 | 0 | exit 0 |

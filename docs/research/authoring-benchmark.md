@@ -128,24 +128,26 @@ The tests are `python3 -m unittest discover -s bench/tests` (`TC-TRS-BENCH-001` 
 Two models were tested through `bench/agents/claude-code.sh` (Claude Code in print mode, with
 `syscribe` on `PATH` and no access to the repository), both on both tiers, at syscribe 0.66.0.
 That is 17 tasks in 4 runs, each run once. The raw data is in
-`docs/research/benchmark-runs/2026-12-16/`. No task was contaminated or timed out.
+`docs/research/benchmark-runs/2026-12-16/`. No task was contaminated or timed out. The scores were
+recomputed on 2026-12-17 after a scorer fix (nested `features:` entries were not read), which
+changed only BENCH-EPL-005 and moved no mean by more than 0.004.
 
 | Model | Tier | Mean validF1 | Mean strict F1 | Valid | Own tasks | EPL tasks | Cost | Wall time |
 |---|---|---|---|---|---|---|---|---|
-| Haiku 5.5 | explicit | **0.982** | 0.982 | 17/17 | 0.996 | 0.948 | $0.97 | 19 min |
-| Sonnet 5.5 | explicit | **0.977** | 0.977 | 17/17 | 0.997 | 0.931 | $7.78 | 14 min |
-| Haiku 5.5 | natural | **0.637** | 0.538 | 17/17 | 0.648 | 0.611 | $1.41 | 26 min |
-| Sonnet 5.5 | natural | **0.757** | 0.671 | 17/17 | 0.759 | 0.751 | $8.33 | 17 min |
+| Haiku 5.5 | explicit | **0.984** | 0.984 | 17/17 | 0.996 | 0.956 | $0.97 | 19 min |
+| Sonnet 5.5 | explicit | **0.981** | 0.981 | 17/17 | 0.997 | 0.942 | $7.78 | 14 min |
+| Haiku 5.5 | natural | **0.641** | 0.537 | 17/17 | 0.648 | 0.625 | $1.41 | 26 min |
+| Sonnet 5.5 | natural | **0.760** | 0.669 | 17/17 | 0.759 | 0.762 | $8.33 | 17 min |
 
 Precision and recall per claim class, natural tier (pooled over the tasks):
 
 | Class | Haiku P / R | Sonnet P / R |
 |---|---|---|
 | element | 0.78 / 0.81 | 0.86 / 0.91 |
-| feature | 0.57 / 0.66 | 0.72 / 0.74 |
+| feature | 0.57 / 0.67 | 0.72 / 0.75 |
 | relation | 0.47 / 0.54 | 0.67 / 0.70 |
 | connection | 0.22 / 0.37 | 0.66 / 0.66 |
-| value | 0.89 / 0.82 | 0.90 / 0.85 |
+| value | 0.90 / 0.85 | 0.90 / 0.89 |
 
 ### What the results show
 
@@ -155,8 +157,8 @@ Precision and recall per claim class, natural tier (pooled over the tasks):
   where the difficulty lies, and `validF1` equals F1 in every run.
 - **The format itself costs almost nothing.** With the modelling decisions spelled out (the
   explicit tier), both models reproduce 98% of the reference's claims. The losses are in the
-  EPL ports, on SysML constructs with the least guidance in the authoring prompt: redefinition,
-  subsetting, and nested usages carrying their own values.
+  EPL ports, on SysML constructs with the least guidance in the authoring prompt: redefinition
+  (a redefining feature that does not restate its type, GH #560) and subsetting.
 - **The difficulty is modelling judgement.** Given a requirements brief (the natural tier), the
   models find the elements (element recall 0.81 and 0.91) and the values (0.82 and 0.85), but
   not how they are wired. Connections and relations are where they lose most, because a
@@ -173,7 +175,7 @@ Precision and recall per claim class, natural tier (pooled over the tasks):
 ### Against SysMBench
 
 SysMBench's best SysMEval-F1 is 62% (Qwen3-32B, single-shot SysML). Sonnet's natural-tier
-`validF1` of 0.757 (0.671 strict) is above that figure, but the numbers are **not comparable**:
+`validF1` of 0.760 (0.669 strict) is above that figure, but the numbers are **not comparable**:
 
 - the tasks differ, and only the five EPL ports share a source with SysMBench;
 - the models differ, and these are much stronger;
@@ -217,25 +219,25 @@ Natural tier, mean `validF1` (strict F1 in brackets). Every model in both arms w
 
 | Model | Markdown | SysML v2 | Difference | Cost Markdown / SysML | Time |
 |---|---|---|---|---|---|
-| Haiku 5.5 | 0.637 (0.539) | 0.581 (0.502) | −0.056 | $1.41 / $1.37 | 26 / 26 min |
-| Sonnet 5.5 | 0.757 (0.671) | 0.682 (0.609) | −0.075 | $8.33 / $7.61 | 17 / 14 min |
+| Haiku 5.5 | 0.641 (0.537) | 0.581 (0.502) | −0.060 | $1.41 / $1.37 | 26 / 26 min |
+| Sonnet 5.5 | 0.760 (0.669) | 0.682 (0.609) | −0.078 | $8.33 / $7.61 | 17 / 14 min |
 
 By task set:
 
 | Model | Own tasks: Markdown / SysML | EPL tasks: Markdown / SysML |
 |---|---|---|
-| Haiku 5.5 | 0.648 / 0.589 | 0.611 / 0.561 |
-| Sonnet 5.5 | 0.759 / 0.648 | 0.751 / 0.765 |
+| Haiku 5.5 | 0.648 / 0.589 | 0.625 / 0.561 |
+| Sonnet 5.5 | 0.759 / 0.648 | 0.762 / 0.765 |
 
 Pooled over the 17 tasks, recall (precision):
 
 | Class | Haiku Markdown | Haiku SysML | Sonnet Markdown | Sonnet SysML |
 |---|---|---|---|---|
 | element | 0.81 (0.78) | 0.78 (0.61) | 0.91 (0.86) | 0.87 (0.74) |
-| feature | 0.66 (0.57) | 0.69 (0.49) | 0.74 (0.72) | 0.74 (0.64) |
+| feature | 0.67 (0.57) | 0.69 (0.49) | 0.75 (0.72) | 0.74 (0.64) |
 | relation | 0.54 (0.47) | 0.54 (0.42) | 0.70 (0.67) | 0.59 (0.54) |
 | connection | 0.37 (0.22) | 0.43 (0.24) | 0.66 (0.66) | 0.46 (0.50) |
-| value | 0.82 (0.89) | 0.51 (0.60) | 0.85 (0.90) | 0.75 (0.79) |
+| value | 0.85 (0.90) | 0.51 (0.60) | 0.89 (0.90) | 0.75 (0.79) |
 
 Per task, SysML scored higher on 5 of 17 tasks for Haiku and 3 of 17 for Sonnet. Raw scores:
 `benchmark-runs/2026-12-16/{haiku,sonnet}-5-5-sysml.*`.
@@ -243,21 +245,21 @@ Per task, SysML scored higher on 5 of 17 tasks for Haiku and 3 of 17 for Sonnet.
 ### What the arm shows
 
 - **The format effect is real but small: 6 to 8 points.** The same agent on the same
-  descriptions scores 0.056 (Haiku) and 0.075 (Sonnet) lower writing SysML v2. Most of the
+  descriptions scores 0.060 (Haiku) and 0.078 (Sonnet) lower writing SysML v2. Most of the
   distance between these runs and SysMBench's 62% is therefore the setup (stronger models, an
   agent loop with a validator), not the format.
 - **Units are where SysML v2 costs most.** A SysML v2 value takes a library unit
   (`200 [SI::m]`); Markdown takes free text (`unit: m`). Agents often typed the value `Real`
   and put the unit in a comment, or dropped a unit the tool did not know (`Mbit/s`). Ignoring
   units, value recall rises from 0.51 to 0.74 (Haiku) and from 0.75 to 0.82 (Sonnet); with
-  Markdown it barely moves (0.82 to 0.84, 0.85 to 0.85).
+  Markdown it moves by 0.01 or less.
 - **SysML v2 invites more definitions.** Element precision falls (0.78 to 0.61, 0.86 to 0.74)
   because agents add `item def`, `interface def` and `attribute def` (`LinePressure` rather than
   `Real`) that the references do not have. That is SysML idiom, and it costs relation and
   connection precision too, as ports and links are named after the extra types.
 - **Part of the gap is the references' idiom.** The own tasks' references were written in
   Syscribe; the EPL references were ported from SysML. On the EPL tasks Sonnet scores slightly
-  higher in SysML (0.765 against 0.751) despite the reader's losses, while on the own tasks it is
+  higher in SysML (0.765 against 0.762) despite the reader's losses, while on the own tasks it is
   11 points lower. Haiku is lower on both sets. A fair reading: Markdown plus YAML helps the
   weaker model throughout, and helps the stronger one where the expected model is written in
   the Syscribe idiom.

@@ -1239,17 +1239,17 @@
               "tp": 12
             },
             "feature": {
-              "f1": 0.4286,
-              "generated": 13,
-              "precision": 0.4615,
+              "f1": 0.4138,
+              "generated": 14,
+              "precision": 0.4286,
               "recall": 0.4,
               "reference": 15,
               "tp": 6
             },
             "relation": {
-              "f1": 0.5,
-              "generated": 19,
-              "precision": 0.5263,
+              "f1": 0.4878,
+              "generated": 20,
+              "precision": 0.5,
               "recall": 0.4762,
               "reference": 21,
               "tp": 10
@@ -1263,16 +1263,16 @@
               "tp": 4
             }
           },
-          "f1": 0.5664,
+          "f1": 0.5565,
           "micro": {
-            "f1": 0.5664,
-            "generated": 53,
-            "precision": 0.6038,
+            "f1": 0.5565,
+            "generated": 55,
+            "precision": 0.5818,
             "recall": 0.5333,
             "reference": 60,
             "tp": 32
           },
-          "validF1": 0.5664
+          "validF1": 0.5565
         },
         "valid": true,
         "validF1": 0.7965,
@@ -2306,28 +2306,28 @@
             "tp": 3
           },
           "feature": {
-            "f1": 0.7586,
-            "generated": 12,
-            "precision": 0.9167,
-            "recall": 0.6471,
+            "f1": 0.8387,
+            "generated": 14,
+            "precision": 0.9286,
+            "recall": 0.7647,
             "reference": 17,
-            "tp": 11
+            "tp": 13
           },
           "relation": {
-            "f1": 0.3279,
-            "generated": 28,
-            "precision": 0.3571,
-            "recall": 0.303,
+            "f1": 0.3692,
+            "generated": 32,
+            "precision": 0.375,
+            "recall": 0.3636,
             "reference": 33,
-            "tp": 10
+            "tp": 12
           },
           "value": {
-            "f1": 0.2857,
-            "generated": 1,
+            "f1": 0.6667,
+            "generated": 3,
             "precision": 1.0,
-            "recall": 0.1667,
+            "recall": 0.5,
             "reference": 6,
-            "tp": 1
+            "tp": 3
           }
         },
         "codes": {
@@ -2335,15 +2335,15 @@
           "W104": 7
         },
         "errors": 0,
-        "f1": 0.431,
+        "f1": 0.5,
         "loaded": true,
         "micro": {
-          "f1": 0.431,
-          "generated": 53,
-          "precision": 0.4717,
-          "recall": 0.3968,
+          "f1": 0.5,
+          "generated": 61,
+          "precision": 0.5082,
+          "recall": 0.4921,
           "reference": 63,
-          "tp": 25
+          "tp": 31
         },
         "strict": {
           "classes": {
@@ -2364,43 +2364,43 @@
               "tp": 3
             },
             "feature": {
-              "f1": 0.6207,
-              "generated": 12,
-              "precision": 0.75,
+              "f1": 0.5806,
+              "generated": 14,
+              "precision": 0.6429,
               "recall": 0.5294,
               "reference": 17,
               "tp": 9
             },
             "relation": {
-              "f1": 0.2623,
-              "generated": 28,
-              "precision": 0.2857,
+              "f1": 0.2462,
+              "generated": 32,
+              "precision": 0.25,
               "recall": 0.2424,
               "reference": 33,
               "tp": 8
             },
             "value": {
               "f1": 0.0,
-              "generated": 1,
+              "generated": 3,
               "precision": 0.0,
               "recall": 0.0,
               "reference": 6,
               "tp": 0
             }
           },
-          "f1": 0.3448,
+          "f1": 0.3226,
           "micro": {
-            "f1": 0.3448,
-            "generated": 53,
-            "precision": 0.3774,
+            "f1": 0.3226,
+            "generated": 61,
+            "precision": 0.3279,
             "recall": 0.3175,
             "reference": 63,
             "tp": 20
           },
-          "validF1": 0.3448
+          "validF1": 0.3226
         },
         "valid": true,
-        "validF1": 0.431,
+        "validF1": 0.5,
         "warnings": 11
       },
       "seconds": 112.96,
