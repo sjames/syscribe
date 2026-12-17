@@ -1,0 +1,9 @@
+[plugins.aidl]
+command = "python3"
+args = ["../aidl_plugin.py"]
+timeout_ms = 10000
+
+# Lets W089 check that each `implementedBy: <file>.aidl#<Name>` names a
+# declaration that is still in the file (no built-in matcher covers .aidl).
+[matchers]
+aidl = ['(?m)^\s*(?:@\w+(?:\([^)]*\))?\s+)*(?:oneway\s+)?(?:interface|parcelable|enum|union)\s+([A-Za-z_]\w*)']

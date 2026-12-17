@@ -52,6 +52,7 @@ or `syscribe help --search <keyword>` to find a command by what it does.
     Fail CI on unreviewed changes    syscribe -m model/ validate --deny W570
     Adopt an existing import         syscribe -m model/ import-reqif --adopt Requirements [--label reqif] --dry-run   (then without --dry-run: local fields move to overlays)
     Drop requirements gone upstream  syscribe -m model/ import-reqif <file> --into Imported --update --prune   (their overlays raise E570: decide, then delete them)
+    Import AIDL service interfaces   foreignFormat: aidl on a package + [plugins.aidl] running examples/stdio-plugins/aidl/aidl_plugin.py; check: plugins run aidl --dry-run
 
 ## Check
     Validate the model               syscribe -m model/ validate

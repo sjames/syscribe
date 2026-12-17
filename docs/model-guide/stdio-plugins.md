@@ -164,6 +164,7 @@ when it doesn't parse.
 See [`examples/stdio-plugins/toy-python/`](https://github.com/sjames/syscribe/tree/main/examples/stdio-plugins/toy-python)
 for a complete, dependency-free example: a stdlib-only Python script recognising a tiny made-up DSL.
 No build step, no toolchain — any language capable of reading stdin and writing stdout works.
+For a realistic one, see the AIDL interface importer in section 11.
 
 ## 10. Results plugins (`kind = "results"`)
 
@@ -225,3 +226,112 @@ This is Phase 1 of a phased rollout (`ADR-SYS-PLUGIN-002`). Not yet built:
   follow-on scope.
 - **Write-protection for plugin-owned elements** in the web UI's/MCP's mutate routes.
 - **`plugins list`** CLI verb (mirrors `repos list`).
+
+## 11. Interface-description plugins
+
+Software interface descriptions (AIDL, Franca IDL, AUTOSAR ARXML, C/C++ headers) are imported the
+same way as any other foreign format: by a stdio plugin, with no parser in the core (GH #372,
+`REQ-TRS-PLUGIN-001`). They use the same request and the same `{elements, diagnostics}` envelope as
+section 3; what makes them "interface-style" is only which element types they emit and how they fill
+them:
+
+- **Namespaces.** The language's own namespace (an AIDL `package`, a Franca `package`, an ARXML
+  `AR-PACKAGE`) becomes nested `Package` elements under the foreign package, one per segment, so a
+  type `a.b.C` has the qualified name `<foreign package>::a::b::C`.
+- **Interfaces** become `InterfaceDef` elements whose methods are [`operations:`](../format/operations.md):
+  each parameter has `name`, `typedBy`, `direction` (`in`/`out`/`inout`) and, for a collection,
+  `multiplicity`; a result is `returnType`; a fire-and-forget method is `isAsync: true` (and has no
+  `returnType`).
+- **Data types** become `ItemDef` elements with `features:` (records, structs) or `EnumerationDef`
+  elements with `values:` (enumerations). A constant is a feature with `isConstant: true` and
+  `value:`.
+- **Type references** are written as qualified names of the elements the plugin itself emits,
+  resolved through the source's imports, or as `ScalarValues::*` for primitives. A name that cannot be
+  mapped is left out of `typedBy` and reported as a diagnostic; one that maps but is not declared is
+  kept, so Syscribe reports it as `W404`.
+- **Trace.** Every declaration carries `implementedBy: <path relative to the model root>#<Name>`,
+  so `W023` checks the file exists and, with a `[matchers]` pattern for the extension, `W089` checks
+  the declaration is still in it (both on `InterfaceDef`, as for any element). Symbol drift
+  (`traceBaselines:`/`W090`) is not available for plugin-emitted elements: `suspect accept` would
+  write their baselines into the anchor `_index.md`, where they are not compared.
+- **Diagnostics** name the file and line (`"message": "Interfaces/a/IFoo.aidl:3: unknown annotation
+  @Frobnicate ignored"`, plus `source_ref`), and the plugin keeps every declaration it could read.
+- **Re-runnable.** The same files give the same envelope: files in sorted order, declarations in file
+  order, qualified names derived from the source alone. A re-import after an upstream change is an
+  ordinary model diff for review.
+
+### AIDL (`examples/stdio-plugins/aidl/`)
+
+The reference plugin is [`aidl_plugin.py`](https://github.com/sjames/syscribe/tree/main/examples/stdio-plugins/aidl),
+standard-library Python 3:
+
+```toml
+[plugins.aidl]
+command = "python3"
+args = ["../aidl_plugin.py"]
+
+[matchers]   # optional: lets W089 judge `<file>.aidl#<Name>`
+aidl = ['(?m)^\s*(?:@\w+(?:\([^)]*\))?\s+)*(?:oneway\s+)?(?:interface|parcelable|enum|union)\s+([A-Za-z_]\w*)']
+```
+
+| AIDL | Syscribe |
+|---|---|
+| `package a.b.c;` | `Package` `a`, `a::b`, `a::b::c` under the foreign package |
+| `import a.b.T;` | references to `T` resolve to `<foreign package>::a::b::T` |
+| `interface I { ... }` | `InterfaceDef I` with `operations:` |
+| method `R m(...)` | operation `m`; `returnType: <R>`, none for `void` |
+| parameter `in`/`out`/`inout T p` | `{name: p, typedBy: <T>, direction: in/out/inout}`; no direction written is `in` |
+| `oneway` on the interface or the method | `isAsync: true` (every method, or that one) |
+| `const T N = v;` (interface or parcelable) | feature `{name: N, typedBy: <T>, isConstant: true, value: v}` |
+| `parcelable P { T f [= v]; }` | `ItemDef P` with feature `{name: f, typedBy: <T>, default: v}` |
+| `parcelable P;` / `parcelable P cpp_header "..";` (unstructured) | `ItemDef P` with no features |
+| `union U { ... }` | `ItemDef U`, every field multiplicity `0..1` |
+| `enum E { A = 1, B }` | `EnumerationDef E` with `values: [{name: A, value: "1"}, {name: B, value: "2"}]` |
+| nested declaration `Outer.Inner` | element `Outer::Inner` |
+| `int`, `long`, `byte` | `ScalarValues::Integer` |
+| `float`, `double` | `ScalarValues::Real` |
+| `boolean` | `ScalarValues::Boolean` |
+| `String`, `CharSequence`, `char` | `ScalarValues::String` |
+| `T[]`, `List<T>` | `typedBy: <T>`, `multiplicity: "0..*"` |
+| `@FixedSize ... T[N]` | `multiplicity: "N"` |
+| `@nullable T` (single value) | `multiplicity: "0..1"`; on an array or list it stays `0..*` |
+| `List<T>` / `T[]` / `@nullable` result | `returnType: <T>`, noted in the operation `doc` (an operation has no return multiplicity) |
+| `/** doc */` | `doc` of the element, operation, feature or literal |
+| codegen-only annotations (`@utf8InCpp`, `@Backing`, `@JavaDerive`, `@VintfStability`, ...) | accepted, no model meaning |
+| any other annotation | diagnostic, ignored |
+| `Map<K,V>`, `IBinder`, `ParcelFileDescriptor`, `FileDescriptor`, type parameters | diagnostic; `typedBy` left out |
+| transaction ids (`m() = 3;`) | ignored |
+
+An emitted `InterfaceDef`, as the merged frontmatter reads (abridged):
+
+<!-- syscribe-example: skip reason="emitted by the AIDL plugin inside a foreignFormat package; its typedBy targets exist only in that imported tree" -->
+```yaml
+type: InterfaceDef
+name: IMediaService
+implementedBy: Interfaces/com/example/car/media/IMediaService.aidl#IMediaService
+features:
+  - {name: MAX_QUEUE_LENGTH, typedBy: ScalarValues::Integer, isConstant: true, value: 500}
+operations:
+  - name: readQueuePage
+    parameters:
+      - {name: offset, typedBy: ScalarValues::Integer, direction: in}
+      - {name: items, typedBy: Interfaces::com::example::car::media::MediaItem, direction: out, multiplicity: "0..*"}
+    returnType: ScalarValues::Integer
+  - name: seekTo
+    isAsync: true
+    parameters:
+      - {name: positionMs, typedBy: ScalarValues::Integer, direction: in}
+```
+
+Not handled: generic parcelables' type parameters, `Map`, platform types (`IBinder`, file
+descriptors), the nullability of a result, `@JavaPassthrough` and other code-generator directives,
+and constant expressions beyond a single literal (kept as text in `value:`).
+
+### Other interface formats
+
+| Format | Interface | Method / event | Data types | Status |
+|---|---|---|---|---|
+| AIDL (`.aidl`) | `InterfaceDef` | operation (`oneway` → `isAsync`) | `ItemDef`, `EnumerationDef` | reference plugin, `examples/stdio-plugins/aidl/` |
+| Franca IDL (`.fidl`) | `InterfaceDef` | operation; `broadcast` → `isAsync` operation | `struct` → `ItemDef`, `enumeration` → `EnumerationDef` | not provided; same envelope |
+| AUTOSAR ARXML | port interface → `InterfaceDef`, port → `PortDef`, SWC → `PartDef` | client-server operation, runnable | data types → `ItemDef`/`AttributeDef` | not provided; same envelope |
+| C/C++ headers | `InterfaceDef` per header or class | function declaration → operation | `struct` → `ItemDef`, `enum` → `EnumerationDef` | not provided; same envelope |
