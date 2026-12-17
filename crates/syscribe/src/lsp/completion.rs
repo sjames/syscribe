@@ -17,7 +17,7 @@ use super::store::LspStore;
 /// `implementedBy`, which is a source-artifact **path**, not a model element reference.
 fn cross_ref_target_types(field: &str, enclosing_type: &str) -> Option<Vec<String>> {
     match field {
-        "supertype" | "subsets" | "redefines" => Some(vec![enclosing_type.to_string()]),
+        "supertype" | "subsets" | "references" | "crosses" | "redefines" => Some(vec![enclosing_type.to_string()]),
         "typedBy" => Some(vec![if enclosing_type.ends_with("Def") {
             enclosing_type.to_string()
         } else {

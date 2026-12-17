@@ -178,6 +178,9 @@ pub fn check_with(force: bool, params: &[Y], variables: Option<&[Y]>, subs: &[Y]
             let lk = field(m, "loopKind").and_then(|k| k.as_str()).unwrap_or("while");
             if lk == "for" {
                 out.push(("E887", format!("sub-action '{name}': `loopKind: for` is not supported; use `while` or `until` with a `condition:`")));
+            } else if lk == "loop" {
+                // GH #580: an unconditional loop never ends, so an executable action cannot run it.
+                out.push(("E887", format!("sub-action '{name}': `loopKind: loop` never ends; use `while` or `until` with a `condition:`")));
             } else if field(m, "condition").and_then(text).is_none() {
                 out.push(("E887", format!("sub-action '{name}': a {lk} loop needs a `condition:`")));
             }

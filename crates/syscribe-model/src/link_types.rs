@@ -65,6 +65,8 @@ pub const RESERVED_LINK_NAMES: &[&str] = &[
     "typedBy",
     "subsets",
     "redefines",
+    "references",
+    "crosses",
     "verifies",
     "derivedFrom",
     "satisfies",

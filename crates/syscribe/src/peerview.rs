@@ -254,7 +254,7 @@ pub fn trace(elements: &[RawElement], resolver: &Resolver, vcfg: &ValidateConfig
         ("Satisfied by", &["satisfies"]),
         ("Refined by", &["refines"]),
         ("Derived children", &["derivedFrom"]),
-        ("Typed or specialised by", &["typedBy", "supertype", "feature.typedBy", "feature.typed_by", "feature.supertype", "subsets", "redefines"]),
+        ("Typed or specialised by", &["typedBy", "supertype", "feature.typedBy", "feature.typed_by", "feature.supertype", "subsets", "references", "crosses", "redefines"]),
         ("Allocated from", &["allocatedTo"]),
     ];
     let mut shown: Vec<usize> = Vec::new();

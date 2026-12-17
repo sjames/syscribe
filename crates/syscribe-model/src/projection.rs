@@ -350,7 +350,7 @@ pub fn outbound_refs(elem: &RawElement) -> Vec<(RefKind, String)> {
             out.push((RefKind::Structural, s));
         }
     }
-    for xs in [&fm.subsets, &fm.allocated_from, &fm.allocated_to].into_iter().flatten() {
+    for xs in [&fm.subsets, &fm.references, &fm.crosses, &fm.allocated_from, &fm.allocated_to].into_iter().flatten() {
         for s in xs {
             out.push((RefKind::Structural, s.clone()));
         }

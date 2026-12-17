@@ -191,6 +191,8 @@ pub fn element_ref_strings(e: &RawElement) -> Vec<(&'static str, String)> {
     }
     for (field, list) in [
         ("subsets", &fm.subsets),
+        ("references", &fm.references),
+        ("crosses", &fm.crosses),
         ("verifies", &fm.verifies),
         ("derivedFrom", &fm.derived_from),
         ("satisfies", &fm.satisfies),

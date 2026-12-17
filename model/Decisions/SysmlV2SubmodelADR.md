@@ -20,6 +20,10 @@ amendments:
     by: claude
     reason: 'Records the GH #577 mappings of body members sysml-v2-parser 0.62 parses (REQ-TRS-SYSMLV2-110) and the kinds counted in W543; no earlier decision reversed'
     kind: clarification
+  - date: 2026-12-17
+    by: claude
+    reason: 'Records the GH #580 owner decisions (an issue reference does not resolve as an amendment ref): reference/cross subsetting become the references:/crosses: usage fields (REQ-TRS-SYSMLV2-111) and loopKind: loop is native (REQ-TRS-FMT-006); allocation end names and n-ary allocations stay counted'
+    kind: clarification
 ---
 
 ## Context
@@ -1195,3 +1199,21 @@ counted under its own kind.
   does not read back); flow and allocation body members; an interface usage's `end port`.
 - **Open, for the owner.** A field for reference/cross subsetting, for allocation end names and for
   n-ary allocations would let those map; none was invented here.
+
+## Addendum: `references:`/`crosses:` and `loopKind: loop` (REQ-TRS-SYSMLV2-111, REQ-TRS-FMT-006)
+
+GitHub #580 records the owner's decisions on the open points of the #577 addendum.
+
+- **Reference and cross subsetting are usage fields.** `references X` / `::> X` is `references: [X]`
+  and `crosses X` / `=> X` is `crosses: [X]` on the usage, beside `subsets:`. Ingestion fills them on
+  every usage that becomes an element and no longer counts those clauses in `W543`; `export-sysml`
+  writes each target with its own keyword (`references X`, `crosses X`), never as `:>`, so the
+  read-back is identical. They resolve like `subsets:` (`E112`; a feature-chain target is checked by
+  its first segment), are `W047` on a non-usage and are structural graph edges and suspect-tracked
+  links, as `subsets:` is. A clause on a declaration that becomes an entry (a `subActions:` step, a
+  loop node, a `perform`, a guarded succession, a subject, an `end` or literal declaration) or nothing
+  (an anonymous usage) has no slot and stays counted.
+- **`loopKind: loop` is native.** The bare `loop { … }` that ingestion already read into
+  `loopKind: loop` is part of the format's vocabulary (REQ-TRS-FMT-006), so an ingested model no longer
+  fails `E117` on it.
+- **Unchanged.** Allocation end-feature names and n-ary allocations stay counted in `W543`.

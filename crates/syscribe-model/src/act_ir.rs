@@ -377,6 +377,11 @@ impl<'a> Cx<'a> {
                     }
                 }
             }
+            "LoopAction" if field(m, "loopKind").and_then(|k| k.as_str()) == Some("loop") => {
+                // GH #580: an unconditional loop never ends; the executor has nothing to run.
+                self.diags.push(("E887", format!("{w}: `loopKind: loop` never ends; use `while` or `until` with a `condition:`")));
+                NodeKind::Action
+            }
             "LoopAction" => {
                 let lk = if field(m, "loopKind").and_then(|k| k.as_str()) == Some("until") { "until" } else { "while" };
                 let cond = field(m, "condition").and_then(text).and_then(|c| expr_of(&c, sc, &w, &mut diags));

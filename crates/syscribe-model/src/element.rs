@@ -1539,6 +1539,12 @@ pub struct ColdFrontmatter3 {
     /// On a native `Requirement`: the budgets that verify it by analysis (REQ-TRS-BUD-007, GH #565), kept raw so a
     /// malformed entry is `E694` rather than a parse failure.
     pub budget_checks: Option<serde_yaml::Value>,
+    /// On a usage: SysML v2 reference subsetting (`references X` / `::> X`), the features this usage
+    /// references, resolved like `subsets:` (GH #580, REQ-TRS-SYSMLV2-111). `W047` on a non-usage.
+    pub references: Option<Vec<String>>,
+    /// On a usage: SysML v2 cross subsetting (`crosses X` / `=> X`), resolved like `subsets:`
+    /// (GH #580, REQ-TRS-SYSMLV2-111). `W047` on a non-usage.
+    pub crosses: Option<Vec<String>>,
     pub is_reference: Option<bool>,
     pub is_derived: Option<bool>,
     pub is_constant: Option<bool>,
@@ -1844,6 +1850,12 @@ struct ColdWire {
     /// On a native `Requirement`: the budgets that verify it by analysis (REQ-TRS-BUD-007, GH #565), kept raw so a
     /// malformed entry is `E694` rather than a parse failure.
     pub budget_checks: Option<serde_yaml::Value>,
+    /// On a usage: SysML v2 reference subsetting (`references X` / `::> X`), the features this usage
+    /// references, resolved like `subsets:` (GH #580, REQ-TRS-SYSMLV2-111). `W047` on a non-usage.
+    pub references: Option<Vec<String>>,
+    /// On a usage: SysML v2 cross subsetting (`crosses X` / `=> X`), resolved like `subsets:`
+    /// (GH #580, REQ-TRS-SYSMLV2-111). `W047` on a non-usage.
+    pub crosses: Option<Vec<String>>,
     pub is_variation: Option<bool>,
     pub expression: Option<String>,
     pub metadata: Option<Vec<serde_yaml::Value>>,
@@ -2758,6 +2770,8 @@ impl ColdWire {
                     cpu_margin: w.cpu_margin,
                     scheduling: w.scheduling,
                     budget_checks: w.budget_checks,
+                    references: w.references,
+                    crosses: w.crosses,
                     is_reference: w.is_reference,
                     is_derived: w.is_derived,
                     is_constant: w.is_constant,

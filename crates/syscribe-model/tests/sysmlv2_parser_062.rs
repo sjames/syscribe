@@ -71,14 +71,16 @@ fn metadata_def_ref_and_keyword_less_members_are_features() {
     }
 }
 
+/// Counted in `W543` until GH #580 (`REQ-TRS-SYSMLV2-111`); since then the usage's own
+/// `references:`/`crosses:` fields, so nothing is dropped and nothing is counted.
 #[test]
-fn references_and_crosses_clauses_are_counted_not_dropped() {
+fn references_and_crosses_clauses_are_read_not_dropped() {
     let els = load("package P { part def A { part q; part p references q; part r crosses q; } }");
     assert!(codes(&els, "W541").is_empty(), "{:?}", codes(&els, "W541"));
-    find(&els, "S::P::A::p");
+    assert_eq!(find(&els, "S::P::A::p").frontmatter.references.as_deref(), Some(&["q".to_string()][..]));
+    assert_eq!(find(&els, "S::P::A::r").frontmatter.crosses.as_deref(), Some(&["q".to_string()][..]));
     let w = codes(&els, "W543").join("\n");
-    assert!(w.contains("reference subsetting x1"), "{w}");
-    assert!(w.contains("cross subsetting x1"), "{w}");
+    assert!(!w.contains("subsetting"), "{w}");
 }
 
 #[test]

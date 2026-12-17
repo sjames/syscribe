@@ -58,12 +58,12 @@
 | `E108` | Two elements — any origin (hand-authored, FMEA/TARA row explosion, SysMLv2 ingestion, stdio plugin, annotated source) — share a qualified name; names both files |
 | `E110` | `supertype:` reference cannot be resolved |
 | `E111` | `typedBy:` reference cannot be resolved (element-level or an inline `features:` entry) |
-| `E112` | `subsets:` reference cannot be resolved |
+| `E112` | `subsets:`, `references:` or `crosses:` reference cannot be resolved |
 | `E113` | `redefines:` reference cannot be resolved |
 | `E114` | `satisfies:` reference cannot be resolved |
 | `E115` | A behavior-field reference cannot be resolved: sub-action or parameter `typedBy`, `payload`, `includes`, `extends[].target`, `subject`, `result`, `returnType` |
 | `E116` | A `successionConnections`/`bindingConnections`/`flowConnections` endpoint (or `after`/`before`) names no sub-action, control node or parameter of the element |
-| `E117` | A behavior field holds a value outside its closed vocabulary: sub-action or control-node `kind`, `loopKind`, parameter `direction` |
+| `E117` | A behavior field holds a value outside its closed vocabulary: sub-action or control-node `kind`, `loopKind` (`while`/`until`/`for`/`loop`), parameter `direction`; or a `loopKind: loop` sub-action carries a `condition:` (GH #580) |
 | `E118` | `multiplicity:` is malformed (not `N`, `N..M`, `N..*`, `*` or names) or its lower bound exceeds its upper bound — on an element or an inline `features:` entry |
 | `E119` | `visibility:` is not `public`, `protected` or `private` |
 | `E120` | `supertype:` is declared on a usage (`Part`, `Port`, `Attribute`, …) — type it with `typedBy:` and specialize with `subsets:` |
@@ -313,7 +313,7 @@ Level ranking: `asilLevel` A < B < C < D; `silLevel` 1 < 2 < 3 < 4.
 | `E884` | a transition's or `initialEffect`'s `assign:` has a statement that is not `name := expression`, or assigns a name that is not a declared variable (GH #277) |
 | `E885` | `internal:` on a transition is not a boolean, or an internal transition has a `target:` (GH #277) |
 | `E886` | a `TestCase` whose `subject:` is an executable state machine has a Gherkin step outside the executable vocabulary (GH #280); for a composite also a malformed `Where`/`Except under` line, an `Except under` with no `Where` before it, a step naming an undeclared property, or a property named twice in one scope; for a state machine or action also any `Where`/`Except under` line (GH #342, §8.12.8) |
-| `E887` | an executable `ActionDef` has a wiring error: more than one `else` succession of a decision, an `else` that is not last, a decision with no outgoing succession, a decision guard not in the expression language, a `while`/`until` loop without `condition:`, `loopKind: for`, or an `AcceptAction` whose `after:` is not a non-negative duration (GH #276); also, on any `ActionDef`, executable or not, an operation call (`SendAction`/`PerformAction` with `operation:`) whose `timeout:` is not a non-negative duration (PI-SEQ-365#Q2) |
+| `E887` | an executable `ActionDef` has a wiring error: more than one `else` succession of a decision, an `else` that is not last, a decision with no outgoing succession, a decision guard not in the expression language, a `while`/`until` loop without `condition:`, `loopKind: for`, `loopKind: loop` (it never ends, GH #580), or an `AcceptAction` whose `after:` is not a non-negative duration (GH #276); also, on any `ActionDef`, executable or not, an operation call (`SendAction`/`PerformAction` with `operation:`) whose `timeout:` is not a non-negative duration (PI-SEQ-365#Q2) |
 | `E888` | a plant declaration or wiring is malformed (needs the `fmi` feature): an `fmu:` with an unknown key, no `file`, a `kind` other than `cosimulation` or unusable `parameters`; a TestCase `plantStep` that is not a positive duration, `plants` that do not resolve to a Part with `fmu:`, or plants without a state-machine `subject:` (GH #291) |
 | `E889` | a `plantConnections` entry is wrong (needs the `fmi` feature): it names an unknown plant variable or machine variable, reads an input or writes an output or a parameter, names two plants alike, has a unit dimension different from the FMU variable's, or uses an unsupported type (GH #291) |
 | `E930` | a part of a composite has more than one behaviour (several `exhibitsStates`, or a state machine and an `fmu:`), or its `exhibitsStates` entry does not resolve to a StateDef (needs a composite with an executable machine; GH #297). An `fmu:` and a `plant:` on one part are two behaviours too (GH #340). |
@@ -579,7 +579,7 @@ Active only when `[repos]` is configured in `.syscribe.toml`.
 |---|---|
 | `E510` | Circular repo import — a repo transitively imports back into this model |
 | `E511` | `repos.<alias>.path` is absent on disk and no `ref:` is configured |
-| `E512` | A cross-repo `verifies`/`derivedFrom`/`satisfies`/`allocatedTo`/`supertype`/`typedBy`/`subsets`/`redefines` reference resolves in neither the local model nor any loaded repo (reported instead of `E102`/`E103`/`E110`–`E114`/`E503` when `[repos]` is configured) |
+| `E512` | A cross-repo `verifies`/`derivedFrom`/`satisfies`/`allocatedTo`/`supertype`/`typedBy`/`subsets`/`references`/`crosses`/`redefines` reference resolves in neither the local model nor any loaded repo (reported instead of `E102`/`E103`/`E110`–`E114`/`E503` when `[repos]` is configured) |
 | `E513` | `repoImports[].repo` names an alias not present in `[repos]` |
 | `E514` | `repoImports[].qname` does not resolve to any element in the named repo |
 | `E515` | Two repos export the same stable ID — the local model and a peer, or two different peer repos (the id namespace is global) |

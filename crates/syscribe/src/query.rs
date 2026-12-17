@@ -840,6 +840,11 @@ pub fn cmd_show(
     if let Some(ref subs) = fm.subsets {
         if !subs.is_empty() { println!("| **subsets** | {} |", subs.join(", ")); }
     }
+    for (label, list) in [("references", &fm.references), ("crosses", &fm.crosses)] {
+        if let Some(l) = list.as_ref().filter(|l| !l.is_empty()) {
+            println!("| **{label}** | {} |", l.join(", "));
+        }
+    }
     if let Some(ref df) = fm.derived_from {
         if !df.is_empty() { println!("| **derivedFrom** | {} |", df.join(", ")); }
     }

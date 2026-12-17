@@ -115,11 +115,31 @@ const FEATURES: &[Feature] = &[
         uses: |e| e.frontmatter.element_baselines.is_some(),
     },
     Feature {
+        since: [0, 67, 0],
+        what: "`references:`/`crosses:` on a usage (0.67.0)",
+        uses: |e| e.frontmatter.references.is_some() || e.frontmatter.crosses.is_some(),
+    },
+    Feature {
+        since: [0, 67, 0],
+        what: "`loopKind: loop` (0.67.0; older versions report it as `E117`)",
+        uses: |e| e.frontmatter.sub_actions.as_deref().is_some_and(has_unconditional_loop),
+    },
+    Feature {
         since: [0, 59, 0],
         what: "`amendments:` (0.59.0)",
         uses: |e| e.frontmatter.amendments.is_some(),
     },
 ];
+
+/// A `LoopAction` with `loopKind: loop` anywhere in `list` or the blocks nested in it (GH #580).
+fn has_unconditional_loop(list: &[serde_yaml::Value]) -> bool {
+    list.iter().filter_map(serde_yaml::Value::as_mapping).any(|m| {
+        m.get("loopKind").and_then(serde_yaml::Value::as_str) == Some("loop")
+            || ["then", "else", "body", "subActions"]
+                .iter()
+                .any(|k| m.get(*k).and_then(serde_yaml::Value::as_sequence).is_some_and(|l| has_unconditional_loop(l)))
+    })
+}
 
 /// `W329` — an element uses a feature newer than the declared `minVersion`. Nothing when no minimum is
 /// declared (the key is opt-in).

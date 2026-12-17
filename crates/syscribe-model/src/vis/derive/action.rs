@@ -138,6 +138,8 @@ fn loop_label(name: &str, m: &serde_yaml::Mapping) -> String {
             (Some(v), None) => Some(format!("for {v}")),
             _ => None,
         },
+        // GH #580: an unconditional loop has no condition to show; its kind is the label.
+        "loop" => Some("loop".to_string()),
         _ => non_empty(map_str(m, "condition")).map(|c| format!("{kind} {c}")),
     };
     match clause {
@@ -369,6 +371,15 @@ mod tests {
 
     fn edges_of(g: &DiagramGraph) -> Vec<(EdgeKind, String, String, Option<String>)> {
         g.edges.iter().map(|e| (e.kind, e.source.clone(), e.target.clone(), e.label.clone())).collect()
+    }
+
+    /// GH #580 (`REQ-TRS-FMT-006`): an unconditional loop is labelled by its kind.
+    #[test]
+    fn an_unconditional_loop_is_labelled_loop() {
+        let m: serde_yaml::Mapping = serde_yaml::from_str("{name: poll, kind: LoopAction, loopKind: loop}").unwrap();
+        assert_eq!(loop_label("poll", &m), "poll [loop]");
+        let w: serde_yaml::Mapping = serde_yaml::from_str("{name: w, kind: LoopAction, condition: \"n < 3\"}").unwrap();
+        assert_eq!(loop_label("w", &w), "w [while n < 3]");
     }
 
     #[test]

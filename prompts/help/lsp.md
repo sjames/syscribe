@@ -33,7 +33,7 @@ Advertised in `initialize`:
   id, or qualified name across the whole model.
 - **Completion** (`textDocument/completion`, ADR-SYS-LSP-002) — field-aware
   id/qname candidates inside cross-reference fields (`supertype`/`subsets`/
-  `redefines` → same type, `typedBy` → the matching `*Def`, `satisfies`/
+  `references`/`crosses`/`redefines` → same type, `typedBy` → the matching `*Def`, `satisfies`/
   `verifies`/`derivedFrom` → `Requirement`, `breakdownAdr` → `ADR`), plus enum
   candidates for `type:` and `status:`.
 - **Rename** (`textDocument/prepareRename` + `textDocument/rename`) — rename a

@@ -27,6 +27,8 @@ const REF_KEYS: &[&str] = &[
     "supertype",
     "typedBy",
     "subsets",
+    "references",
+    "crosses",
     "redefines",
     "verifies",
     "derivedFrom",

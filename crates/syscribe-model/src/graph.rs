@@ -21,6 +21,8 @@ pub enum EdgeKind {
     TypedBy,               // usage → its type definition
     Subsets,               // feature → subsetted feature
     Redefines,             // feature → redefined feature
+    References,            // usage → referenced feature (references:, GH #580)
+    Crosses,               // usage → crossed feature (crosses:, GH #580)
     Verifies,              // test case → requirement (native or SysML)
     DerivedFrom,           // child requirement → parent requirement
     AllocatedFrom,         // allocation → source element
@@ -70,6 +72,8 @@ impl EdgeKind {
         EdgeKind::TypedBy,
         EdgeKind::Subsets,
         EdgeKind::Redefines,
+        EdgeKind::References,
+        EdgeKind::Crosses,
         EdgeKind::Verifies,
         EdgeKind::DerivedFrom,
         EdgeKind::AllocatedFrom,
@@ -108,6 +112,8 @@ impl EdgeKind {
             EdgeKind::TypedBy => "typedBy",
             EdgeKind::Subsets => "subsets",
             EdgeKind::Redefines => "redefines",
+            EdgeKind::References => "references",
+            EdgeKind::Crosses => "crosses",
             EdgeKind::Verifies => "verifies",
             EdgeKind::DerivedFrom => "derivedFrom",
             EdgeKind::AllocatedFrom => "allocatedFrom",
@@ -242,6 +248,20 @@ pub fn build_graph(elements: &[RawElement]) -> (ModelGraph, HashMap<String, Node
             for s in ss {
                 if let Some(dst) = idx.get(s.as_str()).copied() {
                     graph.add_edge(src, dst, EdgeKind::Subsets);
+                }
+            }
+        }
+
+        // References / Crosses (GH #580): SysML v2 reference and cross subsetting, scoped like
+        // `typedBy:` because an ingested target is written relative to the usage.
+        for (list, kind) in [(&fm.references, EdgeKind::References), (&fm.crosses, EdgeKind::Crosses)] {
+            for s in list.iter().flatten() {
+                if let Some(dst) = resolver
+                    .resolve_scoped_ref(elements, &elem.qualified_name, s)
+                    .and_then(|e| idx.get(&e.qualified_name))
+                    .copied()
+                {
+                    graph.add_edge(src, dst, kind);
                 }
             }
         }

@@ -142,7 +142,8 @@ as a manifest).
   `payload`, trigger and `via`/`to` chains.
 - An `IfAction` as a decision diamond labelled by its condition, its `then`/`else` steps joined
   to it by `[then]`/`[else]` successions and rejoining at a merge; a `LoopAction` as a container
-  stereotyped `loop`, labelled `name [for v in seq]` (or `[while c]`/`[until c]`), holding its
+  stereotyped `loop`, labelled `name [for v in seq]` (or `[while c]`/`[until c]`, or `[loop]` for
+  the unconditional `loopKind: loop`), holding its
   body in order.
 - A fork/join bar or decision/merge diamond per `controlNodes:` entry.
 - A succession edge per `successionConnections:` entry (labelled `[guard]` when present; an

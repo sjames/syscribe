@@ -41,6 +41,8 @@ const KIND_NAMES: &[&str] = &[
     "supertype",
     "subsets",
     "redefines",
+    "references",
+    "crosses",
     "satisfies",
     "verifies",
     "derivedFrom",

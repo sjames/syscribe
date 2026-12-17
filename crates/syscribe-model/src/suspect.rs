@@ -256,6 +256,8 @@ pub fn trace_links_with(fm: &RawFrontmatter, link_types: &LinkTypeRegistry) -> V
     push_list("models", &fm.models);
     push_list("implementedBy", &fm.implemented_by);
     push_list("subsets", &fm.subsets);
+    push_list("references", &fm.references);
+    push_list("crosses", &fm.crosses);
     push_list("hazardRef", &fm.hazard_ref);
     push_list("mitigatedBy", &fm.mitigated_by);
     push_list("supports", &fm.supports);

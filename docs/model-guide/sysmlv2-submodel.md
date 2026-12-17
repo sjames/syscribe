@@ -358,7 +358,7 @@ since.
 | an unresolved package-level `satisfy`/`include` (`satisfy`, `include`) | No resolvable subject/target (§24, §25). |
 | a `#T` prefix on a member that itself maps to nothing (`#T actor A;`) — *not counted* | The prefix is consumed by the member it precedes; the member is counted (as `actor`), the tag is not. A prefix on a usage that *does* map lifts onto it wherever it is declared (§32). |
 | members inside a part/port/interface/action body outside the mapped set (GH #203, #555..#557) | Counted per kind in the file's `W543`: an `alias`, a `ref` usage, a keyword-less usage with neither a name nor a redefinition (`reference usage`), `allocate`, `constraint def`/`calc def`/`metadata def`/`use case def`, `assert`/`require` constraint, a directed `action` parameter (`in action b { }`, `directed parameter`), a KerML declaration, an `exhibit state` body, an interface-usage `end`/`perform` member, a flow with no endpoints in an action, an `interface def` or a named `interface` usage (`flow`, once per flow; GH #568), a `connect`/`bind`/`perform` whose shape cannot be mapped, and a lone `end` of an `interface def` (a connection needs two, `E125`; the other may be inherited). A nested `package` is the element's child package since GH #577. The members of state, case, constraint, occurrence, flow, allocation, connection and view bodies are mapped or counted (§37). Members of a requirement body other than a package (`frame`, `require`, `attribute`, ...) and of a calc body are still skipped without a count. |
-| reference/cross subsetting (`part p references q;`, `crosses c`, also on a step, loop-node, `perform`, flow, subject, `end` or literal declaration) (`reference subsetting`, `cross subsetting`) | No native field; mapping it onto `subsets:` would export it back as a plain `:>`. Needs a format decision (§37). |
+| reference/cross subsetting on a step, loop-node, `perform`, guarded-succession, anonymous usage, subject, `end` or literal declaration (`reference subsetting`, `cross subsetting`) | The declaration becomes an entry (`subActions:`, `ends:`, `values:`, …) or nothing, and an entry has no `references:`/`crosses:` slot. On a usage that becomes an element the clause maps (§38). |
 | the end-feature names of `allocate logical ::> a to physical ::> b` (`allocation end name`), the ends of an n-ary `allocate (a, b, c)` (`n-ary allocation end`) | `allocatedFrom:`/`allocatedTo:` hold the allocated elements only, one source and one target; there is no field for an end's own name or a third end. Needs a format decision (§37). |
 | **Full SysML v2 static semantic validation** | Type-checking, multiplicity legality and standard-library-aware inheritance are a standards-compliant tool's job (e.g. `spec42`), not this AST-only ingestion; cross-boundary references resolve through Syscribe's own resolver. |
 | `extend` of use cases | SysML v2 has no `extend`; an `include X;` whose name resolves to an ingested use case maps to `includes:` (§25). |
@@ -1495,8 +1495,8 @@ construct its older form produced or counted into `W543`; none is dropped silent
 | `allocate logical ::> a to physical ::> b` | `allocatedFrom: [a]`, `allocatedTo: [b]` — the subsetted elements (0.57 kept the end names `logical`/`physical`, which name no element) |
 
 **Counted in `W543`** (kind in brackets): a `references`/`crosses` clause on a usage
-(`reference subsetting`, `cross subsetting`) — there is no native field for either, and writing one
-as `subsets:` would export it back as `:>`; a package nested in an action, part usage, state,
+(`reference subsetting`, `cross subsetting`) — since §38 only where the usage becomes an entry, not an
+element; a package nested in an action, part usage, state,
 occurrence or requirement body (`nested package`); a user-defined-keyword declaration in a body
 (`extended usage`); a port, item, occurrence, connection, interface, allocation, flow, view or
 rendering usage in a state body (`state structure member`; since §37 the state's children, or `sub-state member` in a sub-state); an action-body statement in a case body
@@ -1593,10 +1593,40 @@ an `end port` in an interface usage body (`port` — a child port would export a
 0.62 rejects there); and a `ref` or alias in a view body.
 
 **Open, for the owner.** Reference and cross subsetting, allocation end names and n-ary allocations
-have no format field. Each would need one (a `references:`/`crosses:` usage field, an end name on
-`allocatedFrom:`/`allocatedTo:` entries, a list-valued allocation) before it can map; until then they
-are counted.
+had no format field. The owner decided in GH #580: reference and cross subsetting are the
+`references:`/`crosses:` usage fields (§38); allocation end names and n-ary allocations stay counted.
 
 Measured on the SysML-v2-Release corpus: still 249 of 252 files without `W541`; 4721 elements (4408
 before), none lost; `W543` 337 (189), the rise being members that were dropped with no count before.
 
+## 38. `references:`, `crosses:` and `loopKind: loop` — `REQ-TRS-SYSMLV2-111`, `REQ-TRS-FMT-006` (GH #580)
+
+Two owner decisions from GH #577.
+
+**Reference and cross subsetting.** A usage carries SysML v2 reference subsetting as `references:` and
+cross subsetting as `crosses:`, two lists beside `subsets:` (spec §3.3). Ingestion fills them for every
+usage that becomes an element (part, attribute, port, item, occurrence, action, state, requirement,
+constraint, calc, enumeration, connection, view, rendering, allocation, a named flow, a keyword-less
+feature); `export-sysml` writes each target with its own keyword, never as `:>`:
+
+| SysML v2 | Native | Written back |
+|---|---|---|
+| `part b : X references a;` / `part b : X ::> a;` | `references: [a]` | `part b : X references a;` |
+| `part c : X crosses a;` / `part c : X => a;` | `crosses: [a]` | `part c : X crosses a;` |
+| `port p3 : P ::> p.p1;` | `references: [p.p1]` | `port p3 : P references p.p1;` |
+
+A target resolves like a `subsets:` target (unresolved: `E112`); one written as a feature chain
+(`p.p1`) is checked by its first segment. The fields are `W047` on a non-usage, and are structural edges
+of the element (`references`, `crosses`) in the model graph and are tracked as suspect links, as
+`subsets:` is. A clause on a declaration that becomes an entry (a `subActions:` step, a
+loop node, a `perform`, a guarded succession, a subject, an `end` or literal declaration) or nothing
+(an anonymous usage) stays counted in `W543`.
+
+**`loopKind: loop`.** The bare `loop { … }`, which ingestion already read into `loopKind: loop`, is now
+part of the vocabulary (`while | until | for | loop`): it validates, `E117` rejects it with a
+`condition:`, and `E887` rejects it in an executable `ActionDef` because it never ends. The action
+diagram labels the container `name [loop]`.
+
+Measured on the SysML-v2-Release corpus: still 249 of 252 files without `W541`; 4721 elements, none
+lost; `W543` 335 (337 before): `reference subsetting` 3 → 1 (the remaining one is an anonymous
+`attribute ::> m = …;`, which has no identity), `cross subsetting` 0 → 0.

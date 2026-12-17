@@ -1526,6 +1526,14 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
         if fm.budget_checks.is_some() && !matches!(fm.element_type, Some(ElementType::Requirement)) {
             unknown_keys.push("budgetChecks");
         }
+        // `references:` and `crosses:` belong to a usage (GH #580, REQ-TRS-SYSMLV2-111).
+        if !fm.element_type.as_ref().is_some_and(|t| crate::feature_keys::is_usage_kind(&format!("{t:?}"))) {
+            for (set, name) in [(fm.references.is_some(), "references"), (fm.crosses.is_some(), "crosses")] {
+                if set {
+                    unknown_keys.push(name);
+                }
+            }
+        }
         // `range:`, `pattern:` and `default:` belong to an AttributeDef (REQ-TRS-DATA-001).
         if !matches!(fm.element_type, Some(ElementType::AttributeDef)) {
             for (set, name) in [(fm.range.is_some(), "range"), (fm.pattern.is_some(), "pattern"), (fm.default.is_some(), "default")] {

@@ -14,6 +14,8 @@ All fields are optional unless marked **Required**. `type:` is required on every
 | `id` | string | absent | Stable opaque identifier — required on the id-identified types **and on `FeatureDef`** (mandatory `FEAT-*` id; `E201` if missing) |
 | `supertype` | string or list | absent | Qualified name(s) of parent definition(s) |
 | `subsets` | list of strings | absent | Features subsetted by this element |
+| `references` | list of strings | absent | Usages only: features this usage references (SysML reference subsetting, `references X` / `::> X`); resolved like `subsets` (`E112`), `W047` on a non-usage (GH #580) |
+| `crosses` | list of strings | absent | Usages only: features this usage crosses (SysML cross subsetting, `crosses X` / `=> X`); resolved like `subsets` (`E112`), `W047` on a non-usage (GH #580) |
 | `redefines` | string or list | absent | Features redefined by this element |
 | `multiplicity` | string | `"1"` | Cardinality, e.g. `"0..*"`, `"1..3"` |
 | `isAbstract` | bool | `false` | Cannot be instantiated directly |

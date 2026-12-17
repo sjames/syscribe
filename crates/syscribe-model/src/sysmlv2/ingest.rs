@@ -832,6 +832,9 @@ struct Spec {
     multiplicity: Option<String>,
     subsets: Option<Vec<String>>,
     redefines: Option<serde_yaml::Value>,
+    /// GH #580 (`REQ-TRS-SYSMLV2-111`) -- a usage's reference and cross subsetting targets.
+    references: Option<Vec<String>>,
+    crosses: Option<Vec<String>>,
     /// `REQ-TRS-SYSMLV2-054` -- raw `include X;` names of a use case; resolved to qnames (or dropped
     /// and counted) once the whole subtree is merged, see `resolve_includes`.
     includes: Option<Vec<String>>,
@@ -891,6 +894,13 @@ impl Spec {
             1 => Some(serde_yaml::Value::String(v.remove(0))),
             _ => Some(serde_yaml::Value::Sequence(v.into_iter().map(serde_yaml::Value::String).collect())),
         });
+        self
+    }
+
+    /// Set GH #580's (`REQ-TRS-SYSMLV2-111`) `references:`/`crosses:` from a usage's clauses.
+    fn with_ref_cross(mut self, rc: RefCross) -> Self {
+        self.references = rc.references;
+        self.crosses = rc.crosses;
         self
     }
 
@@ -1046,6 +1056,8 @@ fn push_synth(
             fm.binding_connections = spec.binding_connections;
             fm.performs = spec.performs;
             fm.exhibits_states = spec.exhibits_states;
+            fm.references = spec.references;
+            fm.crosses = spec.crosses;
             fm
         },
         doc: spec.doc,
@@ -2814,8 +2826,9 @@ fn convert_state_def(s: &sysml_v2_parser::ast::StateDef, qname: &str, file_path:
 }
 
 fn convert_state_usage(s: &sysml_v2_parser::ast::StateUsage, qname: &str, file_path: &str, out: &mut Vec<RawElement>) {
-    note_ref_cross(file_path, &s.references, &[]);
+    let rc = RefCross::of(&s.references, &[]);
     let Some(s_name) = odn(s.name).filter(|n| !n.is_empty()) else {
+        rc.count(file_path);
         return; // anonymous usage: no identity to qname against
     };
     let state_qname = format!("{qname}::{s_name}");
@@ -2835,7 +2848,7 @@ fn convert_state_usage(s: &sysml_v2_parser::ast::StateUsage, qname: &str, file_p
     .with_doc(state_def_doc(elements))
     .with_metadata(body_metadata(elements))
     .with_state_machine(body.sub_states, body.transitions);
-    push_synth(out, &state_qname, file_path, ElementType::State, &s_name, spec);
+    push_synth(out, &state_qname, file_path, ElementType::State, &s_name, spec.with_ref_cross(rc));
     convert_body_with_prefixes(elements, out, |e, out| convert_state_body_element(e, &state_qname, file_path, out));
 }
 
@@ -3308,7 +3321,8 @@ struct ActionBodyBuilder {
 
 impl ActionBodyBuilder {
     /// GH #577: `references`/`crosses` clauses on a step's own declaration (`action n references x
-    /// while c { }`, `perform action a crosses b;`) have no native field, as on a usage.
+    /// while c { }`, `perform action a crosses b;`). A usage element carries them as `references:`/
+    /// `crosses:` (GH #580), but a `subActions:` entry has no slot for them, so they stay counted.
     fn note_decl_ref_cross(&mut self, d: &sysml_v2_parser::ast::UsageDeclaration) {
         self.unmapped.extend(d.references.iter().map(|_| "reference subsetting"));
         self.unmapped.extend(d.crosses.iter().map(|_| "cross subsetting"));
@@ -4503,9 +4517,10 @@ fn convert_action_def(a: &sysml_v2_parser::ActionDef, qname: &str, file_path: &s
 }
 
 fn convert_action_usage(a: &sysml_v2_parser::ActionUsage, qname: &str, file_path: &str, out: &mut Vec<RawElement>) {
-    note_ref_cross(file_path, &a.references, &[]);
+    let rc = RefCross::of(&a.references, &[]);
     let a_name = au_name(a);
     if a_name.is_empty() {
+        rc.count(file_path);
         return; // anonymous usage: no identity to qname against
     }
     let action_qname = format!("{qname}::{a_name}");
@@ -4530,7 +4545,7 @@ fn convert_action_usage(a: &sysml_v2_parser::ActionUsage, qname: &str, file_path
     for k in &body.unmapped {
         note_unmapped(file_path, k);
     }
-    push_synth(out, &action_qname, file_path, ElementType::Action, &a_name, spec);
+    push_synth(out, &action_qname, file_path, ElementType::Action, &a_name, spec.with_ref_cross(rc));
     convert_body_with_prefixes(elements, out, |e, out| convert_action_usage_body_element(e, &action_qname, file_path, out));
 }
 
@@ -4596,8 +4611,9 @@ fn convert_view_def(v: &sysml_v2_parser::ast::ViewDef, qname: &str, file_path: &
 /// grammar (see [`convert_view_def`]'s note). No recursion: none of
 /// `ViewBodyElement`'s variants produce a further, separate `RawElement`.
 fn convert_view_usage(v: &sysml_v2_parser::ast::ViewUsage, qname: &str, file_path: &str, out: &mut Vec<RawElement>) {
-    note_ref_cross(file_path, &v.references, &v.crosses);
+    let rc = RefCross::of(&v.references, &v.crosses);
     let Some(v_name) = odn(v.name).filter(|n| !n.is_empty()) else {
+        rc.count(file_path);
         return; // anonymous/redefinition-only usage: no identity to qname against
     };
     let view_qname = format!("{qname}::{v_name}");
@@ -4617,7 +4633,7 @@ fn convert_view_usage(v: &sysml_v2_parser::ast::ViewUsage, qname: &str, file_pat
         view_usage_rendering(elements),
     );
     let spec = Spec { filter_condition: view_usage_filter(elements), ..spec };
-    push_synth(out, &view_qname, file_path, ElementType::View, &v_name, spec);
+    push_synth(out, &view_qname, file_path, ElementType::View, &v_name, spec.with_ref_cross(rc));
     convert_new_view_members!(sysml_v2_parser::ast::ViewBodyElement, elements, &view_qname, file_path, out);
 }
 
@@ -4740,8 +4756,9 @@ fn convert_rendering_def(r: &sysml_v2_parser::ast::RenderingDef, qname: &str, fi
 /// recursed into — narrow, non-representative of ordinary modeling, and
 /// there is no native "nested view" field to hold it.
 fn convert_rendering_usage(r: &sysml_v2_parser::ast::RenderingUsage, qname: &str, file_path: &str, out: &mut Vec<RawElement>) {
-    note_ref_cross(file_path, &r.references, &[]);
+    let rc = RefCross::of(&r.references, &[]);
     let Some(r_name) = odn(r.name).filter(|n| !n.is_empty()) else {
+        rc.count(file_path);
         return;
     };
     let rendering_qname = format!("{qname}::{r_name}");
@@ -4755,7 +4772,7 @@ fn convert_rendering_usage(r: &sysml_v2_parser::ast::RenderingUsage, qname: &str
     }
     .with_doc(rendering_usage_doc(elements))
     .with_metadata(body_metadata(elements));
-    push_synth(out, &rendering_qname, file_path, ElementType::Rendering, &r_name, spec);
+    push_synth(out, &rendering_qname, file_path, ElementType::Rendering, &r_name, spec.with_ref_cross(rc));
 }
 
 /// Walk the merged package tree, emitting `RawElement`s under `qname`.
@@ -4836,11 +4853,14 @@ struct BareFeature<'a> {
     subsets: Option<&'a sysml_v2_parser::ast::SubsettingRelationship>,
     redefines: Option<&'a sysml_v2_parser::ast::SubsettingRelationship>,
     value: Option<&'a sysml_v2_parser::Node<sysml_v2_parser::ast::FeatureValue>>,
+    /// GH #580: its `references`/`crosses` clauses.
+    ref_cross: RefCross,
 }
 
 fn convert_bare_feature(f: BareFeature<'_>, qname: &str, file_path: &str, out: &mut Vec<RawElement>) -> bool {
     let name = usage_name(f.name, f.redefines);
     if name.is_empty() {
+        f.ref_cross.count(file_path);
         return false;
     }
     let (value, unit) = feature_value_and_unit(f.value, f.multiplicity);
@@ -4851,7 +4871,8 @@ fn convert_bare_feature(f: BareFeature<'_>, qname: &str, file_path: &str, out: &
         unit,
         ..Default::default()
     }
-    .with_usage_relations(feature_multiplicity(f.value, f.multiplicity), f.subsets, f.redefines);
+    .with_usage_relations(feature_multiplicity(f.value, f.multiplicity), f.subsets, f.redefines)
+    .with_ref_cross(f.ref_cross);
     push_synth(out, &format!("{qname}::{name}"), file_path, ElementType::Attribute, &name, spec);
     true
 }
@@ -4869,6 +4890,7 @@ fn convert_inout_decl(d: &sysml_v2_parser::ast::InOutDecl, qname: &str, file_pat
                 subsets: d.subsets.as_ref().map(|r| &r.value),
                 redefines: d.redefines.as_ref().map(|r| &r.value),
                 value: d.value.as_ref(),
+                ref_cross: RefCross::default(),
             },
             qname,
             file_path,
@@ -4886,7 +4908,6 @@ fn convert_default_reference_usage(
     file_path: &str,
     out: &mut Vec<RawElement>,
 ) {
-    note_ref_cross(file_path, &d.references, &d.crosses);
     let mapped = convert_bare_feature(
         BareFeature {
             name: d.name,
@@ -4896,6 +4917,7 @@ fn convert_default_reference_usage(
             subsets: d.subsets.as_ref().map(|r| &r.value),
             redefines: d.redefines.as_ref().map(|r| &r.value),
             value: d.value.as_ref(),
+            ref_cross: RefCross::of(&d.references, &d.crosses),
         },
         qname,
         file_path,
@@ -5110,21 +5132,47 @@ fn note_unmapped(file: &str, kind: &'static str) {
     BODY_UNMAPPED.with(|m| *m.borrow_mut().entry(file.to_string()).or_default().entry(kind).or_insert(0) += 1);
 }
 
-/// `references`/`crosses` clauses on a usage (`part p references q;`, `crosses c`): 0.62 keeps
-/// them per clause, where 0.57 failed most such files. Syscribe has no reference- or
-/// cross-subsetting field (mapping one onto `subsets:` would export it back as a plain `:>`), so
-/// each clause is counted into `W543` rather than dropped silently.
+/// GH #580 (`REQ-TRS-SYSMLV2-111`): the targets of a usage's `references`/`::>` and
+/// `crosses`/`=>` clauses, which become its `references:`/`crosses:` fields
+/// ([`Spec::with_ref_cross`]). Where the declaration becomes no element (an anonymous usage) the
+/// clauses are counted into `W543` instead ([`RefCross::count`]).
+#[derive(Default)]
+struct RefCross {
+    references: Option<Vec<String>>,
+    crosses: Option<Vec<String>>,
+}
+
+impl RefCross {
+    fn of(
+        references: &[sysml_v2_parser::Node<sysml_v2_parser::ast::SingleTargetSubsetting>],
+        crosses: &[sysml_v2_parser::Node<sysml_v2_parser::ast::SingleTargetSubsetting>],
+    ) -> Self {
+        let targets = |l: &[sysml_v2_parser::Node<sysml_v2_parser::ast::SingleTargetSubsetting>]| {
+            nonempty_vec(l.iter().map(|n| qr(n.value.target)).collect())
+        };
+        RefCross { references: targets(references), crosses: targets(crosses) }
+    }
+
+    /// Count the clauses into the file's `W543`: the owner carries no field for them.
+    fn count(&self, file_path: &str) {
+        for _ in self.references.iter().flatten() {
+            note_unmapped(file_path, "reference subsetting");
+        }
+        for _ in self.crosses.iter().flatten() {
+            note_unmapped(file_path, "cross subsetting");
+        }
+    }
+}
+
+/// `references`/`crosses` clauses on a declaration that becomes an entry, not an element (an
+/// `end` or enumeration-literal declaration, a case-body member): the entry has no slot for them,
+/// so each clause is counted into `W543` rather than dropped silently.
 fn note_ref_cross(
     file_path: &str,
     references: &[sysml_v2_parser::Node<sysml_v2_parser::ast::SingleTargetSubsetting>],
     crosses: &[sysml_v2_parser::Node<sysml_v2_parser::ast::SingleTargetSubsetting>],
 ) {
-    for _ in references {
-        note_unmapped(file_path, "reference subsetting");
-    }
-    for _ in crosses {
-        note_unmapped(file_path, "cross subsetting");
-    }
+    RefCross::of(references, crosses).count(file_path);
 }
 
 thread_local! {
@@ -5554,11 +5602,12 @@ fn convert_part_usage(
     file_path: &str,
     out: &mut Vec<RawElement>,
 ) {
-    note_ref_cross(file_path, &part.references, &part.crosses);
+    let rc = RefCross::of(&part.references, &part.crosses);
     // GH #555: `part :>> engine;` / `part redefines engine { ... }` is named after the feature it
     // redefines; with neither a name nor a redefinition there is no identity to qname against.
     let part_name = usage_name(part.name, part.redefines.as_ref().map(|r| &r.value));
     if part_name.is_empty() {
+        rc.count(file_path);
         return;
     }
     let part_qname = format!("{qname}::{part_name}");
@@ -5601,7 +5650,7 @@ fn convert_part_usage(
     let find_sibling = |head: &str| find_part_usage_in_part_usage_body(elements, head);
     let (spec, wire_truncations, _) =
         collect_wiring(&part_qname, file_path, part_usage_wires(elements), &find_sibling).apply(spec);
-    push_synth(out, &part_qname, file_path, ElementType::Part, &part_name, spec);
+    push_synth(out, &part_qname, file_path, ElementType::Part, &part_name, spec.with_ref_cross(rc));
     push_connection_truncation_findings(out, file_path, truncations);
     push_connection_truncation_findings(out, file_path, flow_truncations);
     push_connection_truncation_findings(out, file_path, wire_truncations);
@@ -5905,10 +5954,11 @@ fn convert_attribute_usage(
     file_path: &str,
     out: &mut Vec<RawElement>,
 ) {
-    note_ref_cross(file_path, &a.references, &a.crosses);
+    let rc = RefCross::of(&a.references, &a.crosses);
     // GH #555: `attribute :>> mass = 1000 [kg];` is named after the feature it redefines.
     let name = usage_name(a.name, a.redefines.as_ref().map(|r| &r.value));
     if name.is_empty() {
+        rc.count(file_path);
         return;
     }
     let elem_qname = format!("{qname}::{name}");
@@ -5928,7 +5978,7 @@ fn convert_attribute_usage(
     .with_usage_relations(None, a.subsets.as_ref().map(|r| &r.value), a.redefines.as_ref().map(|r| &r.value))
     .with_doc(attribute_body_doc(elements))
     .with_metadata(body_metadata(elements));
-    push_synth(out, &elem_qname, file_path, ElementType::Attribute, &name, spec);
+    push_synth(out, &elem_qname, file_path, ElementType::Attribute, &name, spec.with_ref_cross(rc));
 }
 
 fn convert_port_def(
@@ -5999,9 +6049,10 @@ fn convert_port_usage(
     file_path: &str,
     out: &mut Vec<RawElement>,
 ) {
-    note_ref_cross(file_path, &p.references, &p.crosses);
+    let rc = RefCross::of(&p.references, &p.crosses);
     let p_name = usage_name(p.name, p.redefines.as_ref().map(|r| &r.value));
     if p_name.is_empty() {
+        rc.count(file_path);
         return;
     }
     let elem_qname = format!("{qname}::{p_name}");
@@ -6028,7 +6079,7 @@ fn convert_port_usage(
     )
     .with_doc(port_usage_doc(elements))
     .with_metadata(with_prefix_keywords(&p.prefix, body_metadata(elements)));
-    push_synth(out, &elem_qname, file_path, ElementType::Port, &p_name, spec);
+    push_synth(out, &elem_qname, file_path, ElementType::Port, &p_name, spec.with_ref_cross(rc));
     // GH #203: a port usage's nested features were never walked.
     for n in elements {
         use sysml_v2_parser::PortBodyElement as E;
@@ -6158,8 +6209,9 @@ fn convert_connection_usage(
     file_path: &str,
     out: &mut Vec<RawElement>,
 ) {
-    note_ref_cross(file_path, &c.references, &c.crosses);
+    let rc = RefCross::of(&c.references, &c.crosses);
     let Some(name) = odn(c.name).filter(|n| !n.is_empty()) else {
+        rc.count(file_path);
         return; // anonymous connection usage: no identity to qname against
     };
     let elem_qname = format!("{qname}::{name}");
@@ -6177,7 +6229,7 @@ fn convert_connection_usage(
     }
     .with_doc(connection_def_doc(elements))
     .with_metadata(with_prefix_keywords(&c.prefix, body_metadata(elements)));
-    push_synth(out, &elem_qname, file_path, ElementType::Connection, &name, spec);
+    push_synth(out, &elem_qname, file_path, ElementType::Connection, &name, spec.with_ref_cross(rc));
     // GH #577: the usage's body members, as a connection def's (they were not read before).
     convert_body_with_prefixes(elements, out, |e, out| convert_connection_def_body_element(e, false, &elem_qname, file_path, out));
 }
@@ -6338,11 +6390,15 @@ fn convert_flow_def(f: &sysml_v2_parser::FlowDef, qname: &str, file_path: &str, 
 /// the owning part's `flowConnections:` (see `part_def_flow_entries`),
 /// mirroring `convert_connection_usage`'s identical dual pattern exactly.
 fn convert_flow_usage(f: &sysml_v2_parser::FlowUsage, qname: &str, file_path: &str, out: &mut Vec<RawElement>) {
-    // GH #577: a flow's declaration-level `references`/`crosses` clauses.
-    if let sysml_v2_parser::ast::FlowDeclaration::Declared { declaration, .. } = &f.declaration {
-        note_ref_cross(file_path, &declaration.value.references, &declaration.value.crosses);
-    }
+    // GH #577/#580: a flow's declaration-level `references`/`crosses` clauses.
+    let rc = match &f.declaration {
+        sysml_v2_parser::ast::FlowDeclaration::Declared { declaration, .. } => {
+            RefCross::of(&declaration.value.references, &declaration.value.crosses)
+        }
+        _ => RefCross::default(),
+    };
     let Some(name) = flow_parts(f).0.filter(|n| !n.is_empty()) else {
+        rc.count(file_path);
         return;
     };
     let flow_qname = format!("{qname}::{name}");
@@ -6353,7 +6409,7 @@ fn convert_flow_usage(f: &sysml_v2_parser::FlowUsage, qname: &str, file_path: &s
     .with_doc(flow_body_doc(&f.body))
     .with_metadata(definition_body_metadata(&f.body));
     convert_definition_members(&f.body, None, false, file_path, out);
-    push_synth(out, &flow_qname, file_path, ElementType::Flow, &name, spec);
+    push_synth(out, &flow_qname, file_path, ElementType::Flow, &name, spec.with_ref_cross(rc));
 }
 
 /// `REQ-TRS-SYSMLV2-025` — an `enum def` synthesizes a real `EnumerationDef`.
@@ -6410,8 +6466,9 @@ fn convert_enum_def(e: &sysml_v2_parser::ast::EnumDef, qname: &str, file_path: &
 /// land in and stay unmapped, the same class of descope as Flow's
 /// `payload.multiplicity`.
 fn convert_enum_usage(e: &sysml_v2_parser::ast::EnumerationUsage, qname: &str, file_path: &str, out: &mut Vec<RawElement>) {
-    note_ref_cross(file_path, &e.references, &[]);
+    let rc = RefCross::of(&e.references, &[]);
     if e.name.s().is_empty() {
+        rc.count(file_path);
         return; // anonymous enum usage: no identity to qname against
     }
     let enum_qname = format!("{qname}::{}", e.name.s());
@@ -6425,7 +6482,7 @@ fn convert_enum_usage(e: &sysml_v2_parser::ast::EnumerationUsage, qname: &str, f
     }
     .with_doc(attribute_body_doc(elements))
     .with_metadata(body_metadata(elements));
-    push_synth(out, &enum_qname, file_path, ElementType::Enumeration, &e.name.s(), spec);
+    push_synth(out, &enum_qname, file_path, ElementType::Enumeration, &e.name.s(), spec.with_ref_cross(rc));
 }
 
 /// The common fields shared by every `case`/`analysis`/`verification`
@@ -6947,10 +7004,11 @@ fn convert_item_usage(
     file_path: &str,
     out: &mut Vec<RawElement>,
 ) {
-    note_ref_cross(file_path, &i.references, &[]);
+    let rc = RefCross::of(&i.references, &[]);
     // GH #555: `item :>> shape;` is named after the feature it redefines.
     let i_name = usage_name(i.name, i.redefines.as_ref().map(|r| &r.value));
     if i_name.is_empty() {
+        rc.count(file_path);
         return;
     }
     let elem_qname = format!("{qname}::{i_name}");
@@ -6977,7 +7035,7 @@ fn convert_item_usage(
     )
     .with_doc(attribute_body_doc(elements))
     .with_metadata(with_prefix_keywords(&i.prefix, body_metadata(elements)));
-    push_synth(out, &elem_qname, file_path, ElementType::Item, &i_name, spec);
+    push_synth(out, &elem_qname, file_path, ElementType::Item, &i_name, spec.with_ref_cross(rc));
 }
 
 /// `REQ-TRS-SYSMLV2-083` -- `occurrence def X :> S;` is a native `OccurrenceDef` (an `individual`
@@ -7027,8 +7085,9 @@ fn occurrence_usage_mappable(o: &sysml_v2_parser::ast::OccurrenceUsage) -> bool 
 /// `REQ-TRS-SYSMLV2-083` -- `occurrence o : T [m];` / `individual occurrence` / `event occurrence`;
 /// `REQ-TRS-SYSMLV2-094` -- `snapshot`/`timeslice` is the native `isPortion`/`portionKind`.
 fn convert_occurrence_usage(o: &sysml_v2_parser::ast::OccurrenceUsage, qname: &str, file_path: &str, out: &mut Vec<RawElement>) {
-    note_ref_cross(file_path, &o.references, &o.crosses);
+    let rc = RefCross::of(&o.references, &o.crosses);
     if !occurrence_usage_mappable(o) {
+        rc.count(file_path);
         return;
     }
     let name = odn(o.name).unwrap_or_default();
@@ -7053,7 +7112,7 @@ fn convert_occurrence_usage(o: &sysml_v2_parser::ast::OccurrenceUsage, qname: &s
     .with_doc(doc)
     .with_metadata(with_prefix_keywords(&o.prefix, body_metadata(elements)));
     let occ_qname = format!("{qname}::{name}");
-    push_synth(out, &occ_qname, file_path, ty, &name, spec);
+    push_synth(out, &occ_qname, file_path, ty, &name, spec.with_ref_cross(rc));
     convert_body_with_prefixes(elements, out, |e, out| occurrence_body_member(e, Some(&occ_qname), performs, file_path, out));
 }
 
@@ -7141,8 +7200,9 @@ fn convert_requirement_usage(
     file_path: &str,
     out: &mut Vec<RawElement>,
 ) {
-    note_ref_cross(file_path, &r.references, &[]);
+    let rc = RefCross::of(&r.references, &[]);
     if r.name.s().is_empty() {
+        rc.count(file_path);
         return;
     }
     let elem_qname = format!("{qname}::{}", r.name.s());
@@ -7162,7 +7222,7 @@ fn convert_requirement_usage(
     }
     .with_doc(requirement_def_body_doc(&r.body))
     .with_metadata(requirement_def_body_metadata(&r.body));
-    push_synth(out, &elem_qname, file_path, ElementType::Requirement, &r.name.s(), spec);
+    push_synth(out, &elem_qname, file_path, ElementType::Requirement, &r.name.s(), spec.with_ref_cross(rc));
     requirement_body_members(&r.body, &elem_qname, file_path, out);
 }
 
@@ -7253,8 +7313,9 @@ fn convert_allocation_usage(
     file_path: &str,
     out: &mut Vec<RawElement>,
 ) {
-    note_ref_cross(file_path, &a.references, &[]);
+    let rc = RefCross::of(&a.references, &[]);
     if a.name.s().is_empty() {
+        rc.count(file_path);
         return;
     }
     let elem_qname = format!("{qname}::{}", a.name.s());
@@ -7283,7 +7344,7 @@ fn convert_allocation_usage(
         allocated_to: endpoint(&a.target),
         ..Default::default()
     };
-    push_synth(out, &elem_qname, file_path, ElementType::Allocation, &a.name.s(), spec);
+    push_synth(out, &elem_qname, file_path, ElementType::Allocation, &a.name.s(), spec.with_ref_cross(rc));
 }
 
 /// `variant name;` / `variant part name : Type { ... }` member of a
@@ -7531,8 +7592,9 @@ fn convert_constraint_def(c: &sysml_v2_parser::ast::ConstraintDef, qname: &str, 
 }
 
 fn convert_constraint_usage(c: &sysml_v2_parser::ast::ConstraintUsage, qname: &str, file_path: &str, out: &mut Vec<RawElement>) {
-    note_ref_cross(file_path, &c.references, &[]);
+    let rc = RefCross::of(&c.references, &[]);
     if c.name.s().is_empty() {
+        rc.count(file_path);
         return;
     }
     let fields = constraint_body_fields(&c.body, file_path);
@@ -7544,7 +7606,7 @@ fn convert_constraint_usage(c: &sysml_v2_parser::ast::ConstraintUsage, qname: &s
     }
     .with_doc(fields.doc)
     .with_metadata(with_prefix_keywords(&c.prefix, fields.metadata));
-    push_synth(out, &format!("{qname}::{}", c.name.s()), file_path, ElementType::Constraint, &c.name.s(), spec);
+    push_synth(out, &format!("{qname}::{}", c.name.s()), file_path, ElementType::Constraint, &c.name.s(), spec.with_ref_cross(rc));
 }
 
 struct CalcBodyFields {
@@ -7612,8 +7674,9 @@ fn convert_calc_def(c: &sysml_v2_parser::ast::CalcDef, qname: &str, file_path: &
 }
 
 fn convert_calc_usage(c: &sysml_v2_parser::ast::CalcUsage, qname: &str, file_path: &str, out: &mut Vec<RawElement>) {
-    note_ref_cross(file_path, &c.references, &[]);
+    let rc = RefCross::of(&c.references, &[]);
     let Some(name) = ident_name(&c.identification) else {
+        rc.count(file_path);
         return;
     };
     let f = calc_body_fields(&c.body);
@@ -7627,7 +7690,7 @@ fn convert_calc_usage(c: &sysml_v2_parser::ast::CalcUsage, qname: &str, file_pat
     }
     .with_doc(f.doc)
     .with_metadata(f.metadata);
-    push_synth(out, &format!("{qname}::{name}"), file_path, ElementType::Calculation, &name, spec);
+    push_synth(out, &format!("{qname}::{name}"), file_path, ElementType::Calculation, &name, spec.with_ref_cross(rc));
 }
 
 /// `REQ-TRS-SYSMLV2-045`: a package-level `metadata def` -> native `MetadataDef`.

@@ -57,6 +57,9 @@ pub fn builtin_outbound_refs(elem: &RawElement) -> Vec<(String, String)> {
     if let Some(ref subs) = fm.subsets {
         for s in subs { out.push(("subsets".into(), s.clone())); }
     }
+    // GH #580: reference and cross subsetting.
+    for s in fm.references.iter().flatten() { out.push(("references".into(), s.clone())); }
+    for s in fm.crosses.iter().flatten() { out.push(("crosses".into(), s.clone())); }
     if let Some(ref df) = fm.derived_from {
         for s in df { out.push(("derivedFrom".into(), s.clone())); }
     }

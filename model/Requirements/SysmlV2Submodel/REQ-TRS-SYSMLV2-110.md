@@ -41,7 +41,7 @@ Every other member of these bodies, and each of the following, shall be counted 
 under its own kind and not dropped silently: a usage in a sub-state (`sub-state member`); a
 succession, `ref` usage or `assert constraint` in a state body; `variant perform` (`variant perform`);
 the bare `variant name;` (`variant reference`); a `references`/`crosses` clause on a step, `perform`,
-loop-node, guarded-succession, flow, subject, `end` or enumeration-literal declaration (`reference
+loop-node, guarded-succession, anonymous flow, subject, `end` or enumeration-literal declaration (`reference
 subsetting`, `cross subsetting`); the end-feature names of `allocate x ::> a to y ::> b` (`allocation
 end name`) and the ends of an n-ary `allocate` (`n-ary allocation end`); an action-body statement in a
 case body (`case action member`), a case's `return` member and result expression (`case return
@@ -49,5 +49,6 @@ member`, `case result expression`); a feature, nested constraint, `require`, ret
 alias in a constraint body (`constraint body member`) and an action-body statement there (`constraint
 action member`); a member of a flow or allocation body (`occurrence body member`, `end feature`,
 `flow`, …); a `ref`, `connect`, `succession` or `assert constraint` in a connection body; and a `ref`
-or alias in a view body. Reference and cross subsetting stay counted until the format has a field
-for them (`subsets:` would export them back as `:>`).
+or alias in a view body. On a usage that becomes an element, reference and cross subsetting are its
+`references:`/`crosses:` fields since GH #580 (`REQ-TRS-SYSMLV2-111`); they stay counted where the
+declaration becomes an entry.

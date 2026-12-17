@@ -19,7 +19,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 const LINK_FIELDS: &[&str] = &[
     "satisfies", "verifies", "derivedFrom", "achieves", "refines", "allocatedTo", "allocatedFrom",
     "implementedBy", "parent", "blockedBy", "breakdownAdr", "supertype", "typedBy", "subsets",
-    "redefines", "supersedes", "subConfigurations", "appliesWhen", "links",
+    "references", "crosses", "redefines", "supersedes", "subConfigurations", "appliesWhen", "links",
 ];
 /// Link fields whose values are element references (checked for dangling targets).
 /// `implementedBy` (paths) and `appliesWhen` (an expression) are links but not refs.

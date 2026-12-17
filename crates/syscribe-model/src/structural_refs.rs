@@ -624,6 +624,16 @@ pub fn unresolved_structural_ref_findings(
                 out.push(report("E112", "subsets", file, s, String::new()));
             }
         }
+        // GH #580: reference and cross subsetting resolve like `subsets:`. Their target is often a
+        // feature chain (`references p.p1`), a path through features: its first segment is checked.
+        for (field, list) in [("references", &fm.references), ("crosses", &fm.crosses)] {
+            for s in list.iter().flatten() {
+                let head = s.split('.').next().unwrap_or(s);
+                if !ctx.resolves(elem, head) {
+                    out.push(report("E112", field, file, s, String::new()));
+                }
+            }
+        }
         for s in fm.redefines.iter().flat_map(yaml_strings) {
             if !ctx.resolves(elem, s) {
                 out.push(report("E113", "redefines", file, s, String::new()));
@@ -778,7 +788,7 @@ const SUB_ACTION_KINDS: &[&str] = &[
     "LoopAction", "TerminateAction", "DecisionNode", "ForkNode", "JoinNode", "MergeNode",
 ];
 const CONTROL_NODE_KINDS: &[&str] = &["DecisionNode", "ForkNode", "JoinNode", "MergeNode"];
-const LOOP_KINDS: &[&str] = &["while", "until", "for"];
+const LOOP_KINDS: &[&str] = &["while", "until", "for", "loop"];
 const PARAM_DIRECTIONS: &[&str] = &["in", "out", "inout", "return"];
 
 /// Every sub-action mapping reachable from `list` through `then:`/`else:`/
@@ -1001,7 +1011,10 @@ pub fn behavior_ref_findings(
             }
             if let Some(k) = map_str(m, "loopKind") {
                 if !LOOP_KINDS.contains(&k) {
-                    bad.push(format!("sub-action '{n}' loopKind '{k}' (expected while, until or for)"));
+                    bad.push(format!("sub-action '{n}' loopKind '{k}' (expected while, until, for or loop)"));
+                } else if k == "loop" && m.contains_key(serde_yaml::Value::String("condition".into())) {
+                    // GH #580: `loop` repeats with no condition; a conditioned loop is `while`/`until`.
+                    bad.push(format!("sub-action '{n}' loopKind 'loop' with a condition (an unconditional loop has none; use while or until)"));
                 }
             }
             for p in map_seq(m, "parameters") {

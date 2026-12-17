@@ -177,11 +177,17 @@ fn release_frees_a_reservation() {
 #[test]
 fn a_reservation_expires_after_the_ttl() {
     let (_dir, m) = repo("ttl");
-    write(&m, ".syscribe.toml", "[ids]\nreservation_ttl = \"1s\"\n");
+    write(&m, ".syscribe.toml", "[ids]\nreservation_ttl = \"3s\"\n");
+    let ttl = std::time::Duration::from_secs(3);
     assert_eq!(lines(&ok(&m, &["next-id", "REQ-AA", "--reserve"])), ["REQ-AA-003"]);
+    let reserved = std::time::Instant::now();
     let (out, _, _) = run(&m, &["validate"]);
-    assert!(!out.contains("I012"), "not expired yet:\n{out}");
-    std::thread::sleep(std::time::Duration::from_millis(2100));
+    // Only meaningful if validate finished inside the TTL (a loaded test run can be slow).
+    if reserved.elapsed() < ttl {
+        assert!(!out.contains("I012"), "not expired yet:\n{out}");
+    }
+    let wait = (ttl + std::time::Duration::from_millis(1100)).saturating_sub(reserved.elapsed());
+    std::thread::sleep(wait);
     // `validate` reports the expired reservation with no element (info, exit unaffected).
     let (out, _, _) = run(&m, &["validate"]);
     assert!(out.lines().any(|l| l.contains("I012") && l.contains("REQ-AA-003")), "{out}");

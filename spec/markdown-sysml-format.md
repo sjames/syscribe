@@ -395,10 +395,29 @@ Certain usage kinds **imply** `isReference: true` regardless of the field value.
 | `supertype` | string or list of strings | optional | absent | Subclassification (`:>` or `specializes`) for definitions; may be a single string or list |
 | `typedBy` | string or list of strings | optional | absent | Feature typing (`defined by` or `:`) for usages; names the definition(s) |
 | `subsets` | list of strings | optional | absent | Subsetting (`:>` or `subsets`) for usages; list of subsetted usage qualified names |
+| `references` | list of strings | optional | absent | Reference subsetting (`::>` or `references`) for usages; the features this usage references. Resolved like `subsets:` (unresolved: `E112`); `W047` on a non-usage (GH #580) |
+| `crosses` | list of strings | optional | absent | Cross subsetting (`=>` or `crosses`) for usages; the features this usage crosses. Resolved like `subsets:` (unresolved: `E112`); `W047` on a non-usage (GH #580) |
 | `redefines` | list of strings | optional | absent | Redefinition (`:>>` or `redefines`) for usages; list of redefined usage qualified names |
 | `conjugates` | string | optional | absent | Port conjugation (`~`); qualified name of the definition being conjugated |
 
 **Note on `supertype` vs `typedBy`:** Definitions use `supertype` (subclassification). Usages use `typedBy` (feature typing). Both support a single string or a YAML list for multiple supertypes/definitions.
+
+**Reference and cross subsetting (`REQ-TRS-SYSMLV2-111`).** `references:` and `crosses:` are the two
+kinds of subsetting SysML v2 distinguishes from plain `subsets:`; keeping them apart lets
+`export-sysml` write each with its own keyword, so `part b references a;` and `part b :> a;` are not
+confused. Both are lists, are structural edges of the element (as `subsets:` is), and are recognised
+on usage types only:
+
+<!-- syscribe-example: skip reason="partial fragment: Vehicle::axles and Vehicle::wheels are not in the example" -->
+```yaml
+---
+type: Part
+name: rearAxle
+typedBy: Chassis::Axle
+references: [Vehicle::axles]   # part rearAxle : Axle references axles;
+crosses: [Vehicle::wheels]     # ... crosses wheels;
+---
+```
 
 ### 3.4 Multiplicity
 
@@ -837,7 +856,7 @@ traceBaselines:
 ---
 ```
 
-The map is **written by tooling**, not by hand: `syscribe suspect accept <source> <target>` baselines one reviewed link, `suspect accept --all` re-baselines every suspect link, and `suspect accept --all-unbaselined` baselines every link that has no baseline yet (onboarding; it never overwrites an existing entry). Links tracked: `verifies`, `derivedFrom`, `satisfies`, `refines`, `implementedBy`, `subsets`, `supertype`, `redefines`, `typedBy`, `breakdownAdr`, `hazardRef`, `mitigatedBy`, `supports`, `confirms`, scalar `evidence` entries, a `ViewpointDef`'s `satisfiedBy`, and user-defined `links:` whose type does not declare `suspect = false` (§12.10.6).
+The map is **written by tooling**, not by hand: `syscribe suspect accept <source> <target>` baselines one reviewed link, `suspect accept --all` re-baselines every suspect link, and `suspect accept --all-unbaselined` baselines every link that has no baseline yet (onboarding; it never overwrites an existing entry). Links tracked: `verifies`, `derivedFrom`, `satisfies`, `refines`, `implementedBy`, `subsets`, `references`, `crosses`, `supertype`, `redefines`, `typedBy`, `breakdownAdr`, `hazardRef`, `mitigatedBy`, `supports`, `confirms`, scalar `evidence` entries, a `ViewpointDef`'s `satisfiedBy`, and user-defined `links:` whose type does not declare `suspect = false` (§12.10.6).
 
 **Code-symbol baselines (GH #564).** A key may also be an `implementedBy:` entry of the form `path#symbol`, exactly as written (§12.8). Its value is `blake3:<hex>` of the symbol's source text as the `[matchers]` patterns delimit it (§12.8, *Code symbols*), so a change to that definition makes the implementation link suspect while an edit elsewhere in the file does not. `suspect list` lists such entries (kind `implementedBy`); `suspect accept <source> <path#symbol>`, `--all` and `--all-unbaselined` capture them. A baselined symbol whose file is missing, has no matcher or no longer defines the symbol is not `W090` — `W023`/`W089` report it.
 
@@ -2200,8 +2219,8 @@ Each entry in `subActions:`:
 | `multiplicity` | string | optional | `"1"` | Cardinality (`perform action drive[2] :> Drive;` → `multiplicity: "2"`; exported as `action drive [2] :> Drive;`, `REQ-TRS-SYSMLV2-107`) |
 | `isParallel` | bool | optional | `false` | `LoopAction`: the iterations are concurrent; a derived Sequence diagram draws it as `loop [parallel]` (§8.16.8.3). The executor runs the iterations in order |
 | `assign` | string | optional | absent | `AssignmentAction`: `name := expression; …` (expression language) |
-| `condition` | string | optional | absent | `IfAction`/`LoopAction` condition (expression language); a `while`/`until` loop requires it |
-| `loopKind` | string | optional | `while` | `while` or `until` (`for` is not supported) |
+| `condition` | string | optional | absent | `IfAction`/`LoopAction` condition (expression language); a `while`/`until` loop requires it, a `loop` loop must not have one (`E117`) |
+| `loopKind` | string | optional | `while` | `while`, `until`, `for` or `loop` (unconditional); in an executable `ActionDef`, `for` is not supported and `loop` never ends (both `E887`) |
 | `after` | string | optional | absent | `AcceptAction`: a duration; the accept completes that long after it became enabled |
 | `operation` | string | optional | absent | `SendAction`/`PerformAction`: the operation the step calls, `<owner>::<name>` (§8.4, `REQ-TRS-OPCALL-001`); `to:`/`via:` name its receiver |
 | `timeout` | string | optional | absent | `SendAction`/`PerformAction` with `operation:`: the call's time limit, a duration written as `after:` is (`50 ms`); not a non-negative duration is `E887`, as for `after:`; without `operation:` it is ignored (`W938`). A derived Sequence diagram labels the call `{timeout <d>}` (PI-SEQ-365#Q2). The executor does not honour it yet |
@@ -2217,7 +2236,7 @@ Each entry in `subActions:`:
 | `AcceptAction` | `accept ... via ...` | Receives trigger or message |
 | `AssignmentAction` | `:=` assignment | Assigns a value to a target |
 | `IfAction` | `if ... then ... else ...` | Conditional branching |
-| `LoopAction` | `loop ...` / `while ...` / `for ...` | Looping |
+| `LoopAction` | `loop ...` / `while ...` / `for ...` | Looping (`loopKind: loop` is the bare `loop { ... }`) |
 | `TerminateAction` | `terminate` | Terminates the containing action |
 | `DecisionNode` | (control node) | Exclusive branching point |
 | `ForkNode` | (control node) | Parallel split |
@@ -2327,8 +2346,8 @@ When `subActions` entries have `kind: LoopAction`, the following additional sub-
 
 | Sub-field | YAML type | Required | Default | Description |
 |---|---|---|---|---|
-| `loopKind` | string | optional | `while` | Loop form: `while`, `until`, or `for` |
-| `condition` | string | optional* | — | Boolean expression; *required for `while` and `until` forms |
+| `loopKind` | string | optional | `while` | Loop form: `while`, `until`, `for` or `loop` (repeat with no condition; GH #580) |
+| `condition` | string | optional* | — | Boolean expression; *required for `while` and `until` forms; not allowed on `loop` (`E117`) |
 | `untilCondition` | string | optional | — | For the `while` form only: the trailing `until` condition of SysML v2's `while c { ... } until d;` (both conditions apply) |
 | `variable` | string | optional* | — | Iteration variable name; *required for `for` form |
 | `sequence` | string | optional* | — | Feature chain to the collection being iterated; *required for `for` form |
@@ -2357,6 +2376,15 @@ subActions:
       - name: attemptConnect
         kind: PerformAction
         typedBy: VehicleBehavior::AttemptConnection
+
+  # loop form: repeats with no condition (SysML v2 `loop { ... }`); E887 in an executable ActionDef
+  - name: serviceRequests
+    kind: LoopAction
+    loopKind: loop
+    body:
+      - name: handleRequest
+        kind: PerformAction
+        typedBy: VehicleBehavior::HandleRequest
 
   # for form
   - name: initSensors
@@ -4799,7 +4827,7 @@ edges:
 
 - one `action` per `subActions:` entry (§8.7.3), labelled by `name`, stereotyped by its kind (`action`, `perform`, `send`, `accept`, `assign`, `terminate`) with a compartment line for `typedBy` (`: <last segment>`), `payload` (`send <Item>`/`accept <Item>`), a time/change `trigger` (`after …`/`at …`/`when …`) and the `via`/`to` chains;
 - an `IfAction` as a `decision` labelled by its `condition`, its `then`/`else` sub-actions as nodes, `succession` edges from the decision to the first action of each branch labelled `[then]`/`[else]` (an empty or absent branch succeeds straight to the merge), successions along each branch in order, and a `merge` that the last action of each branch succeeds to;
-- a `LoopAction` as a container `action` stereotyped `loop`, labelled by its `name` and condition (`name [while c]`, `name [until c]`, `name [for v in seq]`), holding its `body` sub-actions with successions in body order;
+- a `LoopAction` as a container `action` stereotyped `loop`, labelled by its `name` and condition (`name [while c]`, `name [until c]`, `name [for v in seq]`, `name [loop]` for `loopKind: loop`), holding its `body` sub-actions with successions in body order;
 - one `fork`/`join`/`decision`/`merge` per `controlNodes:` entry (and per `subActions` entry of those kinds), labelled by its name;
 - one `succession` edge per `successionConnections:` entry (`after` → `before`, labelled `[guard]` when a guard is present; an endpoint naming an `IfAction` enters at its decision and leaves from its merge), and one `flow` edge per `flowConnections:` entry (a dotted pin chain such as `takeoff.alt` names the step);
 - an `initial` node with a succession to every top-level step that has no incoming succession, and a `final` node reached from every top-level step with no outgoing one, only when the subject declares at least one succession (otherwise the steps are drawn unordered).
@@ -7097,7 +7125,7 @@ recognition of §4, any reference into a standard-library package — `ISQ::…`
 `Links::…` — whose top-level name the model does not itself declare, and the bare names of the
 well-known library root types such as `Link`, `Part` or `Real`). The step-4 reference errors are,
 per field (REQ-TRS-XREF-007): `supertype:` → `E110`, `typedBy:` (element-level and inline
-`features:` entries) → `E111`, `subsets:` → `E112`, `redefines:` → `E113`, `satisfies:` → `E114`,
+`features:` entries) → `E111`, `subsets:`/`references:`/`crosses:` → `E112`, `redefines:` → `E113`, `satisfies:` → `E114`,
 alongside the existing `verifies:` → `E102`, `derivedFrom:` → `E103` and `allocatedTo:` → `E503`.
 In a `[repos]`-configured model an unresolved reference is reported once, as `E512` (§14.4),
 instead of the field-specific code. All of these take the model-root-name hint (§11.3) and are
@@ -7302,12 +7330,12 @@ The remaining subsections tabulate the core codes; a few families (`W060`, `E865
 | `E108` | Two elements of any origin (hand-authored, FMEA/TARA row explosion, SysML v2 ingestion, stdio plugin, annotated source) share a qualified name (§11.7) |
 | `E110` | A `supertype:` reference cannot be resolved by any §11.5 form (REQ-TRS-XREF-007) |
 | `E111` | A `typedBy:` reference — on the element, or on an inline `features:` entry — cannot be resolved by any §11.5 form |
-| `E112` | A `subsets:` reference cannot be resolved by any §11.5 form |
+| `E112` | A `subsets:`, `references:` or `crosses:` reference cannot be resolved by any §11.5 form |
 | `E113` | A `redefines:` reference cannot be resolved by any §11.5 form |
 | `E114` | A `satisfies:` reference cannot be resolved (no element with matching id, qualified name or name) |
 | `E115` | A behavior-field reference cannot be resolved (sub-action/parameter `typedBy`, `payload`, `includes`, `extends[].target`, `subject`, `result`, `returnType`) |
 | `E116` | A succession/binding/flow endpoint names no sub-action, control node or parameter of the element |
-| `E117` | A behavior field is outside its closed vocabulary (sub-action or control-node `kind`, `loopKind`, parameter `direction`) |
+| `E117` | A behavior field is outside its closed vocabulary (sub-action or control-node `kind`, `loopKind` — `while`/`until`/`for`/`loop` —, parameter `direction`), or a `loopKind: loop` sub-action carries a `condition:` (GH #580) |
 | `E118` | `multiplicity:` is malformed (not `N`, `N..M`, `N..*`, `*` or names) or its lower bound exceeds its upper bound — on an element or an inline `features:` entry |
 | `E119` | `visibility:` is not `public`, `protected` or `private` |
 | `E120` | `supertype:` is declared on a usage (`Part`, `Port`, `Attribute`, …) — type it with `typedBy:` and specialize with `subsets:` |
@@ -7555,7 +7583,7 @@ The Allocation (`E500`–`E503`) and derive (`E504`–`E506`) families are disjo
 |---|---|
 | `E510` | Circular repo import (repo A → repo B → … → repo A) |
 | `E511` | `repos.<alias>.path` does not exist on disk and no `ref:` is configured |
-| `E512` | Cross-repo cross-reference (`verifies:`, `derivedFrom:`, `satisfies:`, `allocatedTo:`, `supertype:`, `typedBy:`, `subsets:`, `redefines:`) unresolved in any loaded repo — reported instead of `E102`/`E103`/`E110`–`E114`/`E503` when `[repos]` is configured |
+| `E512` | Cross-repo cross-reference (`verifies:`, `derivedFrom:`, `satisfies:`, `allocatedTo:`, `supertype:`, `typedBy:`, `subsets:`, `references:`, `crosses:`, `redefines:`) unresolved in any loaded repo — reported instead of `E102`/`E103`/`E110`–`E114`/`E503` when `[repos]` is configured |
 | `E513` | `repoImports[].repo` alias not present in `[repos]` config |
 | `E514` | `repoImports[].qname` does not resolve in the named repo |
 | `E515` | Same stable ID appears in two repos (duplicate across composition) |
@@ -7928,7 +7956,7 @@ argue for a `SafetyGoal`/parent `Argument`, discharged by `evidence`; `Assumptio
 | `E884` | Error | a transition's or `initialEffect`'s `assign:` has a statement that is not `name := expression`, or assigns a name that is not a declared variable (GH #277) |
 | `E885` | Error | `internal:` on a transition is not a boolean, or an internal transition has a `target:` (GH #277) |
 | `E886` | Error | a `TestCase` whose `subject:` is an executable state machine has a Gherkin step outside the executable vocabulary (GH #280); for a composite also a malformed `Where`/`Except under` line, an `Except under` with no `Where` before it, a step naming an undeclared property, or a property named twice in one scope; for a state machine or action also any `Where`/`Except under` line (GH #342, §8.12.8) |
-| `E887` | Error | an executable `ActionDef` has a wiring error: more than one `else` succession of a decision, an `else` that is not last, a decision with no outgoing succession, a decision guard not in the expression language, a `while`/`until` loop without `condition:`, `loopKind: for`, or an `AcceptAction` whose `after:` is not a non-negative duration (GH #276); also, on any `ActionDef`, executable or not, an operation call (`SendAction`/`PerformAction` with `operation:`) whose `timeout:` is not a non-negative duration (PI-SEQ-365#Q2) |
+| `E887` | Error | an executable `ActionDef` has a wiring error: more than one `else` succession of a decision, an `else` that is not last, a decision with no outgoing succession, a decision guard not in the expression language, a `while`/`until` loop without `condition:`, `loopKind: for`, `loopKind: loop` (it never ends, GH #580), or an `AcceptAction` whose `after:` is not a non-negative duration (GH #276); also, on any `ActionDef`, executable or not, an operation call (`SendAction`/`PerformAction` with `operation:`) whose `timeout:` is not a non-negative duration (PI-SEQ-365#Q2) |
 | `E888` | Error | a plant declaration or wiring is malformed (needs the `fmi` feature): an `fmu:` with an unknown key, no `file`, a `kind` other than `cosimulation` or unusable `parameters`; a TestCase `plantStep` that is not a positive duration, `plants` that do not resolve to a Part with `fmu:`, or plants without a state-machine `subject:` (GH #291) |
 | `E889` | Error | a `plantConnections` entry is wrong (needs the `fmi` feature): it names an unknown plant variable or machine variable, reads an input or writes an output or a parameter, names two plants alike, has a unit dimension different from the FMU variable's, or uses an unsupported type (GH #291) |
 | `E930` | Error | a part of a composite has more than one behaviour (several `exhibitsStates`, or a state machine and an `fmu:`), or its `exhibitsStates` entry does not resolve to a StateDef (needs a composite with an executable machine; GH #297). An `fmu:` and a `plant:` on one part are two behaviours too (GH #340). |
@@ -8552,7 +8580,7 @@ features:
 
 **Ingested SysML v2 allocations.** A named `allocation` usage inside a `sysmlSubmodel: true` package (`ADR-SYS-SYSMLV2-001`) is synthesized as a form-2 `Allocation` element: its `allocate <source> to <target>` clause becomes `allocatedFrom: [<source>]` / `allocatedTo: [<target>]`, so it feeds the same unified edge set. Endpoints are resolved against the whole model at load time — the head name (possibly `::`-qualified) innermost scope first from the allocation's owning namespace out to the model root, each further `.` feature-chain segment as a feature declared on, or inherited through the `typedBy:`/`supertype:` chain of, the element reached so far. An unresolvable chain tail is truncated to the deepest resolved prefix with warning `W542`; an unresolvable head is kept as written (`.` → `::`) and reported by `E502`/`E503`. The anonymous `allocate a to b;` statement has no identity and is not mapped. (`REQ-TRS-SYSMLV2-029`, GH #144.)
 
-**Ingested SysML v2 shorthand, directed features, action parameters and flows.** Inside a `sysmlSubmodel: true` package: a usage written in the redefinition shorthand (`attribute :>> mass = 1000 [kg];`, `part :>> engine;`, `part redefines engine { ... }`, the keyword-less `redefines mass = 5000 [kg];` and `:>> mass = 5;`) becomes an owned usage named after the last segment of the redefined feature, with `redefines:` and, for a literal value, `value:`/`unit:`; a keyword-less usage is an `Attribute`. A keyword-less directed feature (`out cmd : Cmd;`) in a `port def`, `port` or `part` body becomes an `Attribute` with `typedBy:` and `direction:`, and `in attribute x : T;` keeps its `direction:`. The directed parameters of an `action def`/`action` body are its `parameters:` (§8.7.2), and those of a sub-action (`action a { out x : Cmd; }`) the `parameters:` of its `subActions:` entry, each `{name, typedBy, direction}` plus `value` for a binding (`in x = 3;`). A `flow`, `message` or `succession flow` with endpoints inside an `action def`, `action` or `interface def` becomes a `flowConnections:` entry of that element (§8.6.2: `name`, `from`, `to` as written, `kind`, `item` for `flow of T`); a `succession flow` between two steps also adds the `successionConnections:` entry `{after, before}` of those steps, and a flow with no endpoints is counted in `W543` as `flow`, once per flow. A `perform action` keeps `subsets:` (`:> T`), `typedBy:` and `multiplicity:` in its `performs:` entry. (`REQ-TRS-SYSMLV2-101`..`-104`, GH #555..#558.) Since GH #568: a flow inside a named `interface` usage body is a `flowConnections:` entry of that `Interface` (`REQ-TRS-SYSMLV2-105`); a directed `item`/`part` usage (`in item fuel : Fuel;`) in an action or sub-action body is one of its `parameters:`, not a child element (`REQ-TRS-SYSMLV2-106`); `perform action n :> T;` and `action n :> T;` inside an action body keep `subsets:` on their `subActions:` entry (§8.7.3, `REQ-TRS-SYSMLV2-107`); and a derived `Sequence` diagram of a part follows a `performs:` entry named only by `subsets:` (`REQ-TRS-SYSMLV2-108`). `export-sysml` writes `kind: succession` flows (`succession flow`), the `flowConnections:` of an `InterfaceDef`/`Interface`, and a sub-action's `subsets:` (`action n :> S;`), each read back identically. Since GH #572 (`REQ-TRS-SYSMLV2-109`), `export-sysml` also writes an operation call (`operation:` on a `SendAction`/`PerformAction`) as the step typed by the operation with its arguments as `in` bindings, a payload-less `after:` as `action n accept after <d>`, and a `LoopAction` with no `loopKind` as `while c { }` (read back with `loopKind: while`, the default); `operation`, a call's `timeout`, a perform's `to`/`via`, `after` beside a payload and a loop's `isParallel` travel in the step's `@SyscribeStep` annotation, which ingestion reads back into the same fields. Since GH #577 (`REQ-TRS-SYSMLV2-110`), the usages declared in the body of a `state def`/`state` element, of a case, analysis, verification or use case, of an `occurrence def`/`occurrence`, of a `connection def`/named `connection` and of a view are that element's child elements (as in a part body); a `package` in an action, part, state, occurrence or requirement body is a `Package` owned by that element; behavioural and case variants (`variant action`, `variant state`, …) carry `isVariant`/`variantOf` like part variants; `action n while/loop/for` names its `LoopAction` `n`; a connection def's `end` features are its `ends:`; and an occurrence's `perform` is a `performs:` entry. Each reads back identically after `export-sysml`. The members with no target (a usage in a sub-state, reference/cross subsetting, allocation end names, action-body statements in case and constraint bodies, …) are counted in `W543` under their own kinds.
+**Ingested SysML v2 shorthand, directed features, action parameters and flows.** Inside a `sysmlSubmodel: true` package: a usage written in the redefinition shorthand (`attribute :>> mass = 1000 [kg];`, `part :>> engine;`, `part redefines engine { ... }`, the keyword-less `redefines mass = 5000 [kg];` and `:>> mass = 5;`) becomes an owned usage named after the last segment of the redefined feature, with `redefines:` and, for a literal value, `value:`/`unit:`; a keyword-less usage is an `Attribute`. A keyword-less directed feature (`out cmd : Cmd;`) in a `port def`, `port` or `part` body becomes an `Attribute` with `typedBy:` and `direction:`, and `in attribute x : T;` keeps its `direction:`. The directed parameters of an `action def`/`action` body are its `parameters:` (§8.7.2), and those of a sub-action (`action a { out x : Cmd; }`) the `parameters:` of its `subActions:` entry, each `{name, typedBy, direction}` plus `value` for a binding (`in x = 3;`). A `flow`, `message` or `succession flow` with endpoints inside an `action def`, `action` or `interface def` becomes a `flowConnections:` entry of that element (§8.6.2: `name`, `from`, `to` as written, `kind`, `item` for `flow of T`); a `succession flow` between two steps also adds the `successionConnections:` entry `{after, before}` of those steps, and a flow with no endpoints is counted in `W543` as `flow`, once per flow. A `perform action` keeps `subsets:` (`:> T`), `typedBy:` and `multiplicity:` in its `performs:` entry. (`REQ-TRS-SYSMLV2-101`..`-104`, GH #555..#558.) Since GH #568: a flow inside a named `interface` usage body is a `flowConnections:` entry of that `Interface` (`REQ-TRS-SYSMLV2-105`); a directed `item`/`part` usage (`in item fuel : Fuel;`) in an action or sub-action body is one of its `parameters:`, not a child element (`REQ-TRS-SYSMLV2-106`); `perform action n :> T;` and `action n :> T;` inside an action body keep `subsets:` on their `subActions:` entry (§8.7.3, `REQ-TRS-SYSMLV2-107`); and a derived `Sequence` diagram of a part follows a `performs:` entry named only by `subsets:` (`REQ-TRS-SYSMLV2-108`). `export-sysml` writes `kind: succession` flows (`succession flow`), the `flowConnections:` of an `InterfaceDef`/`Interface`, and a sub-action's `subsets:` (`action n :> S;`), each read back identically. Since GH #572 (`REQ-TRS-SYSMLV2-109`), `export-sysml` also writes an operation call (`operation:` on a `SendAction`/`PerformAction`) as the step typed by the operation with its arguments as `in` bindings, a payload-less `after:` as `action n accept after <d>`, and a `LoopAction` with no `loopKind` as `while c { }` (read back with `loopKind: while`, the default); `operation`, a call's `timeout`, a perform's `to`/`via`, `after` beside a payload and a loop's `isParallel` travel in the step's `@SyscribeStep` annotation, which ingestion reads back into the same fields. Since GH #577 (`REQ-TRS-SYSMLV2-110`), the usages declared in the body of a `state def`/`state` element, of a case, analysis, verification or use case, of an `occurrence def`/`occurrence`, of a `connection def`/named `connection` and of a view are that element's child elements (as in a part body); a `package` in an action, part, state, occurrence or requirement body is a `Package` owned by that element; behavioural and case variants (`variant action`, `variant state`, …) carry `isVariant`/`variantOf` like part variants; `action n while/loop/for` names its `LoopAction` `n`; a connection def's `end` features are its `ends:`; and an occurrence's `perform` is a `performs:` entry. Each reads back identically after `export-sysml`. The members with no target (a usage in a sub-state, reference/cross subsetting on a step or other declaration that becomes an entry, allocation end names, action-body statements in case and constraint bodies, …) are counted in `W543` under their own kinds. Since GH #580 (`REQ-TRS-SYSMLV2-111`), reference subsetting (`references X` / `::> X`) and cross subsetting (`crosses X` / `=> X`) on a usage that becomes an element are its `references:`/`crosses:` (§3.3), which `export-sysml` writes back with their own keywords; and a bare `loop { … }` is a `LoopAction` with `loopKind: loop`, which validates (§8.7.3).
 
 **Derived `allocatedFrom` index.** Each target element gains a derived reverse index `allocatedFrom` listing every source allocated to it, aggregated over both forms — surfaced in `show` (an `## Allocated from` section), `links`, and the export `computed` block exactly like `verifiedBy` / `refinedBy` / `mopRefinedBy`.
 

@@ -315,7 +315,7 @@ fn usage_kw_for_name(n: &str) -> Option<&'static str> {
 /// process metadata (status, tags, derivedFrom, safety/security attributes, ...) is deliberately not
 /// listed: it has no SysML v2 counterpart (see the module docs).
 const SEMANTIC: &[&str] = &[
-    "supertype", "typedBy", "subsets", "redefines", "multiplicity", "isAbstract", "isVariation", "isVariant",
+    "supertype", "typedBy", "subsets", "references", "crosses", "redefines", "multiplicity", "isAbstract", "isVariation", "isVariant",
     "isIndividual", "isPortion", "portionKind", "isReference", "isConstant", "isDerived", "isReadonly",
     "isOrdered", "isNonunique", "isEnd", "isComposite", "direction", "unit", "value", "valueKind", "features",
     "connections", "ends", "bindingConnections", "flowConnections", "successionConnections", "performs",
@@ -761,6 +761,16 @@ impl Writer {
             let subs: Vec<String> = fm.subsets.iter().flatten().map(|s| self.reference(s)).collect();
             if !subs.is_empty() && f.take("subsets") {
                 head.push_str(&format!(" :> {}", subs.join(", ")));
+            }
+            // GH #580 (`REQ-TRS-SYSMLV2-111`): reference and cross subsetting, each with its own
+            // keyword (one target per clause), never as `:>`.
+            for (field, kw, list) in [("references", "references", &fm.references), ("crosses", "crosses", &fm.crosses)] {
+                let targets: Vec<String> = list.iter().flatten().map(|s| self.reference(s)).collect();
+                if !targets.is_empty() && f.take(field) {
+                    for t in targets {
+                        head.push_str(&format!(" {kw} {t}"));
+                    }
+                }
             }
             let reds: Vec<String> = ref_list(fm.redefines.as_ref()).iter().map(|s| self.reference(s)).collect();
             if !reds.is_empty() && f.take("redefines") {
