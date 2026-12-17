@@ -17,4 +17,4 @@ tags:
   - architecture-rules
 ---
 
-`allow-only`, `layering` (with `layer:` on parts and as a selector key) and `max-depth` kinds, and per-rule `waivers:` with a rationale and an expiry; `E663`, `W663`, `W664`. Still open in #369: `performs:` and operation calls as dependency sources, which wait on the call-site syntax decision for operations.
+`allow-only`, `layering` (with `layer:` on parts and as a selector key) and `max-depth` kinds, and per-rule `waivers:` with a rationale and an expiry; `E663`, `W663`, `W664`. `performs:` and operation calls as dependency sources followed in GH #566 (REQ-TRS-ARCH-009).

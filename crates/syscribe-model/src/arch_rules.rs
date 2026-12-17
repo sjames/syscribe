@@ -8,7 +8,15 @@
 //!   port of the owner and stands for the owner;
 //! * `typedBy`: a component depends on the definition of each usage in its `features:` (and of each child
 //!   `Part`), and a `Part` on its `typedBy` definition;
-//! * `allocations`: an allocated source depends on its target (software on the hardware it runs on).
+//! * `allocations`: an allocated source depends on its target (software on the hardware it runs on);
+//! * `performs` (opt-in, `REQ-TRS-ARCH-009`): a component depends on the component that owns (by qualified-name
+//!   containment) an action its `performs:` names, or the action definition that action is typed by or subsets;
+//! * `operations` (opt-in, `REQ-TRS-ARCH-009`): a component depends on each component that provides an operation
+//!   called (`operation:` on a `SendAction`/`PerformAction` step, `REQ-TRS-OPCALL-001`) by an action it performs:
+//!   the operation's owner itself, or a component with an unconjugated port typed by it.
+//!
+//! A dependency on oneself, one's own definition or a component one contains is never a `performs`/`operations`
+//! edge. Without `via:` a rule uses `connections`, `typedBy` and `allocations`.
 //!
 //! Five kinds: `forbid-dependency` (no component chosen by `from` depends, transitively, on one chosen by
 //! `to`), `independence` (the transitive closures of the two sets are disjoint), `allow-only` (a `from` component
@@ -32,7 +40,12 @@ pub(crate) enum Via {
     Connections,
     TypedBy,
     Allocations,
+    Performs,
+    Operations,
 }
+
+/// The edge sources a rule without `via:` uses (`performs` and `operations` are opt-in).
+const DEFAULT_VIA: [Via; 3] = [Via::Connections, Via::TypedBy, Via::Allocations];
 
 impl Via {
     fn parse(s: &str) -> Option<Via> {
@@ -40,6 +53,8 @@ impl Via {
             "connections" => Some(Via::Connections),
             "typedBy" => Some(Via::TypedBy),
             "allocations" => Some(Via::Allocations),
+            "performs" => Some(Via::Performs),
+            "operations" => Some(Via::Operations),
             _ => None,
         }
     }
@@ -196,7 +211,153 @@ pub(crate) fn build_graph(elements: &[RawElement], resolver: &Resolver, via: &BT
             }
         }
     }
+    if via.contains(&Via::Performs) || via.contains(&Via::Operations) {
+        behaviour_edges(elements, resolver, via, &comps, &index, &mut g);
+    }
     (g, index)
+}
+
+fn is_action(e: &RawElement) -> bool {
+    matches!(e.frontmatter.element_type, Some(ElementType::ActionDef | ElementType::Action))
+}
+
+/// The references a `performs:` entry or an action names as its action: the string shorthand, else `typedBy:` and
+/// `subsets:`.
+fn action_refs(v: &Yaml) -> Vec<String> {
+    match v {
+        Yaml::String(s) => vec![s.clone()],
+        Yaml::Mapping(m) => ["typedBy", "subsets"].iter().filter_map(|k| m.get(*k)).filter_map(strings).flatten().collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// The definitions an action usage is typed by or subsets (empty for an `ActionDef`).
+fn action_defs<'a>(a: &RawElement, elements: &'a [RawElement], resolver: &Resolver) -> Vec<&'a RawElement> {
+    if a.frontmatter.element_type != Some(ElementType::Action) {
+        return Vec::new();
+    }
+    let typed = a.frontmatter.typed_by.as_ref().and_then(strings).unwrap_or_default();
+    typed
+        .into_iter()
+        .chain(a.frontmatter.subsets.iter().flatten().cloned())
+        .filter_map(|r| resolver.resolve_scoped_ref(elements, &a.qualified_name, &r).or_else(|| resolver.resolve_ref(elements, &r)))
+        .filter(|d| is_action(d))
+        .collect()
+}
+
+/// `performs` and `operations` edges (`REQ-TRS-ARCH-009`).
+fn behaviour_edges(elements: &[RawElement], resolver: &Resolver, via: &BTreeSet<Via>, comps: &[&RawElement], index: &BTreeMap<String, usize>, g: &mut Graph) {
+    // the nearest component that contains `q` by qualified name (not `q` itself)
+    let owner_of = |q: &str| -> Option<usize> {
+        let mut s = q;
+        while let Some(pos) = s.rfind("::") {
+            s = &s[..pos];
+            if let Some(&i) = index.get(s) {
+                return Some(i);
+            }
+        }
+        None
+    };
+    let resolve = |from: &str, r: &str| resolver.resolve_scoped_ref(elements, from, r).or_else(|| resolver.resolve_ref(elements, r));
+
+    // providers: the components with an unconjugated port typed by an element, by that element's qualified name
+    let mut providers: BTreeMap<String, BTreeSet<usize>> = BTreeMap::new();
+    if via.contains(&Via::Operations) {
+        let mut provide = |i: usize, from: &str, t: &str, conjugated: bool| {
+            if conjugated || t.trim().starts_with('~') {
+                return;
+            }
+            if let Some(ty) = resolve(from, t.trim()).filter(|ty| !is_component(ty)) {
+                providers.entry(ty.qualified_name.clone()).or_default().insert(i);
+            }
+        };
+        for (i, c) in comps.iter().enumerate() {
+            for f in c.frontmatter.features.iter().flatten() {
+                if !matches!(f.get("type").and_then(Yaml::as_str), None | Some("Port")) {
+                    continue;
+                }
+                let Some(t) = f.get("typedBy").and_then(Yaml::as_str) else { continue };
+                provide(i, &c.qualified_name, t, f.get("isConjugated").and_then(Yaml::as_bool) == Some(true));
+            }
+        }
+        for p in elements.iter().filter(|e| e.frontmatter.element_type == Some(ElementType::Port)) {
+            let (Some(i), Some(t)) = (owner_of(&p.qualified_name), p.frontmatter.typed_by.as_ref().and_then(strings).and_then(|t| t.into_iter().next())) else { continue };
+            provide(i, &p.qualified_name, &t, p.frontmatter.is_conjugated == Some(true));
+        }
+    }
+
+    for (i, c) in comps.iter().enumerate() {
+        // what is `c`'s own: itself, a Part's definition, and what it contains
+        let own_def = (c.frontmatter.element_type == Some(ElementType::Part))
+            .then(|| c.frontmatter.typed_by.as_ref().and_then(strings).and_then(|t| t.into_iter().next()))
+            .flatten()
+            .and_then(|t| resolver.resolve_ref(elements, &t))
+            .and_then(|d| index.get(&d.qualified_name).copied());
+        let prefix = format!("{}::", c.qualified_name);
+        let mut add = |y: usize, v: Via| {
+            if y != i && Some(y) != own_def && !g.names[y].starts_with(&prefix) && via.contains(&v) {
+                g.deps[i].entry(y).or_insert(v);
+            }
+        };
+        // the actions `c` performs
+        let performed: Vec<&RawElement> = c
+            .frontmatter
+            .performs
+            .iter()
+            .flatten()
+            .flat_map(action_refs)
+            .filter_map(|r| resolve(&c.qualified_name, &r))
+            .filter(|a| is_action(a))
+            .collect();
+
+        // performs: the owner of a performed action, and of the definition it is typed by or subsets
+        for a in &performed {
+            for x in std::iter::once(*a).chain(action_defs(a, elements, resolver)) {
+                if let Some(y) = owner_of(&x.qualified_name) {
+                    add(y, Via::Performs);
+                }
+            }
+        }
+
+        // operations: every call in a performed action, following PerformAction steps to their definitions
+        if !via.contains(&Via::Operations) {
+            continue;
+        }
+        let mut seen: BTreeSet<String> = BTreeSet::new();
+        let mut work: Vec<&RawElement> = performed.iter().flat_map(|a| std::iter::once(*a).chain(action_defs(a, elements, resolver))).collect();
+        while let Some(a) = work.pop() {
+            if !seen.insert(a.qualified_name.clone()) {
+                continue;
+            }
+            let Some(subs) = a.frontmatter.sub_actions.as_deref() else { continue };
+            let mut calls: Vec<String> = Vec::new();
+            let mut next: Vec<String> = Vec::new();
+            crate::operations::walk_subs(subs, &mut |m| {
+                let kind = m.get("kind").and_then(Yaml::as_str);
+                if let (Some(op), Some("SendAction" | "PerformAction")) = (m.get("operation").and_then(Yaml::as_str), kind) {
+                    calls.push(op.to_string());
+                }
+                if kind == Some("PerformAction") {
+                    next.extend(action_refs(&Yaml::Mapping(m.clone())));
+                }
+            });
+            for r in next {
+                if let Some(d) = resolve(&a.qualified_name, &r).filter(|d| is_action(d)) {
+                    work.push(d);
+                    work.extend(action_defs(d, elements, resolver));
+                }
+            }
+            for call in calls {
+                let Ok((owner, _)) = crate::operations::find_operation(elements, resolver, &call) else { continue };
+                if let Some(&y) = index.get(&owner.qualified_name) {
+                    add(y, Via::Operations);
+                }
+                for &y in providers.get(&owner.qualified_name).into_iter().flatten() {
+                    add(y, Via::Operations);
+                }
+            }
+        }
+    }
 }
 
 /// Breadth-first from `sources`: the reached nodes with the node each was reached from. A node in `stop` is
@@ -277,11 +438,11 @@ pub fn check(elements: &[RawElement], resolver: &Resolver) -> Vec<Finding> {
             }
         }
         let waivers = parse_waivers(fm.waivers.as_ref(), &mut bad);
-        let mut via: BTreeSet<Via> = [Via::Connections, Via::TypedBy, Via::Allocations].into();
+        let mut via: BTreeSet<Via> = DEFAULT_VIA.into();
         if let Some(v) = &fm.via {
             let parsed: Vec<Option<Via>> = v.iter().map(|s| Via::parse(s)).collect();
             if v.is_empty() || parsed.iter().any(Option::is_none) {
-                bad.push("`via` must be a non-empty list of connections, typedBy, allocations".into());
+                bad.push("`via` must be a non-empty list of connections, typedBy, allocations, performs, operations".into());
             } else {
                 via = parsed.into_iter().flatten().collect();
             }

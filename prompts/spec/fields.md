@@ -64,7 +64,7 @@ computed by the tool and never authored.
 | `replicated` | PartDef/Part | bool | false | A software part deliberately deployed on several nodes (GH #370) |
 | `from` | ArchitectureRule | map | required except for `layering`, `max-depth` | Selector of the components the rule starts from: `package` (qname prefix), `tag`, `domain`, `stereotype`, ANDed |
 | `to` | ArchitectureRule | map | required for `forbid-dependency`, `independence`, `allow-only` | Selector of the components the rule is about (same keys as `from`) |
-| `via` | ArchitectureRule | list | all three | Edge sources that count: `connections`, `typedBy`, `allocations` |
+| `via` | ArchitectureRule | list | `[connections, typedBy, allocations]` | Edge sources that count: `connections`, `typedBy`, `allocations`, and the opt-in `performs` (an action owned by another component) and `operations` (an operation call to a component that provides it) (GH #566) |
 | `profile` | Package | bool | `false` | `true` marks a stereotype profile; enabled by `[metadata] profiles` (`W316`) |
 | `version` | Package | string | absent | The version of a stereotype profile |
 | `checks` | MetadataDef | list | absent | Expressions run on every carrier: a string, or `{expr, message, severity: error\|warning}` (`E650`/`W650`) |

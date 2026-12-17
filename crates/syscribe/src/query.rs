@@ -4416,7 +4416,7 @@ name: "The hardware trip path does not depend on software"
 kind: forbid-dependency    # forbid-dependency | independence
 from: {tag: protection-hw}     # package (qname prefix) | tag | domain | stereotype — ANDed
 to: {domain: software}
-# via: [connections, typedBy, allocations]   # which edge sources count (default: all three)
+# via: [connections, typedBy, allocations]   # which edge sources count (default: these three; also performs, operations)
 # severity: error          # error | warning
 # status: draft            # a draft rule is not evaluated
 ---

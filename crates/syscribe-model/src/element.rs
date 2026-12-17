@@ -732,7 +732,8 @@ pub struct RawFrontmatter {
     pub from: Option<serde_yaml::Value>,
     /// On an `ArchitectureRule`: the selector of the components it is about (REQ-TRS-ARCH-002).
     pub to: Option<serde_yaml::Value>,
-    /// On an `ArchitectureRule`: the edge sources that count, from `connections`, `typedBy`, `allocations`.
+    /// On an `ArchitectureRule`: the edge sources that count, from `connections`, `typedBy`, `allocations` (the default),
+    /// `performs` and `operations` (REQ-TRS-ARCH-009).
     pub via: Option<Vec<String>>,
     /// On a package: `true` marks it a stereotype profile (REQ-TRS-META-031).
     pub profile: Option<bool>,

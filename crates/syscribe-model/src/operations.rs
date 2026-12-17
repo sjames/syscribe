@@ -161,7 +161,7 @@ pub(crate) fn find_operation<'a>(elements: &'a [RawElement], resolver: &Resolver
 }
 
 /// Every sub-action mapping in a tree, recursing through `then`, `else`, `body` and `subActions`.
-fn walk_subs<'a>(list: &'a [Yaml], f: &mut impl FnMut(&'a serde_yaml::Mapping)) {
+pub(crate) fn walk_subs<'a>(list: &'a [Yaml], f: &mut impl FnMut(&'a serde_yaml::Mapping)) {
     for sa in list {
         let Some(m) = sa.as_mapping() else { continue };
         f(m);

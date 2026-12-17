@@ -54,3 +54,87 @@ fn it_fails_with_the_path_when_the_firmware_is_wired_into_the_trip() {
     assert_eq!(hits.len(), 1, "one wiring mistake is one finding, not one per contained component: {o}");
     assert!(hits[0].contains("System::Hardware::PowerStage → System::Software::Firmware") && hits[0].contains("AR-GTI-001"), "{}", hits[0]);
 }
+
+// ── TC-TRS-ARCH-009 / REQ-TRS-ARCH-009 (GH #566): performs and operation calls ──
+
+fn edit(path: &Path, from: &str, to: &str) {
+    let s = std::fs::read_to_string(path).unwrap();
+    assert!(s.contains(from), "{} lacks {from:?}", path.display());
+    std::fs::write(path, s.replacen(from, to, 1)).unwrap();
+}
+
+fn put(path: &Path, content: &str) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, content).unwrap();
+}
+
+/// Widen `AR-GTI-001`'s `via:` to the three default sources plus `extra`.
+fn widen_rule(m: &Path, extra: &str) {
+    edit(&m.join("System/Rules/AR-GTI-001.md"), "severity: error\n", &format!("via: [connections, typedBy, allocations, {extra}]\nseverity: error\n"));
+}
+
+fn e660(o: &str) -> Vec<&str> {
+    o.lines().filter(|l| l.contains("E660")).collect()
+}
+
+#[test]
+fn the_control_board_performing_a_protection_manager_action_is_caught_through_performs() {
+    let m = gti_copy();
+    put(
+        &m.join("System/Software/ProtectionManager/EvaluateTrip.md"),
+        "---\ntype: ActionDef\nname: EvaluateTrip\n---\n\nThe firmware's trip evaluation.\n",
+    );
+    edit(&m.join("System/Hardware/ControlBoard.md"), "features:\n", "performs:\n  - System::Software::ProtectionManager::EvaluateTrip\nfeatures:\n");
+    // the default via does not include performs: the rule's findings are unchanged
+    let (o, c) = validate(&m);
+    assert_eq!(c, 0, "{o}");
+    assert!(e660(&o).is_empty(), "{o}");
+    widen_rule(&m, "performs");
+    let (o, c) = validate(&m);
+    assert_eq!(c, 1, "{o}");
+    let hits = e660(&o);
+    assert!(!hits.is_empty(), "{o}");
+    assert!(
+        hits.iter().any(|h| h.contains("System::Hardware::ControlBoard → System::Software::ProtectionManager") && h.contains("AR-GTI-001")),
+        "{hits:?}"
+    );
+}
+
+#[test]
+fn the_control_board_calling_a_protection_manager_operation_is_caught_through_operations() {
+    let m = gti_copy();
+    // ProtectionManager provides GridStatusPort (its unconjugated `trip` port); give the port an operation
+    edit(
+        &m.join("Interfaces/GridStatusPort.md"),
+        "features:\n",
+        "operations:\n  - {name: isGridGood, isQuery: true, returnType: ScalarValues::Boolean}\nfeatures:\n",
+    );
+    put(
+        &m.join("Behavior/CheckGrid.md"),
+        "---\ntype: ActionDef\nname: CheckGrid\nsubActions:\n  - {name: ask, kind: SendAction, operation: Interfaces::GridStatusPort::isGridGood}\n---\n\nAsk the protection function whether the grid is good.\n",
+    );
+    edit(&m.join("System/Hardware/ControlBoard.md"), "features:\n", "performs:\n  - Behavior::CheckGrid\nfeatures:\n");
+    let (o, c) = validate(&m);
+    assert_eq!(c, 0, "{o}");
+    assert!(e660(&o).is_empty(), "{o}");
+    // the called action is owned by no component, so performs alone does not see it
+    widen_rule(&m, "performs");
+    let (o, _) = validate(&m);
+    assert!(e660(&o).is_empty(), "{o}");
+    let m2 = gti_copy();
+    for (p, from, to) in [
+        ("Interfaces/GridStatusPort.md", "features:\n", "operations:\n  - {name: isGridGood, isQuery: true, returnType: ScalarValues::Boolean}\nfeatures:\n"),
+        ("System/Hardware/ControlBoard.md", "features:\n", "performs:\n  - Behavior::CheckGrid\nfeatures:\n"),
+    ] {
+        edit(&m2.join(p), from, to);
+    }
+    put(&m2.join("Behavior/CheckGrid.md"), &std::fs::read_to_string(m.join("Behavior/CheckGrid.md")).unwrap());
+    widen_rule(&m2, "operations");
+    let (o, c) = validate(&m2);
+    assert_eq!(c, 1, "{o}");
+    let hits = e660(&o);
+    assert!(
+        hits.iter().any(|h| h.contains("System::Hardware::ControlBoard → System::Software::ProtectionManager") && h.contains("AR-GTI-001")),
+        "{hits:?}"
+    );
+}

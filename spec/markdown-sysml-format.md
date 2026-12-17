@@ -5345,7 +5345,7 @@ name: The hardware trip path does not depend on software
 kind: forbid-dependency        # forbid-dependency | independence | allow-only | layering | max-depth
 from: {tag: protection-hw}     # selector of the components the rule starts from
 to:   {domain: software}       # selector of the components it is about
-via: [connections, typedBy, allocations]   # optional; default all three
+via: [connections, typedBy, allocations]   # optional; default these three; performs, operations are opt-in
 severity: error                # error (default) | warning
 ---
 Rationale: the claim this protects and where it comes from.
@@ -5360,7 +5360,7 @@ Rationale: the claim this protects and where it comes from.
 | `maxDepth` | integer | `max-depth` | The longest allowed dependency chain |
 | `waivers` | list | no | `{element, rationale, expires}` entries |
 | `from`, `to` | mapping | yes | Selectors: `package` (qualified-name prefix), `tag`, `domain` (`system`, `hardware`, `software`), `stereotype` (a stereotype selector, §8.15), `layer`; keys are ANDed, `tag` and `domain` take a list (any of) |
-| `via` | list | no | The edge sources that count |
+| `via` | list | no | The edge sources that count: `connections`, `typedBy`, `allocations` (the default), `performs`, `operations` |
 | `severity` | string | no | `error` (default) or `warning` |
 | `status` | string | no | `draft` is not evaluated |
 
@@ -5369,6 +5369,16 @@ Rationale: the claim this protects and where it comes from.
 the producer, and a one-segment endpoint is a boundary port of the owner; through `typedBy` when `X` has a usage typed by `Y` (a composite
 depends on what it contains); through `allocations` when `X` is allocated to `Y` (`allocatedTo:`, `allocatedFrom:` or an
 `Allocation` element — software depends on the hardware it runs on).
+
+Two more sources are opt-in: a rule counts them only when its `via:` names them (`REQ-TRS-ARCH-009`, GH #566).
+Through `performs`, `X` depends on `Y` when a `performs:` entry of `X` (the string shorthand, `typedBy:` or
+`subsets:`) names an action owned by `Y`, or an `Action` whose `typedBy:`/`subsets:` names an action definition owned
+by `Y`; a component owns what lies under its qualified name, and the owner is the nearest such component. Through
+`operations`, `X` depends on `Y` when an action `X` performs (as above, following its `PerformAction` steps to their
+definitions, transitively) has a `SendAction` or `PerformAction` step with `operation: <owner>::<name>` (§8.7.3,
+`REQ-TRS-OPCALL-001`), and `Y` provides that owner: `Y` is the owner, or `Y` has a port typed by it that is not
+conjugated (an inline `features:` port or a child `Port`). Every provider counts. Neither source makes an edge from a
+component to itself, to its own definition (a `Part`'s `typedBy:`) or to a component it contains.
 
 **`forbid-dependency`.** No component chosen by `from` may depend, directly or transitively, on one chosen by `to`.
 Each violation is `E660` (`W660` under `severity: warning`) on the rule, naming it and the shortest path.
@@ -5390,8 +5400,6 @@ layers: [ui, domain, platform]
 waivers:
   - {element: App::Legacy, rationale: "calls the platform directly until ADR-APP-004 lands", expires: "2027-03-31"}
 ```
-
-`performs:` and operation calls are not yet dependency sources.
 
 A malformed rule is `E662` and is not evaluated; a selector that chooses no component is `W662`.
 
@@ -7206,7 +7214,7 @@ The remaining subsections tabulate the core codes; a few families (`W060`, `E865
 | `E329` | A `MetadataDef` `supertype:` is not a valid specialisation: it does not resolve, is not a `MetadataDef`, is on a cycle, or the sub-definition widens a `range`, adds `enumValues`, or `annotates` a kind its supertype does not. |
 | `E650` | A `MetadataDef` `checks:` entry fails on an element that carries the stereotype (`severity: error`, the default), or the entry is malformed — no `expr:`, a bad `severity:`, an expression that does not parse, or a call naming a stereotype that does not exist (reported on the definition). |
 | `E651` | A stereotype selector is malformed (a mapping needs `stereotype:`, optional `where:`; or the string `Def where <expr>`), its `where` expression does not parse, or it names no `MetadataDef`. Reported on the TestPlan whose `selection.stereotypes` holds it. |
-| `E660` | An `ArchitectureRule` of kind `forbid-dependency`, `allow-only` or `layering` (`severity: error`) is violated: a component chosen by `from` depends, directly or through a chain of connections, usages and allocations, on one chosen by `to`. The message names the rule and the whole path. |
+| `E660` | An `ArchitectureRule` of kind `forbid-dependency`, `allow-only` or `layering` (`severity: error`) is violated: a component chosen by `from` depends, directly or through a chain of connections, usages and allocations (and performed actions and operation calls when `via` names `performs`, `operations`), on one chosen by `to`. The message names the rule and the whole path. |
 | `E661` | An `ArchitectureRule` of kind `independence` (`severity: error`) is violated: the two chosen sets both depend on a shared component. One finding per shared component, with a path from each set. |
 | `E662` | An `ArchitectureRule` is malformed — id not `AR-…`, `name` missing, unknown `kind`, `from`/`to` missing (where the kind needs them), `layers` or `maxDepth` missing or malformed, a malformed waiver or a selector with an unknown key, an empty selector, a bad domain or an unknown stereotype, a bad `via` or `severity` — and is not evaluated. |
 | `E663` | An `ArchitectureRule` of kind `max-depth` (`severity: error`) is violated: a dependency chain starting at a chosen component is longer than `maxDepth`. The message names the rule, the start, the depth and the chain; a chain contained in a longer reported one is not reported again (REQ-TRS-ARCH-007). |
