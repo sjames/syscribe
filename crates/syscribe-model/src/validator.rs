@@ -7185,17 +7185,9 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
             .into_iter()
             .flatten()
             {
+                // GH #558/#568: `perform action drive :> Drive;` (a `performs:` or `subActions:`
+                // entry) names the action it performs by `subsets:`, read alongside `typedBy:`.
                 collect_typed_by_refs(list, elements, &resolver, &elem.qualified_name, &mut referenced_defs);
-            }
-            // GH #558: `perform action drive :> Drive;` names the action it performs by subsetting.
-            for p in fm.performs.iter().flatten() {
-                if let Some(v) = p.get("subsets") {
-                    for s in yaml_strings(v) {
-                        if let Some(target) = resolver.resolve_scoped_ref(elements, &elem.qualified_name, s) {
-                            referenced_defs.insert(target.qualified_name.clone());
-                        }
-                    }
-                }
             }
         }
         // GH #491/#492: a calculation another expression reads (by name or call), or one exported as a
@@ -10961,10 +10953,13 @@ fn collect_typed_by_refs(
     let key_ports = serde_yaml::Value::String("ports".into());
     for item in list {
         if let serde_yaml::Value::Mapping(map) = item {
-            if let Some(v) = map.get(&key_typed_by) {
-                for s in yaml_strings(v) {
-                    if let Some(target) = resolver.resolve_scoped_ref(elements, from_qname, s) {
-                        out.insert(target.qualified_name.clone());
+            // GH #568: a sub-action's `subsets:` names the action it performs, like `typedBy:`.
+            for k in [&key_typed_by, &serde_yaml::Value::String("subsets".into())] {
+                if let Some(v) = map.get(k) {
+                    for s in yaml_strings(v) {
+                        if let Some(target) = resolver.resolve_scoped_ref(elements, from_qname, s) {
+                            out.insert(target.qualified_name.clone());
+                        }
                     }
                 }
             }

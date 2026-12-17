@@ -236,13 +236,27 @@ fn action_entry(v: &Value, c: &mut Counters, pad: &str, r: Refs) -> Result<(Stri
 
     match kind {
         "PerformAction" => {
-            if !only_keys(m, &["name", "kind", "typedBy", "parameters"]) {
+            if !only_keys(m, &["name", "kind", "typedBy", "subsets", "parameters"]) {
                 return Err("unsupported fields".into());
             }
             let mut s = format!("{pad}action {}", sysml_ident(name));
             if let Some(t) = text(m, "typedBy") {
                 s.push_str(&format!(" : {}", r(t)));
                 base.insert(key("typedBy"), key(t));
+            }
+            // GH #568 (`REQ-TRS-SYSMLV2-107`): `action n :> S;`, read back as the same `subsets:`.
+            match get(m, "subsets") {
+                None => {}
+                Some(Value::Sequence(ss)) if !ss.is_empty() => {
+                    let names: Vec<&str> = ss.iter().map(Value::as_str).collect::<Option<_>>().ok_or("`subsets` entry is not a name")?;
+                    s.push_str(&format!(" :> {}", names.iter().map(|n| r(n)).collect::<Vec<_>>().join(", ")));
+                    base.insert(key("subsets"), Value::Sequence(ss.clone()));
+                }
+                Some(Value::String(one)) => {
+                    s.push_str(&format!(" :> {}", r(one)));
+                    base.insert(key("subsets"), Value::Sequence(vec![key(one)]));
+                }
+                Some(_) => return Err("`subsets` is not a list of names".into()),
             }
             // GH #557 (`REQ-TRS-SYSMLV2-103`): the step's directed parameters as its body. The
             // caller's read-back check rejects any that ingestion would not read back identically.
@@ -565,7 +579,29 @@ pub(super) fn action_body(fm: &RawFrontmatter, is_usage: bool, pad: &str, r: Ref
             }
         }
     }
+    // GH #568 (`REQ-TRS-SYSMLV2-105`): a `succession flow from a.x to b.y` (written with the element's
+    // `flowConnections:`) also reads back as the succession `{after: a, before: b}`; that succession is
+    // left out here once per such flow, so it is not read back twice.
+    let mut implied: Vec<(String, String)> = fm
+        .flow_connections
+        .iter()
+        .flatten()
+        .filter_map(Value::as_mapping)
+        .filter(|m| text(m, "kind") == Some("succession"))
+        .filter_map(|m| {
+            let step = |k: &str| text(m, k).and_then(|c| c.split_once('.')).map(|(s, _)| s.to_string());
+            Some((step("from")?, step("to")?))
+        })
+        .collect();
     for v in fm.succession_connections.as_deref().unwrap_or(&[]) {
+        if let Some(m) = v.as_mapping().filter(|m| only_keys(m, &["after", "before"])) {
+            if let (Some(a), Some(b)) = (text(m, "after"), text(m, "before")) {
+                if let Some(at) = implied.iter().position(|(x, y)| x == a && y == b) {
+                    implied.remove(at);
+                    continue;
+                }
+            }
+        }
         let verdict = (|| -> Result<String, String> {
             let m = v.as_mapping().ok_or("not a mapping")?;
             let line = succession_line(m, &dropped, r)?;

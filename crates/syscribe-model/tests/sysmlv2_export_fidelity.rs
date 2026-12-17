@@ -246,8 +246,9 @@ fn binding_and_flow_connections() {
     has(&out, "binding tie bind x = y;");
     has(&out, "flow of M::Fuel from tank.fuelOut to engine.fuelIn;");
     has(&out, "message cmd of M::Cmd from ctl.cmdOut to act.cmdIn;");
-    // `succession flow` has no text form.
-    has(&out, "// dropped: flowConnections[2] (kind succession has no text form) on M::Sys");
+    // GH #568 (`REQ-TRS-SYSMLV2-105`): `succession flow` is written, not dropped.
+    has(&out, "succession flow from p.q to r.s;");
+    assert!(!out.text.contains("dropped: flowConnections"), "{}", out.text);
 }
 
 #[test]

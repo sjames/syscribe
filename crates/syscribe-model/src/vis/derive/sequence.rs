@@ -113,8 +113,26 @@ enum Step {
     },
 }
 
-/// The `ActionDef`s a part performs, in declaration order: its own `performs:` entries (a string, or a map with
-/// `typedBy:`), else — for a `Part` usage — its `typedBy` definition's. Entries that resolve to no action are skipped.
+/// What a `performs:` entry names: a string, or a map's `typedBy:` (`type:`), else — GH #568, `perform action
+/// drive :> Drive;` — its first `subsets:` target.
+fn performed_ref(p: &serde_yaml::Value) -> Option<&str> {
+    match p {
+        serde_yaml::Value::String(s) => Some(s.as_str()),
+        serde_yaml::Value::Mapping(m) => map_str(m, "typedBy").or_else(|| map_str(m, "type")).or_else(|| {
+            match m.get(serde_yaml::Value::String("subsets".into())) {
+                Some(serde_yaml::Value::String(s)) => Some(s.as_str()),
+                Some(serde_yaml::Value::Sequence(q)) => q.first().and_then(serde_yaml::Value::as_str),
+                _ => None,
+            }
+        }),
+        _ => None,
+    }
+}
+
+/// The `ActionDef`s/`Action`s a part performs, in declaration order: its own `performs:` entries (see
+/// [`performed_ref`]), else — for a `Part` usage — its `typedBy` definition's. A reference is resolved from the
+/// part's namespace outwards first (an ingested `subsets: [Drive]` is written relative to it). Entries that
+/// resolve to no action are skipped.
 fn performed_actions<'a>(part: &'a RawElement, elements: &'a [RawElement], resolver: &Resolver) -> Vec<&'a RawElement> {
     let own: Vec<&serde_yaml::Value> = part.frontmatter.performs.iter().flatten().collect();
     let source: &RawElement = if own.is_empty() && part.frontmatter.element_type == Some(ElementType::Part) {
@@ -127,14 +145,20 @@ fn performed_actions<'a>(part: &'a RawElement, elements: &'a [RawElement], resol
         .performs
         .iter()
         .flatten()
-        .filter_map(|p| match p {
-            serde_yaml::Value::String(s) => Some(s.as_str()),
-            serde_yaml::Value::Mapping(m) => map_str(m, "typedBy").or_else(|| map_str(m, "type")),
-            _ => None,
-        })
-        .filter_map(|r| resolver.resolve_ref(elements, r))
+        .filter_map(performed_ref)
+        .filter_map(|r| resolver.resolve_scoped_ref(elements, &source.qualified_name, r).or_else(|| resolver.resolve_ref(elements, r)))
         .filter(|a| matches!(a.frontmatter.element_type, Some(ElementType::ActionDef | ElementType::Action)))
         .collect()
+}
+
+/// The sub-actions an action contributes: its own, else — an `Action` usage with none (`action takePicture :
+/// TakePicture;`) — its definition's.
+fn action_steps<'a>(a: &'a RawElement, elements: &'a [RawElement], resolver: &Resolver) -> &'a RawElement {
+    if a.frontmatter.sub_actions.is_none() && a.frontmatter.element_type == Some(ElementType::Action) {
+        yaml_strings(a.frontmatter.typed_by.as_ref()).first().and_then(|t| resolver.resolve_ref(elements, t)).unwrap_or(a)
+    } else {
+        a
+    }
 }
 
 pub fn generate(
@@ -178,6 +202,7 @@ pub fn generate(
         // each performed action's own steps, the actions in the order `performs:` declares them
         performed
             .iter()
+            .map(|a| action_steps(a, elements, resolver))
             .flat_map(|a| match a.frontmatter.sub_actions.as_deref() {
                 Some(list) => ordered_steps(list, a.frontmatter.succession_connections.as_deref(), true, elements, resolver),
                 None => Vec::new(),
@@ -900,13 +925,9 @@ fn element_participant(e: &RawElement) -> Participant<'_> {
     }
 }
 
-/// Whether `e` performs `subject` (a `performs:` entry typed by it).
+/// Whether `e` performs `subject` (a `performs:` entry typed by it or, GH #568, subsetting it).
 fn performs(e: &RawElement, subject: &RawElement) -> bool {
-    e.frontmatter.performs.as_deref().unwrap_or(&[]).iter().any(|p| match p {
-        serde_yaml::Value::Mapping(m) => map_str(m, "typedBy") == Some(subject.qualified_name.as_str()),
-        serde_yaml::Value::String(s) => s == &subject.qualified_name,
-        _ => false,
-    })
+    e.frontmatter.performs.as_deref().unwrap_or(&[]).iter().any(|p| performed_ref(p) == Some(subject.qualified_name.as_str()))
 }
 
 /// Resolve a `to:`/`via:` feature chain to its participant (module doc):

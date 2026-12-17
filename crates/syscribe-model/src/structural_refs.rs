@@ -984,6 +984,13 @@ pub fn behavior_ref_findings(
             if let Some(t) = map_str(m, "typedBy") {
                 unresolved(&format!("sub-action '{n}' typedBy"), t);
             }
+            // GH #568: `subsets:` names the action this step subsets; a dotted feature chain
+            // (`vehicle.drive`) is a path through features, not a model reference.
+            if let Some(v) = m.get(serde_yaml::Value::String("subsets".into())) {
+                for t in yaml_strings(v).into_iter().filter(|t| !t.contains('.')) {
+                    unresolved(&format!("sub-action '{n}' subsets"), t);
+                }
+            }
             if let Some(t) = map_str(m, "payload") {
                 unresolved(&format!("sub-action '{n}' payload"), t);
             }

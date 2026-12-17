@@ -3320,7 +3320,9 @@ struct SuccessionExtras {
 /// name when `action_name` is empty (an anonymous `perform action { ... }`).
 /// Returns the name actually used, so a caller building a
 /// `successionConnections:` edge to/from this node uses the same identifier.
-fn push_perform_entry(b: &mut ActionBodyBuilder, action_name: &str, type_name: Option<&str>) -> String {
+/// GH #568 (`REQ-TRS-SYSMLV2-107`): `subsets` (`perform action n :> T;`, `action n :> T;`) is kept
+/// as the entry's `subsets:` list, like a `performs:` entry's.
+fn push_perform_entry(b: &mut ActionBodyBuilder, action_name: &str, type_name: Option<&str>, subsets: &[String]) -> String {
     let name = if action_name.is_empty() { b.synth_name("perform") } else { action_name.to_string() };
     let mut m = serde_yaml::Mapping::new();
     m.insert(ykey("name"), serde_yaml::Value::String(name.clone()));
@@ -3328,26 +3330,35 @@ fn push_perform_entry(b: &mut ActionBodyBuilder, action_name: &str, type_name: O
     if let Some(tb) = type_name {
         m.insert(ykey("typedBy"), serde_yaml::Value::String(tb.to_string()));
     }
+    if !subsets.is_empty() {
+        m.insert(ykey("subsets"), serde_yaml::Value::Sequence(subsets.iter().map(|r| ykey(r)).collect()));
+    }
     b.push_sub_action(name.clone(), m);
     name
 }
 
-/// `(action name, typing)` of a `perform`: a declared action (`perform action n : T;`) or a
-/// reference to an existing one (`perform n;`, the referenced name).
-fn perform_parts(p: &sysml_v2_parser::ast::Perform) -> (String, Option<String>) {
+/// `(action name, typing, subsettings)` of a `perform`: a declared action (`perform action n : T;`,
+/// `perform action n :> T;`) or a reference to an existing one (`perform n;`, the referenced name).
+fn perform_parts(p: &sysml_v2_parser::ast::Perform) -> (String, Option<String>, Vec<String>) {
     use sysml_v2_parser::ast::PerformActionTarget as T;
     match &p.target {
         T::Action(decl) => (
             odn(decl.value.identification.name).unwrap_or_default(),
             typing_first(decl.value.typing.as_ref()),
+            decl.value.subsets.as_ref().map(|(r, _)| subsetting_targets(&r.value)).unwrap_or_default(),
         ),
-        T::Reference { action, .. } => (qr(*action), None),
+        T::Reference { action, .. } => (qr(*action), None, Vec::new()),
     }
 }
 
 fn handle_perform_stmt(b: &mut ActionBodyBuilder, p: &sysml_v2_parser::ast::Perform) {
-    let (name, ty) = perform_parts(p);
-    push_perform_entry(b, &name, ty.as_deref());
+    let (name, ty, subs) = perform_parts(p);
+    push_perform_entry(b, &name, ty.as_deref(), &subs);
+}
+
+/// An action usage's subsetting targets (`action n :> T;`).
+fn au_subsets(au: &sysml_v2_parser::ActionUsage) -> Vec<String> {
+    au.subsets.as_ref().map(|r| subsetting_targets(&r.value)).unwrap_or_default()
 }
 
 /// The parts of a standalone `accept` node (`REQ-TRS-SYSMLV2-019`/`-077`/`-078`): the typed form
@@ -3443,7 +3454,7 @@ fn handle_nested_action_usage(b: &mut ActionBodyBuilder, au: &sysml_v2_parser::A
         return;
     }
     let type_name = au_type(au);
-    push_perform_entry(b, &au_name(au), (!type_name.is_empty()).then_some(type_name.as_str()));
+    push_perform_entry(b, &au_name(au), (!type_name.is_empty()).then_some(type_name.as_str()), &au_subsets(au));
     set_sub_action_parameters(b, au);
 }
 
@@ -3714,6 +3725,24 @@ fn attribute_parameter_entry(a: &sysml_v2_parser::ast::AttributeUsage) -> Option
     parameter_with(name, &ty, direction_str(dir), a.multiplicity.as_ref(), a.value.as_ref())
 }
 
+/// GH #568 (`REQ-TRS-SYSMLV2-106`): `in item fuel : Fuel;` in an action body. Only a directed item
+/// is a parameter; an undirected one stays a child element.
+fn item_parameter_entry(i: &sysml_v2_parser::ast::ItemUsage) -> Option<serde_yaml::Value> {
+    let dir = usage_direction(&i.prefix)?;
+    let name = usage_name(i.name, i.redefines.as_ref().map(|r| &r.value));
+    let ty = oqr(i.type_name).unwrap_or_default();
+    parameter_with(name, &ty, &dir, i.multiplicity.as_ref(), i.value.as_ref())
+}
+
+/// GH #568 (`REQ-TRS-SYSMLV2-106`): `out part vehicle : Vehicle;` in an action body. Only a directed
+/// part is a parameter; an undirected one stays a child element.
+fn part_parameter_entry(p: &sysml_v2_parser::PartUsage) -> Option<serde_yaml::Value> {
+    let dir = usage_direction(&p.prefix)?;
+    let name = usage_name(p.name, p.redefines.as_ref().map(|r| &r.value));
+    let ty = typing_first(p.typing.as_ref()).unwrap_or_default();
+    parameter_with(name, &ty, &dir, p.multiplicity.as_ref(), p.value.as_ref())
+}
+
 fn parameter_with(
     name: String,
     type_name: &str,
@@ -3742,6 +3771,8 @@ fn action_def_parameters(elements: &[sysml_v2_parser::Node<sysml_v2_parser::Acti
         .filter_map(|n| match &n.value {
             E::InOutDecl(d) => inout_parameter_entry(&d.value),
             E::AttributeUsage(a) => attribute_parameter_entry(&a.value),
+            E::ItemUsage(i) => item_parameter_entry(&i.value),
+            E::PartUsage(p) => part_parameter_entry(&p.value),
             _ => None,
         })
         .collect()
@@ -3755,6 +3786,8 @@ fn action_usage_parameters(elements: &[sysml_v2_parser::Node<sysml_v2_parser::Ac
         .filter_map(|n| match &n.value {
             E::InOutDecl(d) => inout_parameter_entry(&d.value),
             E::AttributeUsage(a) => attribute_parameter_entry(&a.value),
+            E::ItemUsage(i) => item_parameter_entry(&i.value),
+            E::PartUsage(p) => part_parameter_entry(&p.value),
             _ => None,
         })
         .collect()
@@ -3915,13 +3948,13 @@ fn handle_then_action(b: &mut ActionBodyBuilder, t: &sysml_v2_parser::ast::ThenA
     let before = match &t.target {
         T::Action(au) => {
             let type_name = au_type(&au.value);
-            let name = push_perform_entry(b, &au_name(&au.value), (!type_name.is_empty()).then_some(type_name.as_str()));
+            let name = push_perform_entry(b, &au_name(&au.value), (!type_name.is_empty()).then_some(type_name.as_str()), &au_subsets(&au.value));
             set_sub_action_parameters(b, &au.value);
             name
         }
         T::Perform(p) => {
-            let (name, ty) = perform_parts(&p.value);
-            push_perform_entry(b, &name, ty.as_deref())
+            let (name, ty, subs) = perform_parts(&p.value);
+            push_perform_entry(b, &name, ty.as_deref(), &subs)
         }
         T::Merge(m) => {
             let Some(name) = node_name(&m.value.declaration) else { return };
@@ -4079,8 +4112,9 @@ fn convert_action_def_body_element(
 ) {
     use sysml_v2_parser::ActionDefBodyElement as E;
     match elem {
-        E::PartUsage(node) => convert_part_usage(&node.value, qname, file_path, out),
-        E::ItemUsage(node) => convert_item_usage(&node.value, qname, file_path, out),
+        // GH #568: a directed `item`/`part` is one of the action's `parameters:` instead.
+        E::PartUsage(node) if part_parameter_entry(&node.value).is_none() => convert_part_usage(&node.value, qname, file_path, out),
+        E::ItemUsage(node) if item_parameter_entry(&node.value).is_none() => convert_item_usage(&node.value, qname, file_path, out),
         _ => {}
     }
 }
@@ -4094,8 +4128,9 @@ fn convert_action_usage_body_element(
 ) {
     use sysml_v2_parser::ActionUsageBodyElement as E;
     match elem {
-        E::PartUsage(node) => convert_part_usage(&node.value, qname, file_path, out),
-        E::ItemUsage(node) => convert_item_usage(&node.value, qname, file_path, out),
+        // GH #568: a directed `item`/`part` is one of the action's `parameters:` instead.
+        E::PartUsage(node) if part_parameter_entry(&node.value).is_none() => convert_part_usage(&node.value, qname, file_path, out),
+        E::ItemUsage(node) if item_parameter_entry(&node.value).is_none() => convert_item_usage(&node.value, qname, file_path, out),
         _ => {}
     }
 }
@@ -6093,12 +6128,30 @@ fn convert_interface_usage(
             return;
         }
         let elem_qname = format!("{qname}::{name}");
+        // GH #568 (`REQ-TRS-SYSMLV2-105`): `flow of T from p.x to q.x;` in an interface usage
+        // body, as for an `interface def`; a flow with no endpoints is counted.
+        let flows: Vec<serde_yaml::Value> = body
+            .braced_elements()
+            .unwrap_or(&[])
+            .iter()
+            .filter_map(|n| match &n.value {
+                sysml_v2_parser::InterfaceUsageBodyElement::FlowUsage(f) => match plain_flow_entry(&f.value) {
+                    Some(v) => Some(v),
+                    None => {
+                        note_unmapped(file_path, "flow");
+                        None
+                    }
+                },
+                _ => None,
+            })
+            .collect();
         let spec = Spec {
             typed_by: oqr(*interface_type),
             ..Default::default()
         }
         .with_doc(interface_usage_doc(body.braced_elements().unwrap_or(&[])))
-        .with_metadata(body_metadata(body.braced_elements().unwrap_or(&[])));
+        .with_metadata(body_metadata(body.braced_elements().unwrap_or(&[])))
+        .with_flow_connections(flows);
         push_synth(out, &elem_qname, file_path, ElementType::Interface, &name, spec);
         for n in body.braced_elements().unwrap_or(&[]) {
             use sysml_v2_parser::InterfaceUsageBodyElement as B;
@@ -6106,7 +6159,7 @@ fn convert_interface_usage(
                 B::RefRedef { .. } => note_unmapped(file_path, "reference usage"),
                 B::EndDecl(_) => note_unmapped(file_path, "end feature"),
                 B::PortUsage(_) => note_unmapped(file_path, "port"),
-                B::FlowUsage(_) => note_unmapped(file_path, "flow"),
+                B::FlowUsage(_) => {} // lifted onto the interface's `flowConnections:` (or counted) above
                 B::Perform(_) => note_unmapped(file_path, "perform"),
                 _ => {}
             }

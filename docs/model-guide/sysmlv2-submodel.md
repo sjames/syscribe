@@ -332,7 +332,7 @@ list below is exact as of `REQ-TRS-SYSMLV2-100`, checked line by line against th
 | a `textual representation` (`rep`) (`textual representation`) | No native field for an opaque representation in another language. |
 | an unresolved package-level `satisfy`/`include` (`satisfy`, `include`) | No resolvable subject/target (§24, §25). |
 | a `#T` prefix on a member that itself maps to nothing (`#T actor A;`) — *not counted* | The prefix is consumed by the member it precedes; the member is counted (as `actor`), the tag is not. A prefix on a usage that *does* map lifts onto it wherever it is declared (§32). |
-| members inside a part/port/interface/action body outside the mapped set (GH #203, #555..#557) | Counted per kind in the file's `W543`: a nested `package`/`alias`, a `ref` usage, a keyword-less usage with neither a name nor a redefinition (`reference usage`), `allocate`, `constraint def`/`calc def`/`metadata def`/`use case def`, `assert`/`require` constraint, a directed `action` parameter (`in action b { }`, `directed parameter`), a KerML declaration, an `exhibit state` body, an interface-usage `end`/`flow`/`perform` member, a flow with no endpoints in an action or an `interface def` (`flow`, once per flow), a `connect`/`bind`/`perform` whose shape cannot be mapped, and a lone `end` of an `interface def` (a connection needs two, `E125`; the other may be inherited). Members of other definition bodies (requirement `frame`/`require`, view `filter`, ...) are still skipped without a count. |
+| members inside a part/port/interface/action body outside the mapped set (GH #203, #555..#557) | Counted per kind in the file's `W543`: a nested `package`/`alias`, a `ref` usage, a keyword-less usage with neither a name nor a redefinition (`reference usage`), `allocate`, `constraint def`/`calc def`/`metadata def`/`use case def`, `assert`/`require` constraint, a directed `action` parameter (`in action b { }`, `directed parameter`), a KerML declaration, an `exhibit state` body, an interface-usage `end`/`perform` member, a flow with no endpoints in an action, an `interface def` or a named `interface` usage (`flow`, once per flow; GH #568), a `connect`/`bind`/`perform` whose shape cannot be mapped, and a lone `end` of an `interface def` (a connection needs two, `E125`; the other may be inherited). Members of other definition bodies (requirement `frame`/`require`, view `filter`, ...) are still skipped without a count. |
 | **Full SysML v2 static semantic validation** | Type-checking, multiplicity legality and standard-library-aware inheritance are a standards-compliant tool's job (e.g. `spec42`), not this AST-only ingestion; cross-boundary references resolve through Syscribe's own resolver. |
 | `extend` of use cases | SysML v2 has no `extend`; an `include X;` whose name resolves to an ingested use case maps to `includes:` (§25). |
 
@@ -1356,7 +1356,7 @@ diagnostic per bad member, and each becomes its own `W541` carrying the line and
 ingested)`). When nothing but a lone error node survives (an unbalanced brace swallows the whole
 declaration) the file is still reported as one `W541` and contributes nothing, as before.
 
-## 34. Redefinition shorthand, directed features, action parameters and flows — `REQ-TRS-SYSMLV2-101`..`-104`
+## 34. Redefinition shorthand, directed features, action parameters and flows — `REQ-TRS-SYSMLV2-101`..`-108`
 
 Found by the benchmark's SysML v2 control arm (GH #555..#558, `PI-SYSMLV2-READ-001`): forms the
 official SysML-v2-Release examples use that the reader used to drop.
@@ -1393,11 +1393,28 @@ the parser rejected as `:>>` padded to the same width and parses again, so the m
 every line and column in a `W541` still points into the file on disk. A member that still does not
 parse is reported as `W541` as before.
 
-**Still not read.** A flow with no endpoints (`flow f : FlowDef;`) in an action or an `interface
-def` is counted as `flow` in `W543`, once per flow; a flow inside an `interface` *usage* body is
-still counted as `flow`. A directed `item`/`part` usage inside an action body stays a child element
-(with `direction:`), not a `parameters:` entry. A `perform action n :> T;` inside an *action* body
-(a `subActions:` entry, which has no `subsets:` field) keeps only its name and typing. Export writes
-a sub-action's `parameters:` back as the step's body (`action a { out x : Cmd; }`) and a `performs:`
-entry's `subsets:` as `:> S`. `export-sysml` does not yet write a `kind: succession` flow or the
-`flowConnections:` of an `interface def`; it reports each as a dropped field.
+**Since GH #568** (`REQ-TRS-SYSMLV2-105`..`-108`):
+
+| SysML v2 | Native |
+|---|---|
+| `interface link : CmdIf connect a.p to b.q { flow of Cmd from p.cmd to q.cmd; }` | a `flowConnections:` entry on the `Interface` `link`, shaped as for an `interface def` |
+| `in item fuel : Fuel;` / `out part tanks : Tank[2];` in an `action def` or `action` body | the action's `parameters:` entries `{name, typedBy, direction, multiplicity?}`, not child elements (an undirected `item note : Fuel;` stays a child `Item`) |
+| `action pump { in item x : Fuel; }` in an action body | the `parameters:` of the `subActions:` entry `pump` |
+| `perform action drive :> Drive;` / `action pic :> PictureTaking::takePicture;` in an action body | `subActions: [{name: drive, kind: PerformAction, subsets: [Drive]}, ...]` (§8.7.3 `subsets`, checked by `E115`, a use for `W007`) |
+
+A derived `Sequence` diagram whose subject is a part follows a `performs:` entry named only by
+`subsets:` (as `perform action drive :> Drive;` is read), resolving the target from the part's
+namespace outwards; a performed `Action` usage with no sub-actions of its own shows its
+definition's steps.
+
+**Export.** `export-sysml` writes a sub-action's `parameters:` back as the step's body (`action a {
+out x : Cmd; }`), its `subsets:` as `action n :> S;`, and a `performs:` entry's `subsets:` as
+`:> S`. A `kind: succession` flow is written as `succession flow [n] from a.x to b.y;`; in an action
+body the `successionConnections:` entry `{after: a, before: b}` it implies is left out (the flow
+already says it), so ingest → export → ingest gives back the same `flowConnections:` and
+`successionConnections:`. The `flowConnections:` of an `InterfaceDef` or `Interface` are written into
+its body. None of these is reported as a dropped field any more.
+
+**Still not read.** A flow with no endpoints (`flow f : FlowDef;`) in an action, an `interface def`
+or an `interface` usage is counted as `flow` in `W543`, once per flow. A flow inside an anonymous
+`interface` usage is not read (the usage itself has no identity to hold it).

@@ -45,7 +45,7 @@ fn allowed_keys(kind: &str) -> Option<&'static [&'static str]> {
         "AssignmentAction" => &["name", "kind", "doc", "multiplicity", "assign", "target", "referent", "value", "valueKind"],
         "IfAction" => &["name", "kind", "doc", "multiplicity", "condition", "then", "else"],
         "LoopAction" => &["name", "kind", "doc", "multiplicity", "loopKind", "condition", "body", "variable", "sequence"],
-        "PerformAction" | "Action" => &["name", "kind", "doc", "multiplicity", "typedBy", "parameters", "subActions"],
+        "PerformAction" | "Action" => &["name", "kind", "doc", "multiplicity", "typedBy", "subsets", "parameters", "subActions"],
         "TerminateAction" | "ForkNode" | "JoinNode" | "DecisionNode" | "MergeNode" => &["name", "kind", "doc", "multiplicity"],
         _ => return None,
     })

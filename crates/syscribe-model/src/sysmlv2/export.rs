@@ -1179,6 +1179,11 @@ impl Writer {
                 | ElementType::Occurrence
                 | ElementType::OccurrenceDef
         );
+        // GH #568 (`REQ-TRS-SYSMLV2-105`): an interface (def or usage) body holds flows between its ends.
+        if matches!(ety, ElementType::InterfaceDef | ElementType::Interface) {
+            self.push_flow_connections(qname, fm, f, pad, body);
+            return;
+        }
         if !owner_ok {
             return;
         }
@@ -1255,38 +1260,7 @@ impl Writer {
             body.push_str(&format!("{pad}{named}bind {} = {};\n", self.chain_in(qname, l), self.chain_in(qname, r)));
         }
         f.take("bindingConnections");
-        // flowConnections:
-        for (i, fl) in fm.flow_connections.iter().flatten().enumerate() {
-            let Some(m) = fl.as_mapping() else {
-                self.drop_field(qname, &format!("flowConnections[{i}] (not a mapping)"), pad, body);
-                continue;
-            };
-            let (Some(from), Some(to)) = (mstr(m, "from"), mstr(m, "to")) else {
-                self.drop_field(qname, &format!("flowConnections[{i}] (needs from and to)"), pad, body);
-                continue;
-            };
-            let kind = mstr(m, "kind").unwrap_or("streaming");
-            if kind == "succession" {
-                // `succession flow` is not in the grammar the parser implements.
-                self.drop_field(qname, &format!("flowConnections[{i}] (kind succession has no text form)"), pad, body);
-                continue;
-            }
-            let mut s = String::from(if kind == "message" { "message" } else { "flow" });
-            if let Some(n) = mstr(m, "name") {
-                s.push_str(&format!(" {}", sysml_ident(n)));
-            }
-            if let Some(t) = mstr(m, "typedBy") {
-                s.push_str(&format!(" : {}", self.reference(t)));
-            }
-            if let Some(mu) = mscalar(m, "multiplicity").filter(|x| x != "1") {
-                s.push_str(&format!(" [{mu}]"));
-            }
-            if let Some(item) = mstr(m, "item") {
-                s.push_str(&format!(" of {}", self.reference(item)));
-            }
-            body.push_str(&format!("{pad}{s} from {} to {};\n", self.chain_in(qname, from), self.chain_in(qname, to)));
-        }
-        f.take("flowConnections");
+        self.push_flow_connections(qname, fm, f, pad, body);
         // performs:
         for (i, p) in fm.performs.iter().flatten().enumerate() {
             let (name, typed, mult, subs, reds, rest) = match p {
@@ -1338,6 +1312,42 @@ impl Writer {
             body.push_str(&format!("{pad}exhibit state {} : {};\n", lower_leaf(s), self.reference(s)));
         }
         f.take("exhibitsStates");
+    }
+
+    /// `flowConnections:` as `flow`/`message`/`succession flow` statements.
+    fn push_flow_connections(&mut self, qname: &str, fm: &RawFrontmatter, f: &mut Fields, pad: &str, body: &mut String) {
+        for (i, fl) in fm.flow_connections.iter().flatten().enumerate() {
+            let Some(m) = fl.as_mapping() else {
+                self.drop_field(qname, &format!("flowConnections[{i}] (not a mapping)"), pad, body);
+                continue;
+            };
+            let (Some(from), Some(to)) = (mstr(m, "from"), mstr(m, "to")) else {
+                self.drop_field(qname, &format!("flowConnections[{i}] (needs from and to)"), pad, body);
+                continue;
+            };
+            // GH #568 (`REQ-TRS-SYSMLV2-105`): `succession flow`, which ingestion reads back as
+            // `kind: succession` (and, in an action body, as the succession of its two steps, which
+            // the action body writer then leaves out).
+            let mut s = String::from(match mstr(m, "kind").unwrap_or("streaming") {
+                "message" => "message",
+                "succession" => "succession flow",
+                _ => "flow",
+            });
+            if let Some(n) = mstr(m, "name") {
+                s.push_str(&format!(" {}", sysml_ident(n)));
+            }
+            if let Some(t) = mstr(m, "typedBy") {
+                s.push_str(&format!(" : {}", self.reference(t)));
+            }
+            if let Some(mu) = mscalar(m, "multiplicity").filter(|x| x != "1") {
+                s.push_str(&format!(" [{mu}]"));
+            }
+            if let Some(item) = mstr(m, "item") {
+                s.push_str(&format!(" of {}", self.reference(item)));
+            }
+            body.push_str(&format!("{pad}{s} from {} to {};\n", self.chain_in(qname, from), self.chain_in(qname, to)));
+        }
+        f.take("flowConnections");
     }
 
     /// `subject`, `actors`, `stakeholders`, `concerns`, `framedConcerns`, `objectives`, `includes`,
