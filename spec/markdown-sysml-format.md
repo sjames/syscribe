@@ -10189,9 +10189,19 @@ written) when the item is already `status: done` (nothing to claim), or already 
 by qualified name or stable id, support `--dry-run`, and refuse on a non-`PlanningItem` target.
 `claimedBy` is surfaced in `show <PI-id>` and in `list PlanningItem --json`.
 
+**Leases** (GH #485, `ADR-SYS-HARNESS-001`). A claim lasts `[agents] claim_ttl` of
+`.syscribe.toml` (default `24h`; a positive whole number and `s`, `m`, `h` or `d`, as
+`[ids] reservation_ttl`), measured from `claimedAt:` read as an RFC 3339 timestamp. Once
+`claimedAt + claim_ttl` has passed the claim is *expired*: `next` offers the item again,
+`W311` no longer counts it as active, and `claim` by a different `--by` takes it over (refreshing
+both fields and saying so) instead of refusing. A `claimedAt:` that is missing or does not parse
+never expires. `release` and a same-claimant re-claim are unchanged, and there is no new field.
+`show` marks an expired claim and `list PlanningItem --json` carries `claimExpired`. A malformed
+`claim_ttl` is `W762` and the default applies.
+
 **`W311` (overlap check).** Two `PlanningItem`s are each "active" when `status: in_progress`
-**or** `claimedBy:` is non-empty (a claimed item not yet flipped to `in_progress`, or an
-`in_progress` item nobody ran `claim` on, both count). `W311` fires once per active pair that
+**or** `claimedBy:` is non-empty and its lease has not expired (a claimed item not yet flipped to
+`in_progress`, or an `in_progress` item nobody ran `claim` on, both count). `W311` fires once per active pair that
 overlaps by:
 
 - a shared `achieves:` Requirement, or

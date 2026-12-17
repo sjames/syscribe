@@ -459,7 +459,7 @@ Level ranking: `asilLevel` A < B < C < D; `silLevel` 1 < 2 < 3 < 4.
 |---|---|
 | `W760` | An agent-made commit (a `Syscribe-Actor` trailer without `Syscribe-As: human`, or an author matching `[agents] actors`) changed a path matched by `[agents] protected_paths`. Reported by `validate` from the last `audit_limit` commits; the writers' own checks refuse the same change up front. With `[agents] sidecar_writers` set, a file under `.syscribe/` other than `scripts/` is treated as `sidecar_audit` says: `exempt` (default) never reports it, because git cannot tell a listed command's write from a hand edit; `command` reports it unless the commit's `Syscribe-Command` names a listed writer (`--commit` writes that trailer) |
 | `W761` | An agent-made commit set an element to a status listed for its type in `[agents] human_only_status` |
-| `W762` | A malformed `[agents]` entry in `.syscribe.toml` — an unknown key, a wrong type (e.g. a `require_by` or `human_only_answers` that is not `true`/`false`), an unknown element type or status, an unknown `require_before_done` rule, a `sidecar_audit` that is not `exempt` or `command`. The entry is ignored (`sidecar_audit` falls back to `exempt`); the rest of the policy still applies |
+| `W762` | A malformed `[agents]` entry in `.syscribe.toml` — an unknown key, a wrong type (e.g. a `require_by` or `human_only_answers` that is not `true`/`false`), an unknown element type or status, an unknown `require_before_done` rule, a `sidecar_audit` that is not `exempt` or `command`, a `claim_ttl` that is not a duration such as `24h`. The entry is ignored (`sidecar_audit` falls back to `exempt`, `claim_ttl` to `24h`); the rest of the policy still applies |
 
 ## Native PlanningItem (E706–E717, E719–E728, W308–W311, W317–W323, §23, ADR-SYS-PLANITEM-001)
 
@@ -485,7 +485,7 @@ Level ranking: `asilLevel` A < B < C < D; `silLevel` 1 < 2 < 3 < 4.
 | `E723` | `assignedTo:` is not a valid Unix-style username `^[a-z_][a-z0-9_-]{0,31}$` (checked unconditionally) |
 | `W309` | A `[users]` key in `.syscribe.toml` is not a valid username — entry ignored, excluded from the roster |
 | `W310` | A `done` `PlanningItem`'s `achieves:` Requirement hasn't met the verification bar `validate` already applies to it directly — an active TestCase for a leaf, an active integration-level (`L3`/`L4`/`L5`) TestCase for a parent (mirrors `W002`/`W305`, scoped to the specific PlanningItem, issue #114) |
-| `W311` | Two `PlanningItem`s that are both active (`status: in_progress`, or explicitly claimed via `claimedBy:`) overlap by a shared `achieves:` Requirement or an `evidence[].path` resolving to the same repo-relative path — likely duplicate concurrent work (issue #115) |
+| `W311` | Two `PlanningItem`s that are both active (`status: in_progress`, or explicitly claimed via `claimedBy:` and the claim not older than `[agents] claim_ttl`, default 24h) overlap by a shared `achieves:` Requirement or an `evidence[].path` resolving to the same repo-relative path — likely duplicate concurrent work (issue #115) |
 | `E724` | A `PlanningItem` `questions:` is not a list of mappings, or an entry lacks `id`/`text` or has an `id` that is not `Q<n>`, or its `answerBy` is not `human · any` (until fixed, an unrecognised `answerBy` counts as `human`) |
 | `E725` | Two `questions:` entries on one `PlanningItem` share an `id` |
 | `E726` | A question's `status` is absent or outside `open · answered · deferred` |

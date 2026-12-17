@@ -738,6 +738,14 @@ Traverses the traceability graph (§17) from an element and reports every reacha
 
 User-defined links (`links:`, declared under `[linkTypes]`) are traversed too — upstream along the link, downstream against it — and `--kinds` accepts custom link-type names (e.g. `--kinds mitigates,partiallySatisfies`). A link type that `extends` a built-in link is also traversed as that base kind. To walk a single link type, use [`follow`](#follow-one-link-type-follow).
 
+## Which elements, requirements and tests a file serves (`owners`)
+
+```bash
+syscribe -m model/ owners <path | directory | path#symbol>... [--json]
+```
+
+Before changing code, `owners` (GH #485, `ADR-SYS-HARNESS-001`) lists what it serves: the design elements whose `implementedBy:` names the path itself (`exact`), a path inside the queried directory (`inside`) or a directory above it (`above`); the requirements those elements `satisfies:`, with their status (and a requirement whose own `implementedBy:` names the path); and the TestCases that verify those requirements or elements, plus the TestCases whose `sourceFile:` names the path, with what they verify. For `path#symbol`, entries without a symbol and entries with the same symbol match, a different symbol of the same file does not. Entries are resolved exactly as `W023` and `trace-code` resolve them; the queried path may be relative to the working directory or the repository root, absolute, or `repo:`/`model:`-prefixed (outside the repository: exit `1`). Read-only; exit `0` also when nothing names the path. `--json` gives `{schemaVersion, results: [{query, path, symbol?, designElements, requirements, tests}]}`. MCP: `owners {path}`. It is the reverse of `trace-code` below; `impact --files` walks everything a change reaches.
+
 ## Code no element names (`trace-code`)
 
 ```bash
@@ -1973,6 +1981,17 @@ non-`PlanningItem` target, and support `--dry-run`. `claimedBy` shows up in `sho
 `list PlanningItem --json`. Two simultaneously-active (`in_progress` or claimed) PlanningItems
 that overlap by `achieves:` or `evidence[].path` raise `W311` on the next `validate`.
 
+**Leases** (GH #485, `ADR-SYS-HARNESS-001`). A claim lasts `[agents] claim_ttl` (default `24h`;
+`30m`, `8h`, `7d`, … as `[ids] reservation_ttl`) from `claimedAt`, so an agent that stops
+mid-task does not block the item for ever. An expired claim no longer holds the item: `next`
+offers it (with `expiredClaim: {by, at}` and a hazard), `W311` no longer counts it as active,
+and another agent's `claim` takes it over — refreshing both fields and printing
+`took over <PI>'s expired claim by <who> (claimed <when>)`. A live claim is still refused, with
+the time it expires. `release` and a re-claim by the same claimant are unchanged (re-claim to
+keep a long task); there is no new field. `show` marks an expired `claimedAt`, and
+`list PlanningItem --json` carries `claimExpired`. A claim whose `claimedAt` is missing or does
+not parse never expires. A malformed `claim_ttl` is `W762`, and the default applies.
+
 ---
 
 ## Format spec browser
@@ -2069,6 +2088,8 @@ See the [LLM Workflow guide](../model-guide/llm-workflow.md) for the full eight-
 | `next-id <prefix> --reserve --by <you>` | Reserved ids, skipped by every other caller | When other agents may allocate ids at the same time |
 | `show <qname>` | Full element fields and doc | To read an element before modifying it |
 | `trace <req-id>` | Parents, ADR, safety goal, satisfiers, test cases | Impact analysis before changing a requirement |
+| `owners <path>` | Design elements whose `implementedBy:` names the code, the requirements they satisfy, the tests that verify them | Before changing code, and to pick the tests to run after |
+| `guard <path>` | Whether `[agents] protected_paths` lets an agent write the file | Before a file edit that bypasses syscribe's writers; as a `PreToolUse` hook (`--hook claude-code`) |
 | `links <qname>` | All outbound and inbound relationships | Impact analysis before changing an element |
 | `path-for <qname\|id>` | File path (the `-m` root as given + the element's path) | To open or overwrite the file for an element |
 | `list <type> [scope]` | All elements of a type, optionally scoped | To enumerate IDs in use before authoring |
@@ -2099,7 +2120,7 @@ It exposes structured read tools and a small set of guarded-write tools; referen
 
 | Category | Tools |
 |---|---|
-| Navigate / query | `get_element`, `search`, `list_by_type`, `tree`, `neighbors`, `graph_query`, `trace`, `impact`, `link_types`, `follow`, `server_stats`, `sysml_submodels`, `export_sysml`, `validate`, `validate_element`, `reload` |
+| Navigate / query | `get_element`, `search`, `list_by_type`, `tree`, `neighbors`, `graph_query`, `trace`, `impact`, `owners`, `link_types`, `follow`, `server_stats`, `sysml_submodels`, `export_sysml`, `validate`, `validate_element`, `reload` |
 | Large-model overview & search | `stats`, `digest`, `search_text`, `summarize`, `topics`, `clusters` |
 | Suspect links & baselines | `suspect_list`, `link_review_list`, `baseline_list`, `baseline_verify`, `baseline_diff` |
 | Authoring helpers | `describe_type`, `template`, `explain_finding`, `check_ref`, `next_id`, `coverage` |
@@ -2371,6 +2392,7 @@ sidecar_writers     = ["ingest-results"]                        # commands that 
 sidecar_audit       = "exempt"                                  # or "command": how `validate` audits commits of that sidecar
 actors              = ["agent-*"]                               # git authors the audit counts as agents
 audit_limit         = 200                                       # recent commits `validate` inspects
+claim_ttl           = "24h"                                     # a PlanningItem claim expires this long after claimedAt (GH #485)
 ```
 
 ```bash
@@ -2384,6 +2406,13 @@ syscribe -m model/ validate --deny W760,W761,W323                # fail on viola
 **Who is an agent.** A change that names an actor (`--by`) and does not pass `--as-human`; over MCP every client is an agent, with no `--as-human`. The policy binds agents and leaves a person's edit alone, so a person at a terminal who names no actor is unaffected — which also means an agent that forgets `--by` is not bound. Always pass `--by` from an agent, or set `require_by`, which refuses any write to the model that names neither `--by` nor `--as-human` (checked up front for the known writers, and in the write layer for everything else). `--as-human` is a declaration, not a proof: this stops the mistakes automation makes, not a determined actor.
 
 **What is refused** (exit 1, nothing written, the rule named, and how a person proceeds — also under `--dry-run`, so a dry run reports what a real run would be refused): writing a `protected_paths` match (a `move` is checked across every file it rewrites, and each operation of an `apply_changes` batch separately; the write layer guards the rest as a backstop), setting a `human_only_status`, and marking a PlanningItem `done` while `require_before_done` is unmet — `evidence` needs the item to raise no `E719`, `validate` needs the change to introduce no error.
+
+**File edits outside syscribe** (GH #485, `ADR-SYS-HARNESS-001`). An agent harness's own file tools (Claude Code's Write and Edit, an editor agent) do not go through syscribe's writers, so `protected_paths` is not enforced on them. `syscribe guard <path>…` applies the same rule to any path — the repository-relative and the model-relative spelling, the same refusal wording; exit `0` allowed, `1` with one reason per protected path, `--json` for scripts; a path outside the repository is allowed, and without `[agents]` everything is. It reads only `.syscribe.toml`. `guard --hook claude-code` is the adapter for Claude Code's `PreToolUse` hook: it reads the hook input on stdin, checks the `file_path` of `Write`/`Edit`/`MultiEdit` (`notebook_path`, else `file_path`, of `NotebookEdit`; backslashes read as `/`, a relative path against the input's `cwd`), prints a `permissionDecision: "deny"` object naming the rule and the glob for a protected path, prints nothing to allow (never `allow`, which would skip your permission prompts), lets every other tool through, and exits `2` — which blocks — on input or configuration it cannot read. Shell commands are not parsed; a protected file changed through a shell is caught at commit by `check-staged` and by `W760`.
+
+```json
+{"hooks": {"PreToolUse": [{"matcher": "Write|Edit|MultiEdit|NotebookEdit",
+  "hooks": [{"type": "command", "command": "syscribe -m model/ guard --hook claude-code"}]}]}}
+```
 
 **What `validate` audits.** From the last `audit_limit` commits that touched the model, agent-made ones (a `Syscribe-Actor` trailer without `Syscribe-As: human`, or an author matching `actors`) that changed a protected path (`W760`; the evidence sidecar under `.syscribe/` is exempt when `sidecar_writers` is set, since git cannot tell a listed command's write from a hand edit) or set a human-only status (`W761`); and `W762` for a malformed `[agents]` entry, which is ignored on its own while the rest still applies (a status the type does not have counts as malformed, so a typo cannot silently protect nothing). They are warnings — gate them with `--deny`. `agent-guide` and the MCP instructions state the policy to the agents it governs. The decision is `ADR-SYS-AGENTPOLICY-001`.
 

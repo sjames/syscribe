@@ -361,7 +361,7 @@ pub struct NamedPath {
 }
 
 /// `p` relative to `repo_root` (both made canonical), `/`-separated; `None` outside it.
-fn rel_to(repo_root: &Path, p: &Path) -> Option<String> {
+pub fn rel_to(repo_root: &Path, p: &Path) -> Option<String> {
     lenient_canonical(p).strip_prefix(repo_root).ok().map(|r| r.to_string_lossy().replace('\\', "/").trim_end_matches('/').to_string())
 }
 
@@ -374,10 +374,8 @@ pub fn named_paths(elements: &[RawElement], config: &ValidateConfig, repo_root: 
     for e in elements {
         let label = e.frontmatter.id.clone().unwrap_or_else(|| e.qualified_name.clone());
         let mut add = |value: &str, via: &'static str| {
-            if let SourceLocation::Local(p) = config.classify_source(value) {
-                if let Some(rel) = rel_to(&repo_root, &p) {
-                    out.push(NamedPath { rel, element: label.clone(), via });
-                }
+            if let Some(rel) = entry_rel(config, &repo_root, value) {
+                out.push(NamedPath { rel, element: label.clone(), via });
             }
         };
         for v in e.frontmatter.implemented_by.as_deref().unwrap_or(&[]) {
@@ -389,6 +387,15 @@ pub fn named_paths(elements: &[RawElement], config: &ValidateConfig, repo_root: 
         }
     }
     out
+}
+
+/// An `implementedBy:`/`sourceFile:` path (without any `#symbol`) resolved like `W023` and made relative to
+/// `repo_root` (canonical); `None` for a remote URI, a package reference or a path outside the repository.
+pub fn entry_rel(config: &ValidateConfig, repo_root: &Path, value: &str) -> Option<String> {
+    match config.classify_source(value) {
+        SourceLocation::Local(p) => rel_to(repo_root, &p),
+        SourceLocation::Remote(_) => None,
+    }
 }
 
 /// The containment rule: `named` names `unit` when it is the unit itself, a path inside it, or a

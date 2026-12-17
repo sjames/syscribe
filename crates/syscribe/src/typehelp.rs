@@ -420,6 +420,26 @@ mod tests {
     }
 
     #[test]
+    fn harness_guard_lease_and_owners_are_discoverable() {
+        // GH #485: `guard`, the claim lease and `owners` reach search, the tasks page and the type page.
+        let first = |kw: &str| search(kw).into_iter().take(3).map(|h| h.name).collect::<Vec<String>>();
+        for kw in ["guard", "hook", "protected_paths", "PreToolUse"] {
+            assert!(first(kw).iter().any(|n| n == "guard"), "{kw}: {:?}", first(kw));
+        }
+        for kw in ["claim_ttl", "expired claim", "claim expires", "leases"] {
+            assert!(first(kw).iter().any(|n| n == "claim" || n == "policy"), "{kw}: {:?}", first(kw));
+        }
+        for kw in ["owners", "which requirements", "tests to run"] {
+            assert!(first(kw).iter().any(|n| n == "owners"), "{kw}: {:?}", first(kw));
+        }
+        for cmd in ["guard --hook claude-code", "owners ", "claim_ttl"] {
+            assert!(TASKS.contains(cmd), "{cmd}");
+        }
+        let p = type_page("PlanningItem");
+        assert!(p.contains("claim"), "{p}");
+    }
+
+    #[test]
     fn value_references_are_discoverable() {
         // GH #452: `{{Elem.attr}}`, `refs Elem.attr`, W095/W096 reach search and the type pages.
         for kw in ["value reference", "attribute", "copied value", "stale"] {

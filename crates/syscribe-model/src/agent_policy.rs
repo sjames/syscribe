@@ -12,6 +12,7 @@
 //! require_by = true                                           # every model-writing command names its actor
 //! actors = ["agent-*", "*[bot]"]                              # git authors that count as agents in the audit
 //! audit_limit = 200                                           # how many recent commits `validate` inspects
+//! claim_ttl = "24h"                                           # a PlanningItem claim expires this long after claimedAt (GH #485)
 //! ```
 //!
 //! The policy is a guard rail for automated editors, not a security boundary: a person who needs to act
@@ -25,7 +26,7 @@ use crate::validator::{Finding, Severity};
 use std::collections::BTreeMap;
 use std::path::Path;
 
-const KNOWN_KEYS: &[&str] = &["protected_paths", "human_only_status", "human_only_answers", "require_before_done", "require_by", "actors", "audit_limit", "sidecar_writers", "sidecar_audit"];
+const KNOWN_KEYS: &[&str] = &["protected_paths", "human_only_status", "human_only_answers", "require_before_done", "require_by", "actors", "audit_limit", "sidecar_writers", "sidecar_audit", "claim_ttl"];
 const BEFORE_DONE: &[&str] = &["validate", "evidence"];
 const DEFAULT_AUDIT_LIMIT: usize = 200;
 
@@ -63,6 +64,9 @@ pub struct Policy {
     /// Globs on a git author that mark a commit as agent-made, for the audit.
     pub actors: Vec<String>,
     pub audit_limit: usize,
+    /// `claim_ttl` in seconds, when set and well-formed: how long a `claim` holds an item (GH #485,
+    /// [`crate::claim_lease`]). `None` is the default of 24h.
+    pub claim_ttl: Option<i64>,
     /// Malformed entries, ignored; reported as `W762`.
     pub problems: Vec<String>,
 }
@@ -138,6 +142,10 @@ pub fn load(model_root: &Path) -> Option<Policy> {
             "human_only_answers" => match v.as_bool() {
                 Some(b) => p.human_only_answers = b,
                 None => p.problems.push("[agents] human_only_answers must be true or false".to_string()),
+            },
+            "claim_ttl" => match crate::claim_lease::parse_value(v) {
+                Ok(secs) => p.claim_ttl = Some(secs),
+                Err(m) => p.problems.push(m),
             },
             "audit_limit" => match v.as_integer().filter(|n| *n > 0) {
                 Some(n) => p.audit_limit = n as usize,
@@ -319,6 +327,10 @@ impl Policy {
         // Unless every change must name its actor, an agent that forgets `--by` is simply not bound.
         if !out.is_empty() && !self.require_by {
             out.push("These rules bind a change that names its actor: always pass `--by <you>` (the project can set `require_by` to make that mandatory).".to_string());
+        }
+        // A lease applies to everyone, so it does not take part in the note above.
+        if let Some(ttl) = self.claim_ttl {
+            out.push(format!("A PlanningItem claim expires {} after its `claimedAt`; re-run `claim` to keep a longer task, and expect another agent's `claim` to take over an expired one.", crate::claim_lease::format_ttl(ttl)));
         }
         out
     }

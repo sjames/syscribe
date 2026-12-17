@@ -166,8 +166,8 @@ local elements reference, judged by local test cases and derivations only). With
 - `steps {item, open?}` — a PlanningItem's child items as a tree with status, owner, claim, blockers,
   open questions and a roll-up of leaves done; parent/leaf disagreements are `hints`, not findings.
 - `next_item {limit?}` — the PlanningItem to take next (unclaimed, unblocked, leaf; unclaimed `in_progress`
-  first), each candidate's hazards, and every item not offered with the reason. Ownership is the CLI
-  `claim`, never a tool. Same data as `syscribe next --json`.
+  first), each candidate's hazards, and every item not offered with the reason; an item whose claim is older
+  than `[agents] claim_ttl` is offered with `expiredClaim`. Ownership is the CLI `claim`, never a tool. Same data as `syscribe next --json`.
 - `done_check {item}` — whether a PlanningItem may be called done and exactly what is missing (steps,
   questions, blockers, evidence, validate, gates, trace-code; `handoff` when the policy reserves `done`
   for a person); read-only. Same data as `syscribe done --json`.
@@ -180,6 +180,11 @@ local elements reference, judged by local test cases and derivations only). With
   entries, with `all` the traced units and what names them, and `[repos]` peers checked against their
   own elements under `peers`. Read-only (refresh the baseline with `trace-code --write-baseline`).
   Same data as `syscribe trace-code --json`.
+- `owners {path}` — which design elements, requirements and tests a piece of code serves: from a source
+  path, a directory or `path#symbol`, the elements whose `implementedBy:` names it (itself, a path inside it,
+  or a directory above it), the requirements they satisfy with their status, and the TestCases that verify
+  them, plus the TestCases whose `sourceFile:` names it. Paths resolve as for W023/trace-code; read-only.
+  Same data as `syscribe owners <path> --json`.
 - `log {element?, by?, since?, unattributed?, limit?}` — the model's history as git records it: commits
   with author, date, the syscribe command, actor and reason (the trailers a `commit` write leaves) and,
   for one `element`, what each commit changed in it. `unattributed` lists commits without the trailers

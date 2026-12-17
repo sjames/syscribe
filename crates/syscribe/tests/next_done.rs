@@ -41,7 +41,8 @@ impl M {
 }
 
 fn board() -> M {
-    let m = M::new("");
+    // A lease long enough that PI-TST-003's dated claim still holds (GH #485: claims expire after claim_ttl).
+    let m = M::new("[agents]\nclaim_ttl = \"36500d\"\n");
     m.pi("PI-TST-001", "status: todo\nachieves: [REQ-TST-001]\n");
     m.pi("PI-TST-002", "status: in_progress\nachieves: [REQ-TST-001]\n");
     m.pi("PI-TST-003", "status: todo\nachieves: [REQ-TST-001]\nclaimedBy: agent-x\nclaimedAt: 2026-11-17T00:00:00Z\n");

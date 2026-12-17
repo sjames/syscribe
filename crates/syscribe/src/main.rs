@@ -63,6 +63,8 @@ mod bcov;
 mod impact;
 mod impactfiles;
 mod tracecode;
+mod guard;
+mod owners;
 mod n2;
 mod peercov;
 mod peerview;
@@ -925,6 +927,12 @@ fn main() {
             return;
         }
         _ => {}
+    }
+
+    // `guard` (GH #485) reads only `.syscribe.toml` and runs as a pre-tool hook, so it is answered before any
+    // model work; it checks its own options, because in hook mode a usage error must fail closed (exit 2).
+    if subcommand_args.first().map(String::as_str) == Some("guard") {
+        std::process::exit(guard::cmd_guard(std::path::Path::new(&model_root_arg), subcommand_args.get(1..).unwrap_or(&[])));
     }
 
     // REQ-TRS-CLI-009 / GH #133: reject an unknown option (or a value-taking option
@@ -1943,14 +1951,14 @@ fn main() {
                     break;
                 }
                 match config {
-                    None => query::cmd_list(&elems, key, scope, &tags, feature, &metadata, status, sil, has_wcet, open_questions, &wheres, json, peers),
+                    None => query::cmd_list(&elems, key, scope, &tags, feature, &metadata, status, sil, has_wcet, open_questions, &wheres, json, peers, vcfg.claim_ttl()),
                     Some(c) => match syscribe_model::projection::resolve_config_flag(&elems, c) {
                         syscribe_model::projection::SelectionOutcome::Dormant => {
-                            query::cmd_list(&elems, key, scope, &tags, feature, &metadata, status, sil, has_wcet, open_questions, &wheres, json, peers)
+                            query::cmd_list(&elems, key, scope, &tags, feature, &metadata, status, sil, has_wcet, open_questions, &wheres, json, peers, vcfg.claim_ttl())
                         }
                         syscribe_model::projection::SelectionOutcome::Resolved(sel) => {
                             let view = syscribe_model::projection::project(&elems, &sel);
-                            query::cmd_list(&view, key, scope, &tags, feature, &metadata, status, sil, has_wcet, open_questions, &wheres, json, peers);
+                            query::cmd_list(&view, key, scope, &tags, feature, &metadata, status, sil, has_wcet, open_questions, &wheres, json, peers, vcfg.claim_ttl());
                         }
                         syscribe_model::projection::SelectionOutcome::Error(m) => {
                             eprintln!("{m}");
@@ -2398,6 +2406,11 @@ fn main() {
             "generate" => {
                 // GH #373: run a generator plugin, write its files and manifest, or check them for drift.
                 let code = generate::cmd_generate(model_root, &elems, &vcfg, subcommand_args.get(1..).unwrap_or(&[]));
+                provenance::exit(code);
+            }
+            "owners" => {
+                // GH #485: the design elements, requirements and tests a source path serves. Read-only.
+                let code = owners::cmd_owners(model_root, &elems, &vcfg, subcommand_args.get(1..).unwrap_or(&[]));
                 provenance::exit(code);
             }
             "trace-code" => {

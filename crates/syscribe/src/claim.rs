@@ -32,7 +32,11 @@ fn civil_from_days(z: i64) -> (i64, i64, i64) {
 }
 
 pub(crate) fn iso8601_now() -> String {
-    let secs = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) as i64;
+    iso8601_at(SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) as i64)
+}
+
+/// `secs` since the epoch as an RFC 3339 UTC timestamp.
+fn iso8601_at(secs: i64) -> String {
     let (days, rem) = (secs.div_euclid(86400), secs.rem_euclid(86400));
     let (y, m, d) = civil_from_days(days);
     format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z", y, m, d, rem / 3600, (rem % 3600) / 60, rem % 60)
@@ -132,17 +136,29 @@ pub fn cmd_claim(
         std::process::exit(1);
     }
 
-    if let Some(existing) = elem.frontmatter.claimed_by.as_deref() {
-        if existing != by {
+    // GH #485: a claim lasts `[agents] claim_ttl` (default 24h) from `claimedAt`; an expired one is taken over.
+    let ttl = syscribe_model::claim_lease::ttl_config(model_root);
+    let mut took_over: Option<(String, String)> = None;
+    match syscribe_model::claim_lease::claim(elem, ttl, syscribe_model::claim_lease::now()) {
+        Some(syscribe_model::claim_lease::Claim::Live { by: existing, at }) if existing != by => {
+            let expires = at
+                .and_then(syscribe_model::reserved_ids::parse_rfc3339)
+                .map(|t| format!("; the claim expires at {} ([agents] claim_ttl {})", iso8601_at(t.saturating_add(ttl)), syscribe_model::claim_lease::format_ttl(ttl)))
+                .unwrap_or_default();
             eprintln!(
-                "Refusing to claim {} — already claimed by '{}' (at {}).",
+                "Refusing to claim {} — already claimed by '{}' (at {}{}).",
                 elem.qualified_name,
                 existing,
-                elem.frontmatter.claimed_at.as_deref().unwrap_or("unknown time")
+                at.unwrap_or("unknown time"),
+                expires
             );
             std::process::exit(1);
         }
-        // Same claimant re-claiming: allowed, refreshes claimedAt.
+        Some(syscribe_model::claim_lease::Claim::Expired { by: existing, at }) if existing != by => {
+            took_over = Some((existing.to_string(), at.to_string()));
+        }
+        // Unclaimed, or the same claimant re-claiming: allowed, refreshes claimedAt.
+        _ => {}
     }
 
     let now = iso8601_now();
@@ -158,8 +174,15 @@ pub fn cmd_claim(
         }
     };
     let committed = preview_or_write(model_root, elem, &new_content, dry_run);
+    let label = elem.frontmatter.id.as_deref().unwrap_or(&elem.qualified_name);
+    let takeover = took_over.map(|(who, when)| format!("{label}'s expired claim by {who} (claimed {when})"));
     if committed {
-        crate::say!("Claimed {} by '{}' at {}", elem.qualified_name, by, now);
+        match &takeover {
+            Some(t) => crate::say!("Claimed {} by '{}' at {}: took over {t}", elem.qualified_name, by, now),
+            None => crate::say!("Claimed {} by '{}' at {}", elem.qualified_name, by, now),
+        }
+    } else if let (true, Some(t)) = (dry_run, &takeover) {
+        crate::say!("Would take over {t}");
     }
 }
 

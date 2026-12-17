@@ -11,8 +11,16 @@ already `status: done` (nothing to claim), or already claimed by a *different*
 `--by` value; re-claiming with the same `--by` is allowed and refreshes
 `claimedAt:`.
 
-`claimedBy`/`claimedAt` are visible in `show <PI-id>` and in
-`list PlanningItem --json`. Two simultaneously-active (`in_progress` or
+**Leases.** A claim lasts `[agents] claim_ttl` (default `24h`) from
+`claimedAt`. An expired claim no longer blocks another agent: its `claim`
+takes the item over, refreshes both fields and says
+`took over <PI>'s expired claim by <who> (claimed <when>)`. A live claim by
+someone else is still refused, with the time it expires. Re-claim to keep a
+task longer than the lease. `next` offers an item whose claim expired, and
+`W311` no longer counts it as active (`syscribe help policy`).
+
+`claimedBy`/`claimedAt` are visible in `show <PI-id>` (an expired claim is
+marked) and in `list PlanningItem --json` (with `claimExpired`). Two simultaneously-active (`in_progress` or
 claimed) `PlanningItem`s that overlap by `achieves:` or an `evidence[].path`
 raise `W311` on the next `validate` — the same signal, surfaced automatically.
 
@@ -29,4 +37,4 @@ raise `W311` on the next `validate` — the same signal, surfaced automatically.
     syscribe -m examples/planning-item/model/ claim PI-RTH-DOCS-001 --by agent-session-01VRUS --dry-run
 
 ## SEE ALSO
-    release, set, show
+    release, next, policy, set, show

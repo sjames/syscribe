@@ -21,7 +21,7 @@ pub const DONE_USAGE: &str = "Usage: syscribe -m <root> done <PI-id> [--json]";
 /// The `next` report as JSON (shared with the MCP tool).
 pub fn next_json(model_root: &Path, elements: &[RawElement], limit: usize) -> Value {
     let policy = syscribe_model::agent_policy::load(model_root);
-    let report = workflow::next(elements, syscribe_model::agent_policy::default_human(policy.as_ref()));
+    let report = workflow::next(elements, syscribe_model::agent_policy::default_human(policy.as_ref()), workflow::Lease::for_model(model_root));
     let shown: Vec<Value> = report
         .candidates
         .iter()
@@ -30,6 +30,7 @@ pub fn next_json(model_root: &Path, elements: &[RawElement], limit: usize) -> Va
             json!({
                 "id": c.id, "qualifiedName": c.qualified_name, "name": c.name, "status": c.status,
                 "resumable": c.resumable, "achieves": c.achieves, "hazards": c.hazards,
+                "expiredClaim": c.expired_claim.as_ref().map(|(by, at)| json!({"by": by, "at": at})),
                 "brief": format!("syscribe -m {} context {}", model_root.display(), c.id),
             })
         })

@@ -431,6 +431,13 @@ struct LinkTypesArgs {}
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 struct OverlayListArgs {}
 
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+struct OwnersArgs {
+    /// A source path, a directory, or `path#symbol`: repository-relative (`crates/x/src/lib.rs`), absolute, or
+    /// with a `repo:`/`model:` prefix.
+    path: String,
+}
+
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 struct TraceCodeArgs {
     /// Also list the traced code units and the elements that name them.
@@ -4385,6 +4392,23 @@ impl SyscribeMcp {
                 ok(crate::tracecode::to_json(&local, &peers, args.all.unwrap_or(false)))
             }
             Err(e) => tool_error(e),
+        }
+    }
+
+    #[tool(
+        description = "Which design elements, requirements and tests a piece of code serves: given a source path, \
+        a directory or `path#symbol`, the elements whose implementedBy: names it (the path itself, a path inside it, \
+        or a directory above it), the requirements they satisfy with their status, and the TestCases that verify \
+        those, plus the TestCases whose sourceFile: names the path. Paths resolve exactly as for W023 and \
+        trace-code. Call it before editing code, to know what the change touches and which tests to run. Read-only. \
+        Same data as `syscribe owners <path> --json`.",
+        annotations(read_only_hint = true)
+    )]
+    async fn owners(&self, Parameters(args): Parameters<OwnersArgs>) -> Result<CallToolResult, ErrorData> {
+        let store = self.store.read().await;
+        match crate::owners::report(&store.model_root, &store.elements, &store.config, &args.path, None) {
+            Ok(r) => ok(crate::owners::to_json(std::slice::from_ref(&r))),
+            Err(m) => tool_error(m),
         }
     }
 

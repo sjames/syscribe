@@ -1,0 +1,4 @@
+# GH #485: claims expire after [agents] claim_ttl (default 24h). These fixtures date their claims
+# 2026-01-01 and test a claim that still holds, so the lease is set long enough to keep it live.
+[agents]
+claim_ttl = "36500d"

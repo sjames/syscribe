@@ -19,6 +19,7 @@ is opt-in.
     sidecar_audit       = "exempt"                  # or "command": how `validate` audits commits of that sidecar
     actors              = ["agent-*"]               # git authors the audit counts as agents
     audit_limit         = 200                       # recent commits `validate` inspects
+    claim_ttl           = "24h"                     # a PlanningItem claim expires this long after claimedAt
 
 **Who is an agent.** A change is an agent's when it names an actor (`--by`, or an MCP tool call — MCP
 writes always count) and is not declared a person's with `--as-human`. The policy applies to agents; a
@@ -34,11 +35,22 @@ under `--dry-run`, so a dry run reports what a real run would be refused:
 - `require_before_done`: setting a PlanningItem `done` needs resolving `evidence` (no `E719`) and/or that the
   change introduce no validation error;
 - `require_by`: a model-writing command with neither `--by` nor `--as-human` is refused.
+- `protected_paths` beyond syscribe's own writers: an agent harness's file tools (Claude Code's Write/Edit) do
+  not go through them. `syscribe guard <path>` answers the same question for any path, and
+  `guard --hook claude-code` blocks such an edit as a Claude Code `PreToolUse` hook (`syscribe help guard`); a
+  change made through a shell is caught at commit by `check-staged` and by `W760`.
 - `human_only_answers`: an agent may not answer a PlanningItem question — set its `answer`, `answeredBy` or
   `answeredAt`, move it to `answered`, create it answered, or lift the reservation (`set … question.answer`,
   the MCP `question`/`update_element`/`apply_changes` tools, any writer). A question's own `answerBy: human | any`
   wins over this default, and `answerBy: human` reserves a question even with no `[agents]` table. An agent
   still records what it needs decided with `question.add`; `questions --json` shows `answerBy` per question.
+
+**Claim leases.** `claim_ttl` (default `24h`, the same form as `[ids] reservation_ttl`: a positive whole number
+and `s`, `m`, `h` or `d`) is how long a `claim` holds a PlanningItem, measured from `claimedAt`. It applies with
+or without the rest of the table. An expired claim no longer holds the item: `next` offers it (marked
+`expiredClaim`), `W311` does not count it, and another agent's `claim` takes it over and says so. `release` and a
+re-claim by the same claimant are unchanged; re-claim to keep a task longer than the lease. A malformed value is
+`W762` and the default applies.
 
 **Protecting recorded evidence.** The verdicts `ingest-results` records live in `.syscribe/` (`results.json`,
 `results-history.json`, …). Two different wishes are easy to confuse, and each is one setting in the `[agents]`
@@ -126,4 +138,4 @@ agent-made by the same rule. An answer git cannot attribute (uncommitted, not ve
     syscribe -m model/ --by agent-1 policy --json
 
 ## SEE ALSO
-    agent-guide, validate, log, set
+    agent-guide, guard, claim, validate, log, set

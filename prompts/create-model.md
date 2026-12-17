@@ -244,6 +244,8 @@ Use these commands throughout the workflow. Run them in the project root.
 | `syscribe -m model/ log [<element>] [--by <actor>] [--unattributed]` | Who changed the model and why, from git; with an element, what each commit changed in it. Writing commands take `--by <you> --reason "…" --commit` (commit only that change, you as author) and `--expect-hash <contentHash>` (refuse a stale edit); `--dry-run` previews any of them |
 | `syscribe -m model/ check-staged [--install-hook]` / `impact --files <path>... \| --since <rev>` | Validate only what is staged (a pre-commit gate), or see what changed files affect — the elements bound to them and what those reach, marked changed or not |
 | `syscribe -m model/ trace-code [--all] [--json] [--write-baseline]` | Code that no `implementedBy:`/`sourceFile:` names (needs a `[traceCode]` table): untraced units against a shrink-only baseline; exits 2 on a new untraced unit or a stale baseline entry |
+| `syscribe -m model/ owners <path \| dir \| path#symbol> [--json]` | Before changing code: the design elements whose `implementedBy:` names it (or a directory above it), the requirements they satisfy and the tests that verify them — the tests to run afterwards |
+| `syscribe -m model/ guard <path>... [--json]` / `guard --hook claude-code` | Whether `[agents] protected_paths` lets an agent write a file (exit 1 = protected, with the reason); as a Claude Code `PreToolUse` hook it blocks a Write/Edit of a protected path |
 | `syscribe -m model/ changes <revA> [<revB>]` / `validate --new-since <rev>` | Element-level diff between git revisions (status moves, links, evidence, broken refs); gate `validate` only on findings not present at `<rev>` |
 | `syscribe capabilities --json` / `syscribe schema [<name>]` | What this binary supports and the JSON Schema of each stable `--json` form (no model needed) |
 | `syscribe -m model/ bind <CONF> <feature.param> <value>` / `timeline <CONF>` | Write one checked binding/selection into a staged Configuration (previewed, refused if it adds an error); see what each stage decided |
@@ -255,7 +257,7 @@ Use these commands throughout the workflow. Run them in the project root.
 | `syscribe -m model/ questions [--open]` / `steps <PI>` / `set <PI> question.add\|answer\|defer` | A PlanningItem's decisions awaiting an answer (record one instead of guessing when blocked) and its child-item breakdown with a roll-up. A question with `answerBy: human` (or every question under `[agents] human_only_answers`, unless it says `answerBy: any`) is a person's to answer: never `question.answer` it yourself — `questions --json` shows `answerBy` |
 | `syscribe -m model/ next [--limit N]` | The `PlanningItem` to take next (unclaimed, unblocked, leaf), its hazards, and why every other item is not offered; exit 2 when nothing is |
 | `syscribe -m model/ done <PI-id>` | Whether the item may be called done and exactly what is missing (steps, questions, blockers, evidence, validate, gates, trace-code); never writes; exit 2 when something is missing |
-| `syscribe -m model/ claim <PI-id> --by <agent-id>` / `release <PI-id>` | Advisory ownership of a `PlanningItem` when several agents share a model (see Part 6e) |
+| `syscribe -m model/ claim <PI-id> --by <agent-id>` / `release <PI-id>` | Advisory ownership of a `PlanningItem` when several agents share a model (see Part 6e); a claim expires `[agents] claim_ttl` (default 24h) after `claimedAt`, after which `next` offers the item and another agent's `claim` takes it over — re-claim to keep a long task |
 | `syscribe -m model/ scripts list\|run\|validate` | User-authored Rhai extension scripts from the `[scripts]` directory (tooling, not model content) |
 | `syscribe -m model/ mcp [--read-only]` / `lsp` | Run the MCP server / language server for this model |
 
@@ -846,7 +848,8 @@ unplanned ones as `testCasesWithoutPlanningEvidence`). Record the commit that de
 `[planning] require_commit_evidence = true` makes it required on a done leaf (`W321`) and
 `check_commit_paths = true` checks it touches the item's paths (`W320`). `log --item <PI-id>` lists them.
 When several agents share one model, `claim <PI-id> --by <agent-id>` before starting and
-`release <PI-id>` when finished (advisory `claimedBy:`/`claimedAt:` — never hand-edit them).
+`release <PI-id>` when finished (advisory `claimedBy:`/`claimedAt:` — never hand-edit them). A claim
+expires `[agents] claim_ttl` (default 24h) after `claimedAt`; re-claim to keep a longer task.
 Template: `template PlanningItem`.
 
 ---

@@ -42,6 +42,17 @@ pub fn is_model_write(command: &str, args: &[String]) -> bool {
 /// The path spelled the ways a policy glob may name it: relative to the repository and to the model root.
 fn candidates(path: &Path) -> Vec<String> {
     let Some((model_root, git_root)) = ROOTS.get() else { return vec![path.to_string_lossy().into_owned()] };
+    let mut out = path_candidates(model_root, git_root.as_deref(), path);
+    if out.is_empty() {
+        out.push(path.to_string_lossy().into_owned());
+    }
+    out
+}
+
+/// `path` spelled relative to the repository (`git_root`) and to the model root, the two spellings a
+/// `protected_paths` glob is matched against (`ADR-SYS-AGENTPOLICY-001`). Empty when the path lies outside both.
+/// Shared by the write guard and `syscribe guard` (GH #485), so both answer the same.
+pub(crate) fn path_candidates(model_root: &Path, git_root: Option<&Path>, path: &Path) -> Vec<String> {
     let mut out = Vec::new();
     if let Some(root) = git_root {
         if let Some(r) = crate::impactfiles::to_git_rel(root, path) {
@@ -49,12 +60,9 @@ fn candidates(path: &Path) -> Vec<String> {
         }
     }
     let abs = crate::impactfiles::lenient_path(path);
-    let m = std::fs::canonicalize(model_root).unwrap_or_else(|_| model_root.clone());
+    let m = std::fs::canonicalize(model_root).unwrap_or_else(|_| model_root.to_path_buf());
     if let Ok(r) = abs.strip_prefix(&m) {
         out.push(r.to_string_lossy().replace('\\', "/"));
-    }
-    if out.is_empty() {
-        out.push(path.to_string_lossy().into_owned());
     }
     out
 }
@@ -244,6 +252,7 @@ pub fn cmd_policy(model_root: &Path, args: &[String]) -> i32 {
                 "requireBy": p.require_by,
                 "actors": p.actors,
                 "auditLimit": p.audit_limit,
+                "claimTtl": syscribe_model::claim_lease::format_ttl(p.claim_ttl.unwrap_or(syscribe_model::claim_lease::DEFAULT_CLAIM_TTL_SECS)),
                 "problems": p.problems,
                 "thisInvocation": treated,
             }))

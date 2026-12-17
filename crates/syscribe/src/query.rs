@@ -763,7 +763,17 @@ pub fn cmd_show(
     // claimedBy/claimedAt (issue #115): advisory claim markers for concurrent
     // multi-agent work, written/cleared by `syscribe claim`/`syscribe release`.
     if let Some(ref who) = fm.claimed_by { println!("| **claimedBy** | {} |", who); }
-    if let Some(ref at) = fm.claimed_at { println!("| **claimedAt** | {} |", at); }
+    if let Some(ref at) = fm.claimed_at {
+        // GH #485: say when the lease has run out, so nobody mistakes it for a live claim.
+        match syscribe_model::claim_lease::claim(elem, config.claim_ttl(), syscribe_model::claim_lease::now()) {
+            Some(c) if c.is_expired() => println!(
+                "| **claimedAt** | {} (expired: older than [agents] claim_ttl {}; `claim` takes it over) |",
+                at,
+                syscribe_model::claim_lease::format_ttl(config.claim_ttl())
+            ),
+            _ => println!("| **claimedAt** | {} |", at),
+        }
+    }
     // Inline questions (GH #436): one row each, so an open decision is visible without opening the file.
     for q in syscribe_model::questions::parse(elem).0 {
         let mut cell = q.text.replace('|', "\\|");
@@ -1613,6 +1623,7 @@ pub fn cmd_list(
     wheres: &[CustomWhere],
     json: bool,
     peers: Option<&syscribe_model::config::ValidateConfig>,
+    claim_ttl: i64,
 ) {
     // `--feature <F>`: keep only elements whose `appliesWhen:` names F as an
     // operand. The feature must resolve to a known FeatureDef.
@@ -1776,6 +1787,11 @@ pub fn cmd_list(
                     obj.as_object_mut().unwrap().extend([
                         ("claimedBy".into(), serde_json::json!(e.frontmatter.claimed_by)),
                         ("claimedAt".into(), serde_json::json!(e.frontmatter.claimed_at)),
+                        // GH #485: a claim older than `[agents] claim_ttl` no longer holds the item.
+                        (
+                            "claimExpired".into(),
+                            serde_json::json!(syscribe_model::claim_lease::claim(e, claim_ttl, syscribe_model::claim_lease::now()).is_some_and(|c| c.is_expired())),
+                        ),
                         (
                             "openQuestions".into(),
                             serde_json::json!(syscribe_model::questions::parse(e).0.iter().filter(|q| q.status == "open").count()),

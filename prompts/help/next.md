@@ -11,6 +11,9 @@ items by id. Each candidate lists its hazards: an open question an agent may ans
 a shared `achieves:` requirement (`W311`). Everything not offered is listed with the reason: claimed by whom, blocked
 by what, waiting on a person, composite, or a status such as `blocked`.
 
+A claim holds an item only for `[agents] claim_ttl` (default `24h`) after its `claimedAt`: an item whose claim
+expired is offered again, with `expiredClaim: {by, at}` and a hazard saying `claim` takes it over.
+
 A blocker is met when a PlanningItem is `done`, an ADR is `accepted`, a Requirement is `implemented` or `verified`;
 an unresolved `blockedBy:` entry holds the item back.
 

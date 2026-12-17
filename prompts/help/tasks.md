@@ -20,6 +20,10 @@ or `syscribe help --search <keyword>` to find a command by what it does.
     What to work on next             syscribe -m model/ next                 (unclaimed, unblocked items, with the reason for each skip)
     May I call this item done        syscribe -m model/ done <PI-id>         (steps, questions, blockers, evidence, validate, gates, trace-code; exit 2 = something missing)
     Claim / release shared work      syscribe -m model/ claim <PI-id> --by <agent>  /  release <PI-id>
+    Let abandoned claims expire      [agents] claim_ttl = "8h"   (default 24h; an expired claim is offered by next and taken over by claim)
+    What does this code serve        syscribe -m model/ owners crates/x/src/lib.rs   (design elements, requirements, tests to run; also a dir or path#symbol)
+    May an agent write this file     syscribe -m model/ guard <path>...      ([agents] protected_paths; exit 1 = protected)
+    Block protected edits in Claude  PreToolUse hook: syscribe -m model/ guard --hook claude-code   (see `help guard`)
     Record a decision you need       syscribe -m model/ set <PI-id> question.add text="Which UART?" [recommended=UART2]
     Reserve a decision to a person   answerBy: human on the question (or [agents] human_only_answers = true); see `help policy`
     Protect results, let CI ingest   [agents] protected_paths = [".syscribe/**"] + sidecar_writers = ["ingest-results"]; see `help policy`

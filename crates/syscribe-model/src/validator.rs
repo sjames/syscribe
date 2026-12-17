@@ -6354,11 +6354,13 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
     // fires once per overlapping pair, per overlap kind, attached to the
     // lexically-first item's file (by stable id) so re-running `validate`
     // doesn't double up the same pair from each side.
+    // GH #485: a claim older than `[agents] claim_ttl` no longer marks the item active.
     {
+        let (claim_ttl, now) = (config.claim_ttl(), crate::claim_lease::now());
         let is_active = |e: &&RawElement| -> bool {
             matches!(e.frontmatter.element_type, Some(ElementType::PlanningItem))
                 && (e.frontmatter.status.as_deref() == Some("in_progress")
-                    || e.frontmatter.claimed_by.as_deref().is_some_and(|s| !s.trim().is_empty()))
+                    || crate::claim_lease::live_claimant(e, claim_ttl, now).is_some())
         };
         let active_items: Vec<&RawElement> = elements.iter().filter(is_active).collect();
 
@@ -13787,8 +13789,14 @@ mod planning_item_claim_overlap_w311_tests {
                 "model/Planning/ItemF.md",
             ),
         ];
-        let result = validate_with_config(&elements, &ValidateConfig::default());
+        // A lease long enough that the 2026-09-13 claim is still live (GH #485).
+        let live = ValidateConfig { claim_ttl_secs: Some(100 * 365 * 86_400), ..ValidateConfig::default() };
+        let result = validate_with_config(&elements, &live);
         assert!(codes(&result.findings).contains(&"W311"), "a claimed todo item must still count as active: {:?}", result.findings);
+        // GH #485 (REQ-TRS-HARNESS-003): once `claimedAt + claim_ttl` has passed, the claim is no longer active work.
+        let expired = ValidateConfig { claim_ttl_secs: Some(1), ..ValidateConfig::default() };
+        let result = validate_with_config(&elements, &expired);
+        assert!(!codes(&result.findings).contains(&"W311"), "an expired claim must not count as active: {:?}", result.findings);
     }
 
     #[test]

@@ -239,12 +239,13 @@ fn rules(g: &Guide) -> Vec<String> {
         format!("When blocked on a decision, record it instead of guessing: `syscribe -m {root} set <PI> question.add text=\"…\" [recommended=…]`; list the open ones with `questions --open` and see a breakdown with `steps <PI>`. A question with `answerBy: human` (shown in `questions --json`, marked *(for a person)* in `questions`) is a person's to answer, never yours."),
         format!("Attribute and record a change: add `--by <you> --reason \"<why>\" --commit` to a writing command and it commits just the files it changed, you as author; `syscribe -m {root} log <element>` shows who changed what. `--expect-hash <contentHash>` (from `show`) refuses an edit based on a stale read."),
         format!("Rename or move with `syscribe -m {root} move <src> <dest>`, which rewrites every reference."),
-        format!("Own shared work with `syscribe -m {root} claim <PI-id> --by <agent>` and `release <PI-id>`; never hand-edit `claimedBy`/`claimedAt`."),
+        format!("Own shared work with `syscribe -m {root} claim <PI-id> --by <agent>` and `release <PI-id>`; never hand-edit `claimedBy`/`claimedAt`. A claim expires `[agents] claim_ttl` (default 24h) after `claimedAt`: re-run `claim` to keep a longer task, and expect `next` to offer, and another agent's `claim` to take over, an expired one."),
         "Preview before writing where the command allows it: `--dry-run` on `set`, `move`, `claim`, `release` and `applies-when`.".to_string(),
         format!("Amend, never silently edit, an accepted ADR or an approved Requirement: change the text and record why with `syscribe -m {root} set <id> amendment.add kind=clarification|scope-change reason=\"…\" [ref=…] --by <you>`; a scope-change needs `ref=` to the owner's decision (an answered question `PI-X#Qn` or a ReviewRecord). To replace a decision, write a new ADR with `supersedes:`."),
         "Cite one item of a requirement by its anchor, not its number: write `{#slug}` after the item's number in the requirement body and cite it as `REQ-X#slug` (a number such as `REQ-X#5` shifts when an item is inserted); cite a PlanningItem question as `PI-X#Q3`. `check-ref REQ-X#slug` confirms it resolves; a dangling citation is `W092`.".to_string(),
         format!("Write a design value as a value reference, never a copied number: `{{{{Elem.attr}}}}` (an element id or qualified name, then an attribute such as a `features:` entry with a `value:`) in prose or a gherkin scenario renders the current value and unit; `syscribe -m {root} refs <Elem>.<attr>` lists every use and every copy. An unresolvable reference is `E331`; a literal equal to a previous value of a linked attribute is `W096` (a stale copy)."),
         format!("Design before code: before adding a crate, module, script or test file, add the design element whose `implementedBy:` names it or the TestCase whose `sourceFile:` names it; `syscribe -m {root} trace-code` lists the code nothing names (with a `[traceCode]` table in `.syscribe.toml`)."),
+        format!("Before changing code, run `syscribe -m {root} owners <path>` (also a directory or `path#symbol`): it lists the design elements whose `implementedBy:` names the code, the requirements they satisfy and the tests to run afterwards. `syscribe -m {root} guard <path>` says whether `[agents] protected_paths` lets you write a file."),
         "Check a reference with `check-ref <ref>`; an unfamiliar finding with `syscribe explain <code>`; a type with `syscribe help <Type>`.".to_string(),
         "A task is not finished until every command under \"Before declaring work done\" exits 0.".to_string(),
     ];
@@ -397,6 +398,7 @@ pub fn mcp_instructions(g: &Guide, read_only: bool) -> String {
     if !read_only {
         o.push_str("Add an element: `next_id` → `template` → `create_element` (dry_run, read the delta, then dry_run:false) → `validate_element`. Change one: `update_element` (dry_run first). ");
     }
+    o.push_str("Before changing code, `owners` lists the design elements, requirements and tests a source path serves.\n");
     o.push_str("Pick work with `next_item`. Before calling it done run `done_check` for the item (it covers steps, questions, blockers, evidence, validate, gates and trace-code); `ready` must be true.\n");
     o.push_str("Before calling work done run `validate` and `gates`; neither may report an error or a tripped gate.\n");
     o.push_str("Rules: never invent an id (`next_id`); never set `claimedBy`/`claimedAt` through a tool — ownership is the CLI `syscribe claim`/`release`; ");

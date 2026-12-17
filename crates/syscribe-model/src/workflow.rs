@@ -23,6 +23,8 @@ pub struct Candidate {
     pub resumable: bool,
     /// Things to know before starting: open questions an agent may answer, overlap with active work.
     pub hazards: Vec<String>,
+    /// An expired claim on the item, as `(claimedBy, claimedAt)`: `claim` takes it over (GH #485).
+    pub expired_claim: Option<(String, String)>,
 }
 
 /// A PlanningItem that is not offered, and why.
@@ -78,12 +80,23 @@ pub fn children<'a>(elements: &'a [RawElement], item: &RawElement) -> Vec<&'a Ra
     elements.iter().filter(|e| is_planning_item(e) && e.frontmatter.parent.as_deref().is_some_and(|p| keys.contains(p))).collect()
 }
 
-fn is_claimed(e: &RawElement) -> Option<&str> {
-    e.frontmatter.claimed_by.as_deref().map(str::trim).filter(|s| !s.is_empty())
+/// How long a claim holds and the time to judge it at (GH #485, [`crate::claim_lease`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Lease {
+    pub ttl: i64,
+    pub now: i64,
 }
 
-fn is_active(e: &RawElement) -> bool {
-    is_planning_item(e) && (e.frontmatter.status.as_deref() == Some("in_progress") || is_claimed(e).is_some())
+impl Lease {
+    /// The `[agents] claim_ttl` of the model at `model_root`, judged now.
+    pub fn for_model(model_root: &std::path::Path) -> Self {
+        Lease { ttl: crate::claim_lease::ttl_config(model_root), now: crate::claim_lease::now() }
+    }
+}
+
+fn is_active(e: &RawElement, lease: Lease) -> bool {
+    is_planning_item(e)
+        && (e.frontmatter.status.as_deref() == Some("in_progress") || crate::claim_lease::live_claimant(e, lease.ttl, lease.now).is_some())
 }
 
 /// The open questions of `item`, as `(reference, answerable by an agent)`.
@@ -97,10 +110,11 @@ fn open_questions(item: &RawElement, default_human: bool) -> Vec<(String, bool)>
 }
 
 /// Every PlanningItem sorted into offered work and skipped, with the reason for each skip.
-/// `default_human` is `[agents] human_only_answers` (a question's own `answerBy:` wins).
-pub fn next(elements: &[RawElement], default_human: bool) -> NextReport {
+/// `default_human` is `[agents] human_only_answers` (a question's own `answerBy:` wins). A claim
+/// older than `lease.ttl` no longer holds its item (GH #485): the item is offered, marked.
+pub fn next(elements: &[RawElement], default_human: bool, lease: Lease) -> NextReport {
     let resolver = Resolver::new(elements);
-    let active: Vec<&RawElement> = elements.iter().filter(|e| is_active(e)).collect();
+    let active: Vec<&RawElement> = elements.iter().filter(|e| is_active(e, lease)).collect();
     let mut report = NextReport::default();
     for item in elements.iter().filter(|e| is_planning_item(e)) {
         let id = label(item);
@@ -113,10 +127,15 @@ pub fn next(elements: &[RawElement], default_human: bool) -> NextReport {
             skip(format!("status {status}"));
             continue;
         }
-        if let Some(by) = is_claimed(item) {
+        let claim = crate::claim_lease::claim(item, lease.ttl, lease.now);
+        if let Some(crate::claim_lease::Claim::Live { by, .. }) = &claim {
             skip(format!("claimed by {by}"));
             continue;
         }
+        let expired_claim = match claim {
+            Some(crate::claim_lease::Claim::Expired { by, at }) => Some((by.to_string(), at.to_string())),
+            _ => None,
+        };
         let kids = children(elements, item);
         if !kids.is_empty() {
             let open = kids.iter().filter(|k| k.frontmatter.status.as_deref() != Some("done")).count();
@@ -135,6 +154,9 @@ pub fn next(elements: &[RawElement], default_human: bool) -> NextReport {
             continue;
         }
         let mut hazards: Vec<String> = questions.iter().map(|(r, _)| format!("open question {r} (an agent may answer it)")).collect();
+        if let Some((by, at)) = &expired_claim {
+            hazards.push(format!("expired claim by {by} (claimed {at}); `claim` takes it over"));
+        }
         let mine: HashSet<&str> = item.frontmatter.achieves.iter().flatten().map(String::as_str).collect();
         for other in active.iter().filter(|o| o.qualified_name != item.qualified_name) {
             let shared: Vec<&str> = other.frontmatter.achieves.iter().flatten().map(String::as_str).filter(|a| mine.contains(a)).collect();
@@ -150,6 +172,7 @@ pub fn next(elements: &[RawElement], default_human: bool) -> NextReport {
             status,
             achieves: item.frontmatter.achieves.clone().unwrap_or_default(),
             hazards,
+            expired_claim,
         });
     }
     report.candidates.sort_by(|a, b| b.resumable.cmp(&a.resumable).then_with(|| a.id.cmp(&b.id)));

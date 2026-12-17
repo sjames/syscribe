@@ -194,6 +194,10 @@ pub struct ValidateConfig {
     /// `simple` rank-sum method, so existing models validate byte-identically.
     /// Malformed entries are dropped and reported as `W640`.
     pub cyber: crate::cyber_config::CyberConfig,
+
+    /// GH #485 — `[agents] claim_ttl` in seconds: how long a PlanningItem claim holds (`W311` ignores an expired
+    /// one). `None` (the default) is [`crate::claim_lease::DEFAULT_CLAIM_TTL_SECS`]; use [`Self::claim_ttl`].
+    pub claim_ttl_secs: Option<i64>,
 }
 
 /// GH #216 — `[audit]` policy: which non-error finding codes fail the
@@ -924,7 +928,13 @@ impl ValidateConfig {
             audit,
             coverage: CoveragePolicy::load(&root_for_cyber),
             cyber: crate::cyber_config::CyberConfig::load(&root_for_cyber),
+            claim_ttl_secs: Some(crate::claim_lease::ttl_config(&root_for_cyber)),
         }
+    }
+
+    /// The claim lease in seconds (`[agents] claim_ttl`, default 24h; GH #485).
+    pub fn claim_ttl(&self) -> i64 {
+        self.claim_ttl_secs.unwrap_or(crate::claim_lease::DEFAULT_CLAIM_TTL_SECS)
     }
 
     /// Just the two roots path classification needs ([`Self::classify_source`]): the model root and
