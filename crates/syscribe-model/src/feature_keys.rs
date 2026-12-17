@@ -146,6 +146,31 @@ pub fn message(u: &Unknown) -> String {
     }
 }
 
+/// The type a valued feature has when it states none (REQ-TRS-FMT-001, GH #559): with a `unit:`,
+/// `ScalarValues::Real`; otherwise by the YAML literal (`Integer`, `Real`, `Boolean`). A string
+/// value is an expression or a string and is not typed by inference. `None` when a type is stated
+/// (`typedBy:`, or a `type:` other than the `Attribute` kind) or there is no scalar value.
+pub fn inferred_type(type_: Option<&str>, typed_by_set: bool, value: Option<&Value>, unit: Option<&str>) -> Option<&'static str> {
+    if typed_by_set || type_.is_some_and(|t| t != "Attribute") {
+        return None;
+    }
+    let has_unit = unit.is_some_and(|u| !u.trim().is_empty());
+    match value? {
+        Value::Number(n) if has_unit || n.is_f64() => Some("ScalarValues::Real"),
+        Value::Number(_) => Some("ScalarValues::Integer"),
+        Value::Bool(_) => Some("ScalarValues::Boolean"),
+        _ => None,
+    }
+}
+
+/// [`inferred_type`] of one `features:` entry.
+pub fn inferred_type_of_entry(m: &serde_yaml::Mapping) -> Option<&'static str> {
+    let s = |k: &str| m.get(Value::from(k)).and_then(Value::as_str);
+    let typed = m.contains_key(Value::from("typedBy")) || m.contains_key(Value::from("type_"));
+    let value = m.get(Value::from("value")).or_else(|| m.get(Value::from("default")));
+    inferred_type(s("type"), typed, value, s("unit"))
+}
+
 #[cfg(test)]
 mod tests {
     //! TC-TRS-SCHEMA-003 (REQ-TRS-SCHEMA-003).
@@ -239,5 +264,23 @@ mod tests {
         k.sort_unstable();
         k.dedup();
         assert_eq!(k.len(), KEYS.len());
+    }
+
+    // TC-TRS-FMT-001 (REQ-TRS-FMT-001)
+    #[test]
+    fn valued_feature_is_typed_by_its_value() {
+        let e = |y: &str| -> Option<&'static str> {
+            let v: Value = serde_yaml::from_str(y).unwrap();
+            inferred_type_of_entry(v.as_mapping().unwrap())
+        };
+        assert_eq!(e("{name: t, value: 90, unit: s}"), Some("ScalarValues::Real"));
+        assert_eq!(e("{name: n, value: 3}"), Some("ScalarValues::Integer"));
+        assert_eq!(e("{name: g, value: 2.5}"), Some("ScalarValues::Real"));
+        assert_eq!(e("{name: o, value: true}"), Some("ScalarValues::Boolean"));
+        assert_eq!(e("{name: x, value: 'a * 2'}"), None);
+        assert_eq!(e("{name: y, value: 3, typedBy: ISQ::MassValue}"), None);
+        assert_eq!(e("{name: z, value: 3, type: Attribute}"), Some("ScalarValues::Integer"));
+        assert_eq!(e("{name: p, value: 3, type: Port}"), None);
+        assert_eq!(e("{name: q, type: Attribute}"), None);
     }
 }

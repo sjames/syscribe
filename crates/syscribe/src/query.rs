@@ -1033,6 +1033,12 @@ pub fn cmd_show(
                 let ftype = feat.get("type").and_then(|v| v.as_str()).unwrap_or("—");
                 let typed = feat.get("typedBy").or_else(|| feat.get("typed_by"))
                     .map(|v| yaml_strings(v).join(", "))
+                    .or_else(|| {
+                        // REQ-TRS-FMT-001: show the type a valued feature takes from its value.
+                        feat.as_mapping()
+                            .and_then(syscribe_model::feature_keys::inferred_type_of_entry)
+                            .map(|t| format!("{t} (inferred)"))
+                    })
                     .unwrap_or_default();
                 let mult = feat.get("multiplicity").and_then(|v| v.as_str()).unwrap_or("1");
                 let dir = feat.get("direction").and_then(|v| v.as_str()).unwrap_or("—");

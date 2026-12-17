@@ -14,10 +14,11 @@ A `features:` entry or an `Attribute` element that has a `value:` and neither a 
 `type:` naming a definition or scalar type shall be typed by its value:
 
 1. with a `unit:`, `ScalarValues::Real`;
-2. otherwise by the literal: an integer literal `ScalarValues::Integer`, a decimal or exponent literal `ScalarValues::Real`, `true`/`false` `ScalarValues::Boolean`, a quoted string `ScalarValues::String`.
+2. otherwise by the YAML literal: an integer `ScalarValues::Integer`, a decimal or exponent
+   number `ScalarValues::Real`, `true`/`false` `ScalarValues::Boolean`.
 
-A value that is an expression (a string that is not a literal, such as `mass + 2`) stays
-untyped. The inferred type shall be shown by `show` and emitted by `export-sysml`, and shall
+A string value stays untyped: the format cannot tell an expression (`mass + 2`) from a string
+literal. A `type: Attribute` with no `typedBy:` is inferred the same way. The inferred type shall be shown by `show` and emitted by `export-sysml`, and shall
 not be written back to the file.
 
 ## Rationale

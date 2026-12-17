@@ -31,7 +31,7 @@ fn label(e: &RawElement) -> String {
 }
 
 /// A string that is within a small edit distance of one of `options`.
-fn nearest<'a>(word: &str, options: &[&'a str]) -> Option<&'a str> {
+pub(crate) fn nearest<'a>(word: &str, options: &[&'a str]) -> Option<&'a str> {
     let w = word.to_lowercase();
     options
         .iter()
@@ -41,7 +41,7 @@ fn nearest<'a>(word: &str, options: &[&'a str]) -> Option<&'a str> {
         .map(|(_, o)| o)
 }
 
-fn edit_distance(a: &str, b: &str) -> usize {
+pub(crate) fn edit_distance(a: &str, b: &str) -> usize {
     let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
     let mut prev: Vec<usize> = (0..=b.len()).collect();
     for (i, ca) in a.iter().enumerate() {

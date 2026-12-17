@@ -370,6 +370,68 @@ pub fn si_unit_known(s: &str) -> Option<bool> {
     Some(si_member(m) || unit_lookup(m).is_some())
 }
 
+/// Unit symbols outside the SI table that engineering models commonly write as a bare `unit:`
+/// (REQ-TRS-FMT-002): ratios, information, rotation and a few customary units.
+const COMMON_EXTRA: &[&str] = &[
+    "%", "percent", "ppm", "ppb", "dB", "dBm", "dBi", "1",
+    "bit", "bits", "kbit", "Mbit", "Gbit", "Tbit", "Kibit", "Mibit", "Gibit",
+    "kB", "MB", "GB", "TB", "PB", "KiB", "MiB", "GiB", "TiB",
+    "bps", "kbps", "Mbps", "Gbps", "Tbps", "Bps", "kBps", "MBps",
+    "cc", "rev", "rps", "rpm", "deg", "°", "°C", "°F", "degF", "mbar", "psi", "Nm",
+    "inch", "in", "ft", "mi", "nmi", "lb", "oz", "gal",
+];
+
+/// One term of a unit expression is known: a table unit (any SI prefix, with or without
+/// `SI::`), a library `SI`/US customary name, a common extra, a number, or a project unit.
+fn term_known(t: &str, project: &std::collections::HashMap<String, String>) -> bool {
+    let t = t.trim().trim_matches(|c| c == '(' || c == ')').trim();
+    let bare = t.strip_prefix("SI::").unwrap_or(t);
+    bare.is_empty()
+        || bare.parse::<f64>().is_ok()
+        || project.contains_key(bare)
+        || project.contains_key(t)
+        || unit_lookup(bare).is_some()
+        || si_member(bare)
+        || COMMON_EXTRA.contains(&bare)
+        || US_CUSTOMARY_NAMES.contains(&bare)
+}
+
+/// Whether a `unit:` is known (REQ-TRS-FMT-002): written bare (`kg`) or qualified (`SI::kg`),
+/// a compound of known terms with `*`, `/`, `^` and parentheses (`W/(m*K)`, `kbit/s`), or a
+/// unit the project declares under `[units]` in `.syscribe.toml`.
+pub fn unit_known(s: &str, project: &std::collections::HashMap<String, String>) -> bool {
+    let s = s.trim();
+    if term_known(s, project) {
+        return true;
+    }
+    if !s.contains(['*', '/', '^', '(']) {
+        return false;
+    }
+    s.split(['*', '/', '(', ')', '·'])
+        .map(|part| part.split('^').next().unwrap_or(part))
+        .filter(|part| !part.trim().is_empty())
+        .all(|part| term_known(part, project))
+}
+
+/// The known unit closest to an unknown one, for the `W057` hint.
+pub fn nearest_unit(s: &str) -> Option<&'static str> {
+    const SYMBOLS: &[&str] = &[
+        "m", "km", "mm", "cm", "um", "nm", "kg", "g", "mg", "t", "s", "ms", "us", "ns", "min", "h",
+        "A", "mA", "K", "degC", "mol", "cd", "N", "kN", "Pa", "kPa", "MPa", "bar", "J", "kJ", "Wh",
+        "kWh", "W", "kW", "MW", "mW", "V", "mV", "kV", "Ohm", "F", "uF", "H", "C", "Hz", "kHz",
+        "MHz", "GHz", "rad", "deg", "rpm", "L", "mL", "Ah", "mAh", "lm", "lx",
+    ];
+    // Case matters in a unit symbol (`mm` against `Mm`), so the distance is case-sensitive.
+    let bare = s.trim().strip_prefix("SI::").unwrap_or(s.trim());
+    SYMBOLS
+        .iter()
+        .chain(COMMON_EXTRA)
+        .map(|o| (crate::hints::edit_distance(bare, o), *o))
+        .filter(|(d, _)| *d <= (bare.chars().count() / 3).max(1))
+        .min_by_key(|(d, _)| *d)
+        .map(|(_, o)| o)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -452,4 +514,20 @@ mod tests {
         assert_eq!(si_unit_known("SI::zorp"), Some(false));
         assert_eq!(si_unit_known("kN"), None);
     }
+
+    #[test]
+    fn bare_qualified_compound_and_project_units_are_known() {
+        let none = std::collections::HashMap::new();
+        for u in ["kg", "SI::kg", "kN", "m/s", "W/(m*K)", "kbit/s", "Mbit/s", "km/h", "%", "Ah", "rpm/V", "mL/h", "N*m", "m^2", "KiB"] {
+            assert!(unit_known(u, &none), "{u}");
+        }
+        for u in ["zorp", "kgg", "USD", "SI::zorp", "m/zorp"] {
+            assert!(!unit_known(u, &none), "{u}");
+        }
+        let project: std::collections::HashMap<String, String> = [("USD".to_string(), "US dollar".to_string())].into();
+        assert!(unit_known("USD", &project) && unit_known("USD/h", &project));
+        assert_eq!(nearest_unit("kgg"), Some("kg"));
+        assert_eq!(nearest_unit("USD"), None);
+    }
 }
+

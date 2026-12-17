@@ -695,8 +695,15 @@ impl Writer {
             let r: Vec<String> = supers.iter().map(|s| self.reference(s)).collect();
             head.push_str(&format!(" :> {}", r.join(", ")));
         }
-        let typed = ref_list(fm.typed_by.as_ref());
-        if !typed.is_empty() && usage_like && f.take("typedBy") {
+        let mut typed = ref_list(fm.typed_by.as_ref());
+        // REQ-TRS-FMT-001: an `Attribute` with a value and no type is typed by its value.
+        let inferred = matches!(ety, ElementType::Attribute) && typed.is_empty();
+        if inferred {
+            if let Some(t) = crate::feature_keys::inferred_type(None, false, fm.value.as_ref(), fm.unit.as_deref()) {
+                typed.push(t.to_string());
+            }
+        }
+        if !typed.is_empty() && usage_like && (inferred || f.take("typedBy")) {
             let conj = fm.is_conjugated == Some(true) && matches!(ety, ElementType::Port) && f.take("isConjugated");
             let scope = qname.rsplit_once("::").map_or("", |(p, _)| p);
             let r: Vec<String> = typed.iter().enumerate().map(|(i, s)| self.typed_ref(scope, s, conj && i == 0)).collect();
@@ -1693,7 +1700,11 @@ impl Writer {
         for k in ["name", "type", "isEnd", "isComposite"] {
             keys.remove(k);
         }
-        let typed_by = mstr(m, "typedBy").or_else(|| mstr(m, "type_")).map(str::to_string);
+        // REQ-TRS-FMT-001: a valued feature with no type is typed by its value.
+        let typed_by = mstr(m, "typedBy")
+            .or_else(|| mstr(m, "type_"))
+            .or_else(|| crate::feature_keys::inferred_type_of_entry(m))
+            .map(str::to_string);
         keys.remove("typedBy");
         keys.remove("type_");
         // The usage keyword: forced, an explicit `type:`, inferred from the typing definition, or

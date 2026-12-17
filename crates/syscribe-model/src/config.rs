@@ -134,6 +134,11 @@ pub struct ValidateConfig {
     /// `[repos]`/`[ids.prefixes]`/every other config-gated table.
     pub users: HashMap<String, String>,
 
+    /// REQ-TRS-FMT-002 — project unit symbols from the `[units]` table of
+    /// `<model_root>/.syscribe.toml` (`<symbol> = "<description>"`), known to `W057` beside the
+    /// built-in table. Empty by default.
+    pub units: HashMap<String, String>,
+
     /// REQ-TRS-LINKTYPE-001 — the user-defined link-type vocabulary, from the
     /// `[linkTypes.<name>]` tables of `<model_root>/.syscribe.toml`. Holds the
     /// valid declarations plus the `W630` defect messages for the rest, which the
@@ -609,6 +614,21 @@ pub fn load_baseline_config(model_root: &Path) -> BaselineConfig {
 }
 
 #[derive(Debug, Default, Deserialize)]
+struct UnitsRootToml {
+    #[serde(default)]
+    units: HashMap<String, String>,
+}
+
+/// Load the `[units]` table (REQ-TRS-FMT-002); empty when absent or unparseable.
+pub fn load_units(model_root: &Path) -> HashMap<String, String> {
+    std::fs::read_to_string(model_root.join(".syscribe.toml"))
+        .ok()
+        .and_then(|text| toml::from_str::<UnitsRootToml>(&text).ok())
+        .map(|r| r.units)
+        .unwrap_or_default()
+}
+
+#[derive(Debug, Default, Deserialize)]
 struct UsersRootToml {
     #[serde(default)]
     users: HashMap<String, String>,
@@ -857,6 +877,7 @@ impl ValidateConfig {
         let repos = load_repos(&root);
         let plugins = crate::plugins::config::load_plugins(&root);
         let users = load_users(&root);
+        let units = load_units(&root);
         // REQ-TRS-LINKTYPE-001 — load `[linkTypes]` and install it as the active
         // vocabulary (an absent table installs the empty one, clearing any prior).
         let link_types = crate::link_types::LinkTypeRegistry::load(&root);
@@ -897,6 +918,7 @@ impl ValidateConfig {
             plugins,
             id_extra_prefixes,
             users,
+            units,
             link_types,
             binding_times,
             audit,

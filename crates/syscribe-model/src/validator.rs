@@ -1742,6 +1742,10 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
             for r in fm.typed_by.iter().flat_map(yaml_strings) {
                 refs.push((r, false));
             }
+            // REQ-TRS-FMT-002: an `Attribute`'s own `unit:` too.
+            if let Some(u) = fm.unit.as_deref() {
+                refs.push((u, true));
+            }
             for v in fm.features.iter().flatten().chain(fm.parameters.iter().flatten()) {
                 if let serde_yaml::Value::Mapping(m) = v {
                     for key in ["typedBy", "type"] {
@@ -1755,11 +1759,29 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
                 }
             }
             for (r, is_unit) in refs {
-                let unknown = if is_unit {
-                    crate::units::si_unit_known(r) == Some(false)
-                } else {
-                    crate::units::isq_name_known(r) == Some(false)
-                };
+                // REQ-TRS-FMT-002: a bare unit is judged too, against the same table plus the
+                // project's `[units]`; `kg` and `SI::kg` are one unit.
+                if is_unit {
+                    // A `SI::` member the table does not know is W057 as before. A bare unit is
+                    // judged only when it is a near miss of a known unit (a likely typo): any other
+                    // domain unit (`USD`, `percent`) stays permissive (REQ-TRS-LIB-002).
+                    if !crate::units::unit_known(r, &config.units) {
+                        let qualified = r.trim().starts_with("SI::");
+                        let near = crate::units::nearest_unit(r);
+                        if qualified || near.is_some() {
+                            let hint = near.map(|n| format!(" — did you mean '{n}'?")).unwrap_or_default();
+                            findings.push(warning(
+                                "W057",
+                                &file,
+                                &format!(
+                                    "unit '{r}' is not known to this tool{hint} If it is a project unit, declare it under `[units]` in .syscribe.toml"
+                                ),
+                            ));
+                        }
+                    }
+                    continue;
+                }
+                let unknown = crate::units::isq_name_known(r) == Some(false);
                 if unknown {
                     findings.push(warning(
                         "W057",
@@ -15405,6 +15427,26 @@ mod link_type_tests {
         let w: Vec<_> = result.findings.iter().filter(|f| f.code == "W057").map(|f| f.message.as_str()).collect();
         assert_eq!(w.len(), 2, "{w:?}");
         assert!(w.iter().any(|m| m.contains("ISQ::Bogus")) && w.iter().any(|m| m.contains("SI::zorp")));
+    }
+
+    // TC-TRS-FMT-002 (REQ-TRS-FMT-002)
+    #[test]
+    fn bare_unit_near_miss_is_w057_and_domain_units_stay_permissive() {
+        let el = || vec![make_elem(
+            "Parts::Bat",
+            "type: PartDef\nname: Bat\nfeatures:\n  - {name: a, unit: kgg, value: 2}\n  - {name: b, unit: SI::kg, value: 2}\n  - {name: c, unit: kg, value: 2}\n  - {name: d, unit: USD, value: 2}\n  - {name: e, unit: \"W/(m*K)\", value: 2}\n  - {name: f, unit: kWhr, value: 2}",
+        ), make_elem("Parts::Len", "type: Attribute\nname: Len\nvalue: 3\nunit: mmm")];
+        let result = validate_with_config(&el(), &ValidateConfig::default());
+        let w: Vec<_> = result.findings.iter().filter(|f| f.code == "W057").map(|f| f.message.clone()).collect();
+        assert!(w.iter().any(|m| m.contains("'kgg'") && m.contains("did you mean 'kg'")), "{w:?}");
+        assert!(w.iter().any(|m| m.contains("'mmm'")), "an Attribute's own unit is checked: {w:?}");
+        assert!(!w.iter().any(|m| m.contains("'USD'") || m.contains("'kg'") && !m.contains("kgg") || m.contains("W/(m*K)")), "{w:?}");
+        assert!(w.iter().any(|m| m.contains("'kWhr'")), "{w:?}");
+        // A project unit silences its near miss.
+        let mut cfg = ValidateConfig::default();
+        cfg.units.insert("kWhr".into(), "kilowatt-hour, as the tariff writes it".into());
+        let with_project = validate_with_config(&el(), &cfg);
+        assert!(!with_project.findings.iter().any(|f| f.code == "W057" && f.message.contains("'kWhr'")));
     }
 
     #[test]

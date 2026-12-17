@@ -52,10 +52,11 @@ several spellings for one thing, or leaves a common short form without a defined
    raises a warning and is still read as `typedBy:` for a deprecation period. A new `syscribe migrate feature-types`
    rewrites it, through the guarded write path. `type:` may be omitted when `typedBy:` is present: the kind is inferred from the
    definition's kind, using the rule `E123` already applies.
-4. **Checked units (additive).** A built-in unit table covers the SI units, their prefixes and the
-   common ISQ derived units, and a project can add to it under `[units]` in `.syscribe.toml`.
-   `SI::kg` and `kg` are the same unit. An unknown unit is a warning naming the nearest known
-   unit. Value references (`{{Elem.attr}}`) and the execution engine use the same table.
+4. **Checked units (additive).** `SI::kg` and `kg` are the same unit, and a compound of known terms
+   is known. A bare unit that is not known is a warning only when it is a near miss of a known
+   unit (a likely typo), naming the nearest one; any other domain unit (`USD`, `percent`) stays
+   permissive, as `REQ-TRS-LIB-002` requires. A project declares its own symbols under `[units]`
+   in `.syscribe.toml`.
 5. **Endpoint messages (additive).** `E127` names the element the first segment of the endpoint
    was looked up in and lists its members. A `::` between usage segments is suggested as `.`. A
    `Connection` file directly under a package is told that its endpoints resolve against the

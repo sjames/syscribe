@@ -2,7 +2,7 @@
 type: PlanningItem
 id: PI-FMT-001
 name: "One way to say each thing in a features: entry (GH #559–#563, ADR-SYS-FMT-001)"
-status: todo
+status: in_progress
 itemType: feature
 extRef: ["GH:559", "GH:560", "GH:561", "GH:562", "GH:563"]
 achieves: [ADR-SYS-FMT-001]
@@ -18,3 +18,5 @@ questions:
 ---
 
 The format changes the authoring benchmark suggested (`docs/research/authoring-benchmark.md`). Points 1, 4 and 5 of `ADR-SYS-FMT-001` are additive and go ahead under their own requirements (GH #559, #562, #563). Points 2 and 3 (GH #560 implicit redefinition by name, GH #561 `type:` as the usage kind) change how existing YAML is read and wait for the owner's answer to Q1.
+
+Done 2026-12-17: point 1 (`REQ-TRS-FMT-001`, inferred value type, GH #559), point 4 (`REQ-TRS-FMT-002`, units; narrowed to near misses because `REQ-TRS-LIB-002` keeps domain units permissive, GH #562) and point 5 (`REQ-TRS-FMT-003`, `E127` messages, GH #563). Points 2 and 3 wait for Q1.

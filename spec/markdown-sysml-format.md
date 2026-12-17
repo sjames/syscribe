@@ -442,6 +442,8 @@ Each entry in `features:` is a map with these fields:
 | `redefines` | list of strings | optional | absent | Qualified names of redefined features |
 | `metadata` | list of metadata application maps | optional | absent | Metadata annotations on this inline feature |
 
+A valued entry (or `Attribute` element) that states no type (no `typedBy:`, and no `type:` other than `Attribute`) is typed by its value (REQ-TRS-FMT-001): with a `unit:`, `ScalarValues::Real`; otherwise an integer `ScalarValues::Integer`, a decimal `ScalarValues::Real`, `true`/`false` `ScalarValues::Boolean`. A string value (an expression or a string) is not typed by inference. `show` marks the inferred type and `export-sysml` emits it; the file is not changed.
+
 Beyond these, an entry may carry the extensions other sections define on a `features:` entry: a nested `features:` list (§5.8), `default`, `range`, `enumValues`, `isConstant`, `isConjugated`, `isEnd`, `isComposite`, `isPortion`, `portionKind`, `visibility`, `bindingConnections`, `role` (§12.11), `flowKind` (§8.16.9), `portMap`, `appliesWhen`, `doc` (the feature's documentation, prose only) and, on an `Allocation`, `allocatedFrom`/`allocatedTo` (§12.9). Any other key is `W047` (REQ-TRS-SCHEMA-003), naming the entry by its path (`outer.inner`); an element field written there, such as `connections`, belongs at the top level of the owning element.
 
 ### 3.7 Packaging and Import Fields
@@ -995,8 +997,8 @@ types (`MassValue`, `ForceValue`, `EnergyValue`, `VoltageValue`/`ElectricPotenti
 …) and the `SI` units (the seven base units plus common derived units), accepting both the
 **full name** (`SI::kilogram`) and the common **symbol** (`SI::kg`, or a bare `kg`). A
 recognised member resolves cleanly; an *unrecognised* `ISQ`/`SI` member on an inline feature's `typedBy:` or `unit:` is warning **`W057`** (a likely typo, since the tool's tables are a subset of the library — never `W043`, unlike the closed `ScalarValues`/`Base` packages), and the
-`unit:` field stays fully permissive (non-SI/domain units like `USD`, `kWh`, `percent` are
-accepted). When an element/feature declares **both** a recognised quantity type
+`unit:` field stays permissive (non-SI/domain units like `USD`, `kWh`, `percent` are
+accepted). `SI::kg` and a bare `kg` are the same unit, and compound units (`W/(m*K)`, `kbit/s`) are known when each term is. A bare unit that is not known but is a near miss of a known one (`kgg`, `ma`) is `W057` with a `did you mean` hint (REQ-TRS-FMT-002). A project declares its own unit symbols in a `[units]` table of `.syscribe.toml` (`<symbol> = "<description>"`); they are known everywhere a unit is checked. When an element/feature declares **both** a recognised quantity type
 (`typedBy: ISQ::…`) **and** a recognised unit (`unit: SI::…`), the tool checks their
 **physical dimensions** agree (over the seven SI base quantities) and raises warning
 **`W044`** on a mismatch (e.g. `ISQ::MassValue` with `unit: SI::metre`).
@@ -7240,7 +7242,7 @@ The remaining subsections tabulate the core codes; a few families (`W060`, `E865
 | `W042` | A qualified-name segment (an element's own name or a package/directory name) is not a SysMLv2 basic name and not a stable id |
 | `W043` | A type reference names a member of a closed auto-imported package (`ScalarValues`, `Base`) that it does not declare — a likely typo |
 | `W044` | A recognised `ISQ` quantity type and a recognised `SI` unit on the same element/feature have different physical dimensions |
-| `W057` | An `ISQ::` quantity type or `SI::` unit is not known to this tool's tables (a subset of the SysML v2 library) — usually a typo |
+| `W057` | An `ISQ::` quantity type or `SI::` unit is not known to this tool's tables (a subset of the SysML v2 library) — usually a typo; or a bare `unit:` that is a near miss of a known unit (REQ-TRS-FMT-002) |
 | `W056` | A `connections:` endpoint's later segment (the port after the part) is not found on the part it follows — advisory; models often wire a sibling port loosely |
 | `W045` | A tagged-value key in a `metadata:` application is not a declared feature of the `MetadataDef` (§8.15.2) |
 | `W046` | An `[ids.prefixes]` entry in `.syscribe.toml` is malformed (unknown id-identified type, or a prefix not matching `^[A-Z][A-Z0-9]{1,11}$`); the entry/prefix is ignored |
