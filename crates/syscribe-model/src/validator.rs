@@ -1503,6 +1503,10 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
                 }
             }
         }
+        // `budgetChecks:` belongs to a Requirement (REQ-TRS-BUD-007, GH #565).
+        if fm.budget_checks.is_some() && !matches!(fm.element_type, Some(ElementType::Requirement)) {
+            unknown_keys.push("budgetChecks");
+        }
         // `range:`, `pattern:` and `default:` belong to an AttributeDef (REQ-TRS-DATA-001).
         if !matches!(fm.element_type, Some(ElementType::AttributeDef)) {
             for (set, name) in [(fm.range.is_some(), "range"), (fm.pattern.is_some(), "pattern"), (fm.default.is_some(), "default")] {
@@ -6167,6 +6171,12 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
         }
     }
 
+    // Resource budgets (REQ-TRS-BUD-001..007, GH #368, #565): evaluated once here, because a requirement whose
+    // `budgetChecks:` all pass under `verificationMethod: analysis` is verified by the roll-up (W002/W003, the leaf
+    // branch of W310 and a `rollup` parent's leaves); the findings are emitted with the other architecture checks below.
+    let budget_eval = crate::budgets::evaluate(elements, &resolver, crate::budgets::project_margin(config.model_root.as_deref()));
+    let budget_verified = budget_eval.verified_ids();
+
     // `[coverage]` parent_rule = "rollup" (GH #253): a parent is covered through its leaves when every
     // live leaf descendant has an active verifying TestCase. Never for an integrity-rated parent
     // (E898), and draft / rejected / obsolete leaves are skipped. Shared by W305 and W310.
@@ -6196,7 +6206,7 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
         }
         !leaves.is_empty()
             && leaves.iter().all(|l| {
-                verified_by.get(l).is_some_and(|tcs| {
+                budget_verified.contains(l) || verified_by.get(l).is_some_and(|tcs| {
                     tcs.iter().any(|t| resolver.get_by_id(elements, t).and_then(|e| e.frontmatter.status.as_deref()) == Some("active") && verifier_counts(t, l))
                 })
             })
@@ -6267,7 +6277,7 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
                         .is_some_and(|lvl| matches!(lvl, "L3" | "L4" | "L5"))
                 })
             } else {
-                !active_tcs.is_empty()
+                !active_tcs.is_empty() || budget_verified.contains(req_id)
             };
             let covered = covered || (is_parent && parent_rolled_up(req_id, target));
             if !covered {
@@ -6482,6 +6492,8 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
             // Parent requirements (those with derivedChildren) are verified by
             // decomposition — all their leaf descendants carry the test coverage —
             // so W002 is suppressed for them.
+            // A requirement verified by the budget roll-up (REQ-TRS-BUD-007) needs no TestCase.
+            _ if budget_verified.contains(req_id) => {}
             "approved" | "implemented" if counted_tcs.is_empty() && !is_parent => {
                 findings.push(warning(
                     "W002",
@@ -10586,9 +10598,8 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
         findings.push(if is_error { error(code, &file, &msg) } else { warning(code, &file, &msg) });
     }
 
-    // Resource budgets (REQ-TRS-BUD-001, -002, GH #368).
-    let default_margin = crate::budgets::project_margin(config.model_root.as_deref());
-    for (is_error, code, file, msg) in crate::budgets::check(elements, &resolver, default_margin) {
+    // Resource budgets (REQ-TRS-BUD-001..007, GH #368, #565): evaluated above, emitted here.
+    for (is_error, code, file, msg) in budget_eval.findings {
         findings.push(if is_error { error(code, &file, &msg) } else { warning(code, &file, &msg) });
     }
 

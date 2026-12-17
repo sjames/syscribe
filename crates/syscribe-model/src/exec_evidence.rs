@@ -123,6 +123,11 @@ pub enum ReqVerdict {
     Unverified,
     /// Verified by inspection or analysis, or a parent whose children carry the evidence.
     NotApplicable,
+    /// `verificationMethod: analysis` with `budgetChecks:` that all pass: verified by the budget roll-up, not a
+    /// TestCase (REQ-TRS-BUD-007).
+    BudgetPass,
+    /// `verificationMethod: analysis` with a `budgetChecks:` entry above its limit (REQ-TRS-BUD-007).
+    BudgetFail,
 }
 
 impl ReqVerdict {
@@ -133,12 +138,41 @@ impl ReqVerdict {
             ReqVerdict::DescriptiveOnly => "descriptive-only",
             ReqVerdict::Unverified => "unverified",
             ReqVerdict::NotApplicable => "not-applicable",
+            ReqVerdict::BudgetPass => "budget-pass",
+            ReqVerdict::BudgetFail => "budget-fail",
         }
     }
 
     /// Executable evidence, strong or weak.
     pub fn is_executable(self) -> bool {
         matches!(self, ReqVerdict::Executable | ReqVerdict::ExecutableWeak)
+    }
+
+    /// Graded by the budget roll-up rather than by executable evidence (REQ-TRS-BUD-007).
+    pub fn is_budget(self) -> bool {
+        matches!(self, ReqVerdict::BudgetPass | ReqVerdict::BudgetFail)
+    }
+}
+
+/// One evaluated `budgetChecks:` entry of a requirement (REQ-TRS-BUD-007): budget analysis, not a TestCase.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BudgetCheckRef {
+    pub element: String,
+    pub resource: String,
+    pub utilisation_percent: f64,
+    pub limit_percent: f64,
+    /// `maxUtilisation`, the part's margin, or the part's CPU bound × `cpuMargin`.
+    pub limit_source: String,
+    /// `pass`, `fail` or `no data`.
+    pub outcome: String,
+}
+
+impl BudgetCheckRef {
+    /// `Hw::Mcu ram 70.0% <= 80.0% (the part's margin): pass`.
+    pub fn describe(&self) -> String {
+        let cmp = if self.outcome == "fail" { ">" } else { "<=" };
+        format!("{} {} {:.1}% {cmp} {:.1}% ({}): {}", self.element, self.resource, self.utilisation_percent, self.limit_percent, self.limit_source, self.outcome)
     }
 }
 
@@ -163,6 +197,10 @@ pub struct RequirementEvidence {
     /// What its scenarios exercised of the machines that carry it.
     pub coverage: Vec<MachineCoverage>,
     pub mutation: Vec<MutationScore>,
+    /// Its `budgetChecks:` evaluated by the roll-up (REQ-TRS-BUD-007); they decide the verdict only under
+    /// `verificationMethod: analysis`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub budget_checks: Vec<BudgetCheckRef>,
 }
 
 /// How the requirements an element satisfies are verified.
@@ -669,6 +707,7 @@ pub fn compute(elements: &[RawElement], req: &Request) -> Evidence {
     let score_for = |subject: &str, machine: &str| scores.get(&(subject.to_string(), machine.to_string()));
 
     // requirements
+    let budgets = crate::budgets::evaluate(elements, &resolver, crate::budgets::project_margin(Some(req.model_root)));
     let th = &req.thresholds;
     let mut requirements: Vec<RequirementEvidence> = Vec::new();
     for r in elements.iter().filter(|e| is_requirement(e)) {
@@ -682,7 +721,43 @@ pub fn compute(elements: &[RawElement], req: &Request) -> Evidence {
         let mutation: Vec<MutationScore> = coverage.iter().filter_map(|c| score_for(&c.subject, &c.machine).map(|m| ((m.subject.clone(), m.machine.clone()), m.clone()))).collect::<BTreeMap<(String, String), MutationScore>>().into_values().collect();
         let vm = r.frontmatter.verification_method.clone();
         let mut reasons: Vec<String> = Vec::new();
-        let verdict = if matches!(vm.as_deref(), Some("inspection") | Some("analysis")) && ex.is_empty() {
+        let budget = budgets.for_requirement(q);
+        let budget_checks: Vec<BudgetCheckRef> = budget
+            .map(|b| {
+                b.checks
+                    .iter()
+                    .map(|c| BudgetCheckRef {
+                        element: c.element.clone(),
+                        resource: c.resource.to_string(),
+                        utilisation_percent: c.utilisation * 100.0,
+                        limit_percent: c.limit * 100.0,
+                        limit_source: c.limit_source().to_string(),
+                        outcome: c.outcome.label().to_string(),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let budget_verdict = budget.filter(|_| vm.as_deref() == Some("analysis") && ex.is_empty()).and_then(|b| match b.outcome() {
+            crate::budgets::Outcome::Pass => Some(ReqVerdict::BudgetPass),
+            crate::budgets::Outcome::Fail => Some(ReqVerdict::BudgetFail),
+            crate::budgets::Outcome::NoData => None,
+        });
+        if let Some(b) = budget.filter(|_| vm.as_deref() == Some("analysis") && budget_verdict.is_none()) {
+            if b.invalid > 0 {
+                reasons.push(format!("budget analysis: {} budgetChecks entr{} invalid (E694), so the roll-up does not verify it", b.invalid, if b.invalid == 1 { "y is" } else { "ies are" }));
+            }
+            for c in budget_checks.iter().filter(|c| c.outcome == "no data") {
+                reasons.push(if c.resource == "cpu" {
+                    format!("budget analysis: no task (a period and a wcet) is allocated to {}, so its cpu check has no data", c.element)
+                } else {
+                    format!("budget analysis: nothing allocated to {} declares {}, so the check has no data", c.element, c.resource)
+                });
+            }
+        }
+        let verdict = if let Some(v) = budget_verdict {
+            reasons.push(format!("budget analysis (not a TestCase): {}", budget_checks.iter().map(BudgetCheckRef::describe).collect::<Vec<_>>().join("; ")));
+            v
+        } else if matches!(vm.as_deref(), Some("inspection") | Some("analysis")) && ex.is_empty() {
             reasons.push(format!("verified by {}", vm.as_deref().unwrap_or_default()));
             ReqVerdict::NotApplicable
         } else if !ex.is_empty() {
@@ -754,6 +829,7 @@ pub fn compute(elements: &[RawElement], req: &Request) -> Evidence {
             satisfiers: satisfiers.get(q).cloned().unwrap_or_default(),
             coverage,
             mutation,
+            budget_checks,
         });
     }
     // a parent with no executable evidence of its own needs none when every child has it or needs none (GH #344)
@@ -774,7 +850,7 @@ pub fn compute(elements: &[RawElement], req: &Request) -> Evidence {
                 continue;
             }
             let Some(ch) = children.get(&r.qualified_name) else { continue };
-            if ch.iter().all(|c| matches!(requirements[*c].verdict, ReqVerdict::Executable | ReqVerdict::NotApplicable)) {
+            if ch.iter().all(|c| matches!(requirements[*c].verdict, ReqVerdict::Executable | ReqVerdict::NotApplicable | ReqVerdict::BudgetPass)) {
                 requirements[i].verdict = ReqVerdict::NotApplicable;
                 requirements[i].reasons = vec!["a parent requirement: every child has executable evidence or needs none".into()];
                 changed = true;
@@ -789,7 +865,7 @@ pub fn compute(elements: &[RawElement], req: &Request) -> Evidence {
             continue;
         }
         let Some(ch) = children.get(&requirements[i].qualified_name) else { continue };
-        let short: Vec<String> = ch.iter().map(|c| &requirements[*c]).filter(|c| !matches!(c.verdict, ReqVerdict::Executable | ReqVerdict::NotApplicable)).map(|c| format!("{} ({})", c.id, c.verdict.label())).collect();
+        let short: Vec<String> = ch.iter().map(|c| &requirements[*c]).filter(|c| !matches!(c.verdict, ReqVerdict::Executable | ReqVerdict::NotApplicable | ReqVerdict::BudgetPass)).map(|c| format!("{} ({})", c.id, c.verdict.label())).collect();
         requirements[i].reasons.push(format!("a parent requirement whose children lack executable evidence: {}", short.join(", ")));
     }
     requirements.sort_by(|a, b| a.id.cmp(&b.id));
@@ -828,7 +904,8 @@ pub fn compute(elements: &[RawElement], req: &Request) -> Evidence {
                 ReqVerdict::Executable | ReqVerdict::ExecutableWeak => &mut split.executable_elsewhere,
                 ReqVerdict::DescriptiveOnly => &mut split.descriptive_only,
                 ReqVerdict::Unverified => &mut split.unverified,
-                ReqVerdict::NotApplicable => &mut split.not_applicable,
+                ReqVerdict::NotApplicable | ReqVerdict::BudgetPass => &mut split.not_applicable,
+                ReqVerdict::BudgetFail => &mut split.unverified,
             };
             if !list.contains(&ev.id) {
                 list.push(ev.id.clone());

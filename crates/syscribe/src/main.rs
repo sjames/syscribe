@@ -2789,6 +2789,7 @@ fn main() {
                             key,
                             results.as_ref(),
                             linked_only,
+                            Some(model_root),
                         );
                     }
                     "why" => query::cmd_why(&elems, &resolver, &result, key),

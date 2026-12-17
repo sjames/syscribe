@@ -1,4 +1,4 @@
-//! Resource budgets (`REQ-TRS-BUD-001`..`-003`, GH #368): the static memory declared on software parts, the capacity
+//! Resource budgets (`REQ-TRS-BUD-001`..`-007`, GH #368, #565): the static memory declared on software parts, the capacity
 //! and margin on the hardware part they are allocated to, and the roll-up check in `validate`.
 //!
 //! Opt-in: a part that declares none of the fields is not looked at, and a hardware part with no capacity for a
@@ -310,7 +310,226 @@ fn human_time(s: f64) -> String {
     format!("{} s", crate::expr::format_number(s))
 }
 
-pub fn check(elements: &[RawElement], resolver: &Resolver, default_margin: f64) -> Vec<Finding> {
+/// The outcome of one `budgetChecks:` entry (REQ-TRS-BUD-007, GH #565).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outcome {
+    /// The utilisation is at most the limit.
+    Pass,
+    /// The utilisation is above the limit (`W694`).
+    Fail,
+    /// The roll-up has nothing to count: no contributor declares the resource, or no task for `cpu`.
+    NoData,
+}
+
+impl Outcome {
+    pub fn label(self) -> &'static str {
+        match self {
+            Outcome::Pass => "pass",
+            Outcome::Fail => "fail",
+            Outcome::NoData => "no data",
+        }
+    }
+}
+
+/// One evaluated `budgetChecks:` entry. Utilisation and limit are fractions (0.8 = 80 %).
+#[derive(Debug, Clone)]
+pub struct Check {
+    /// The hardware part's qualified name.
+    pub element: String,
+    pub resource: &'static str,
+    /// The entry's own `maxUtilisation` (percent); `None` when the limit is the part's margin.
+    pub max_utilisation: Option<f64>,
+    pub utilisation: f64,
+    pub limit: f64,
+    pub outcome: Outcome,
+}
+
+impl Check {
+    /// `Hw::Mcu ram 70.0% <= 80.0% (the part's margin): pass`.
+    pub fn describe(&self) -> String {
+        let cmp = if self.outcome == Outcome::Fail { ">" } else { "<=" };
+        format!("{} {} {:.1}% {cmp} {:.1}% ({}): {}", self.element, self.resource, self.utilisation * 100.0, self.limit * 100.0, self.limit_source(), self.outcome.label())
+    }
+
+    /// Where the limit comes from, for messages.
+    pub fn limit_source(&self) -> &'static str {
+        match (self.max_utilisation.is_some(), self.resource) {
+            (true, _) => "maxUtilisation",
+            (false, "cpu") => "the part's CPU bound x cpuMargin",
+            (false, _) => "the part's margin",
+        }
+    }
+}
+
+/// The `budgetChecks:` of one native Requirement.
+#[derive(Debug, Clone)]
+pub struct RequirementBudget {
+    /// Its id.
+    pub requirement: String,
+    pub qualified_name: String,
+    pub file: String,
+    pub verification_method: Option<String>,
+    /// The well-formed, resolvable entries, in order.
+    pub checks: Vec<Check>,
+    /// How many entries were `E694` (malformed, unresolved, no capacity).
+    pub invalid: usize,
+}
+
+impl RequirementBudget {
+    /// `Fail` when any check fails, else `NoData` when an entry is invalid or has no data, else `Pass`.
+    pub fn outcome(&self) -> Outcome {
+        if self.checks.iter().any(|c| c.outcome == Outcome::Fail) {
+            Outcome::Fail
+        } else if self.invalid > 0 || self.checks.is_empty() || self.checks.iter().any(|c| c.outcome == Outcome::NoData) {
+            Outcome::NoData
+        } else {
+            Outcome::Pass
+        }
+    }
+    /// `verificationMethod: analysis` and every check passes: the roll-up stands in for a TestCase.
+    pub fn verified_by_analysis(&self) -> bool {
+        self.verification_method.as_deref() == Some("analysis") && self.outcome() == Outcome::Pass
+    }
+
+    /// One line on what the checks mean for the requirement's verification, for `show` and `trace`.
+    pub fn verdict_text(&self) -> String {
+        let vm = self.verification_method.as_deref().unwrap_or("none");
+        match self.outcome() {
+            Outcome::Pass if self.verified_by_analysis() => "verified by the budget roll-up (budget analysis, not a TestCase)".into(),
+            Outcome::Pass => format!("every check passes, but verificationMethod is {vm}, so they do not stand in for a TestCase"),
+            Outcome::Fail => "a check fails (W694): not verified by the budget roll-up".into(),
+            Outcome::NoData if self.invalid > 0 => format!("{} entr{} invalid (E694): not verified by the budget roll-up", self.invalid, if self.invalid == 1 { "y is" } else { "ies are" }),
+            Outcome::NoData => "a check has no data (nothing allocated to the part declares the resource, or no task for cpu): not verified by the budget roll-up".into(),
+        }
+    }
+}
+
+/// Everything the roll-up computes: memory rows, CPU rows, the requirement checks and every finding.
+pub struct Evaluation {
+    pub rows: Vec<Row>,
+    pub cpu: Vec<CpuRow>,
+    pub requirements: Vec<RequirementBudget>,
+    /// `E690`..`E694`, `W694`.
+    pub findings: Vec<Finding>,
+}
+
+impl Evaluation {
+    /// The ids of the requirements the roll-up verifies (`verificationMethod: analysis`, every check passes).
+    pub fn verified_ids(&self) -> BTreeSet<String> {
+        self.requirements.iter().filter(|r| r.verified_by_analysis()).map(|r| r.requirement.clone()).collect()
+    }
+    pub fn for_requirement(&self, id_or_qname: &str) -> Option<&RequirementBudget> {
+        self.requirements.iter().find(|r| r.requirement == id_or_qname || r.qualified_name == id_or_qname)
+    }
+}
+
+const CHECK_KEYS: [&str; 3] = ["element", "resource", "maxUtilisation"];
+
+/// The `budgetChecks:` of every native Requirement against the computed rows, and the `E694` findings.
+fn evaluate_requirements(elements: &[RawElement], resolver: &Resolver, rows: &[Row], cpu: &[CpuRow]) -> (Vec<RequirementBudget>, Vec<Finding>) {
+    let mut out = Vec::new();
+    let mut findings: Vec<Finding> = Vec::new();
+    for r in elements.iter().filter(|e| Resolver::is_native_requirement(e)) {
+        let Some(v) = r.frontmatter.budget_checks.as_ref() else { continue };
+        let id = r.frontmatter.id.clone().unwrap_or_else(|| r.qualified_name.clone());
+        let mut bad = |why: String| findings.push((true, "E694", r.file_path.clone(), format!("{id}: budgetChecks{why}")));
+        let mut rb = RequirementBudget {
+            requirement: id.clone(),
+            qualified_name: r.qualified_name.clone(),
+            file: r.file_path.clone(),
+            verification_method: r.frontmatter.verification_method.clone(),
+            checks: Vec::new(),
+            invalid: 0,
+        };
+        let Yaml::Sequence(entries) = v else {
+            bad(" must be a list of {element, resource, maxUtilisation?}".into());
+            rb.invalid = 1;
+            out.push(rb);
+            continue;
+        };
+        for (i, entry) in entries.iter().enumerate() {
+            let at = format!("[{i}]");
+            let Yaml::Mapping(m) = entry else {
+                bad(format!("{at} must be a mapping {{element, resource, maxUtilisation?}}"));
+                rb.invalid += 1;
+                continue;
+            };
+            let unknown: Vec<String> = m.keys().filter_map(|k| k.as_str()).filter(|k| !CHECK_KEYS.contains(k)).map(str::to_string).collect();
+            if !unknown.is_empty() {
+                bad(format!("{at}: unknown key(s) {} (expected element, resource, maxUtilisation)", unknown.join(", ")));
+                rb.invalid += 1;
+                continue;
+            }
+            let get = |k: &str| m.get(k);
+            let Some(element) = get("element").and_then(Yaml::as_str).map(str::trim).filter(|s| !s.is_empty()) else {
+                bad(format!("{at}: `element` (a hardware PartDef or Part) is missing"));
+                rb.invalid += 1;
+                continue;
+            };
+            let resource = match get("resource").and_then(Yaml::as_str).map(str::trim) {
+                Some("ram") => "ram",
+                Some("flash") => "flash",
+                Some("nvm") => "nvm",
+                Some("cpu") => "cpu",
+                Some(other) => {
+                    bad(format!("{at}: resource '{other}' is not ram, flash, nvm or cpu"));
+                    rb.invalid += 1;
+                    continue;
+                }
+                None => {
+                    bad(format!("{at}: `resource` (ram, flash, nvm or cpu) is missing"));
+                    rb.invalid += 1;
+                    continue;
+                }
+            };
+            let max_utilisation = match get("maxUtilisation").map(parse_margin) {
+                None => None,
+                Some(Ok(p)) => Some(p),
+                Some(Err(why)) => {
+                    bad(format!("{at}: maxUtilisation {why}"));
+                    rb.invalid += 1;
+                    continue;
+                }
+            };
+            let Some(target) = resolver.resolve_ref(elements, element) else {
+                bad(format!("{at}: element '{element}' does not resolve"));
+                rb.invalid += 1;
+                continue;
+            };
+            if !is_part(target) {
+                bad(format!("{at}: element '{element}' is not a PartDef or Part"));
+                rb.invalid += 1;
+                continue;
+            }
+            let q = &target.qualified_name;
+            let found = if resource == "cpu" {
+                cpu.iter().find(|c| &c.element == q).map(|c| (c.utilisation(), c.limit(), c.tasks.is_empty()))
+            } else {
+                rows.iter().find(|w| &w.element == q && w.resource == resource).map(|w| (w.utilisation(), w.margin / 100.0, w.contributors.is_empty()))
+            };
+            let Some((utilisation, part_limit, empty)) = found else {
+                let what = if resource == "cpu" { "a CPU budget (`cpuMargin` or `scheduling`)".to_string() } else { format!("a `{resource}Capacity`") };
+                bad(format!("{at}: element '{element}' declares no {what}"));
+                rb.invalid += 1;
+                continue;
+            };
+            let limit = max_utilisation.map(|p| p / 100.0).unwrap_or(part_limit);
+            let outcome = if empty {
+                Outcome::NoData
+            } else if utilisation > limit + 1e-9 {
+                Outcome::Fail
+            } else {
+                Outcome::Pass
+            };
+            rb.checks.push(Check { element: q.clone(), resource, max_utilisation, utilisation, limit, outcome });
+        }
+        out.push(rb);
+    }
+    (out, findings)
+}
+
+/// The whole roll-up: rows, CPU rows, requirement checks and findings (`E690`..`E694`, `W694`).
+pub fn evaluate(elements: &[RawElement], resolver: &Resolver, default_margin: f64) -> Evaluation {
     let (rows, mut findings) = compute(elements, resolver, default_margin);
     let (cpu, more) = compute_cpu(elements, resolver, default_margin);
     findings.extend(more);
@@ -348,5 +567,36 @@ pub fn check(elements: &[RawElement], resolver: &Resolver, default_margin: f64) 
             ),
         ));
     }
-    findings
+    let (requirements, more) = evaluate_requirements(elements, resolver, &rows, &cpu);
+    findings.extend(more);
+    for rb in &requirements {
+        for c in rb.checks.iter().filter(|c| c.outcome == Outcome::Fail) {
+            findings.push((
+                false,
+                "W694",
+                rb.file.clone(),
+                format!(
+                    "{}: budget check {} {} fails: utilisation {:.1}% exceeds the limit {:.1}% ({})",
+                    rb.requirement,
+                    c.element,
+                    c.resource,
+                    c.utilisation * 100.0,
+                    c.limit * 100.0,
+                    c.limit_source()
+                ),
+            ));
+        }
+    }
+    Evaluation { rows, cpu, requirements, findings }
+}
+
+pub fn check(elements: &[RawElement], resolver: &Resolver, default_margin: f64) -> Vec<Finding> {
+    evaluate(elements, resolver, default_margin).findings
+}
+
+/// The `budgetChecks:` of every native Requirement, and the `E694` findings for malformed entries.
+pub fn requirement_checks(elements: &[RawElement], resolver: &Resolver, default_margin: f64) -> (Vec<RequirementBudget>, Vec<Finding>) {
+    let ev = evaluate(elements, resolver, default_margin);
+    let e694 = ev.findings.into_iter().filter(|f| f.1 == "E694").collect();
+    (ev.requirements, e694)
 }

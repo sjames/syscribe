@@ -2,7 +2,7 @@
 //! with the `E690`/`E691` checks of `validate`.
 
 use serde_json::json;
-use syscribe_model::budgets::{compute, compute_cpu, human, project_margin};
+use syscribe_model::budgets::{evaluate, human, project_margin};
 use syscribe_model::element::RawElement;
 use syscribe_model::resolver::Resolver;
 
@@ -13,11 +13,19 @@ fn num(x: f64) -> serde_json::Value {
 
 pub fn cmd_budgets(elements: &[RawElement], model_root: &std::path::Path, rest: &[String]) -> i32 {
     let resolver = Resolver::new(elements);
-    let (rows, problems) = compute(elements, &resolver, project_margin(Some(model_root)));
-    let (cpu, cpu_problems) = compute_cpu(elements, &resolver, project_margin(Some(model_root)));
-    for (_, _, file, msg) in problems.iter().chain(cpu_problems.iter()) {
+    let ev = evaluate(elements, &resolver, project_margin(Some(model_root)));
+    // the malformed-value findings; over-limit ones are what the table shows
+    for (_, _, file, msg) in ev.findings.iter().filter(|f| matches!(f.1, "E691" | "E694")) {
         eprintln!("{file}: {msg}");
     }
+    let (rows, cpu) = (&ev.rows, &ev.cpu);
+    // REQ-TRS-BUD-007: the requirements whose `budgetChecks:` check a row, with their outcome
+    let checked_by = |element: &str, resource: &str| -> Vec<serde_json::Value> {
+        ev.requirements
+            .iter()
+            .flat_map(|rb| rb.checks.iter().filter(|c| c.element == element && c.resource == resource).map(move |c| json!({"requirement": rb.requirement, "limitPercent": c.limit * 100.0, "outcome": c.outcome.label()})))
+            .collect()
+    };
     if rest.iter().any(|a| a == "--json") {
         let out: Vec<_> = rows
             .iter()
@@ -31,6 +39,7 @@ pub fn cmd_budgets(elements: &[RawElement], model_root: &std::path::Path, rest: 
                     "limitBytes": num(r.limit()),
                     "utilisation": r.utilisation(),
                     "contributors": r.contributors.iter().map(|(e, b)| json!({"element": e, "bytes": num(*b)})).collect::<Vec<_>>(),
+                    "checkedBy": checked_by(&r.element, r.resource),
                 })
             })
             .collect();
@@ -45,6 +54,7 @@ pub fn cmd_budgets(elements: &[RawElement], model_root: &std::path::Path, rest: 
                     "boundPercent": r.bound() * 100.0,
                     "limitPercent": r.limit() * 100.0,
                     "tasks": r.tasks.iter().map(|t| json!({"element": t.element, "wcetSeconds": t.wcet, "periodSeconds": t.period, "utilisation": t.utilisation()})).collect::<Vec<_>>(),
+                    "checkedBy": checked_by(&r.element, "cpu"),
                 })
             })
             .collect();
@@ -54,7 +64,7 @@ pub fn cmd_budgets(elements: &[RawElement], model_root: &std::path::Path, rest: 
     } else {
         if !rows.is_empty() {
         println!("| Part | Resource | Used | Capacity | Margin | Limit | Use | Largest contributors |\n|---|---|---|---|---|---|---|---|");
-        for r in &rows {
+        for r in rows {
             let top = r.contributors.iter().take(3).map(|(e, b)| format!("{e} {}", human(*b))).collect::<Vec<_>>().join(", ");
             let over = if r.used > r.limit() + 1e-9 { " **over**" } else { "" };
             println!(
@@ -73,7 +83,7 @@ pub fn cmd_budgets(elements: &[RawElement], model_root: &std::path::Path, rest: 
         }
         if !cpu.is_empty() {
             println!("\n| Part | Scheduling | Utilisation | Limit | Tasks |\n|---|---|---|---|---|");
-            for r in &cpu {
+            for r in cpu {
                 let who = r.tasks.iter().take(3).map(|t| format!("{} {:.1}%", t.element, t.utilisation() * 100.0)).collect::<Vec<_>>().join(", ");
                 let over = if r.utilisation() > r.limit() + 1e-9 { " **over**" } else { "" };
                 println!("| {} | {} | {:.1}%{} | {:.1}% | {} |", r.element, r.scheduling, r.utilisation() * 100.0, over, r.limit() * 100.0, who);
@@ -81,4 +91,10 @@ pub fn cmd_budgets(elements: &[RawElement], model_root: &std::path::Path, rest: 
         }
     }
     0
+}
+
+/// The evaluated `budgetChecks:` of a requirement, for `show` and `trace` (REQ-TRS-BUD-007).
+pub fn requirement_budget(elements: &[RawElement], resolver: &Resolver, model_root: Option<&std::path::Path>, elem: &RawElement) -> Option<syscribe_model::budgets::RequirementBudget> {
+    elem.frontmatter.budget_checks.as_ref()?;
+    syscribe_model::budgets::evaluate(elements, resolver, project_margin(model_root)).for_requirement(&elem.qualified_name).cloned()
 }

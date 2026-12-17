@@ -1284,6 +1284,7 @@ pub(crate) fn type_field_specs(type_name: &str) -> Vec<Value> {
             field_spec("derivedFrom", false, "list<ref>", None),
             field_spec("breakdownAdr", false, "ref", None),
             field_spec("verificationMethod", false, "string", None),
+            field_spec("budgetChecks", false, "list<{element: ref (hardware part), resource: ram|flash|nvm|cpu, maxUtilisation?: percent}> (with verificationMethod: analysis, all passing verifies it by the budget roll-up)", None),
             field_spec("amendments", false, "list<{date: YYYY-MM-DD, by, reason, ref?, kind: clarification|scope-change}> (record each change after acceptance; add with `set <id> amendment.add`)", None),
         ],
         "PlanningItem" => vec![
@@ -4381,7 +4382,8 @@ impl SyscribeMcp {
         description = "Executable evidence per requirement (GH #344): runs the scenarios of the \
         active TestCases whose subject is a state machine, action or composite, in-process, and \
         grades each requirement executable | executable-weak | descriptive-only | unverified | \
-        not-applicable, with its scenarios, the coverage of the machines that carry it, mutation \
+        not-applicable | budget-pass | budget-fail (an analysis requirement graded by its \
+        budgetChecks), with its scenarios, the coverage of the machines that carry it, mutation \
         scores and scenarios that claim it without exercising what satisfies it. Same data as \
         `requirement-coverage --json`; `repos: true` adds the peer requirements local elements \
         reference, graded on local evidence and tagged `\"repo\"` (`requirement-coverage --repos`).",
@@ -4410,7 +4412,7 @@ impl SyscribeMcp {
             .collect();
         use syscribe_model::exec_evidence::ReqVerdict as V;
         let count = |v: V| reqs.iter().filter(|r| r.verdict == v).count();
-        let applicable = reqs.len() - count(V::NotApplicable);
+        let applicable = reqs.len() - count(V::NotApplicable) - count(V::BudgetPass) - count(V::BudgetFail);
         let pct = if applicable == 0 { 100.0 } else { 100.0 * count(V::Executable) as f64 / applicable as f64 };
         ok(json!({
             "configuration": ev.configuration,
@@ -4421,6 +4423,8 @@ impl SyscribeMcp {
                 "descriptiveOnly": count(V::DescriptiveOnly),
                 "unverified": count(V::Unverified),
                 "notApplicable": count(V::NotApplicable),
+                "budgetPass": count(V::BudgetPass),
+                "budgetFail": count(V::BudgetFail),
                 "executablePercent": pct,
             },
             "requirements": rows,

@@ -14,7 +14,13 @@ executable action or a composite part (see `syscribe help simulate`), and grades
 * **descriptive-only**: only TestCases with no executable subject or no scenarios verify it;
 * **unverified**: nothing verifies it;
 * **not-applicable**: its `verificationMethod:` is `inspection` or `analysis`, or it is a parent requirement all of
-  whose children are executable or not applicable, and no executable scenario verifies it.
+  whose children are executable or not applicable, and no executable scenario verifies it;
+* **budget-pass** / **budget-fail**: its `verificationMethod:` is `analysis`, no executable scenario verifies it, and
+  its `budgetChecks:` (see `syscribe help budgets`) all pass, or one fails. This is budget analysis by the roll-up of
+  `budgets`, evaluated on the projected model under `--config`, not a TestCase; the checks are listed with the
+  utilisation and the limit, and neither verdict counts toward the executable share. A check with no data leaves it
+  `not-applicable` with the reason. With another `verificationMethod:` the checks are listed but do not decide the
+  verdict.
 
 A scenario verifies the requirements of its TestCase's `verifies:`. When it is tagged `@verifies REQ-A,REQ-B` (or
 `@verifies(REQ-A)`; a tag before `Feature:` applies to every scenario), or has a `# verifies: REQ-A` comment line

@@ -46,6 +46,7 @@ grades every requirement:
 | `descriptive-only` | only TestCases that do not run verify it |
 | `unverified` | nothing verifies it |
 | `not-applicable` | verified by inspection or analysis, or a parent whose children all have executable evidence or need none |
+| `budget-pass` / `budget-fail` | `verificationMethod: analysis` with `budgetChecks:` that all pass / one fails: budget analysis by the roll-up of `syscribe budgets`, not a TestCase (REQ-TRS-BUD-007) |
 
 For the US configuration of the inverter, 13 of the 63 applicable requirements are `executable`; the protection
 scenarios carry `REQ-GTI-SYS-007`, `-010`, `-030`, `-038`, `-039`, `-045`, `REQ-GTI-SW-001`, `-008` and `REQ-GTI-HW-008`/`-009`, and

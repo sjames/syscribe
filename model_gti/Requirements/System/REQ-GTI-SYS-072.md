@@ -5,6 +5,10 @@ name: "Computing resource margin"
 status: approved
 reqDomain: software
 verificationMethod: analysis
+budgetChecks:
+  - {element: System::Hardware::Stm32G474, resource: ram, maxUtilisation: 80}
+  - {element: System::Hardware::Stm32G474, resource: flash, maxUtilisation: 80}
+  - {element: System::Hardware::Stm32G474, resource: cpu, maxUtilisation: 70}
 derivedFrom:
   - REQ-GTI-STK-007
 breakdownAdr: ADR-GTI-REQ-001

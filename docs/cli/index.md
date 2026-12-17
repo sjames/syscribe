@@ -1031,7 +1031,7 @@ syscribe -m <root> requirement-coverage [<REQ>...] [--config <C>] [--min-executa
 syscribe -m <root> exec-coverage [<element>...] [--config <C>] [--min-modelled <pct>] [--require <element>]... [--mutate] [--json]
 ```
 
-Run the scenarios of every active executable TestCase in-process and report the evidence (GH #333, #344, spec §12.12): per requirement a verdict (`executable`, `executable-weak`, `descriptive-only`, `unverified`, `not-applicable`) with its scenarios, the coverage of the machines that carry it and their mutation scores (recorded by `mutate --record`, or computed with `--mutate`); per software/hardware element whether it is executable, modelled or not, the scenarios that exercise it and its requirements by verdict. A scenario verifies its TestCase's `verifies:`, narrowed by `@verifies` tags. Gates exit 2. See `syscribe help requirement-coverage`, `syscribe help exec-coverage` and `docs/model-guide/executable-evidence.md`.
+Run the scenarios of every active executable TestCase in-process and report the evidence (GH #333, #344, spec §12.12): per requirement a verdict (`executable`, `executable-weak`, `descriptive-only`, `unverified`, `not-applicable`, and `budget-pass`/`budget-fail` for an analysis requirement graded by its `budgetChecks:`) with its scenarios, the coverage of the machines that carry it and their mutation scores (recorded by `mutate --record`, or computed with `--mutate`); per software/hardware element whether it is executable, modelled or not, the scenarios that exercise it and its requirements by verdict. A scenario verifies its TestCase's `verifies:`, narrowed by `@verifies` tags. Gates exit 2. See `syscribe help requirement-coverage`, `syscribe help exec-coverage` and `docs/model-guide/executable-evidence.md`.
 
 ## SCXML export (`export-scxml`)
 
@@ -1652,6 +1652,8 @@ $ syscribe -m model/ budgets [--json]
 ```
 
 For every hardware part that declares a capacity (`ramCapacity`, `flashCapacity`, `nvmCapacity`), shows each resource: used, capacity, margin, limit, utilisation and the largest contributors — the software allocated to the part and everything it contains, each counted once, RAM including `stack`. `validate` fails with `E690` when use is above `capacity × margin / 100` (the part's own `margin`, else `[budgets] margin` in `.syscribe.toml`, else 100) and with `E691` for a malformed size or margin (REQ-TRS-BUD-001..003). With nothing declared it says so and exits 0.
+
+A margin `Requirement` names the rows that check it in `budgetChecks:` (`{element, resource: ram|flash|nvm|cpu, maxUtilisation?}`); with `verificationMethod: analysis` and every check passing it is verified by the roll-up — no `W002`/`W003`, and `requirement-coverage` grades it `budget-pass` — while a failing check is `W694` and a malformed one `E694`. `--json` lists under each row's `checkedBy` the requirements that check it (REQ-TRS-BUD-007, GH #565).
 
 ### Lay out a software part's detailed design (`design-report`)
 

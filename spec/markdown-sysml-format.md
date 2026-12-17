@@ -2877,6 +2877,7 @@ This is distinct from the SysML-usage `Requirement` (§8.11.3), which is typed b
 | `derivedFromSafetyGoal` | string | optional | ID or qualified name of the `SafetyGoal` that motivated this requirement (§8.18.1). When set and the SafetyGoal carries `asilLevel:`/`silLevel:`, this element must also carry one of them (E841; §12.7). |
 | `derivedFromCybersecurityGoal` | string | optional | ID or qualified name of the `CybersecurityGoal` that motivated this requirement (§8.18.2). Implies `verificationMethod:` should be set (W807). `derivedFromSecurityGoal` is a legacy serde alias for this same field, honored for backward compatibility (REQ-TRS-SEC-006). |
 | `verificationMethod` | enum | optional | How this requirement will be verified: `test`, `inspection`, `analysis`, or `demonstration`. Required for ASIL B/C/D requirements (W701). |
+| `budgetChecks` | list of mappings | optional | Budgets of the roll-up (§8.21) that check this requirement, each `{element, resource: ram\|flash\|nvm\|cpu, maxUtilisation?}`. With `verificationMethod: analysis` and every check passing, the requirement is verified by the roll-up and needs no TestCase (§8.21.1, REQ-TRS-BUD-007). |
 | `wcet` | string | optional | WCET claim (opaque). E.g. `"O(1)"`, `"≤ 200 cycles @ 72 MHz"`. |
 | `tags` | list of strings | optional | Free labels for filtering/grouping. |
 | `displayOrder` | number | optional | Reading/presentation order among peer requirements in the report and coverage matrix; ascending, unset last, id tie-break. Generic field — see §3.16. |
@@ -5396,7 +5397,7 @@ A malformed rule is `E662` and is not evaluated; a selector that chooses no comp
 
 ### 8.21 Resource Budgets
 
-`REQ-TRS-BUD-001`..`-003` (GH #368). A software `PartDef`/`Part` declares the static memory it uses, and the hardware part it is allocated to declares what it offers; `validate` checks the one against the other and `syscribe budgets` reports it.
+`REQ-TRS-BUD-001`..`-007` (GH #368, #565). A software `PartDef`/`Part` declares the static memory it uses, and the hardware part it is allocated to declares what it offers; `validate` checks the one against the other and `syscribe budgets` reports it.
 
 | Field | On | Description |
 |---|---|---|
@@ -5426,6 +5427,35 @@ flashCapacity: 512 kB
 margin: 80
 ---
 The microcontroller. Software allocated to it may use at most 80 % of each memory.
+```
+
+#### 8.21.1 Verifying a margin requirement by the roll-up
+
+`REQ-TRS-BUD-007` (GH #565). A native `Requirement` names the budgets that check it in `budgetChecks:`, a list of `{element, resource, maxUtilisation?}`:
+
+| Key | Description |
+|---|---|
+| `element` | A hardware `PartDef`/`Part`, resolved like `satisfies:` (id, qualified name or name) |
+| `resource` | `ram`, `flash`, `nvm` or `cpu` |
+| `maxUtilisation` | Optional percentage 0–100 (number or `"80%"`). Without it the limit is the one the roll-up uses for that part: its `margin` (else `[budgets] margin`, else 100) for memory, its bound × `cpuMargin` for `cpu`. With it the check is *utilisation ≤ maxUtilisation %*, whatever the part's own margin |
+
+The utilisation is the use over the capacity (memory) or the CPU utilisation of the part's tasks, computed exactly as `E690`/`E692` compute it (and on the projected model under `--config`). A check whose roll-up has nothing to count (no contributor declares the resource, no task for `cpu`) has **no data**: it neither passes nor fails. A malformed list or entry, an unknown key, an `element` that does not resolve or is not a `PartDef`/`Part`, or an element with no capacity for the resource (no `<resource>Capacity`; no `cpuMargin`/`scheduling` for `cpu`) is **`E694`**. A check above its limit is **`W694`**, naming the requirement, the element, the resource, the utilisation and the limit. `budgetChecks:` on any other type is `W047`.
+
+A requirement with `verificationMethod: analysis` whose checks all pass is **verified by the roll-up**: `W002`, `W003` and the leaf branch of `W310` are not raised for it, and under `[coverage] parent_rule = "rollup"` it counts as a covered leaf. A failing check, a check with no data or an `E694` entry means it is not verified that way. With any other `verificationMethod` the checks are still evaluated and reported (`W694`, `show`, `trace`, `requirement-coverage`) but never stand in for a TestCase. `W305` (a parent's integration TestCase) is unchanged. `requirement-coverage` grades such a requirement `budget-pass` or `budget-fail` (budget analysis, not a TestCase; neither counts toward the executable share), `trace` and `show` list the checks and their outcome, and `budgets --json` lists under `checkedBy` the requirements that check each row.
+
+<!-- syscribe-example: skip reason="fragment: the hardware part it names is not part of the example" -->
+```yaml
+---
+type: Requirement
+id: REQ-GTI-SYS-072
+name: "Computing resource margin"
+status: approved
+verificationMethod: analysis
+budgetChecks:
+  - {element: System::Hardware::Stm32G474, resource: ram}
+  - {element: System::Hardware::Stm32G474, resource: flash}
+  - {element: System::Hardware::Stm32G474, resource: cpu, maxUtilisation: 70}
+---
 ```
 
 ### 8.22 Deployment Structure
@@ -7194,6 +7224,7 @@ The remaining subsections tabulate the core codes; a few families (`W060`, `E865
 | `E691` | A budget field is malformed: a size (`ram`, `flash`, `nvm`, `stack`, `ramCapacity`, `flashCapacity`, `nvmCapacity`) that is negative, not a number or `<number> <unit>`, or has an unknown or ambiguous unit (`KB`; use `kB` or `KiB`), or a `margin` outside 0–100 (REQ-TRS-BUD-001). Also: a `period` or `deadline` that is not a positive duration, a `priority` that is not an integer, a malformed `cpuMargin`, or a `scheduling` other than `edf`/`rate-monotonic` (REQ-TRS-BUD-004). |
 | `E692` | The CPU utilisation of the tasks (software parts with a `period` and a `wcet` duration) allocated to a hardware part that declares `cpuMargin` or `scheduling`, counting contained components once, exceeds its limit: the bound (1 for `edf`, Liu–Layland `n (2^(1/n) − 1)` for `rate-monotonic`) × `cpuMargin` / 100. Names the utilisation, the limit and the tasks, largest first (REQ-TRS-BUD-006). |
 | `E693` | A software part's `wcet` (when it is a duration) is greater than its `deadline` (REQ-TRS-BUD-005). |
+| `E694` | A `Requirement`'s `budgetChecks:` is malformed (not a list of mappings, an unknown key, a missing `element` or `resource`, a `resource` other than `ram`/`flash`/`nvm`/`cpu`, a `maxUtilisation` outside 0–100), or an entry's `element` does not resolve, is not a `PartDef`/`Part`, or declares no capacity for the resource (no `<resource>Capacity`; no `cpuMargin`/`scheduling` for `cpu`) (REQ-TRS-BUD-007). |
 | `E730` | A part's `deploymentKind` is not one of `soc`, `core`, `partition`, `container`, `process`, `thread` (REQ-TRS-DEPL-001). |
 | `E731` | A deployment node contains (through `features:`) a node that is not of a later kind than its own, outermost first: `soc` > `core` > `partition` > `container` > `process` > `thread` (REQ-TRS-DEPL-001). |
 | `E732` | A component is allocated to two or more distinct parts that declare a `deploymentKind`, and is not marked `replicated: true` (REQ-TRS-DEPL-002). |
@@ -7244,6 +7275,7 @@ The remaining subsections tabulate the core codes; a few families (`W060`, `E865
 | `W662` | An `ArchitectureRule` selector (`from` or `to`) chooses no component, so the rule would pass without checking anything. |
 | `W663` | The same violation under `severity: warning`. |
 | `W664` | An `ArchitectureRule` waiver is expired (`expires` is today or earlier, so it no longer suppresses anything) or suppresses nothing (REQ-TRS-ARCH-008). |
+| `W694` | A `budgetChecks:` entry of a `Requirement` fails: the utilisation of the resource on the element is above the limit (`maxUtilisation`, else the part's margin or CPU bound × `cpuMargin`). Names the requirement, the element, the resource, the utilisation and the limit (REQ-TRS-BUD-007). |
 | `W740` | A `level: unit` part has an `implementedBy:` local path that names no symbol (`path#symbol`); remote URIs and package references are not judged (REQ-TRS-UNIT-002). |
 | `W312` | Results-gated: `Requirement` at `approved`/`implemented` has an active verifying `TestCase` whose ingested verdict is Fail |
 | `W306` | **Unsatisfied safety mechanism** — a high-integrity `Requirement` (`silLevel >= 4` or `asilLevel: D`) that is `status: draft`, (for a **leaf**) satisfied by no element, or (with a feature model) active in no `Configuration`. The "satisfied by no element" sub-condition applies to leaf requirements only — a **parent** (has `derivedChildren`) is satisfied transitively and may not be satisfied directly (`E312`). Message names the triggering sub-condition(s). Gateable with `--deny W306`; promotable via `[profiles]` |
@@ -8564,6 +8596,7 @@ Feature: protection chain
 | `descriptive-only` | Only descriptive TestCases verify it |
 | `unverified` | Nothing verifies it |
 | `not-applicable` | Its `verificationMethod:` is `inspection` or `analysis`, or it is a parent requirement every child of which is `executable` or `not-applicable`, and no executable scenario is evidence for it |
+| `budget-pass` / `budget-fail` | Its `verificationMethod:` is `analysis`, no executable scenario is evidence for it, and its `budgetChecks:` (§8.21.1) all pass, or one fails: budget analysis by the roll-up, not a TestCase. Neither counts toward the executable share; a parent whose children are `budget-pass` counts them as needing no executable evidence |
 
 The machines that carry a requirement are the machine of a machine subject, or the machines of the product parts of a composite whose definition satisfies the requirement or models an element that does; their coverage is merged over the scenarios that are evidence for that requirement only. Under a threshold, a requirement whose evidence gives no state-machine coverage (an action subject) is `executable-weak`. A mutation score belongs to a machine and the subject whose scenarios judged its mutants; for a machine used by several product parts the killed and survived mutants are summed. It is read from `<model>/.syscribe/mutation.json`, which `mutate <subject> --record` writes with the hash of the machine (one record per machine version; a score whose machine has since changed or cannot be lowered is *stale*), or computed on demand (`--mutate`). Scenarios that use plants are not run by these reports.
 
@@ -10103,7 +10136,7 @@ A malformed entry — `[planning]` not a table, an unknown key, or a value that 
 | `AttributeDef` constraints | `range`, `pattern`, `default` (see §8.5.1) | 8.5.1 |
 | Deployment nodes | `deploymentKind`, `replicated` (see §8.22) | 8.22 |
 | Software design levels | `level` (see §8.23) | 8.23 |
-| Resource budgets | `ram`, `flash`, `nvm`, `stack`, `ramCapacity`, `flashCapacity`, `nvmCapacity`, `margin`, `period`, `deadline`, `priority`, `cpuMargin`, `scheduling` (see §8.21) | 8.21 |
+| Resource budgets | `ram`, `flash`, `nvm`, `stack`, `ramCapacity`, `flashCapacity`, `nvmCapacity`, `margin`, `period`, `deadline`, `priority`, `cpuMargin`, `scheduling` (see §8.21); `budgetChecks` on a `Requirement` (§8.21.1) | 8.21 |
 | Stereotype profiles and checks | `profile`, `version`, `autoApply` (on a package), `checks` (on a `MetadataDef`); see §8.15.2 | 8.15.2 |
 | `Asset` | `cybersecurityProperties`, `assetOwner`, `relatedSafetyGoal` | 8.18.10 |
 | FTA / FMEA / attack trees | `topEvent`, `missionTime`, `gateType`, `inputs`, `eventKind`, `failureRate`, `diagnosticCoverage`, `latentDiagnosticCoverage`, `probability`, `fmeaRef`, `entries`, `failureMode`, `effect`, `cause`, `fmeaSeverity`, `occurrence`, `detection`, `rpn`, `recommendedAction`, `ftaRef`, `threatRef`, `ccfGroup`, `ccfBeta`, `rateSource`, `rateStatus`, `injection` | 8.18.3–8.18.5, 8.8.6 |

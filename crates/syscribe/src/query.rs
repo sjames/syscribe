@@ -712,6 +712,11 @@ pub fn cmd_show(
     if let Some(ref df) = fm.decomposed_from { println!("| **decomposedFrom** | {} |", df); }
     if let Some(ref dal) = fm.dal_level { println!("| **DAL** | {} |", dal); }
     if let Some(ref vm) = fm.verification_method { println!("| **verificationMethod** | {} |", vm); }
+    // REQ-TRS-BUD-007: the budget checks and what the roll-up says of them.
+    if let Some(rb) = crate::budgetcmd::requirement_budget(elements, resolver, config.model_root.as_deref(), elem) {
+        let checks = rb.checks.iter().map(|c| c.describe()).collect::<Vec<_>>().join("; ");
+        println!("| **budgetChecks** | {}{}{} |", checks, if checks.is_empty() { "" } else { " — " }, rb.verdict_text());
+    }
     if let Some(ref tl_) = fm.test_level { println!("| **testLevel** | {} |", tl_); }
     if let Some(ref ct) = fm.coverage_target { println!("| **coverageTarget** | {} |", ct); }
     if let Some(ref mul) = fm.multiplicity { println!("| **multiplicity** | {} |", mul); }
@@ -2014,6 +2019,7 @@ pub fn cmd_trace(
     key: &str,
     results: Option<&ResultsData>,
     linked_only: bool,
+    model_root: Option<&std::path::Path>,
 ) {
     // Executed-evidence annotations apply only when a results sidecar is loaded
     // and the caller did not force the linked-only view (issue #21).
@@ -2233,6 +2239,22 @@ pub fn cmd_trace(
             }
             println!();
         }
+    }
+
+    // ── Budget checks (REQ-TRS-BUD-007) ───────────────────────────────────
+    if let Some(rb) = crate::budgetcmd::requirement_budget(elements, resolver, model_root, elem) {
+        println!("## Budget checks (`budgetChecks`)");
+        println!();
+        if !rb.checks.is_empty() {
+            println!("| Element | Resource | Utilisation | Limit | Result |");
+            println!("|---|---|---|---|---|");
+            for c in &rb.checks {
+                println!("| {} | {} | {:.1}% | {:.1}% ({}) | {} |", c.element, c.resource, c.utilisation * 100.0, c.limit * 100.0, c.limit_source(), c.outcome.label());
+            }
+            println!();
+        }
+        println!("{}", rb.verdict_text());
+        println!();
     }
 
     // ── Verified by ──────────────────────────────────────────────────────
@@ -4182,6 +4204,10 @@ verificationMethod: test
 # decompositionKind: independent   # ASIL D / SIL 4 decomposition: independent | redundant | diverse
 # derivedFromSafetyGoal: SG-PREFIX-001
 # derivedFromCybersecurityGoal: CSG-PREFIX-001
+# budgetChecks:   # a margin requirement verified by `syscribe budgets` (with verificationMethod: analysis)
+#   - element: Hardware::Mcu    # a hardware PartDef/Part with a capacity
+#     resource: ram             # ram | flash | nvm | cpu
+#     maxUtilisation: 80        # optional percent; default: the part's margin (W694 when over, E694 when malformed)
 # amendments:   # once approved, record every change instead of editing silently (W324 with [traceability] require_amendments)
 #   - date: 2026-01-31          # ISO date of the change
 #     by: alice                 # who made it

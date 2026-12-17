@@ -133,7 +133,8 @@ pub fn cmd_requirement_coverage(
     }
     let shown: Vec<&exec_evidence::RequirementEvidence> = if a.positional.is_empty() { ev.requirements.iter().collect() } else { a.positional.iter().filter_map(|r| find_req(&ev, r)).collect() };
     let count = |v: ReqVerdict| shown.iter().filter(|r| r.verdict == v).count();
-    let applicable = shown.len() - count(ReqVerdict::NotApplicable);
+    // a requirement graded by the budget roll-up (REQ-TRS-BUD-007) is analysis, not executable evidence
+    let applicable = shown.len() - count(ReqVerdict::NotApplicable) - count(ReqVerdict::BudgetPass) - count(ReqVerdict::BudgetFail);
     let strong = count(ReqVerdict::Executable);
     let share = pct(strong, applicable);
 
@@ -147,6 +148,8 @@ pub fn cmd_requirement_coverage(
                 "descriptiveOnly": count(ReqVerdict::DescriptiveOnly),
                 "unverified": count(ReqVerdict::Unverified),
                 "notApplicable": count(ReqVerdict::NotApplicable),
+                "budgetPass": count(ReqVerdict::BudgetPass),
+                "budgetFail": count(ReqVerdict::BudgetFail),
                 "executablePercent": share,
             },
             "requirements": shown.iter().map(|r| {
@@ -176,6 +179,22 @@ pub fn cmd_requirement_coverage(
             }
             for why in &r.reasons {
                 println!("    {why}");
+            }
+            // checks that did not decide the verdict are still shown (REQ-TRS-BUD-007): under another
+            // verificationMethod they never stand in for a TestCase; under analysis a check with no data is in the reasons
+            if !r.verdict.is_budget() {
+                match r.verification_method.as_deref() {
+                    Some("analysis") => {
+                        for c in r.budget_checks.iter().filter(|c| c.outcome != "no data") {
+                            println!("    budget analysis: {}", c.describe());
+                        }
+                    }
+                    vm => {
+                        for c in &r.budget_checks {
+                            println!("    budget analysis (verificationMethod: {}, does not stand in for a TestCase): {}", vm.unwrap_or("none"), c.describe());
+                        }
+                    }
+                }
             }
             if detail {
                 for s in &r.scenarios {
@@ -208,13 +227,17 @@ pub fn cmd_requirement_coverage(
             }
         }
         println!(
-            "\n{} requirement(s): {} executable, {} executable-weak, {} descriptive-only, {} unverified, {} not applicable. Executable: {share:.1}% of {applicable} applicable.",
+            "\n{} requirement(s): {} executable, {} executable-weak, {} descriptive-only, {} unverified, {} not applicable{}. Executable: {share:.1}% of {applicable} applicable.",
             shown.len(),
             strong,
             count(ReqVerdict::ExecutableWeak),
             count(ReqVerdict::DescriptiveOnly),
             count(ReqVerdict::Unverified),
-            count(ReqVerdict::NotApplicable)
+            count(ReqVerdict::NotApplicable),
+            match (count(ReqVerdict::BudgetPass), count(ReqVerdict::BudgetFail)) {
+                (0, 0) => String::new(),
+                (p, f) => format!(", {p} budget-pass, {f} budget-fail (budget analysis)"),
+            }
         );
         for e in &ev.errors {
             println!("could not run: {e}");

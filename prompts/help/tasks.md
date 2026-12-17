@@ -78,6 +78,7 @@ or `syscribe help --search <keyword>` to find a command by what it does.
     Unplanned tests (no item names)  syscribe -m model/ coverage --json     (testCasesWithoutPlanningEvidence; W319 with [planning])
     Record test results              syscribe -m model/ ingest-results <file>
     Requirement verdicts             syscribe -m model/ requirement-coverage --config <CONF>
+    Verify a margin req by budgets   budgetChecks: [{element: <hw part>, resource: ram|flash|nvm|cpu, maxUtilisation?}] + verificationMethod: analysis  ->  syscribe -m model/ budgets; W694 when over (syscribe help budgets)
     Coverage incl. peer-repo reqs    syscribe -m model/ requirement-coverage --repos   (also coverage --repos, matrix --repos; peer requirements your elements reference, judged by your evidence)
     Compare two variants             syscribe -m model/ diff --config <A> --config <B>
     Validate every variant (CI)      syscribe -m model/ validate --all-configs

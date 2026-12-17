@@ -193,6 +193,7 @@ Derived-diagram view fields (`type: Diagram`, spec §8.16.10): `include` (a map 
 | `asilLevel` | string | `QM`, `A`–`D` (ISO 26262; `E010` lists them; notation `B(D)` accepted); mutually exclusive with `silLevel` (W006) |
 | `plLevel` | string | `a`–`e` (ISO 13849-1) |
 | `verificationMethod` | string | `test` · `inspection` · `analysis` · `demonstration` |
+| `budgetChecks` | list | `{element, resource: ram\|flash\|nvm\|cpu, maxUtilisation?}` — budgets of `syscribe budgets` that check it; under `verificationMethod: analysis`, all passing verifies it without a TestCase (E694, W694; GH #565) |
 | `wcet` | string | Worst-case execution time budget |
 | `breakdownAdr` | string | ADR ID/QName for decomposition rationale (required when `derivedFrom` set) |
 | `derivedFromSafetyGoal` | string | SafetyGoal ID/QName |

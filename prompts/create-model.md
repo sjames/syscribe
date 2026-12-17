@@ -160,7 +160,7 @@ Use these commands throughout the workflow. Run them in the project root.
 | `syscribe -m model/ coverage tree <req> [--plan <TP-id>] [--config <C>]` | Roll test coverage up the derivation tree (parent coverage from its children) |
 | `syscribe -m model/ baseline create --tag <t> …` / `baseline verify\|diff\|list\|show` | Release baselines: frozen, git-anchored, content-hashed snapshots; `verify` recomputes the seal |
 | `syscribe -m model/ results runs\|failures\|diff <runA> <runB>` | Retained test runs and run-to-run diffs (`--fail-on-regression`) |
-| `syscribe -m model/ budgets [--json]` | Memory used against capacity per hardware part (`ram`/`flash`/`stack` on software parts, `ramCapacity`/`flashCapacity`/`margin` on hardware) |
+| `syscribe -m model/ budgets [--json]` | Memory used against capacity per hardware part (`ram`/`flash`/`stack` on software parts, `ramCapacity`/`flashCapacity`/`margin` on hardware); a margin `Requirement` names the rows that verify it in `budgetChecks:` |
 | `syscribe -m model/ design-report <part> [--json]` | The detailed design of one software part: interface, behaviour, data, resources, code, requirements and tests |
 | `syscribe -m model/ meta [--def <Def>] [--group-by <key>] [--json]` | Stereotype report: who applies a `MetadataDef`, grouped by a tagged value (the compliance worklist) |
 | `syscribe -m model/ link-types [--json]` | The project's declared link types for `links:` (run **before** authoring any link — see §12.10 in Part 10) |
@@ -599,6 +599,7 @@ custom_fields:
 | `derivedFromSafetyGoal` | ID of the `SafetyGoal` that motivated this requirement. The SafetyGoal's integrity level must also be set on this element (E841). |
 | `derivedFromCybersecurityGoal` | ID of the `CybersecurityGoal` that motivated this requirement. Requires `verificationMethod:` (W807). |
 | `verificationMethod` | `test` · `inspection` · `analysis` · `demonstration` — required for ASIL B/C/D (W701). |
+| `budgetChecks` | Budgets that check a margin requirement: `[{element: <hardware part>, resource: ram\|flash\|nvm\|cpu, maxUtilisation?: <percent>}]`. With `verificationMethod: analysis` and every check passing (`syscribe budgets`), the requirement needs no TestCase; a failing check is W694, a bad entry E694. |
 | `derivedFrom` | List of parent Requirement `id`s — triggers §12 rules |
 | `breakdownAdr` | Qualified name of an `accepted` ADR — **required whenever `derivedFrom` is set** (E310); also required when integrity level is lower than the source (W808) |
 | `decompositionKind` | For an ASIL D / SIL 4 decomposition: `independent` · `redundant` · `diverse` (informational; shown in the `safety-case` report). The decomposition's siblings must satisfy **distinct** architecture elements (`E865`) and number **≥2** (`W860`). |
