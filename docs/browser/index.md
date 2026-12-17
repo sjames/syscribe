@@ -58,7 +58,7 @@ All JavaScript (HTMX, Mermaid, the bundled diagram editor including `sprotty-elk
 | `GET` | `/api/elements` | List all elements; optional `?type=PartDef` filter |
 | `POST` | `/api/elements` | Create an element (guarded write) |
 | `GET` | `/api/elements/<qname>` | Single element JSON |
-| `PUT` | `/api/elements/<qname>` | Update an element's frontmatter fields and/or body (guarded write) |
+| `PUT` | `/api/elements/<qname>` | Update an element's frontmatter fields and/or body (guarded write; only the named keys are rewritten, comments and formatting elsewhere are kept) |
 | `DELETE` | `/api/elements/<qname>` | Delete an element; refused while other elements still reference it unless `?force=true` (guarded write) |
 | `GET` | `/api/children?of=<qname>` | Direct children of an element |
 | `GET` | `/api/connections?of=<qname>` | An element's connection frontmatter (`connections`, flow/binding/succession connections, `exhibitsStates`) |

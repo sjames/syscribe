@@ -355,7 +355,13 @@ they do in the real tree.
   id (`Requirements::Safety::REQ-ENG-SAFE-006`). The id must be a valid stable id; the
   hyphen is fine in the file stem. **Name-identified types** use `qname` as before
   (`Pkg::Name` -> `Pkg/Name.md`). `type: Package` writes `<qname>/_index.md`.
-- `update_element {ref, fields?, doc?, dry_run?}`
+- `update_element {ref, fields?, doc?, dry_run?}` — each top-level key in `fields` replaces that
+  key's whole value (a list or map is replaced, not merged); `null` removes the key and a key the
+  file lacks is appended at the end of the frontmatter. Only those keys' blocks are rewritten:
+  comments, blank lines, quoting, key order and the other keys keep their bytes, and the body changes
+  only when `doc` is given (GH #405). Frontmatter that cannot be split into top-level keys safely
+  (a flow-style document, a quoted, complex, anchored or `<<` merge key, an alias across keys,
+  CRLF line endings) is re-serialised whole instead.
 - `edit_feature {edit, dry_run?, accept_worse?}` — one semantic feature-model edit
   (`add`, `remove`, `rename`, `setGroup`, `setMandatory`, `setAbstract`, `move`, `addConstraint`,
   `removeConstraint`, `setParameter`, `removeParameter`, `removeBinding`; the same operations as the browser's Edit mode).

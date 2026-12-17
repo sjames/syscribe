@@ -4015,7 +4015,9 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "Update an element's frontmatter and/or body. dry_run defaults to true.",
+        description = "Update an element's frontmatter and/or body. Each top-level key in `fields` replaces that key's whole value \
+            (a null removes it, a new key is appended); every other byte of the file, comments, quoting, blank lines and key order \
+            included, is kept, and the body changes only when `doc` is given. dry_run defaults to true.",
         annotations(read_only_hint = false, destructive_hint = false)
     )]
     async fn update_element(
