@@ -46,7 +46,8 @@ subsetting`, `cross subsetting`); the end-feature names of `allocate x ::> a to 
 end name`) and the ends of an n-ary `allocate` (`n-ary allocation end`); an action-body statement in a
 case body (`case action member`), a case's `return` member and result expression (`case return
 member`, `case result expression`); a feature, nested constraint, `require`, return declaration or
-alias in a constraint body (`constraint body member`) and an action-body statement there (`constraint
+alias in a constraint body (`constraint body member`; since GH #581 a feature and a named nested constraint
+are the constraint's children, `REQ-TRS-SYSMLV2-112`) and an action-body statement there (`constraint
 action member`); a member of a flow or allocation body (`occurrence body member`, `end feature`,
 `flow`, …); a `ref`, `connect`, `succession` or `assert constraint` in a connection body; and a `ref`
 or alias in a view body. On a usage that becomes an element, reference and cross subsetting are its

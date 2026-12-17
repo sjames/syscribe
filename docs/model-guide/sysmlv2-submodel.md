@@ -97,7 +97,9 @@ Also, as of `REQ-TRS-SYSMLV2-083`/`-084`: `OccurrenceDef`, `IndividualDef`, `Occ
 applications into `metadata:`, anonymous dependencies, portion-kind occurrences, root-level
 aliases, and the last behaviour-body slots (§30); and as of `REQ-TRS-SYSMLV2-098`: every bare
 root-level member of a file, merged under the anchor package (§31); and as of `REQ-TRS-SYSMLV2-099`/`-100`:
-`#T` prefixes on usages wherever they are declared, and package-level `calc` usage shapes (§32).
+`#T` prefixes on usages wherever they are declared, and package-level `calc` usage shapes (§32); and
+as of `REQ-TRS-SYSMLV2-112`: the usages of constraint, calc, requirement and action bodies, named
+`assert constraint` members and keyword-less package members (§39).
 
 A construct outside that set — `actor`, package-level `filter`, KerML declarations
 and similar (the full list with the reason for each is in §6) — parses without error but
@@ -353,11 +355,11 @@ since.
 | KerML declarations (`classifier`, `feature`, `type`, `struct`, `inv`, `connector`, a bare relationship, ...) (`KerML declaration`) | KerML is the semantic layer below SysML structure; mapping a KerML `feature` to a SysML usage would assert semantics the source did not state. |
 | a `metadata` application whose `about` target does not resolve (`metadata`) | Nothing in the submodel to attach it to. The application is still kept on its holder with `about:` set to the written target (§30), so the content is not lost; the count flags the dangling target. |
 | a `package`/`library package`/`namespace` declared with a qualified name (`package A::B { ... }`) (`qualified package`) | The parser accepts the form, but the language gives it no meaning (a declaration takes a simple name), so reading it as `A` nested in `B` — or the reverse — would invent a declaration the author never wrote. Counted once per declaration; its members are not ingested (`REQ-TRS-SYSMLV2-100`). An anonymous `package { }` is a parse error, so it cannot occur; an anonymous `alias for X;` parses since 0.62 and is counted as `alias`. |
-| a package-level `ref`, `connect`, `binding`, `succession`, `exhibit`, `include`, `expose`, `perform`, `assert constraint`, keyword-less `name = expr;`, a user-defined-keyword declaration (`#kw def X`, `#kw x : X;`), and grammar the parser marks unsupported (`other package member`) | These are usage/relationship members of a *definition body* in the native format (`connections:`, `successionConnections:`, `performs:`, `exhibitsStates:`, `includes:`, `expose:` all live on an element); at package level there is no element to own them. Of these, only `connect`/`succession` (part bodies), `perform` (action bodies), `include` (use-case bodies) and `expose` (view bodies) are read inside a body — see the body row below for the rest. |
+| a package-level `ref`, `connect`, `binding`, `succession`, `exhibit`, `include`, `expose`, `perform`, `assert constraint`, a user-defined-keyword declaration (`#kw def X`, `#kw x : X;`), and grammar the parser marks unsupported (`other package member`) | These are usage/relationship members of a *definition body* in the native format (`connections:`, `successionConnections:`, `performs:`, `exhibitsStates:`, `includes:`, `expose:` all live on an element); at package level there is no element to own them. Of these, only `connect`/`succession` (part bodies), `perform` (action bodies), `include` (use-case bodies) and `expose` (view bodies) are read inside a body — see the body row below for the rest. |
 | a `textual representation` (`rep`) (`textual representation`) | No native field for an opaque representation in another language. |
 | an unresolved package-level `satisfy`/`include` (`satisfy`, `include`) | No resolvable subject/target (§24, §25). |
 | a `#T` prefix on a member that itself maps to nothing (`#T actor A;`) — *not counted* | The prefix is consumed by the member it precedes; the member is counted (as `actor`), the tag is not. A prefix on a usage that *does* map lifts onto it wherever it is declared (§32). |
-| members inside a part/port/interface/action body outside the mapped set (GH #203, #555..#557) | Counted per kind in the file's `W543`: an `alias`, a `ref` usage, a keyword-less usage with neither a name nor a redefinition (`reference usage`), `allocate`, `constraint def`/`calc def`/`metadata def`/`use case def`, `assert`/`require` constraint, a directed `action` parameter (`in action b { }`, `directed parameter`), a KerML declaration, an `exhibit state` body, an interface-usage `end`/`perform` member, a flow with no endpoints in an action, an `interface def` or a named `interface` usage (`flow`, once per flow; GH #568), a `connect`/`bind`/`perform` whose shape cannot be mapped, and a lone `end` of an `interface def` (a connection needs two, `E125`; the other may be inherited). A nested `package` is the element's child package since GH #577. The members of state, case, constraint, occurrence, flow, allocation, connection and view bodies are mapped or counted (§37). Members of a requirement body other than a package (`frame`, `require`, `attribute`, ...) and of a calc body are still skipped without a count. |
+| members inside a part/port/interface/action body outside the mapped set (GH #203, #555..#557) | Counted per kind in the file's `W543`: an `alias`, a `ref` usage, a keyword-less usage with neither a name nor a redefinition (`reference usage`), `allocate`, `constraint def`/`calc def`/`metadata def`/`use case def`, an anonymous `assert constraint` or one naming an existing constraint, a `require` constraint, a directed `action` parameter (`in action b { }`, `directed parameter`), a KerML declaration, an `exhibit state` body, an interface-usage `end`/`perform` member, a flow with no endpoints in an action, an `interface def` or a named `interface` usage (`flow`, once per flow; GH #568), a `connect`/`bind`/`perform` whose shape cannot be mapped, and a lone `end` of an `interface def` (a connection needs two, `E125`; the other may be inherited). A nested `package` is the element's child package since GH #577. The members of state, case, constraint, occurrence, flow, allocation, connection and view bodies are mapped or counted (§37). Since GH #581 the members of requirement, calc and action bodies are mapped or counted too (§39); none is skipped without a count. |
 | reference/cross subsetting on a step, loop-node, `perform`, guarded-succession, anonymous usage, subject, `end` or literal declaration (`reference subsetting`, `cross subsetting`) | The declaration becomes an entry (`subActions:`, `ends:`, `values:`, …) or nothing, and an entry has no `references:`/`crosses:` slot. On a usage that becomes an element the clause maps (§38). |
 | the end-feature names of `allocate logical ::> a to physical ::> b` (`allocation end name`), the ends of an n-ary `allocate (a, b, c)` (`n-ary allocation end`) | `allocatedFrom:`/`allocatedTo:` hold the allocated elements only, one source and one target; there is no field for an end's own name or a third end. Needs a format decision (§37). |
 | **Full SysML v2 static semantic validation** | Type-checking, multiplicity legality and standard-library-aware inheritance are a standards-compliant tool's job (e.g. `spec42`), not this AST-only ingestion; cross-boundary references resolve through Syscribe's own resolver. |
@@ -1577,7 +1579,7 @@ none is dropped silently.
 
 **Counted** (`W543` kind in brackets): a usage in a sub-state, which is a `subStates:` entry and owns
 no elements (`sub-state member`); a `succession`, `ref` or `assert constraint` in a state body
-(`succession`, `reference usage`, `constraint member`); `variant perform x;` (`variant perform`) and the
+(`succession`, `reference usage`, `constraint member`; since GH #581 a named `assert constraint` and `first start then s;` map, §39); `variant perform x;` (`variant perform`) and the
 bare `variant a;` that marks a sibling (`variant reference`); a `references`/`crosses` clause on a step,
 loop-node, `perform`, guarded-succession, flow, subject, `end` or literal declaration (`reference
 subsetting`, `cross subsetting`); the end-feature names of an allocation (`allocation end name`) and
@@ -1585,8 +1587,9 @@ the ends of an n-ary one (`n-ary allocation end`); an action-body statement in a
 `then`, `assign`, `for`, `then use case`: `case action member`), a case's `return` member (`case return
 member`) and result expression (`case result expression`), a `ref` (`reference usage`) or `assert
 constraint` there; a feature, nested constraint, `require`, return declaration or alias in a constraint
-body (`constraint body member` — the exporter writes a constraint's children after its expression,
-which does not read back) and an action-body statement there (`constraint action member`); every member
+body (`constraint body member` — since GH #581 the exporter writes a constraint's children before its
+expression, and features and named nested constraints map, §39) and an action-body statement there
+(`constraint action member`); every member
 of a flow or allocation body (`occurrence body member`, `end feature`, `flow`, `bind`, `succession`,
 `satisfy`, `allocate`, …); a `ref`, `connect`, `succession` or `assert constraint` in a connection body;
 an `end port` in an interface usage body (`port` — a child port would export as a plain `port`, which
@@ -1630,3 +1633,51 @@ diagram labels the container `name [loop]`.
 Measured on the SysML-v2-Release corpus: still 249 of 252 files without `W541`; 4721 elements, none
 lost; `W543` 335 (337 before): `reference subsetting` 3 → 1 (the remaining one is an anonymous
 `attribute ::> m = …;`, which has no identity), `cross subsetting` 0 → 0.
+
+## 39. Constraint, calc, requirement and action body members — `REQ-TRS-SYSMLV2-112` (GH #581)
+
+GH #581 broke the largest `W543` kinds down by syntactic shape and mapped the shapes that have a
+target `export-sysml` writes back as text the reader turns into the same elements and fields. No format
+field was added.
+
+**Exporter.** A constraint's or calc's result expression is the last member of its body, so the
+exporter now writes the element's children before it; before, children written after the expression
+did not read back. An `Attribute` that redefines a feature no longer gets a type inferred from its
+value: `:>> x = 5;` is written back as `attribute x :>> x = 5;`, not with an invented
+`ScalarValues::Integer` (it has the redefined feature's type, REQ-TRS-FMT-004). A calc's `returnType:`
+is no longer reported as dropped when its `return r : T;` parameter is written.
+
+**Mapped.**
+
+| SysML v2 | Native | Written back as |
+|---|---|---|
+| `attribute a : T;`, `part p : P;`, `b : T;`, a named `constraint c : D { … }` in a `constraint def`/`constraint` body | the constraint's child element | the usage before the expression |
+| `assert constraint c1 : C;`, `assert not constraint c2 { … }` (named) in a part, state, case, occurrence, connection def, action or calc body | a child `Constraint` with `isAsserted: true` (and `isNegated: true`) | `assert [not] constraint c …` |
+| an `attribute`/`part` usage, `b : T;`, a named `calc`/`constraint`, a `calc def` or a package in a `calc def`/`calc` body | the calc's child element | the usage before the result expression |
+| an `attribute` usage or def, `b : T;`, a named `requirement`/`calc`/`constraint`, a `requirement def`, a `port`/`part`/`item`/`action`/`state` usage or a dependency in a requirement, concern or viewpoint body | the element's child | the usage inside its body |
+| an undirected `attribute`, `:>> x : T;`, a named `calc`/`occurrence`/`state`, an `action def` or a dependency in an action body | the action's child (a directed one stays a parameter, a step a step) | the usage inside its body |
+| `item def S;` in a case, analysis, verification or use case body | the case's child `ItemDef` | `item def S;` inside its body |
+| `event occurrence e;` (named) in a `port` usage body | the port's child `EventOccurrence` | `event occurrence e;` |
+| `first start then off;` in a state body, `off` a named sub-state there | `isInitial: true` on `off` | `then off;` after the entry action |
+| `T1 = 10.0 [N*m];`, `kpl : DerivedUnit = km / L;` at package level | an `Attribute` of the package, as in a part body (GH #555) | `attribute T1 = 10.0 [N*m];` |
+
+**Counted** (`W543` kind in brackets), in a requirement body: a `require`/`assume` member (`require
+constraint`), `frame`, `concern`, an actor (`requirement actor`), `variant`, `ref`, `allocate`,
+`satisfy`, `succession`, `perform`, `connect` and an anonymous nested usage (`requirement body member`);
+in a calc body: an action-body statement (`calc action member`), an anonymous nested calc (`calc body
+member`), a KerML member, a flow and an alias; in an action body: `bind`, `variant`, `ref`, a transition
+(`action body transition`), a metadata usage (`action body metadata`) and an anonymous `calc` or
+`occurrence`. An anonymous `assert constraint { … }` and the shorthand `assert c { … }` declare no
+element and stay `constraint member`.
+
+**Open, for the owner.** A kindless `ref` usage (`ref x : T;`, `in ref x : T;`, `ref :>> x;`) and the
+action-flow statements of a case body (`first start;`, `then action a { … }`, `fork`/`join`, `then
+done;`) have no element or field to map to and stay counted (`reference usage`, `case action member`).
+`require`/`assume` members stay counted: `requires:`/`assume:` exist, but the exporter gives an
+anonymous entry an invented name (`assume1`).
+
+Measured on the SysML-v2-Release corpus: still 249 of 252 files without `W541`; 4922 elements (4721
+before), none lost; `W543` 336 (335): 79 findings mapped (`constraint body member` 38 → 0, `constraint
+member` 32 → 21, `occurrence` 18 → 9, `succession` 17 → 9, `other package member` 33 → 22, `reference
+usage` 60 → 59, `case action member` 45 → 44) and 80 members that were dropped with no count now counted
+(`require constraint` 43, `bind` 14, `frame` 7, `variant` 5, …).

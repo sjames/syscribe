@@ -29,7 +29,7 @@ testFunctions:
   - the_ends_of_an_n_ary_allocate_are_counted
   - a_statement_in_a_case_body_is_counted
   - a_result_expression_of_a_case_is_counted
-  - a_feature_of_a_constraint_body_is_counted
+  - an_anonymous_constraint_in_a_constraint_body_is_counted
   - a_member_of_a_flow_definition_body_is_counted
   - an_end_of_an_allocation_definition_is_counted
   - a_ref_in_a_connection_def_body_is_counted
@@ -115,7 +115,7 @@ Feature: Body members sysml-v2-parser 0.62 parses are mapped or counted (TC-TRS-
       | allocation al allocate (a, b, c)                                      | n-ary allocation end     | 3 |
       | first s1 then s2 in an analysis def                                   | case action member       | 1 |
       | a result expression m * 2 in an analysis def                          | case result expression   | 1 |
-      | attribute a : Real in a constraint def                                | constraint body member   | 1 |
+      | an anonymous constraint { a > 1 } in a constraint def                 | constraint body member   | 1 |
       | attribute a : Real in a flow def                                      | occurrence body member   | 1 |
       | end l and end p in an allocation def                                  | end feature              | 2 |
       | ref r : X in a connection def                                         | reference usage          | 1 |

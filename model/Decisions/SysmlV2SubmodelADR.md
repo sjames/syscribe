@@ -24,6 +24,10 @@ amendments:
     by: claude
     reason: 'Records the GH #580 owner decisions (an issue reference does not resolve as an amendment ref): reference/cross subsetting become the references:/crosses: usage fields (REQ-TRS-SYSMLV2-111) and loopKind: loop is native (REQ-TRS-FMT-006); allocation end names and n-ary allocations stay counted'
     kind: clarification
+  - date: 2026-12-17
+    by: claude
+    reason: 'Records the GH #581 mappings of constraint, calc, requirement and action body members (REQ-TRS-SYSMLV2-112), the export fixes they needed and the kinds still counted in W543; no earlier decision reversed'
+    kind: clarification
 ---
 
 ## Context
@@ -1217,3 +1221,30 @@ GitHub #580 records the owner's decisions on the open points of the #577 addendu
   `loopKind: loop` is part of the format's vocabulary (REQ-TRS-FMT-006), so an ingested model no longer
   fails `E117` on it.
 - **Unchanged.** Allocation end-feature names and n-ary allocations stay counted in `W543`.
+
+## Addendum: constraint, calc, requirement and action body members (REQ-TRS-SYSMLV2-112)
+
+GitHub #581 breaks down the largest `W543` kinds after #577/#580 and maps the ones that have a faithful
+target that round-trips through `export-sysml`; no format field was added.
+
+- **Exporter order.** A constraint or calc result expression must be the last member of its body, and
+  the exporter wrote it before the element's children, which then did not read back. Children are now
+  written first, so the features, part usages and named nested constraints of a constraint body, and the
+  features, nested calcs and constraints of a calc body, are that element's children.
+- **Existing fields reused.** A named `assert [not] constraint` is a child `Constraint` with
+  `isAsserted`/`isNegated` (the exporter already wrote both; ingestion never read them). `first start
+  then s;` in a state body is `isInitial: true` on `s`, which `entry; then s;` already produced. A named
+  `event occurrence` in a port body is a child `EventOccurrence`. A keyword-less package member is a
+  package `Attribute`, as the same declaration in a part body is (GH #555).
+- **Bodies that dropped members without a count.** Requirement, calc and action bodies now map their
+  usages as children (as part, case and state bodies do) and count the rest under their own kinds
+  (`require constraint`, `frame`, `concern`, `calc action member`, `bind`, `action body metadata`, …).
+- **Exporter bugs fixed.** An `Attribute` that redefines a feature is no longer given a type inferred
+  from its value (`:>> x = 5;` wrote `attribute x : ScalarValues::Integer :>> x = 5;`; REQ-TRS-FMT-004
+  gives it the redefined feature's type), and a calc's `returnType:` is no longer reported as dropped
+  when its `return` parameter is written.
+- **Open, for the owner.** A kindless `ref` usage (`ref x : T;`, `in ref x : T;`, `ref :>> x;`) and the
+  action-flow statements of a case body (`first`, `then action`, `fork`/`join`, `then done`) have no
+  element or field to map to; both stay counted pending a format decision. `require`/`assume`
+  constraints in requirement bodies stay counted: `requires:`/`assume:` exist, but the exporter writes
+  an anonymous entry with an invented name.

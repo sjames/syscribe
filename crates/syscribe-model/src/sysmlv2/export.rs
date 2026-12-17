@@ -733,8 +733,10 @@ impl Writer {
             head.push_str(&format!(" :> {}", r.join(", ")));
         }
         let mut typed = ref_list(fm.typed_by.as_ref());
-        // REQ-TRS-FMT-001: an `Attribute` with a value and no type is typed by its value.
-        let inferred = matches!(ety, ElementType::Attribute) && typed.is_empty();
+        // REQ-TRS-FMT-001: an `Attribute` with a value and no type is typed by its value -- unless it
+        // redefines a feature, whose type it has (REQ-TRS-FMT-004; GH #581: `:>> x = 5;` was written
+        // back as `attribute x : ScalarValues::Integer :>> x = 5;`, inventing a type).
+        let inferred = matches!(ety, ElementType::Attribute) && typed.is_empty() && ref_list(fm.redefines.as_ref()).is_empty();
         if inferred {
             if let Some(t) = crate::feature_keys::inferred_type(None, false, fm.value.as_ref(), fm.unit.as_deref()) {
                 typed.push(t.to_string());
@@ -902,7 +904,8 @@ impl Writer {
                 body.push_str(&format!("{inner}}}\n"));
             }
         }
-        self.push_behaviour_body(qname, elem, &mut f, &inner, &mut body);
+        let mut expr_tail = String::new();
+        self.push_behaviour_body(qname, elem, &mut f, &inner, &mut body, &mut expr_tail);
         {
             // `REQ-TRS-SYSMLV2-056`..`-058`: action/state bodies, only as ingestion reads them back.
             let r = |s: &str| self.reference(s);
@@ -979,6 +982,7 @@ impl Writer {
             self.render_children(qname, node, depth + 1, &mut child_buf, sats);
         }
         body.push_str(&child_buf);
+        body.push_str(&expr_tail);
 
         if body.is_empty() && !parallel {
             out.push_str(&format!("{pad}{head};\n"));
@@ -1582,7 +1586,9 @@ impl Writer {
 
     /// `REQ-TRS-SYSMLV2-052`: `parameters:` and the opaque expression text of a
     /// constraint/calc, so ingestion's `expression:`/`body:` round-trips.
-    fn push_behaviour_body(&mut self, qname: &str, e: &RawElement, f: &mut Fields, inner: &str, body: &mut String) {
+    /// GH #581: the expression (or its comment) goes to `tail`, which the caller writes after the
+    /// element's children: a constraint/calc result expression must be the last member of the body.
+    fn push_behaviour_body(&mut self, qname: &str, e: &RawElement, f: &mut Fields, inner: &str, body: &mut String, tail: &mut String) {
         let fm = &e.frontmatter;
         let (is_constraint, is_calc) = match fm.element_type {
             Some(ElementType::ConstraintDef) | Some(ElementType::Constraint) => (true, false),
@@ -1606,6 +1612,18 @@ impl Writer {
             body.push_str(&format!("{inner}{line};\n"));
         }
         f.take("parameters");
+        // GH #581: a `return r : T;` parameter written above already carries the `returnType:` that
+        // ingestion derives from it (the first return's type); it was reported as dropped.
+        let return_types: Vec<&str> = fm
+            .parameters
+            .iter()
+            .flatten()
+            .filter(|p| p.get("direction").and_then(Y::as_str) == Some("return"))
+            .filter_map(|p| p.get("typedBy").and_then(Y::as_str))
+            .collect();
+        if is_calc && fm.return_type.as_deref().is_some_and(|rt| return_types.first() == Some(&rt.trim())) {
+            f.take("returnType");
+        }
         if is_calc && fm.parameters.iter().flatten().all(|p| p.get("direction").and_then(Y::as_str) != Some("return")) {
             if let Some(rt) = fm.return_type.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
                 body.push_str(&format!("{inner}return : {};\n", self.reference(rt)));
@@ -1630,9 +1648,9 @@ impl Writer {
         if is_calc && text.is_none_or(|t| t.trim().is_empty()) {
             if let Some(e) = fm.expression.as_deref().map(str::trim).filter(|e| !e.is_empty()) {
                 for l in e.lines() {
-                    body.push_str(&format!("{inner}// expression (not valid SysML v2 text): {}\n", l.trim()));
+                    tail.push_str(&format!("{inner}// expression (not valid SysML v2 text): {}\n", l.trim()));
                 }
-                self.drop_field(qname, "expression", inner, body);
+                self.drop_field(qname, "expression", inner, tail);
                 f.take("expression");
                 return;
             }
@@ -1641,13 +1659,13 @@ impl Writer {
         let printable = !text.contains("expression>") && super::ingest::expression_round_trips(is_calc, text);
         if printable {
             for l in text.lines() {
-                body.push_str(&format!("{inner}{}\n", l.trim()));
+                tail.push_str(&format!("{inner}{}\n", l.trim()));
             }
         } else {
             for l in text.lines() {
-                body.push_str(&format!("{inner}// expression (not valid SysML v2 text): {}\n", l.trim()));
+                tail.push_str(&format!("{inner}// expression (not valid SysML v2 text): {}\n", l.trim()));
             }
-            self.drop_field(qname, if is_constraint { "expression" } else { "body" }, inner, body);
+            self.drop_field(qname, if is_constraint { "expression" } else { "body" }, inner, tail);
         }
     }
 

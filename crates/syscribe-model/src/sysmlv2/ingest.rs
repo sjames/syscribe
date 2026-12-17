@@ -544,7 +544,10 @@ fn unmapped_kind(e: &sysml_v2_parser::PackageBodyElement) -> Option<&'static str
         // `REQ-TRS-SYSMLV2-097`: package-level usage/relationship members with no package-level
         // native target (they are definition-body members in the native format), user-defined
         // keyword declarations, and grammar the parser itself marks unsupported.
-        E::Unsupported(_) | E::Expose(_) | E::Ref(_) | E::Connect(_) | E::DefaultReferenceUsage(_)
+        // GH #581: a keyword-less member is converted (an `Attribute`) or counted by
+        // [`convert_default_reference_usage`].
+        E::DefaultReferenceUsage(_) => return None,
+        E::Unsupported(_) | E::Expose(_) | E::Ref(_) | E::Connect(_)
         | E::AssertConstraint(_) | E::PerformUsage(_) | E::BindingConnectorUsage(_) | E::Succession(_)
         | E::ExhibitState(_) | E::IncludeUseCase(_) | E::ExtendedDefinition(_) | E::ExtendedUsage(_) => {
             "other package member"
@@ -858,6 +861,9 @@ struct Spec {
     is_reference: Option<bool>,
     is_conjugated: Option<bool>,
     direction: Option<String>,
+    /// GH #581 -- `assert [not] constraint n { … }`.
+    is_asserted: Option<bool>,
+    is_negated: Option<bool>,
     /// GH #203 -- an `interface def`/`connection def`'s `end` features.
     ends: Option<Vec<serde_yaml::Value>>,
     /// GH #203 -- `bind a = b;` on the owning part, `perform action ...;`, `exhibit state ...;`.
@@ -1050,6 +1056,8 @@ fn push_synth(
             fm.is_portion = spec.is_portion;
             fm.portion_kind = spec.portion_kind;
             fm.is_reference = spec.is_reference;
+            fm.is_asserted = spec.is_asserted;
+            fm.is_negated = spec.is_negated;
             fm.is_conjugated = spec.is_conjugated;
             fm.direction = spec.direction;
             fm.ends = spec.ends;
@@ -2433,6 +2441,32 @@ struct StateBody {
 /// when recursing into a specific child `StateUsage`'s own body (that
 /// child's own `name:` already supplies the implicit source, exactly
 /// matching `validator.rs::transitions_from`'s `implicit_source` parameter).
+/// GH #581 (`REQ-TRS-SYSMLV2-112`): `first start then s;` in a state body, where `s` is a named
+/// sub-state of the same body, identifies `s` as the initial sub-state, exactly as `entry; then s;`
+/// does: `isInitial: true` on `s`, which `export-sysml` writes back as `then s;` after the entry
+/// action. A succession with a name, a type, a multiplicity or a body, or with any other source or
+/// target, is not that marker and stays counted as `succession`.
+fn initial_succession_target(
+    su: &sysml_v2_parser::ast::SuccessionUsage,
+    siblings: &[sysml_v2_parser::Node<sysml_v2_parser::ast::StateDefBodyElement>],
+) -> Option<String> {
+    let plain = su.name.is_none()
+        && su.short_name.is_none()
+        && su.type_name.is_none()
+        && su.multiplicity.is_none()
+        && su.source_multiplicity.is_none()
+        && su.target_multiplicity.is_none()
+        && su.body.braced_elements().is_none_or(|e| e.is_empty());
+    if !plain || render_expression(&su.source.value) != "start" {
+        return None;
+    }
+    let target = render_expression(&su.target.value);
+    siblings
+        .iter()
+        .any(|n| matches!(&n.value, sysml_v2_parser::ast::StateDefBodyElement::StateUsage(x) if odn(x.value.name).as_deref() == Some(target.as_str())))
+        .then_some(target)
+}
+
 fn build_state_body(
     elements: &[sysml_v2_parser::Node<sysml_v2_parser::ast::StateDefBodyElement>],
     require_explicit_source: bool,
@@ -2467,6 +2501,9 @@ fn build_state_body(
             E::Do(a) => do_action = state_action_name(&a.value.action).map(serde_yaml::Value::String),
             E::Exit(a) => exit_action = state_action_name(&a.value.action).map(serde_yaml::Value::String),
             E::Then(t) => then_names.push(qr(t.value.state_reference)),
+            E::SuccessionUsage(su) if initial_succession_target(&su.value, elements).is_some() => {
+                then_names.extend(initial_succession_target(&su.value, elements));
+            }
             // `final s;` was removed from the grammar in 0.59: a final substate is written as a
             // bare completion transition to `done` (`transition first s then done;`), which reads
             // back as `isFinal: true` on `s` -- what `final s;` produced on 0.57.
@@ -2546,6 +2583,7 @@ fn state_member_unmapped_kind(e: &sysml_v2_parser::ast::StateDefBodyElement) -> 
 /// the same. The rest is counted.
 fn convert_state_body_element(
     elem: &sysml_v2_parser::ast::StateDefBodyElement,
+    siblings: &[sysml_v2_parser::Node<sysml_v2_parser::ast::StateDefBodyElement>],
     qname: &str,
     file_path: &str,
     out: &mut Vec<RawElement>,
@@ -2567,6 +2605,10 @@ fn convert_state_body_element(
         E::ConstraintUsage(n) => convert_constraint_usage(&n.value, qname, file_path, out),
         E::RequirementUsage(n) => convert_requirement_usage(&n.value, qname, file_path, out),
         E::InOutDecl(n) => convert_inout_decl(&n.value, qname, file_path, out),
+        // GH #581: a named `assert constraint` is the state's child `Constraint`.
+        E::AssertConstraint(n) => convert_assert_constraint(&n.value, qname, file_path, out),
+        // Read by [`build_state_body`] as the initial sub-state.
+        E::SuccessionUsage(su) if initial_succession_target(&su.value, siblings).is_some() => {}
         E::Package(p) => convert_nested_package(&p.value.identification, &p.value.body, qname, file_path, out),
         E::LibraryPackage(p) => convert_nested_package(&p.value.identification, &p.value.body, qname, file_path, out),
         other => {
@@ -2822,7 +2864,7 @@ fn convert_state_def(s: &sysml_v2_parser::ast::StateDef, qname: &str, file_path:
     .with_metadata(body_metadata(elements))
     .with_state_machine(body.sub_states, body.transitions);
     push_synth(out, &state_qname, file_path, ElementType::StateDef, &name, spec);
-    convert_body_with_prefixes(elements, out, |e, out| convert_state_body_element(e, &state_qname, file_path, out));
+    convert_body_with_prefixes(elements, out, |e, out| convert_state_body_element(e, elements, &state_qname, file_path, out));
 }
 
 fn convert_state_usage(s: &sysml_v2_parser::ast::StateUsage, qname: &str, file_path: &str, out: &mut Vec<RawElement>) {
@@ -2849,7 +2891,7 @@ fn convert_state_usage(s: &sysml_v2_parser::ast::StateUsage, qname: &str, file_p
     .with_metadata(body_metadata(elements))
     .with_state_machine(body.sub_states, body.transitions);
     push_synth(out, &state_qname, file_path, ElementType::State, &s_name, spec.with_ref_cross(rc));
-    convert_body_with_prefixes(elements, out, |e, out| convert_state_body_element(e, &state_qname, file_path, out));
+    convert_body_with_prefixes(elements, out, |e, out| convert_state_body_element(e, elements, &state_qname, file_path, out));
 }
 
 /// The `part` usage struct (name + own body) a `sysml_v2_parser::PartUsage`
@@ -4452,6 +4494,27 @@ fn convert_action_def_body_element(
         E::Package(p) => convert_nested_package(&p.value.identification, &p.value.body, qname, file_path, out),
         E::LibraryPackage(p) => convert_nested_package(&p.value.identification, &p.value.body, qname, file_path, out),
         E::ExtendedDefinition(_) | E::ExtendedUsage(_) => note_unmapped(file_path, "extended usage"),
+        // GH #581 (`REQ-TRS-SYSMLV2-112`): the members neither the step walker nor the parameter
+        // reader consumes. A feature, a named calc/constraint/occurrence/state, a nested `action
+        // def` and a dependency are the action's child elements, as in a part body; the rest is
+        // counted, never dropped silently.
+        E::AttributeUsage(n) if attribute_parameter_entry(&n.value).is_none() => convert_attribute_usage(&n.value, qname, file_path, out),
+        E::DefaultReferenceUsage(n) => convert_default_reference_usage(&n.value, qname, file_path, out),
+        E::CalcUsage(n) if ident_name(&n.value.identification).is_some() => convert_calc_usage(&n.value, qname, file_path, out),
+        E::AssertConstraint(n) => convert_assert_constraint(&n.value, qname, file_path, out),
+        E::OccurrenceUsage(n) if occurrence_usage_mappable(&n.value) => convert_occurrence_usage(&n.value, qname, file_path, out),
+        E::StateUsage(n) => convert_state_usage(&n.value, qname, file_path, out),
+        E::ActionDef(n) => convert_action_def(&n.value, qname, file_path, out),
+        E::Dependency(n) => convert_dependency(&n.value, qname, file_path, out),
+        E::CalcUsage(_) => note_unmapped(file_path, "calc"),
+        E::OccurrenceUsage(_) => note_unmapped(file_path, "occurrence"),
+        E::RefDecl(_) => note_unmapped(file_path, "reference usage"),
+        E::Bind(_) => note_unmapped(file_path, "bind"),
+        E::VariantUsage(_) => note_unmapped(file_path, "variant"),
+        E::Transition(_) => note_unmapped(file_path, "action body transition"),
+        E::MetadataUsage(_) => note_unmapped(file_path, "action body metadata"),
+        // Steps ([`build_action_def_body`]/[`build_action_usage_body`]), parameters (a directed
+        // attribute, item or part, `in x : T;`) and annotations: read elsewhere.
         _ => {}
     }
 }
@@ -4484,6 +4547,27 @@ fn convert_action_usage_body_element(
         E::Package(p) => convert_nested_package(&p.value.identification, &p.value.body, qname, file_path, out),
         E::LibraryPackage(p) => convert_nested_package(&p.value.identification, &p.value.body, qname, file_path, out),
         E::ExtendedDefinition(_) | E::ExtendedUsage(_) => note_unmapped(file_path, "extended usage"),
+        // GH #581 (`REQ-TRS-SYSMLV2-112`): the members neither the step walker nor the parameter
+        // reader consumes. A feature, a named calc/constraint/occurrence/state, a nested `action
+        // def` and a dependency are the action's child elements, as in a part body; the rest is
+        // counted, never dropped silently.
+        E::AttributeUsage(n) if attribute_parameter_entry(&n.value).is_none() => convert_attribute_usage(&n.value, qname, file_path, out),
+        E::DefaultReferenceUsage(n) => convert_default_reference_usage(&n.value, qname, file_path, out),
+        E::CalcUsage(n) if ident_name(&n.value.identification).is_some() => convert_calc_usage(&n.value, qname, file_path, out),
+        E::AssertConstraint(n) => convert_assert_constraint(&n.value, qname, file_path, out),
+        E::OccurrenceUsage(n) if occurrence_usage_mappable(&n.value) => convert_occurrence_usage(&n.value, qname, file_path, out),
+        E::StateUsage(n) => convert_state_usage(&n.value, qname, file_path, out),
+        E::ActionDef(n) => convert_action_def(&n.value, qname, file_path, out),
+        E::Dependency(n) => convert_dependency(&n.value, qname, file_path, out),
+        E::CalcUsage(_) => note_unmapped(file_path, "calc"),
+        E::OccurrenceUsage(_) => note_unmapped(file_path, "occurrence"),
+        E::RefDecl(_) => note_unmapped(file_path, "reference usage"),
+        E::Bind(_) => note_unmapped(file_path, "bind"),
+        E::VariantUsage(_) => note_unmapped(file_path, "variant"),
+        E::Transition(_) => note_unmapped(file_path, "action body transition"),
+        E::MetadataUsage(_) => note_unmapped(file_path, "action body metadata"),
+        // Steps ([`build_action_def_body`]/[`build_action_usage_body`]), parameters (a directed
+        // attribute, item or part, `in x : T;`) and annotations: read elsewhere.
         _ => {}
     }
 }
@@ -5106,6 +5190,10 @@ fn convert_package_body_element(
         E::IndividualDef(node) => convert_individual_def(&node.value, qname, file_path, out),
         E::OccurrenceUsage(node) => convert_occurrence_usage(&node.value, qname, file_path, out),
         E::Dependency(node) => convert_dependency(&node.value, qname, file_path, out),
+        // GH #581 (`REQ-TRS-SYSMLV2-112`): a keyword-less package member (`T1 = 10.0 [N*m];`,
+        // `kpl : DerivedUnit = km / L;`) is an `Attribute` of the package, as the same declaration in
+        // a part body is (GH #555); one with neither a name nor a redefinition is counted there.
+        E::DefaultReferenceUsage(node) => convert_default_reference_usage(&node.value, qname, file_path, out),
         _ => {} // outside REQ-TRS-SYSMLV2-007's fixed set
     }
 }
@@ -5739,6 +5827,8 @@ fn convert_part_def_body_element(
         // GH #577: a package declared in the body is the part's child package.
         E::Package(p) => convert_nested_package(&p.value.identification, &p.value.body, part_qname, file_path, out),
         E::LibraryPackage(p) => convert_nested_package(&p.value.identification, &p.value.body, part_qname, file_path, out),
+        // GH #581: a named `assert constraint` is the part's child `Constraint` (`isAsserted`).
+        E::AssertConstraint(node) => convert_assert_constraint(&node.value, part_qname, file_path, out),
         _ => {
             // GH #203: never silent -- counted into the file's `W543`.
             if let Some(k) = part_def_unmapped_kind(elem) {
@@ -5824,6 +5914,8 @@ fn convert_part_usage_body_element(
         // GH #577: a package declared in the body is the part's child package.
         E::Package(p) => convert_nested_package(&p.value.identification, &p.value.body, part_qname, file_path, out),
         E::LibraryPackage(p) => convert_nested_package(&p.value.identification, &p.value.body, part_qname, file_path, out),
+        // GH #581: a named `assert constraint` is the part's child `Constraint` (`isAsserted`).
+        E::AssertConstraint(node) => convert_assert_constraint(&node.value, part_qname, file_path, out),
         _ => {
             if let Some(k) = part_usage_unmapped_kind(elem) {
                 note_unmapped(file_path, k);
@@ -6089,6 +6181,8 @@ fn convert_port_usage(
             E::ItemUsage(x) => convert_item_usage(&x.value, &elem_qname, file_path, out),
             E::PartUsage(x) => convert_part_usage(&x.value, &elem_qname, file_path, out),
             E::InOutDecl(x) => convert_inout_decl(&x.value, &elem_qname, file_path, out),
+            // GH #581: a named `event occurrence e;` is the port's child `EventOccurrence`.
+            E::OccurrenceUsage(x) if occurrence_usage_mappable(&x.value) => convert_occurrence_usage(&x.value, &elem_qname, file_path, out),
             E::OccurrenceUsage(_) => note_unmapped(file_path, "occurrence"),
             E::RefDecl(_) => note_unmapped(file_path, "reference usage"),
             E::VariantUsage(_) => note_unmapped(file_path, "variant"),
@@ -6173,7 +6267,8 @@ fn convert_connection_def_body_element(
         }
         E::RefDecl(_) => note_unmapped(file_path, "reference usage"),
         E::ConnectStmt(_) => note_unmapped(file_path, "connect"),
-        E::AssertConstraint(_) => note_unmapped(file_path, "constraint member"),
+        // GH #581: a named `assert constraint` is the connection's child `Constraint`.
+        E::AssertConstraint(n) => convert_assert_constraint(&n.value, qname, file_path, out),
         E::SuccessionUsage(_) => note_unmapped(file_path, "succession"),
         E::Annotating(_) | E::MetadataKeywordUsage(_) | E::Error(_) => {}
     }
@@ -6265,6 +6360,8 @@ fn occurrence_body_member(
             O::LibraryPackage(p) => return convert_nested_package(&p.value.identification, &p.value.body, q, file_path, out),
             // Read into `performs:` by [`occurrence_performs`].
             O::Perform(p) if performs && perform_entry(&p.value).is_some() => return,
+            // GH #581: a named `assert constraint` is the occurrence's child `Constraint`.
+            O::AssertConstraint(n) => return convert_assert_constraint(&n.value, q, file_path, out),
             _ => {}
         }
     }
@@ -6620,11 +6717,16 @@ fn convert_case_body_members(body: &sysml_v2_parser::ast::UseCaseDefBody, qname:
             note_unmapped(file_path, "case action member");
             convert_use_case_usage(&n.value.use_case.value, qname, file_path, out)
         }
-        E::ActionMember(_) | E::FirstStmt(_) | E::ThenAction(_) | E::Assign(_) | E::ForLoop(_) => {
-            note_unmapped(file_path, "case action member")
-        }
+        // GH #581: a definition reached through the action-body member set (`item def S;`) is the
+        // case's child, as in an action body; the action-flow statements are counted.
+        E::ActionMember(m) => match &m.value {
+            sysml_v2_parser::ActionDefBodyElement::ItemDef(d) => convert_item_def(&d.value, qname, file_path, out),
+            sysml_v2_parser::ActionDefBodyElement::PartDef(d) => convert_part_def(&d.value, qname, file_path, out),
+            _ => note_unmapped(file_path, "case action member"),
+        },
+        E::FirstStmt(_) | E::ThenAction(_) | E::Assign(_) | E::ForLoop(_) => note_unmapped(file_path, "case action member"),
         E::Ref(_) | E::RefRedefinition(_) => note_unmapped(file_path, "reference usage"),
-        E::AssertConstraint(_) => note_unmapped(file_path, "constraint member"),
+        E::AssertConstraint(n) => convert_assert_constraint(&n.value, qname, file_path, out),
         E::ReturnRef(_) => note_unmapped(file_path, "case return member"),
         E::Expression(_) => note_unmapped(file_path, "case result expression"),
         E::VariantUsage(_) => note_unmapped(file_path, "variant"),
@@ -7239,8 +7341,42 @@ fn requirement_body_members(body: &sysml_v2_parser::RequirementDefBody, owner: &
             R::Package(p) => convert_nested_package(&p.value.identification, &p.value.body, owner, file_path, out),
             R::LibraryPackage(p) => convert_nested_package(&p.value.identification, &p.value.body, owner, file_path, out),
             R::ExtendedDefinition(_) | R::ExtendedUsage(_) => note_unmapped(file_path, "extended usage"),
-            R::DefaultReferenceUsage(_) => note_unmapped(file_path, "reference usage"),
-            _ => {}
+            // GH #581 (`REQ-TRS-SYSMLV2-112`): a usage or definition declared in the body is the
+            // element's child, as in a part or case body; `export-sysml` writes a requirement's
+            // children inside its body, and they read back the same.
+            R::DefaultReferenceUsage(x) => convert_default_reference_usage(&x.value, owner, file_path, out),
+            R::AttributeUsage(x) => convert_attribute_usage(&x.value, owner, file_path, out),
+            R::AttributeDef(x) => convert_attribute_def(&x.value, owner, file_path, out),
+            R::RequirementUsage(x) if !x.value.name.s().is_empty() => convert_requirement_usage(&x.value, owner, file_path, out),
+            R::RequirementDef(x) => convert_requirement_def(&x.value, owner, file_path, out),
+            R::CalcUsage(x) if ident_name(&x.value.identification).is_some() => convert_calc_usage(&x.value, owner, file_path, out),
+            R::Constraint(x) if !x.value.name.s().is_empty() => convert_constraint_usage(&x.value, owner, file_path, out),
+            R::PortUsage(x) => convert_port_usage(&x.value, owner, file_path, out),
+            R::PartUsage(x) => convert_part_usage(&x.value, owner, file_path, out),
+            R::ItemUsage(x) => convert_item_usage(&x.value, owner, file_path, out),
+            R::ActionUsage(x) => convert_action_usage(&x.value, owner, file_path, out),
+            R::StateUsage(x) => convert_state_usage(&x.value, owner, file_path, out),
+            R::Dependency(x) => convert_dependency(&x.value, owner, file_path, out),
+            // Counted: no target on a requirement-shaped element.
+            R::RequireConstraint(_) => note_unmapped(file_path, "require constraint"),
+            R::Frame(_) => note_unmapped(file_path, "frame"),
+            R::RequirementActorDecl(_) => note_unmapped(file_path, "requirement actor"),
+            R::VariantUsage(_) => note_unmapped(file_path, "variant"),
+            R::RefDecl(_) => note_unmapped(file_path, "reference usage"),
+            R::AllocationUsage(_) => note_unmapped(file_path, "allocate"),
+            R::Satisfy(_) => note_unmapped(file_path, "satisfy"),
+            R::SuccessionUsage(_) => note_unmapped(file_path, "succession"),
+            R::Perform(_) => note_unmapped(file_path, "perform"),
+            R::Connect(_) | R::ConnectionUsage(_) => note_unmapped(file_path, "connect"),
+            // A viewpoint usage in a view body is written back as a `view`, where a concern does not
+            // read back: counted everywhere rather than mapped in some owners only.
+            R::ConcernUsage(_) => note_unmapped(file_path, "concern"),
+            R::RequirementUsage(_) | R::CalcUsage(_) | R::Constraint(_) => {
+                note_unmapped(file_path, "requirement body member")
+            }
+            // Read elsewhere: subject, stakeholders, purpose, `verify`, doc, metadata, imports.
+            R::SubjectDecl(_) | R::SubjectRef(_) | R::Stakeholder(_) | R::Purpose(_) | R::VerifyRequirement(_)
+            | R::Annotating(_) | R::MetadataKeywordUsage(_) | R::Import(_) | R::Error(_) => {}
         }
     }
 }
@@ -7508,7 +7644,7 @@ struct ConstraintBodyFields {
     metadata: Vec<serde_yaml::Value>,
 }
 
-fn constraint_body_fields(body: &sysml_v2_parser::ast::ConstraintDefBody, file_path: &str) -> ConstraintBodyFields {
+fn constraint_body_fields(body: &sysml_v2_parser::ast::ConstraintDefBody) -> ConstraintBodyFields {
     use sysml_v2_parser::ast::ConstraintDefBodyElement as B;
     let sysml_v2_parser::ast::ConstraintDefBody::Brace { elements, .. } = body else {
         return ConstraintBodyFields { parameters: None, expression: None, doc: String::new(), metadata: Vec::new() };
@@ -7525,14 +7661,11 @@ fn constraint_body_fields(body: &sysml_v2_parser::ast::ConstraintDefBody, file_p
             B::Expression(e) => exprs.push(render_expression(&e.value)),
             // 0.62 keeps an explicit `return <expr>;` apart from the bare result expression.
             B::ReturnExpression(e) => exprs.push(render_expression(&e.value)),
-            // GH #577: an action-body statement in a constraint body has no field on a constraint.
-            B::ActionMember(_) => note_unmapped(file_path, "constraint action member"),
-            // GH #577: the features, nested constraints, `require` members, return declarations and
-            // aliases of a constraint body. A constraint is written as its expression alone
-            // (`parameters:` and `expression:`), so they have no field and are counted.
-            B::AttributeUsage(_) | B::PartUsage(_) | B::FeatureDecl(_) | B::Constraint(_) | B::RequireConstraint(_)
-            | B::ReturnDecl(_) | B::AliasDef(_) => note_unmapped(file_path, "constraint body member"),
-            B::Annotating(_) | B::MetadataKeywordUsage(_) | B::Error(_) => {}
+            // GH #581: the other members are the constraint's children or counted, by
+            // [`constraint_body_members`].
+            B::ActionMember(_) | B::AttributeUsage(_) | B::PartUsage(_) | B::FeatureDecl(_) | B::Constraint(_)
+            | B::RequireConstraint(_) | B::ReturnDecl(_) | B::AliasDef(_) | B::Annotating(_) | B::MetadataKeywordUsage(_)
+            | B::Error(_) => {}
         }
     }
     let doc = collect_doc(elements, |e| match e {
@@ -7563,7 +7696,7 @@ fn expression_probe_matches(is_calc: bool, text: &str, root: &sysml_v2_parser::R
         for e in elements {
             match &e.value {
                 sysml_v2_parser::PackageBodyElement::ConstraintDef(c) if !is_calc => {
-                    return constraint_body_fields(&c.value.body, "").expression.is_some_and(|x| norm(&x) == norm(text));
+                    return constraint_body_fields(&c.value.body).expression.is_some_and(|x| norm(&x) == norm(text));
                 }
                 sysml_v2_parser::PackageBodyElement::CalcDef(c) if is_calc => {
                     return calc_body_fields(&c.value.body).body.is_some_and(|x| norm(&x) == norm(text));
@@ -7575,11 +7708,65 @@ fn expression_probe_matches(is_calc: bool, text: &str, root: &sysml_v2_parser::R
     false
 }
 
+/// GH #581 (`REQ-TRS-SYSMLV2-112`): a named `assert [not] constraint n [: T] { … }` member is the
+/// owner's child `Constraint` with `isAsserted: true` (and `isNegated: true` for `not`), which
+/// `export-sysml` writes back with the same keywords. An anonymous assertion (`assert constraint
+/// { … }`) and the shorthand naming an existing constraint (`assert c { … }`) declare no element of
+/// their own and are counted as `constraint member`.
+fn convert_assert_constraint(
+    a: &sysml_v2_parser::ast::AssertConstraintMember,
+    qname: &str,
+    file_path: &str,
+    out: &mut Vec<RawElement>,
+) {
+    let Some(name) = odn(a.declaration_name).filter(|n| !n.is_empty()) else {
+        note_unmapped(file_path, "constraint member");
+        return;
+    };
+    let fields = constraint_body_fields(&a.body);
+    let spec = Spec {
+        typed_by: oqr(a.type_name).filter(|t| !t.is_empty()),
+        parameters: fields.parameters,
+        expression: fields.expression,
+        is_asserted: Some(true),
+        is_negated: a.is_negated.then_some(true),
+        ..Default::default()
+    }
+    .with_doc(fields.doc)
+    .with_metadata(fields.metadata);
+    let c_qname = format!("{qname}::{name}");
+    push_synth(out, &c_qname, file_path, ElementType::Constraint, &name, spec);
+    constraint_body_members(&a.body, &c_qname, file_path, out);
+}
+
+/// GH #581 (`REQ-TRS-SYSMLV2-112`): the members of a constraint body other than its parameters,
+/// expression and annotations. A feature (`attribute a : T;`, `part p : P;`, the keyword-less
+/// `a : T;`) and a named nested `constraint` are the constraint's child elements, as in a part body;
+/// `export-sysml` writes a constraint's children before its expression, so they read back the same.
+/// An action-body statement, an anonymous nested constraint, a `require`/`assume` member, a return
+/// declaration and an alias have no target on a constraint and are counted.
+fn constraint_body_members(body: &sysml_v2_parser::ast::ConstraintDefBody, qname: &str, file_path: &str, out: &mut Vec<RawElement>) {
+    use sysml_v2_parser::ast::ConstraintDefBodyElement as B;
+    let sysml_v2_parser::ast::ConstraintDefBody::Brace { elements, .. } = body else { return };
+    convert_body_with_prefixes(elements, out, |e, out| match e {
+        B::AttributeUsage(n) => convert_attribute_usage(&n.value, qname, file_path, out),
+        B::PartUsage(n) => convert_part_usage(&n.value, qname, file_path, out),
+        B::FeatureDecl(n) => convert_default_reference_usage(&n.value, qname, file_path, out),
+        B::Constraint(n) if !n.value.name.s().is_empty() => convert_constraint_usage(&n.value, qname, file_path, out),
+        B::ActionMember(_) => note_unmapped(file_path, "constraint action member"),
+        B::Constraint(_) | B::RequireConstraint(_) | B::ReturnDecl(_) | B::AliasDef(_) => {
+            note_unmapped(file_path, "constraint body member")
+        }
+        B::InOutDecl(_) | B::Expression(_) | B::ReturnExpression(_) | B::Annotating(_) | B::MetadataKeywordUsage(_)
+        | B::Error(_) => {}
+    });
+}
+
 fn convert_constraint_def(c: &sysml_v2_parser::ast::ConstraintDef, qname: &str, file_path: &str, out: &mut Vec<RawElement>) {
     let Some(name) = ident_name(&c.identification) else {
         return; // anonymous: no identity to qname against
     };
-    let fields = constraint_body_fields(&c.body, file_path);
+    let fields = constraint_body_fields(&c.body);
     let spec = Spec {
         supertype: c.specializes.as_ref().map(|t| refs_display(&t.value.target)),
         parameters: fields.parameters,
@@ -7588,7 +7775,9 @@ fn convert_constraint_def(c: &sysml_v2_parser::ast::ConstraintDef, qname: &str, 
     }
     .with_doc(fields.doc)
     .with_metadata(fields.metadata);
-    push_synth(out, &format!("{qname}::{name}"), file_path, ElementType::ConstraintDef, &name, spec);
+    let def_qname = format!("{qname}::{name}");
+    push_synth(out, &def_qname, file_path, ElementType::ConstraintDef, &name, spec);
+    constraint_body_members(&c.body, &def_qname, file_path, out);
 }
 
 fn convert_constraint_usage(c: &sysml_v2_parser::ast::ConstraintUsage, qname: &str, file_path: &str, out: &mut Vec<RawElement>) {
@@ -7597,7 +7786,7 @@ fn convert_constraint_usage(c: &sysml_v2_parser::ast::ConstraintUsage, qname: &s
         rc.count(file_path);
         return;
     }
-    let fields = constraint_body_fields(&c.body, file_path);
+    let fields = constraint_body_fields(&c.body);
     let spec = Spec {
         typed_by: typing_first(c.typing.as_ref()),
         parameters: fields.parameters,
@@ -7606,7 +7795,9 @@ fn convert_constraint_usage(c: &sysml_v2_parser::ast::ConstraintUsage, qname: &s
     }
     .with_doc(fields.doc)
     .with_metadata(with_prefix_keywords(&c.prefix, fields.metadata));
-    push_synth(out, &format!("{qname}::{}", c.name.s()), file_path, ElementType::Constraint, &c.name.s(), spec.with_ref_cross(rc));
+    let use_qname = format!("{qname}::{}", c.name.s());
+    push_synth(out, &use_qname, file_path, ElementType::Constraint, &c.name.s(), spec.with_ref_cross(rc));
+    constraint_body_members(&c.body, &use_qname, file_path, out);
 }
 
 struct CalcBodyFields {
@@ -7656,6 +7847,46 @@ fn calc_body_fields(body: &sysml_v2_parser::ast::CalcDefBody) -> CalcBodyFields 
     CalcBodyFields { parameters: nonempty_vec(params), return_type, body: join_expressions(exprs), doc, metadata: body_metadata(elements) }
 }
 
+/// GH #581 (`REQ-TRS-SYSMLV2-112`): the members of a calc body other than its parameters, return
+/// and result expression, which [`calc_body_fields`] reads. A feature (`attribute a = x * 2;`, the
+/// keyword-less `a : T;`), a named nested `calc` or `constraint`, a named `assert constraint` and a
+/// package are the calc's child elements, as in a part body: `export-sysml` writes a calc's children
+/// before its result expression, so they read back the same. The rest is counted: an action-body
+/// statement (`calc action member`), a KerML member, a flow, an alias and anything anonymous.
+fn calc_body_members(body: &sysml_v2_parser::ast::CalcDefBody, qname: &str, file_path: &str, out: &mut Vec<RawElement>) {
+    use sysml_v2_parser::ast::CalcDefBodyElement as B;
+    let sysml_v2_parser::ast::CalcDefBody::Brace { elements, .. } = body else { return };
+    convert_body_with_prefixes(elements, out, |e, out| match e {
+        B::AttributeUsage(n) => convert_attribute_usage(&n.value, qname, file_path, out),
+        B::DefaultReferenceUsage(n) => convert_default_reference_usage(&n.value, qname, file_path, out),
+        B::CalcUsage(n) if ident_name(&n.value.identification).is_some() => convert_calc_usage(&n.value, qname, file_path, out),
+        B::AssertConstraint(n) => convert_assert_constraint(&n.value, qname, file_path, out),
+        B::PartUsage(n) => convert_part_usage(&n.value, qname, file_path, out),
+        B::CalcDef(n) => convert_calc_def(&n.value, qname, file_path, out),
+        B::Package(p) => convert_nested_package(&p.package.value.identification, &p.package.value.body, qname, file_path, out),
+        B::LibraryPackage(p) => {
+            convert_nested_package(&p.package.value.identification, &p.package.value.body, qname, file_path, out)
+        }
+        B::ActionMember(m) => {
+            use sysml_v2_parser::ActionDefBodyElement as A;
+            match &m.value {
+                A::InOutDecl(_) | A::Annotating(_) | A::MetadataKeywordUsage(_) | A::Import(_) | A::Error(_) => {}
+                A::AttributeUsage(a) => convert_attribute_usage(&a.value, qname, file_path, out),
+                A::ConstraintUsage(c) if !c.value.name.s().is_empty() => convert_constraint_usage(&c.value, qname, file_path, out),
+                A::AssertConstraint(c) => convert_assert_constraint(&c.value, qname, file_path, out),
+                _ => note_unmapped(file_path, "calc action member"),
+            }
+        }
+        B::CalcUsage(_) => note_unmapped(file_path, "calc body member"),
+        B::KermlRelationship(_) | B::KermlFeature(_) | B::Invariant(_) | B::Connector(_) | B::Binding(_)
+        | B::Succession(_) | B::KermlClassifier(_) => note_unmapped(file_path, "KerML declaration"),
+        B::FlowUsage(_) => note_unmapped(file_path, "flow"),
+        B::AliasDef(_) => note_unmapped(file_path, "alias"),
+        B::ReturnDecl(_) | B::Expression(_) | B::ReturnExpression(_) | B::Import(_) | B::Annotating(_)
+        | B::MetadataKeywordUsage(_) | B::Error(_) => {}
+    });
+}
+
 fn convert_calc_def(c: &sysml_v2_parser::ast::CalcDef, qname: &str, file_path: &str, out: &mut Vec<RawElement>) {
     let Some(name) = ident_name(&c.identification) else {
         return;
@@ -7670,7 +7901,9 @@ fn convert_calc_def(c: &sysml_v2_parser::ast::CalcDef, qname: &str, file_path: &
     }
     .with_doc(f.doc)
     .with_metadata(f.metadata);
-    push_synth(out, &format!("{qname}::{name}"), file_path, ElementType::CalculationDef, &name, spec);
+    let def_qname = format!("{qname}::{name}");
+    push_synth(out, &def_qname, file_path, ElementType::CalculationDef, &name, spec);
+    calc_body_members(&c.body, &def_qname, file_path, out);
 }
 
 fn convert_calc_usage(c: &sysml_v2_parser::ast::CalcUsage, qname: &str, file_path: &str, out: &mut Vec<RawElement>) {
@@ -7690,7 +7923,9 @@ fn convert_calc_usage(c: &sysml_v2_parser::ast::CalcUsage, qname: &str, file_pat
     }
     .with_doc(f.doc)
     .with_metadata(f.metadata);
-    push_synth(out, &format!("{qname}::{name}"), file_path, ElementType::Calculation, &name, spec.with_ref_cross(rc));
+    let use_qname = format!("{qname}::{name}");
+    push_synth(out, &use_qname, file_path, ElementType::Calculation, &name, spec.with_ref_cross(rc));
+    calc_body_members(&c.body, &use_qname, file_path, out);
 }
 
 /// `REQ-TRS-SYSMLV2-045`: a package-level `metadata def` -> native `MetadataDef`.

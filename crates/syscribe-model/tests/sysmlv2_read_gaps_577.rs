@@ -357,8 +357,10 @@ fn a_result_expression_of_a_case_is_counted() {
 }
 
 #[test]
-fn a_feature_of_a_constraint_body_is_counted() {
-    assert_counted("package P { constraint def C { attribute a : Real; a > 0 } }", "constraint body member", 1);
+fn an_anonymous_constraint_in_a_constraint_body_is_counted() {
+    // GH #581: a feature of a constraint body is its child (`sysmlv2_read_gaps_581.rs`); an anonymous
+    // nested constraint declares no element and stays counted.
+    assert_counted("package P { constraint def C { attribute a : Real; constraint { a > 1 } a > 0 } }", "constraint body member", 1);
 }
 
 #[test]
