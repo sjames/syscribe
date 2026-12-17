@@ -34,6 +34,7 @@ pub mod derived;
 pub mod element;
 pub mod feature_edit;
 pub mod feature_model;
+pub mod feature_keys;
 pub mod feature_tree;
 pub mod frontmatter;
 pub mod graph;

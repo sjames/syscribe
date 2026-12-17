@@ -1563,6 +1563,11 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
             ));
         }
 
+        // W047 (REQ-TRS-SCHEMA-003, GH #553): an unrecognised key inside a `features:` entry.
+        for u in crate::feature_keys::unknown(fm) {
+            findings.push(warning("W047", &file, &crate::feature_keys::message(&u)));
+        }
+
         // E004: required fields for native elements
         if let Some(ElementType::TestCase) = &fm.element_type {
             if fm.id.is_none() {

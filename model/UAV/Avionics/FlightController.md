@@ -34,7 +34,7 @@ features:
     type: Port
     typedBy: Interfaces::ControlPortDef
     direction: out
-    ports:
+    features:
       - name: throttle
         direction: out
       - name: attitude

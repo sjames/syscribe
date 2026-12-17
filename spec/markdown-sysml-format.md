@@ -442,6 +442,8 @@ Each entry in `features:` is a map with these fields:
 | `redefines` | list of strings | optional | absent | Qualified names of redefined features |
 | `metadata` | list of metadata application maps | optional | absent | Metadata annotations on this inline feature |
 
+Beyond these, an entry may carry the extensions other sections define on a `features:` entry: a nested `features:` list (§5.8), `default`, `range`, `enumValues`, `isConstant`, `isConjugated`, `isEnd`, `isComposite`, `isPortion`, `portionKind`, `visibility`, `bindingConnections`, `role` (§12.11), `flowKind` (§8.16.9), `portMap`, `appliesWhen`, `doc` (the feature's documentation, prose only) and, on an `Allocation`, `allocatedFrom`/`allocatedTo` (§12.9). Any other key is `W047` (REQ-TRS-SCHEMA-003), naming the entry by its path (`outer.inner`); an element field written there, such as `connections`, belongs at the top level of the owning element.
+
 ### 3.7 Packaging and Import Fields
 
 | Field | YAML type | Required | Default | SysML mapping |
@@ -7242,7 +7244,7 @@ The remaining subsections tabulate the core codes; a few families (`W060`, `E865
 | `W056` | A `connections:` endpoint's later segment (the port after the part) is not found on the part it follows — advisory; models often wire a sibling port loosely |
 | `W045` | A tagged-value key in a `metadata:` application is not a declared feature of the `MetadataDef` (§8.15.2) |
 | `W046` | An `[ids.prefixes]` entry in `.syscribe.toml` is malformed (unknown id-identified type, or a prefix not matching `^[A-Z][A-Z0-9]{1,11}$`); the entry/prefix is ignored |
-| `W047` | A top-level frontmatter key is not a recognised schema field and is not `custom_fields:` (one finding per key; §3.17) |
+| `W047` | A top-level frontmatter key is not a recognised schema field and is not `custom_fields:` (one finding per key; §3.17), or a key inside a `features:` entry is not an inline-feature field (§3.6.1; REQ-TRS-SCHEMA-003) |
 | `W500` | A `View`'s `viewpoint:` does not resolve to a `ViewpointDef` |
 | `W501` | An `exhibitsStates:` entry does not resolve to any known element |
 | `W502` | A `View`'s `expose:` entry does not resolve to any known element, or is a wildcard (`X::*`) over a view, which has no members (REQ-TRS-VIEWTAB-004) |

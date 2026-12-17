@@ -525,31 +525,31 @@ features:
   - name: savedSp
     type: Attribute
     typedBy: Architecture::Data::StackPointer
-    description: "Saved stack pointer; valid when state ≠ Running"
+    doc: "Saved stack pointer; valid when state ≠ Running"
   - name: priority
     type: Attribute
     typedBy: Architecture::Data::Priority
-    description: "Static priority in [0, MAX_PRIORITY); immutable after creation"
+    doc: "Static priority in [0, MAX_PRIORITY); immutable after creation"
   - name: state
     type: Attribute
     typedBy: Architecture::Data::ThreadState
-    description: "Current lifecycle state — transitions per ThreadLifecycle state machine"
+    doc: "Current lifecycle state — transitions per ThreadLifecycle state machine"
   - name: stackBase
     type: Attribute
     typedBy: Architecture::Data::StackPointer
-    description: "Base of the thread stack; used for PSPLIM initialisation"
+    doc: "Base of the thread stack; used for PSPLIM initialisation"
   - name: stackSize
     type: Attribute
     typedBy: Architecture::Data::ByteCount
-    description: "Size in bytes; used for MPU region calculation"
+    doc: "Size in bytes; used for MPU region calculation"
   - name: canary
     type: Attribute
     typedBy: Architecture::Data::U32
-    description: "Stack canary at the top of the stack (lowest address); checked by SC-KERNEL-004"
+    doc: "Stack canary at the top of the stack (lowest address); checked by SC-KERNEL-004"
   - name: nextReady
     type: Attribute
     typedBy: Architecture::Data::TcbRef
-    description: "Intrusive linked-list link within the ready queue; null if not ready"
+    doc: "Intrusive linked-list link within the ready queue; null if not ready"
 ---
 
 The Thread Control Block is the central data structure. Integrity of this struct is
