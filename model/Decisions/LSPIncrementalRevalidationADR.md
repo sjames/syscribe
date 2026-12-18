@@ -2,7 +2,7 @@
 type: ADR
 id: ADR-SYS-LSP-006
 name: "Incremental revalidation: parse incrementally, keep full validation as the single linear reference, memoize per overlay; no per-finding cache"
-status: proposed
+status: accepted
 tags:
   - lsp
   - diagnostics
