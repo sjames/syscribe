@@ -1,11 +1,13 @@
 import * as vscode from "vscode";
 import {
+  ExecuteCommandRequest,
   LanguageClient,
   LanguageClientOptions,
   ServerOptions,
   TransportKind,
 } from "vscode-languageclient/node";
 import { resolveServerCommand } from "./serverBinary";
+import { AllConfigurations, pickItems, statusBarText, statusBarTooltip, summaryLines } from "./configuration";
 
 let client: LanguageClient | undefined;
 
@@ -138,6 +140,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     return;
   }
   context.subscriptions.push({ dispose: () => void client?.stop() });
+  registerConfigurationUi(context, log);
   // `syscribe.configuration` applies live: forwarded as workspace/didChangeConfiguration (GH #383).
   context.subscriptions.push(
     vscode.workspace.onDidChangeConfiguration((e) => {
@@ -146,6 +149,89 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       }
       const configuration = vscode.workspace.getConfiguration("syscribe").get<string>("configuration", "");
       void client.sendNotification("workspace/didChangeConfiguration", { settings: { syscribe: { configuration } } });
+    }),
+  );
+}
+
+/** The value of `syscribe.configuration`. */
+function selectedConfiguration(): string {
+  return vscode.workspace.getConfiguration("syscribe").get<string>("configuration", "");
+}
+
+/**
+ * `syscribe.validateAllConfigurations` through the standard `workspace/executeCommand` (GH #383):
+ * the rows of `syscribe validate --all-configs --json`, the worst result and the summary line.
+ */
+async function validateAllConfigurations(title: string): Promise<AllConfigurations | undefined> {
+  const c = client;
+  if (!c) {
+    void vscode.window.showErrorMessage("Syscribe: the language server is not running.");
+    return undefined;
+  }
+  return vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title }, () =>
+    c.sendRequest(ExecuteCommandRequest.type, { command: "syscribe.validateAllConfigurations", arguments: [] }) as Promise<AllConfigurations>,
+  );
+}
+
+/**
+ * The status-bar item for the selected configuration, the picker behind it and the "Validate all
+ * configurations" command (GH #383 follow-up). Choosing a configuration updates the setting, which is
+ * forwarded to the server as `workspace/didChangeConfiguration`; the server reports standard work-done
+ * progress while it recomputes.
+ */
+function registerConfigurationUi(context: vscode.ExtensionContext, log: vscode.OutputChannel): void {
+  const item = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
+  item.command = "syscribe.selectConfiguration";
+  const refresh = () => {
+    const selected = selectedConfiguration();
+    item.text = statusBarText(selected);
+    item.tooltip = statusBarTooltip(selected);
+  };
+  refresh();
+  item.show();
+  context.subscriptions.push(item);
+  context.subscriptions.push(
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (e.affectsConfiguration("syscribe.configuration")) {
+        refresh();
+      }
+    }),
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand("syscribe.selectConfiguration", async () => {
+      const result = await validateAllConfigurations("Syscribe: reading the configurations");
+      if (!result) {
+        return;
+      }
+      const picked = await vscode.window.showQuickPick(pickItems(result, selectedConfiguration()), {
+        title: "Syscribe: select the configuration (product) to work on",
+        placeHolder: "Diagnostics, hover and lenses follow the selected configuration",
+        matchOnDescription: true,
+      });
+      if (!picked) {
+        return;
+      }
+      const target = vscode.workspace.workspaceFolders ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global;
+      await vscode.workspace.getConfiguration("syscribe").update("configuration", picked.value, target);
+    }),
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand("syscribe.runValidateAllConfigurations", async () => {
+      const result = await validateAllConfigurations("Syscribe: validating all configurations");
+      if (!result) {
+        return;
+      }
+      for (const line of summaryLines(result)) {
+        log.appendLine(line);
+      }
+      const show = result.result === "pass" ? vscode.window.showInformationMessage : vscode.window.showWarningMessage;
+      void show(`Syscribe: ${result.summary}`, "Show details").then((choice) => {
+        if (choice === "Show details") {
+          log.show();
+        }
+      });
     }),
   );
 }

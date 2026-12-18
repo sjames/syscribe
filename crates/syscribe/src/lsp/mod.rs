@@ -27,6 +27,7 @@
 mod actions;
 mod completion;
 mod fields;
+mod fixes;
 mod keys;
 mod overlay;
 mod ple_actions;
@@ -78,7 +79,17 @@ struct Backend {
     lens_refresh: Arc<AtomicBool>,
     /// The client answers `workspace/configuration`.
     pull_config: Arc<AtomicBool>,
+    /// What the client lets a code action do (GH #384): create and rename files, show a disabled action.
+    caps: Arc<std::sync::RwLock<fixes::Caps>>,
+    /// The client supports `window/workDoneProgress/create` (GH #383 follow-up).
+    progress: Arc<AtomicBool>,
+    progress_seq: Arc<AtomicU64>,
+    /// The requirement quick fixes last computed (GH #384), per model state, configuration and document.
+    fix_cache: Arc<std::sync::Mutex<Option<(FixKey, Vec<CodeActionOrCommand>)>>>,
 }
+
+/// What the requirement quick fixes of a document depend on.
+type FixKey = (u64, u64, Option<String>, String, fixes::Caps);
 
 /// What diagnostics publishing shares with its debounced tasks (GH #382).
 #[derive(Clone)]
@@ -595,19 +606,56 @@ impl Backend {
             if *c == value {
                 return;
             }
-            *c = value;
+            *c = value.clone();
         }
         if let Ok(mut cache) = self.view_cache.lock() {
             *cache = None;
         }
+        // Standard work-done progress while the switch recomputes (GH #383 follow-up), when the client
+        // can show it.
+        let token = self.begin_progress(match &value {
+            Some(c) => format!("switching to {c}"),
+            None => "switching to the whole model".to_string(),
+        })
+        .await;
         self.warn_if_unresolved().await;
         self.publish_for_all_open().await;
+        if let Some(token) = token {
+            self.client
+                .send_notification::<notification::Progress>(ProgressParams {
+                    token,
+                    value: ProgressParamsValue::WorkDone(WorkDoneProgress::End(WorkDoneProgressEnd { message: Some("diagnostics updated".to_string()) })),
+                })
+                .await;
+        }
         if self.lens_refresh.load(Ordering::Relaxed) {
             let client = self.client.clone();
             tokio::spawn(async move {
                 let _ = client.code_lens_refresh().await;
             });
         }
+    }
+
+    /// Create a work-done progress token and report its begin, when the client supports
+    /// `window/workDoneProgress/create`; `None` otherwise (nothing is sent).
+    async fn begin_progress(&self, message: String) -> Option<NumberOrString> {
+        if !self.progress.load(Ordering::Relaxed) {
+            return None;
+        }
+        let token = NumberOrString::String(format!("syscribe/configuration/{}", self.progress_seq.fetch_add(1, Ordering::SeqCst) + 1));
+        self.client.send_request::<request::WorkDoneProgressCreate>(WorkDoneProgressCreateParams { token: token.clone() }).await.ok()?;
+        self.client
+            .send_notification::<notification::Progress>(ProgressParams {
+                token: token.clone(),
+                value: ProgressParamsValue::WorkDone(WorkDoneProgress::Begin(WorkDoneProgressBegin {
+                    title: "Syscribe configuration".to_string(),
+                    cancellable: Some(false),
+                    message: Some(message),
+                    percentage: None,
+                })),
+            })
+            .await;
+        Some(token)
     }
 
     /// A selected configuration that names nothing is reported once; the whole model is shown.
@@ -760,6 +808,12 @@ impl LanguageServer for Backend {
             }
         }
         let workspace = params.capabilities.workspace.as_ref();
+        let ops = workspace.and_then(|w| w.workspace_edit.as_ref()).and_then(|e| e.resource_operations.clone()).unwrap_or_default();
+        let disabled = params.capabilities.text_document.as_ref().and_then(|t| t.code_action.as_ref()).and_then(|c| c.disabled_support) == Some(true);
+        if let Ok(mut c) = self.caps.write() {
+            *c = fixes::Caps { create: ops.contains(&ResourceOperationKind::Create), rename: ops.contains(&ResourceOperationKind::Rename), disabled };
+        }
+        self.progress.store(params.capabilities.window.as_ref().and_then(|w| w.work_done_progress) == Some(true), Ordering::Relaxed);
         self.lens_refresh.store(workspace.and_then(|w| w.code_lens.as_ref()).and_then(|c| c.refresh_support) == Some(true), Ordering::Relaxed);
         self.pull_config.store(workspace.and_then(|w| w.configuration) == Some(true), Ordering::Relaxed);
         Ok(InitializeResult {
@@ -780,7 +834,7 @@ impl LanguageServer for Backend {
                 })),
                 code_lens_provider: Some(CodeLensOptions { resolve_provider: None }),
                 code_action_provider: Some(CodeActionProviderCapability::Options(CodeActionOptions {
-                    code_action_kinds: Some(vec![CodeActionKind::QUICKFIX]),
+                    code_action_kinds: Some(vec![CodeActionKind::QUICKFIX, CodeActionKind::REFACTOR_EXTRACT]),
                     resolve_provider: None,
                     work_done_progress_options: Default::default(),
                 })),
@@ -1087,9 +1141,45 @@ impl LanguageServer for Backend {
     }
 
     async fn code_action(&self, params: CodeActionParams) -> LspResult<Option<CodeActionResponse>> {
-        let Ok(path) = params.text_document.uri.to_file_path() else { return Ok(None) };
-        let store = self.store.read().await;
-        Ok(Some(actions::actions_for(&store, &path, &params.range)))
+        let uri = params.text_document.uri;
+        let Ok(path) = uri.to_file_path() else { return Ok(None) };
+        // `context.only` narrows the kinds asked for (a "source" request on save asks for none of these).
+        let only = params.context.only;
+        let wants = |k: &CodeActionKind| only.as_ref().is_none_or(|o| o.iter().any(|w| k.as_str() == w.as_str() || k.as_str().starts_with(&format!("{}.", w.as_str()))));
+        let store = self.store.clone().read_owned().await;
+        let mut out = if wants(&CodeActionKind::QUICKFIX) { actions::actions_for(&store, &path, &params.range) } else { Vec::new() };
+        if !wants(&CodeActionKind::QUICKFIX) && !wants(&CodeActionKind::REFACTOR_EXTRACT) {
+            return Ok(Some(out));
+        }
+        // The requirement quick fixes (GH #384) apply to the frontmatter, where every diagnostic is.
+        let Some(text) = self.document_text(&uri, &path).await else { return Ok(Some(out)) };
+        let fm = frontmatter_range_in(&text);
+        if !(params.range.start.line <= fm.end.line && fm.start.line <= params.range.end.line) {
+            return Ok(Some(out));
+        }
+        let Some(model_path) = overlay::model_path(&store.model_root, &uri) else { return Ok(Some(out)) };
+        let caps = self.caps.read().map(|c| *c).unwrap_or_default();
+        let key: FixKey = (self.generation.load(Ordering::SeqCst), self.live.edit_seq.load(Ordering::SeqCst), self.live.selected(), model_path.display().to_string(), caps);
+        let cached = self.fix_cache.lock().ok().and_then(|c| c.as_ref().filter(|(k, _)| *k == key).map(|(_, v)| v.clone()));
+        let fixes = match cached {
+            Some(v) => v,
+            None => {
+                let dirty = self.live.dirty(&store.model_root).await;
+                let view = self.view(&store);
+                let fixes = tokio::task::spawn_blocking(move || fixes::actions(&store, &dirty, &model_path, view.as_deref().map(|v| &v.sel), caps))
+                    .await
+                    .unwrap_or_default();
+                if let Ok(mut c) = self.fix_cache.lock() {
+                    *c = Some((key, fixes.clone()));
+                }
+                fixes
+            }
+        };
+        out.extend(fixes.into_iter().filter(|a| match a {
+            CodeActionOrCommand::CodeAction(a) => a.kind.as_ref().is_none_or(&wants),
+            CodeActionOrCommand::Command(_) => true,
+        }));
+        Ok(Some(out))
     }
 
     async fn execute_command(&self, params: ExecuteCommandParams) -> LspResult<Option<serde_json::Value>> {
@@ -1183,6 +1273,10 @@ pub fn cmd_lsp(model_root: &Path) -> anyhow::Result<()> {
             view_cache: Arc::new(std::sync::Mutex::new(None)),
             lens_refresh: Arc::new(AtomicBool::new(false)),
             pull_config: Arc::new(AtomicBool::new(false)),
+            caps: Arc::new(std::sync::RwLock::new(fixes::Caps::default())),
+            progress: Arc::new(AtomicBool::new(false)),
+            progress_seq: Arc::new(AtomicU64::new(0)),
+            fix_cache: Arc::new(std::sync::Mutex::new(None)),
             client,
             store,
             open_docs,

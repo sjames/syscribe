@@ -1,7 +1,7 @@
 ---
 type: TestCase
 id: TC-TRS-LSP-016
-name: "codeAction offers no quick-fix for diagnostics other than E310 and W090"
+name: "codeAction offers no quick-fix for diagnostics outside the defined set"
 status: draft
 testLevel: L2
 sourceFile: repo:crates/syscribe/tests/lsp_codeaction.rs

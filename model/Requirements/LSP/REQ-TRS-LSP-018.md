@@ -36,7 +36,9 @@ completion item "<Type> (skeleton)" that replaces the document with the type's s
   items, `allocatedFrom:`/`allocatedTo:`, `featureModel:`, `assetOwner:`, …) is an empty tab stop,
   not the example name: a list or map of examples is one empty entry. A `-PREFIX-` placeholder id
   in such a field (`fromZone: ZN-PREFIX-001`, `relatedSafetyGoal: SG-PREFIX-001`,
-  `faultSet: [FTE-PREFIX-001, …]`, `mitigatedBy:`) is an empty tab stop too (GH #383), with one
+  `faultSet: [FTE-PREFIX-001, …]`, `mitigatedBy:`, `testCases:`, `reviews:`, `hazardousEvents:`,
+  `topEvent:`, `damageScenarios:`, `hazardRef:`, `assets:`, `threatScenarios:`) is an empty tab stop
+  too (GH #383), with one
   exception: a `TestCase`'s `verifies:` target keeps its text as the tab stop's placeholder (it names
   no guessed target, and a test case must verify something). A `-PREFIX-` placeholder outside a
   reference field keeps its text, and commented example lines are kept as they are. So the `Part`,

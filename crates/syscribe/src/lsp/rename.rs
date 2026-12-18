@@ -21,7 +21,7 @@ use crate::query::type_label;
 
 use super::store::LspStore;
 
-fn value_contains_needle(v: &serde_yaml::Value, needle: &str) -> bool {
+pub(super) fn value_contains_needle(v: &serde_yaml::Value, needle: &str) -> bool {
     match v {
         serde_yaml::Value::String(s) => s == needle,
         serde_yaml::Value::Sequence(seq) => seq.iter().any(|x| value_contains_needle(x, needle)),
@@ -63,7 +63,7 @@ fn replace_needle(v: &mut serde_yaml::Value, old: &str, new: &str) {
 /// One full-line `TextEdit` per line where `old` occurs as a whole token (not a
 /// substring of a longer token — e.g. renaming `REQ-FX-001` must not touch
 /// `REQ-FX-0011` if such an id existed).
-fn replace_whole_word_edits(text: &str, old: &str, new: &str) -> Option<Vec<TextEdit>> {
+pub(super) fn replace_whole_word_edits(text: &str, old: &str, new: &str) -> Option<Vec<TextEdit>> {
     let old_chars: Vec<char> = old.chars().collect();
     let mut edits = Vec::new();
     for (i, line) in text.lines().enumerate() {

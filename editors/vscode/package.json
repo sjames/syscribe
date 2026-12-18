@@ -68,10 +68,22 @@
         "syscribe.configuration": {
           "type": "string",
           "default": "",
-          "description": "The product (Configuration id or qualified name) the editor works on. Diagnostics become those of `syscribe validate --config`, files whose element is not active in it are greyed with a hint, and hover shows why an element is active or not. Empty for the whole (150%) model. Applies at once, without a restart."
+          "description": "The product (Configuration id or qualified name) the editor works on. Diagnostics become those of `syscribe validate --config`, files whose element is not active in it are greyed with a hint, and hover and the trace lens follow it. Empty for the whole (150%) model. Applies at once, without a restart; the status-bar item shows it and picks another (Syscribe: Select configuration)."
         }
       }
-    }
+    },
+    "commands": [
+      {
+        "command": "syscribe.selectConfiguration",
+        "title": "Select configuration",
+        "category": "Syscribe"
+      },
+      {
+        "command": "syscribe.runValidateAllConfigurations",
+        "title": "Validate all configurations",
+        "category": "Syscribe"
+      }
+    ]
   },
   "scripts": {
     "vscode:prepublish": "npm run package",

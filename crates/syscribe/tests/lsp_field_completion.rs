@@ -363,7 +363,12 @@ fn skeletons_leave_no_example_reference_that_fails_to_resolve() {
     // nothing that does not exist.
     let model = fixture_copy();
     let mut failures = Vec::new();
-    for ty in ["Part", "Allocation", "Configuration", "Zone", "Conduit", "Asset", "ResidualRisk"] {
+    // GH #383 owner decision: also the templates that fill testCases:, reviews:, hazardousEvents:,
+    // topEvent:, damageScenarios:, hazardRef:, assets: and threatScenarios: with a `-PREFIX-` id.
+    for ty in [
+        "Part", "Allocation", "Configuration", "Zone", "Conduit", "Asset", "ResidualRisk", "TestPlan", "ReviewRecord", "SafetyGoal", "FaultTree",
+        "DamageScenario", "ThreatScenario", "CybersecurityGoal",
+    ] {
         let path = model.join(format!("Parts/New{ty}.md"));
         let mut lsp = Lsp::start(&model);
         lsp.initialize();
@@ -409,6 +414,22 @@ fn skeleton_example_references_are_empty_tab_stops_and_the_template_is_unchanged
     assert!(conduit.contains("\nfromZone: ${") && !conduit.contains("ZN-PREFIX"), "{conduit}");
     let tc = item(&all, "TestCase (skeleton)")["textEdit"]["newText"].as_str().unwrap().to_string();
     assert!(tc.contains(":REQ-PREFIX-001}"), "the verifies: target stays a tab stop with its placeholder:\n{tc}");
+    // GH #383 owner decision: these reference fields are empty stops too; PlanningItem achieves: stays one.
+    for (ty, key, gone) in [
+        ("TestPlan", "testCases:", "TC-PREFIX"),
+        ("ReviewRecord", "reviews:", "  - REQ-PREFIX"),
+        ("SafetyGoal", "hazardousEvents:", "HE-PREFIX"),
+        ("FaultTree", "topEvent:", "SG-PREFIX"),
+        ("ThreatScenario", "damageScenarios:", "DS-PREFIX"),
+        ("DamageScenario", "hazardRef:", "HE-PREFIX"),
+        ("DamageScenario", "assets:", "ASSET-PREFIX"),
+        ("CybersecurityGoal", "threatScenarios:", "TS-PREFIX"),
+        ("PlanningItem", "achieves:", "REQ-PREFIX"),
+    ] {
+        let sk = item(&all, &format!("{ty} (skeleton)"))["textEdit"]["newText"].as_str().unwrap().to_string();
+        let fm: String = sk.lines().skip(1).take_while(|l| *l != "---").filter(|l| !l.trim_start().starts_with('#')).collect::<Vec<_>>().join("\n");
+        assert!(fm.contains(key) && !fm.contains(gone), "{ty}: {key} is an empty stop:\n{sk}");
+    }
     // `syscribe template` itself is unchanged.
     let out = Command::new(env!("CARGO_BIN_EXE_syscribe")).args(["template", "Part"]).output().unwrap();
     assert!(String::from_utf8_lossy(&out.stdout).contains("typedBy: SomePackage::SomePartDef"));

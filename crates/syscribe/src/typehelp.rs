@@ -498,6 +498,15 @@ mod tests {
     }
 
     #[test]
+    fn lsp_quick_fixes_are_discoverable() {
+        // GH #384 and the GH #383 follow-ups reach search.
+        for kw in ["quick fix", "Create TestCase", "did you mean", "Create child requirement", "Rephrase with", "resourceOperations", "workDoneProgress", "status-bar", "Select configuration"] {
+            let names: Vec<String> = search(kw).into_iter().map(|h| h.name).collect();
+            assert!(names.iter().any(|n| n == "lsp"), "{kw}: {names:?}");
+        }
+    }
+
+    #[test]
     fn an_exact_command_name_ranks_first() {
         assert_eq!(search("claim")[0].name, "claim");
     }

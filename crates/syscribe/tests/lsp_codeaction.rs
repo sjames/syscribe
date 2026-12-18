@@ -80,8 +80,11 @@ fn w090_gets_an_accept_as_reviewed_command_action_that_clears_on_execute() {
 
 #[test]
 fn clean_requirement_gets_no_code_actions() {
+    // REQ-FXCHILD-001 has no finding (REQ-FX-003, the earlier choice, has W002/W005/W300, which have
+    // quick fixes since GH #384). The client declares no resource operations, so the "Create child
+    // requirement" refactor (a new file) is not offered either.
     let model = fixture_copy();
-    let path = model.join("Requirements/REQ-FX-003.md");
+    let path = model.join("Requirements/REQ-FXCHILD-001.md");
 
     let mut lsp = Lsp::start(&model);
     lsp.initialize();

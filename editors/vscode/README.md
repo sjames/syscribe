@@ -21,7 +21,16 @@ Open any `.md` file in a workspace containing a [Syscribe] model
   empty or `type:`-only file, a whole-element skeleton with the next free id (example references left
   as empty tab stops).
 - **Rename** (`F2`) on a stable id, rewritten safely across every referencing file.
-- **CodeLens / CodeAction** (lightbulb) on findings like `E310`/`W090`.
+- **CodeLens / CodeAction** (lightbulb) on findings like `E310`/`W090`, and quick fixes for the
+  common requirement findings: create a verifying TestCase (`W002`/`W305`), add `satisfies:`
+  (`W300`), set a parent (`W005`), create a proposed ADR (`E310`), "did you mean" and create for an
+  unresolved reference, fix an id or a status, rephrase with *shall* (`W001`), and the refactor
+  "Create child requirement". Every fix is checked by the server before it is offered.
+- **Configuration status bar** — the status-bar item shows the selected configuration
+  (`syscribe.configuration`, or "whole model"); click it, or run **Syscribe: Select configuration**, to
+  pick one of the model's Configurations (each shown with its validation result). **Syscribe: Validate
+  all configurations** shows the result of `syscribe validate --all-configs` and writes the rows to the
+  Syscribe output. A switch shows progress while diagnostics are recomputed.
 
 [Syscribe]: https://github.com/sjames/syscribe
 
@@ -51,7 +60,15 @@ anything. It resolves one automatically, in order:
 | `syscribe.configuration` | `""` (whole model) | The product (`Configuration` id or qualified name) to work on. Diagnostics become those of `syscribe validate --config <C>`, files of elements not active in it are greyed with a "not active in …" hint, and hover and the activation lens say whether an element is active and why. Applies at once, without a restart. |
 
 The server also answers the command `syscribe.validateAllConfigurations` (`workspace/executeCommand`): the
-rows of `syscribe validate --all-configs --json`, the worst result and the summary line.
+rows of `syscribe validate --all-configs --json`, the worst result and the summary line. The status-bar
+picker and **Syscribe: Validate all configurations** use it.
+
+## Commands
+
+| Command | Description |
+|---|---|
+| **Syscribe: Select configuration** (`syscribe.selectConfiguration`) | Pick the configuration to work on (or the whole model); sets `syscribe.configuration`. Also the status-bar item's click. |
+| **Syscribe: Validate all configurations** (`syscribe.runValidateAllConfigurations`) | Validate every Configuration and show the summary; the rows go to the Syscribe output. |
 
 ## Developing this extension
 

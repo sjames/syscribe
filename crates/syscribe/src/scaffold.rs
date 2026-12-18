@@ -37,6 +37,14 @@ fn existing_scenarios(doc: &str) -> Vec<String> {
         .collect()
 }
 
+/// A fresh ```` ```gherkin ```` block: a `Feature:` line and one stub scenario per title. What
+/// `--fix` appends to a TestCase with no block, and the scenario skeleton of the TestCase the LSP
+/// quick fix creates (GH #384).
+pub(crate) fn gherkin_block(feature: &str, titles: &[&str]) -> String {
+    let block: String = titles.iter().map(|t| stub(t)).collect();
+    format!("```gherkin\nFeature: {feature}\n\n{block}```\n")
+}
+
 /// Render one stub scenario block (indented two spaces, as inside a Gherkin block).
 fn stub(title: &str) -> String {
     format!(
@@ -187,7 +195,8 @@ fn insert_missing(original: &str, missing: &[&String], elem: &RawElement) -> Str
         if !out.ends_with('\n') {
             out.push('\n');
         }
-        out.push_str(&format!("\n```gherkin\nFeature: {feature}\n\n{block}```\n"));
+        out.push('\n');
+        out.push_str(&gherkin_block(feature, &missing.iter().map(|t| t.as_str()).collect::<Vec<_>>()));
         out
     }
 }

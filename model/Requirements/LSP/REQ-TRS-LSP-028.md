@@ -25,5 +25,7 @@ whether an element is active in it, and why, as `why-active` explains it.
 - The lens above a gated element (`REQ-TRS-LSPHOVER-001`) reads `active in N of M configurations ·
   active in <id>` or `· not active in <id>`; an element the projection drops with no `appliesWhen:`
   of its own gets a lens `not active in <id>`.
+- The `verifiedBy`/`derivedChildren`/suspect-link lens counts only verifiers, children and suspect
+  targets active in the selected configuration (GH #383 follow-up).
 - With no configuration selected, hover and lenses are unchanged (`REQ-TRS-LSP-025`).
 - Hover and lenses read the saved model, like the other navigation requests.

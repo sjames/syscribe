@@ -25,22 +25,33 @@ pub(super) fn lenses_for(store: &LspStore, path: &Path, view: Option<&super::var
         return vec![];
     };
     let result = validate_with_config(&store.elements, &store.config);
+    // With a configuration selected (GH #383 owner decision), the counts are those of the projection:
+    // a verifier, child or suspect target that is not active in it is not counted.
+    let counts = |label: &str| match view {
+        None => true,
+        Some(v) => store
+            .resolver
+            .resolve_ref(&store.elements, label)
+            .is_none_or(|e| v.state(&store.elements, e) == super::variant::State::Active),
+    };
     let mut parts: Vec<String> = Vec::new();
     if let Some(id) = &elem.frontmatter.id {
         if let Some(v) = result.verified_by.get(id) {
-            if !v.is_empty() {
-                parts.push(format!("{} verifiedBy", v.len()));
+            let n = v.iter().filter(|x| counts(x)).count();
+            if n > 0 {
+                parts.push(format!("{n} verifiedBy"));
             }
         }
         if let Some(v) = result.derived_children.get(id) {
-            if !v.is_empty() {
-                parts.push(format!("{} derivedChildren", v.len()));
+            let n = v.iter().filter(|x| counts(x)).count();
+            if n > 0 {
+                parts.push(format!("{n} derivedChildren"));
             }
         }
     }
     let suspect_count = syscribe_model::suspect::scan(&store.elements, &store.resolver)
         .into_iter()
-        .filter(|l| l.source_file == path_str && l.state == LinkState::Suspect)
+        .filter(|l| l.source_file == path_str && l.state == LinkState::Suspect && counts(&l.target_ref))
         .count();
     if suspect_count > 0 {
         parts.push(format!("{suspect_count} suspect link{}", if suspect_count == 1 { "" } else { "s" }));

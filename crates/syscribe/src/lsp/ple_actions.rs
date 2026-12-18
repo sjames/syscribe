@@ -64,7 +64,7 @@ fn section_entry(lines: &[&str], section: &str, key: &str, canon: &dyn Fn(&str) 
 }
 
 /// Apply single-line edits to `text` (ASCII-safe: columns are characters).
-fn apply(text: &str, edits: &[TextEdit]) -> String {
+pub(super) fn apply(text: &str, edits: &[TextEdit]) -> String {
     let mut lines: Vec<String> = text.split('\n').map(str::to_string).collect();
     let mut es: Vec<&TextEdit> = edits.iter().collect();
     es.sort_by_key(|e| std::cmp::Reverse((e.range.start.line, e.range.start.character)));

@@ -325,6 +325,9 @@ pub struct Lsp {
     /// Server-initiated notifications observed while awaiting a response (includes
     /// `textDocument/publishDiagnostics`).
     pub notifications: Vec<Value>,
+    /// Requests the server sent to the client (`window/workDoneProgress/create`, …), each already
+    /// answered with a `null` result.
+    pub server_requests: Vec<Value>,
 }
 
 impl Lsp {
@@ -348,7 +351,7 @@ impl Lsp {
         let mut child = child;
         let stdin = child.stdin.take().unwrap();
         let reader = BufReader::new(child.stdout.take().unwrap());
-        Lsp { child, stdin: Some(stdin), reader, next_id: 1, model_root: model_root.to_path_buf(), notifications: Vec::new() }
+        Lsp { child, stdin: Some(stdin), reader, next_id: 1, model_root: model_root.to_path_buf(), notifications: Vec::new(), server_requests: Vec::new() }
     }
 
     fn send(&mut self, msg: &Value) {
@@ -383,11 +386,26 @@ impl Lsp {
         serde_json::from_slice(&buf).expect("parse lsp message body as JSON")
     }
 
+    /// A request from the server (it has both `id` and `method`): recorded and answered with `null`,
+    /// so a server awaiting the client is never left waiting.
+    fn answer_server_request(&mut self, v: &Value) -> bool {
+        if v.get("id").is_none() || v.get("method").is_none() {
+            return false;
+        }
+        self.server_requests.push(v.clone());
+        let reply = json!({"jsonrpc": "2.0", "id": v["id"].clone(), "result": Value::Null});
+        self.send(&reply);
+        true
+    }
+
     /// Read messages until one carries the given id; returns its `result` (panics on
     /// a JSON-RPC error or EOF). Notifications seen along the way are recorded.
     fn read_result(&mut self, id: i64) -> Value {
         loop {
             let v = self.read_message();
+            if self.answer_server_request(&v) {
+                continue;
+            }
             if v.get("id").and_then(|x| x.as_i64()) == Some(id) {
                 if let Some(err) = v.get("error") {
                     panic!("JSON-RPC error for id {id}: {err}");
@@ -411,6 +429,9 @@ impl Lsp {
         }
         loop {
             let v = self.read_message();
+            if self.answer_server_request(&v) {
+                continue;
+            }
             if v.get("id").is_none() && v.get("method").and_then(|m| m.as_str()) == Some(method) {
                 return v.get("params").cloned().unwrap_or(Value::Null);
             }
@@ -490,6 +511,36 @@ impl Lsp {
         res
     }
 
+    /// The handshake with client `capabilities` and `initializationOptions` (GH #384: resource
+    /// operations, `disabledSupport`; GH #383: `window.workDoneProgress`).
+    pub fn initialize_with(&mut self, capabilities: Value, options: Value) -> Value {
+        let root_uri = file_uri(&self.model_root);
+        let res = self.request(
+            "initialize",
+            json!({
+                "processId": std::process::id(),
+                "rootUri": root_uri,
+                "capabilities": capabilities,
+                "initializationOptions": options,
+                "clientInfo": {"name": "syscribe-test", "version": "0"}
+            }),
+        );
+        self.notify("initialized", json!({}));
+        res
+    }
+
+    /// `textDocument/codeAction` with a `context.only` filter.
+    pub fn code_action_only(&mut self, path: &Path, start_line: u32, end_line: u32, only: Value) -> Value {
+        self.request(
+            "textDocument/codeAction",
+            json!({
+                "textDocument": {"uri": file_uri(path)},
+                "range": {"start": {"line": start_line, "character": 0}, "end": {"line": end_line, "character": 0}},
+                "context": {"diagnostics": [], "only": only}
+            }),
+        )
+    }
+
     /// Send `textDocument/didClose`.
     pub fn did_close(&mut self, path: &Path) {
         self.notify("textDocument/didClose", json!({"textDocument": {"uri": file_uri(path)}}));
@@ -523,6 +574,9 @@ impl Lsp {
     pub fn next_notification(&mut self) -> Value {
         loop {
             let v = self.read_message();
+            if self.answer_server_request(&v) {
+                continue;
+            }
             if v.get("id").is_none() && v.get("method").is_some() {
                 return v;
             }

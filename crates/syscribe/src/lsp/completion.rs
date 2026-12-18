@@ -40,6 +40,8 @@ const REFERENCE_FIELDS: &[&str] = &[
     "faultSet", "mitigatedBy", "achieves", "parent", "blockedBy", "supersedes", "subject", "runsOn", "appliesTo", "supports",
     "derivedFromSafetyGoal", "derivedFromCybersecurityGoal", "exhibitsStates", "clients", "suppliers", "models", "fmeaRef", "ftaRef",
     "subConfigurations",
+    // GH #383 owner decision (with #384): the remaining fields a template fills with a `-PREFIX-` id.
+    "testCases", "reviews", "hazardousEvents", "topEvent", "damageScenarios", "hazardRef", "assets", "threatScenarios",
 ];
 
 /// True when `field` of an element of type `ty` holds element references: as its values, or

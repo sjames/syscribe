@@ -58,6 +58,12 @@ Advertised in `initialize`:
     selected configuration and why (`why-active`: the effective condition, the package it is inherited
     from, each feature selected or not); the lens `active in N of M configurations` adds
     `· active in CONF-X` or `· not active in CONF-X`.
+  - *Progress*: a client that declares `window.workDoneProgress` gets standard work-done progress
+    (`window/workDoneProgress/create`, then `$/progress` begin and end) while a switch recomputes.
+  - *VS Code*: a status-bar item shows the selected configuration (or "whole model"). Clicking it, or
+    "Syscribe: Select configuration", lists the model's Configurations with their validation result,
+    read through `syscribe.validateAllConfigurations`, and sets `syscribe.configuration`. "Syscribe:
+    Validate all configurations" shows the summary and writes the rows to the Syscribe output.
   - With no configuration selected, the output is exactly that of a server without the setting.
 - **Go to definition** (`textDocument/definition`) — resolves the qualified
   name or stable id under the cursor to its defining file.
@@ -108,10 +114,55 @@ Advertised in `initialize`:
   Renaming a qualified name is a file move — use `move` or the MCP
   `move_element` tool.
 - **Code lens** (`textDocument/codeLens`, ADR-SYS-LSP-003) — a display-only lens
-  on the frontmatter: `N verifiedBy · N derivedChildren · N suspect links`.
+  on the frontmatter: `N verifiedBy · N derivedChildren · N suspect links`. With a configuration
+  selected (below) it counts the projection only: a verifier, child or suspect-link target that is not
+  active in it is not counted. With none selected the lens is unchanged.
 - **Code actions** (`textDocument/codeAction`, quick fixes) — for `E310` (a
   derived Requirement with no `breakdownAdr:`), one "Set breakdownAdr: …" edit
   per accepted ADR; for `W090` (suspect link), an "Accept as reviewed" command.
+- **Requirement quick fixes** (GH #384) — `textDocument/codeAction` also fixes the findings new
+  authors meet most. Each is a `WorkspaceEdit` the editor applies; the server never writes. Each is
+  first applied in memory and offered only if its finding goes away and no new finding appears. A
+  file the fix creates may still have the gaps every new element has until it is linked (`W005`,
+  `W104`, `W007`). Each title states the result ("Create TestCase TC-ABC-004 (L1, active) verifying
+  REQ-ABC-004: new file …"). The fix most likely to be right is `isPreferred`, and so is a fix that
+  is the only one for its finding. When nothing sensible fits, no action is offered.
+  - `W001` (no *shall*): "Rephrase with "shall"" replaces one word or phrase, only when the
+    normative text is a single sentence. `must`, `will`, `should`, `needs to` and `is required to`
+    become `shall`; `does not` becomes `shall not`; `is`/`are` become `shall be`; a third-person verb
+    after "The <noun>" becomes `shall <verb>`. For several sentences, a client that shows disabled
+    actions gets the guideline as the reason of a disabled action.
+  - `W002`/`W305` (no verifying test): "Create TestCase" makes a new `TC-…` file. The id is the next
+    free one after the requirement's own prefix (`REQ-TRS-LSP-014` → `TC-TRS-LSP-…`), counted as
+    `next-id` counts it, with live reservations skipped and nothing reserved. The test is
+    `status: active` with `verifies:` set and a scenario stub from `scaffold-gherkin`. Its level is
+    L1 for a leaf and L4 for a parent; `analysis` gives L3, and `demonstration` or `asilLevel: D`
+    give L5. The file goes beside the tests of neighbouring requirements.
+  - `W300` (no satisfier): "Add `satisfies: REQ-…` to <element>" for up to three architecture
+    elements of a compatible `domain` (`E313`). Elements that satisfy a sibling requirement rank
+    first, then an exact domain, shared tags and name words.
+  - `W005` (orphan): "Set derivedFrom: <parent>" for up to three candidate parents. The ranking is:
+    same directory, a shared id prefix, already a parent, same `reqDomain`. Descendants and satisfied
+    requirements are left out. The same action sets `breakdownAdr:` to the ADR the parent's other
+    children name, else to the model's only accepted ADR, else to a new proposed ADR.
+  - `E310`: also "Create proposed ADR ADR-… and set breakdownAdr".
+  - Unresolved references (`E102`, `E103`, `E110`–`E114`, `E311`, `E502`, `E503`, `E714`,
+    `E720`): "Did you mean '…'?" for up to three of the CLI's nearest matches of the expected type,
+    and "Create <Type> 'X'": a skeleton of the expected type, identified or named as written. A
+    reference with no expected type (`allocatedTo:`, `blockedBy:`) is never created.
+  - Id pattern (`E006`, `E200`, `E300`, …): "Change id to …", the nearest valid id. It uses upper
+    case and `-` separators, a prefix the type accepts (`[ids.prefixes]` included) and a three-digit
+    number; if that id is taken, the next free number is used. The fix also rewrites every reference
+    and renames the file when its name was the id.
+  - Status outside the type's vocabulary (`E007`, `E304`, …): "Set status to `…`", the nearest
+    values first.
+  - Refactor (`refactor.extract`): "Create child requirement" makes a new `REQ-…` with
+    `derivedFrom:` set to this requirement and the `breakdownAdr:` chosen as for `W005`.
+
+  Actions that create or rename a file use `CreateFile`/`RenameFile` resource operations. They are
+  offered only to a client that declares them (`workspace.workspaceEdit.resourceOperations`). With
+  a configuration selected, candidates come from its projection and each fix is checked against the
+  projected findings. A `context.only` filter is honoured.
 - **Preview before write** (GH #426) — `syscribe/preview` (read-only) takes `{action: "bind" | "scaffold", …}` (the
   parameters of `syscribe bind` and `syscribe new`, camelCase) and returns the report (diff, findings added and
   resolved), `commitable`, a `WorkspaceEdit` the client can apply itself and an `undo` edit; nothing is written. The

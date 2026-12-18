@@ -9,6 +9,7 @@ use std::path::Path;
 
 use tower_lsp::lsp_types::*;
 
+use syscribe_model::element::RawElement;
 use syscribe_model::resolver::STABLE_ID_KINDS;
 
 use super::fields::{catalogue, EntryKey, EnumValue, FieldInfo};
@@ -417,7 +418,7 @@ fn shape<'a>(lines: &[&'a str]) -> Option<Shape<'a>> {
     }
 }
 
-fn is_basic_name(s: &str) -> bool {
+pub(super) fn is_basic_name(s: &str) -> bool {
     s.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_') && s.chars().all(is_word)
 }
 
@@ -433,15 +434,20 @@ pub(super) struct IdContext {
 
 impl IdContext {
     pub(super) fn new(store: &LspStore, path: &Path) -> Self {
-        let mut taken = syscribe_model::reserved_ids::taken_ids(&store.elements);
-        let loc = syscribe_model::reserved_ids::locate(&store.model_root);
-        let (ttl, _) = syscribe_model::reserved_ids::ttl_config(&store.model_root);
+        Self::over(&store.elements, &store.model_root, path)
+    }
+
+    /// As [`IdContext::new`], over `elements` (the saved model with unsaved buffers laid over it).
+    pub(super) fn over(elements: &[RawElement], model_root: &Path, path: &Path) -> Self {
+        let mut taken = syscribe_model::reserved_ids::taken_ids(elements);
+        let loc = syscribe_model::reserved_ids::locate(model_root);
+        let (ttl, _) = syscribe_model::reserved_ids::ttl_config(model_root);
         let now = syscribe_model::reserved_ids::now_epoch();
         // Read only: the reservation store is neither pruned nor created here.
         taken.extend(syscribe_model::reserved_ids::read(&loc).unwrap_or_default().into_iter().filter(|r| !r.is_expired(ttl, now)).map(|r| r.id));
         let dir = path.parent().map(|d| d.canonicalize().unwrap_or_else(|_| d.to_path_buf()));
         let mut areas: std::collections::HashMap<&'static str, std::collections::BTreeMap<String, usize>> = Default::default();
-        for e in &store.elements {
+        for e in elements {
             if Path::new(&e.file_path).parent() != dir.as_deref() {
                 continue;
             }
@@ -476,13 +482,25 @@ impl IdContext {
         if stem.starts_with(&format!("{prefix}-")) && syscribe_model::resolver::is_stable_id(stem) && !self.taken.contains(stem) {
             return stem.clone();
         }
-        let area = self
-            .areas
-            .get(ty)
-            .and_then(|c| c.iter().max_by(|a, b| a.1.cmp(b.1).then(b.0.cmp(a.0))).map(|(a, _)| a.clone()))
-            .unwrap_or_else(|| prefix.to_string());
-        let n = self.highest.get(&area).copied().unwrap_or(0) + 1;
-        syscribe_model::reserved_ids::format_id(&area, n)
+        let area = self.area_of(ty).unwrap_or_else(|| prefix.to_string());
+        self.next_in(&area)
+    }
+
+    /// The next free id after `area` (`REQ-FX` → `REQ-FX-004`), as `next-id <area>` computes it: after
+    /// every id in use and every live reservation. Nothing is reserved.
+    pub(super) fn next_in(&self, area: &str) -> String {
+        let n = self.highest.get(area.trim_end_matches('-')).copied().unwrap_or(0) + 1;
+        syscribe_model::reserved_ids::format_id(area, n)
+    }
+
+    /// True when `id` is in use or live-reserved.
+    pub(super) fn is_taken(&self, id: &str) -> bool {
+        self.taken.contains(id)
+    }
+
+    /// The id prefix (`REQ-FX`) most used by `ty` elements in the directory this context was made for.
+    pub(super) fn area_of(&self, ty: &str) -> Option<String> {
+        self.areas.get(ty).and_then(|c| c.iter().max_by(|a, b| a.1.cmp(b.1).then(b.0.cmp(a.0))).map(|(a, _)| a.clone()))
     }
 }
 
@@ -588,6 +606,67 @@ fn tab_stops(text: &str, ty: &str) -> String {
     }
     let mut s = out.join("\n");
     if text.ends_with('\n') {
+        s.push('\n');
+    }
+    s
+}
+
+/// A skeleton snippet as plain text, every tab stop left empty (GH #384): what a file created by a
+/// quick fix holds. A frontmatter line that held only an emptied stop (`typedBy: ${1}`, a `- ${2}`
+/// entry) is dropped, and so is a key left with no value and no entries, so the text names no
+/// element and keeps no `-PREFIX-` placeholder reference.
+pub(super) fn plain(snippet: &str) -> String {
+    let lines: Vec<&str> = snippet.lines().collect();
+    let close = frontmatter(&lines).map(|(_, c)| c).unwrap_or(0);
+    let mut out: Vec<(String, bool)> = Vec::new();
+    for (i, l) in lines.iter().enumerate() {
+        let mut text = String::new();
+        let mut had_stop = false;
+        let cs: Vec<char> = l.chars().collect();
+        let mut j = 0;
+        while j < cs.len() {
+            match cs[j] {
+                '\\' if j + 1 < cs.len() => {
+                    text.push(cs[j + 1]);
+                    j += 2;
+                }
+                '$' if cs.get(j + 1) == Some(&'{') => {
+                    // `${n}` or `${n:placeholder}`: emptied.
+                    had_stop = true;
+                    let mut k = j + 2;
+                    while k < cs.len() && cs[k] != '}' {
+                        k += if cs[k] == '\\' { 2 } else { 1 };
+                    }
+                    j = k + 1;
+                }
+                c => {
+                    text.push(c);
+                    j += 1;
+                }
+            }
+        }
+        let in_fm = i > 0 && i < close;
+        let t = text.split(" #").next().unwrap_or("").trim();
+        if in_fm && had_stop && (t == "-" || t.ends_with(':') || t.ends_with(": []") || t.is_empty()) {
+            continue;
+        }
+        out.push((text, in_fm));
+    }
+    // A top-level key whose entries were all dropped is left with no value: drop it too.
+    let mut kept: Vec<String> = Vec::new();
+    for (k, (line, in_fm)) in out.iter().enumerate() {
+        let core = line.split(" #").next().unwrap_or("").trim_end();
+        let bare_key = *in_fm && !line.starts_with(char::is_whitespace) && !line.trim_start().starts_with('#') && core.ends_with(':');
+        if bare_key {
+            let next = out.get(k + 1).map(|(l, _)| l.as_str()).unwrap_or("");
+            if !next.starts_with(char::is_whitespace) || next.trim().is_empty() {
+                continue;
+            }
+        }
+        kept.push(line.clone());
+    }
+    let mut s = kept.join("\n");
+    if snippet.ends_with('\n') {
         s.push('\n');
     }
     s

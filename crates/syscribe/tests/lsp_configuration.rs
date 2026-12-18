@@ -185,6 +185,68 @@ fn hover_and_lens_say_whether_the_element_is_active_and_why() {
     lsp.shutdown();
 }
 
+/// A verifier and a child of `REQ-FX-001` gated on the satellite link (off in CONF-FX-001), and an
+/// ungated test case whose suspect links point at `REQ-FX-001` and at the gated-off satellite
+/// requirement (GH #383 owner decision: the lens counts the projection).
+fn add_gated_links(model: &Path) {
+    let w = |rel: &str, text: &str| std::fs::write(model.join(rel), text).unwrap();
+    let stale = "\"blake3:0000000000000000000000000000000000000000000000000000000000000000\"";
+    w("Verification/TC-FXSAT-001.md", "---\ntype: TestCase\nid: TC-FXSAT-001\nname: \"Satellite test\"\nstatus: draft\ntestLevel: L2\nappliesWhen: Features::Link::Sat\nverifies:\n  - REQ-FX-001\n---\n\n```gherkin\nFeature: Sat\n  Scenario: sat\n    Given the satellite link\n```\n");
+    w("Requirements/REQ-FXSATCHILD-001.md", "---\ntype: Requirement\nid: REQ-FXSATCHILD-001\nname: \"Satellite child\"\nstatus: draft\nreqDomain: software\nreqClass: system\nappliesWhen: Features::Link::Sat\nderivedFrom: [REQ-FX-001]\nbreakdownAdr: Decisions::ADR-FX-001\n---\n\nWhen the satellite link is selected, the system shall derive this.\n");
+    w("Verification/TC-FXLENS-001.md", &format!("---\ntype: TestCase\nid: TC-FXLENS-001\nname: \"Lens test\"\nstatus: draft\ntestLevel: L2\nverifies:\n  - REQ-FX-001\n  - REQ-FXSAT-001\ntraceBaselines:\n  REQ-FX-001: {stale}\n  REQ-FXSAT-001: {stale}\n---\n\n```gherkin\nFeature: Lens\n  Scenario: lens\n    Given the fixture\n```\n"));
+}
+
+fn lens_titles(lsp: &mut Lsp, path: &Path) -> Vec<String> {
+    lsp.code_lens(path).as_array().unwrap().iter().filter_map(|l| l["command"]["title"].as_str().map(String::from)).collect()
+}
+
+#[test]
+fn with_a_configuration_selected_the_trace_lens_counts_the_projection() {
+    let model = fixture_copy();
+    add_gated_links(&model);
+    let base = model.join(BASE);
+    let tc = model.join("Verification/TC-FXLENS-001.md");
+    let mut lsp = Lsp::start(&model);
+    lsp.initialize();
+    assert!(lens_titles(&mut lsp, &base).contains(&"3 verifiedBy · 1 derivedChildren".to_string()), "{:?}", lens_titles(&mut lsp, &base));
+    assert!(lens_titles(&mut lsp, &tc).contains(&"2 suspect links".to_string()), "{:?}", lens_titles(&mut lsp, &tc));
+    // CONF-FX-001 leaves the satellite verifier, child and requirement out.
+    lsp.did_change_configuration(json!({"syscribe": {"configuration": CONF}}));
+    assert!(lens_titles(&mut lsp, &base).contains(&"2 verifiedBy".to_string()), "{:?}", lens_titles(&mut lsp, &base));
+    assert!(lens_titles(&mut lsp, &tc).contains(&"1 suspect link".to_string()), "{:?}", lens_titles(&mut lsp, &tc));
+    lsp.shutdown();
+}
+
+// ---- Work-done progress while a configuration switch recomputes (GH #383 follow-up) ---------------
+
+#[test]
+fn a_configuration_switch_reports_standard_work_done_progress_to_a_client_that_supports_it() {
+    let model = fixture_copy();
+    let base = model.join(BASE);
+    let mut lsp = Lsp::start(&model);
+    lsp.initialize_with(json!({"window": {"workDoneProgress": true}}), json!({"validateDebounceMs": 30}));
+    lsp.did_open(&base, "markdown", &std::fs::read_to_string(&base).unwrap());
+    lsp.wait_for_diagnostics(&base, WAIT, |_| true).unwrap();
+    lsp.did_change_configuration(json!({"syscribe": {"configuration": CONF}}));
+    let begin = lsp.wait_for_notification("$/progress");
+    let end = lsp.wait_for_notification("$/progress");
+    let create = lsp.server_requests.iter().find(|r| r["method"] == "window/workDoneProgress/create").expect("a token is created first").clone();
+    assert_eq!(begin["token"], create["params"]["token"]);
+    assert_eq!(end["token"], create["params"]["token"]);
+    assert_eq!(begin["value"]["kind"], "begin");
+    assert_eq!(begin["value"]["message"], "switching to CONF-FX-001");
+    assert_eq!(end["value"]["kind"], "end");
+    lsp.shutdown();
+
+    // A client that does not declare it gets no progress and no request.
+    let mut lsp = Lsp::start(&model);
+    lsp.initialize();
+    lsp.did_change_configuration(json!({"syscribe": {"configuration": CONF}}));
+    lsp.code_lens(&base);
+    assert!(lsp.server_requests.is_empty() && !lsp.notifications.iter().any(|n| n["method"] == "$/progress"), "{:?}", lsp.notifications);
+    lsp.shutdown();
+}
+
 // ---- TC-TRS-LSP-029: syscribe.validateAllConfigurations -----------------------------------------
 
 #[test]
@@ -255,6 +317,8 @@ fn model_files(model: &Path) -> Vec<PathBuf> {
 #[test]
 fn with_no_configuration_selected_the_output_is_unchanged() {
     let model = fixture_copy();
+    // Verifiers, children and suspect targets outside CONF-FX-001: with no configuration they all count.
+    add_gated_links(&model);
     let files = model_files(&model);
     let run = |options: Option<Value>, toggle: bool| {
         let mut lsp = Lsp::start(&model);
@@ -308,6 +372,9 @@ fn with_no_configuration_selected_the_output_is_unchanged() {
         }
         assert!(!lens.to_string().contains("in CONF-FX-001"), "{rel}: {lens}");
     }
+    let lens_of = |rel: &str| plain.iter().find(|(r, ..)| r == rel).map(|(_, _, _, l)| l.to_string()).unwrap();
+    assert!(lens_of(BASE).contains("3 verifiedBy · 1 derivedChildren"), "{}", lens_of(BASE));
+    assert!(lens_of("Verification/TC-FXLENS-001.md").contains("2 suspect links"), "{}", lens_of("Verification/TC-FXLENS-001.md"));
 }
 
 // ---- Latency of a configuration switch ----------------------------------------------------------
