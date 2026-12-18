@@ -58,7 +58,7 @@ fn help_page_documents_every_advertised_capability() {
             "completionProvider" => &["textDocument/completion"],
             "renameProvider" => &["textDocument/prepareRename", "textDocument/rename"],
             "codeLensProvider" => &["textDocument/codeLens"],
-            "codeActionProvider" => &["textDocument/codeAction"],
+            "codeActionProvider" => &["textDocument/codeAction", "codeAction/resolve"],
             "executeCommandProvider" => &["workspace/executeCommand"],
             // The capabilities document (GH #414); documented under "Capabilities handshake".
             "experimental" => &["experimental"],

@@ -3,7 +3,7 @@
 //! | Finding | Action |
 //! |---|---|
 //! | `W001` | "Rephrase with shall": one word or phrase replaced, only when the normative text is one sentence |
-//! | `W002`/`W305` | "Create TestCase": a new `TC-…` file verifying the requirement, scenario from `scaffold-gherkin` |
+//! | `W002`/`W305` | "Create draft TestCase": a new draft `TC-…` file verifying the requirement, scenario from `scaffold-gherkin` |
 //! | `W300` | "Add `satisfies:` to …": an architecture element of a compatible `domain` (E313) |
 //! | `W005` | "Set `derivedFrom:` …": a candidate parent, with the breakdown ADR the `E310` flow would set |
 //! | `E310` | "Create proposed ADR … and set `breakdownAdr:`" (beside the existing per-ADR action) |
@@ -12,16 +12,20 @@
 //! | status vocabulary | "Set status to …" |
 //! | (refactor) | "Create child requirement" (`refactor.extract`) |
 //!
-//! Every action is a `WorkspaceEdit`; the server writes nothing (ADR-SYS-LSP-002/003). An action that
+//! Every action is a `WorkspaceEdit`; the server writes nothing (ADR-SYS-LSP-002/005). An action that
 //! creates or renames a file uses `CreateFile`/`RenameFile` resource operations and is offered only to a
 //! client that declares them (`workspace.workspaceEdit.resourceOperations`). Every action is **applied in
 //! memory first** over the model as diagnostics see it (unsaved buffers laid over the saved files, and
-//! the projection of the selected configuration, GH #383): it is offered only if the finding it answers
-//! is gone and no new finding appears. A file the action creates may carry only the coverage gaps every
-//! new element has until it is linked ([`GAPS_OF_A_NEW_ELEMENT`]). Ids come from the `next-id` count
-//! (live reservations skipped, nothing reserved), skeletons from `syscribe template` rendered as the
-//! skeleton completion renders them with every tab stop empty, scenarios from `scaffold-gherkin`, and
-//! suggestions from the CLI's nearest-match ranking (`suggest::nearest`).
+//! the projection of the selected configuration, GH #383) and offered by its [`Check`]
+//! (ADR-SYS-LSP-005): a quick fix only if the finding it answers is gone and no new finding appears; the
+//! draft TestCase if nothing new appears (the `W002`/`W305` stays until it is activated); the child
+//! refactor always, its title naming what it raises. A file the action creates may carry the coverage
+//! gaps every new element has until it is linked ([`GAPS_OF_A_NEW_ELEMENT`]). A client that resolves
+//! `edit` through `codeAction/resolve` gets the candidates at once and each is checked when resolved
+//! ([`resolve`]); any other client gets only the checked ones. Ids come from the `next-id` count (live
+//! reservations skipped, nothing reserved), skeletons from `syscribe template` rendered as the skeleton
+//! completion renders them with every tab stop empty, scenarios from `scaffold-gherkin`, and suggestions
+//! from the CLI's nearest-match ranking (`suggest::nearest`).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -46,6 +50,9 @@ pub(super) struct Caps {
     pub rename: bool,
     /// `codeAction.disabledSupport`.
     pub disabled: bool,
+    /// `codeAction.resolveSupport.properties` includes `edit`: the list is sent unverified and each
+    /// action is verified, and its edit built, in `codeAction/resolve`.
+    pub resolve: bool,
 }
 
 /// Warnings a newly created element has until it is linked into the model: an orphan requirement
@@ -77,12 +84,61 @@ struct Plan {
     answers: Option<&'static str>,
     /// Offered disabled, with this reason (the client declared `disabledSupport`).
     disabled: Option<String>,
+    /// How the in-memory check decides whether the action is offered.
+    check: Check,
+    /// For [`Check::Report`]: what applying it raises, named in the title.
+    raises: Vec<String>,
+}
+
+/// How the in-memory check of an action decides (ADR-SYS-LSP-005).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Check {
+    /// The finding it answers goes from the document and no finding is new.
+    Strict,
+    /// "Create draft TestCase": no finding is new; the `W002`/`W305` it is meant to clear may remain
+    /// until the draft is written and activated.
+    Draft,
+    /// The "Create child requirement" refactor: always offered; the findings it raises are named in
+    /// its title.
+    Report,
 }
 
 impl Plan {
     fn fix(title: String, answers: &'static str, changes: Vec<Change>) -> Plan {
-        Plan { title, kind: CodeActionKind::QUICKFIX, preferred: false, changes, answers: Some(answers), disabled: None }
+        Plan { title, kind: CodeActionKind::QUICKFIX, preferred: false, changes, answers: Some(answers), disabled: None, check: Check::Strict, raises: Vec::new() }
     }
+
+    /// The title the client shows: for a [`Check::Report`] action, with what it raises.
+    fn shown_title(&self) -> String {
+        if self.raises.is_empty() {
+            self.title.clone()
+        } else {
+            format!("{}; {}", self.title, self.raises.join("; "))
+        }
+    }
+}
+
+/// A finding applying an action adds.
+struct NewFinding {
+    code: &'static str,
+    file: String,
+    severity: Severity,
+}
+
+/// An action applied in memory: the findings of the result, the files it renamed (new → old path) and
+/// the files it created.
+struct Applied {
+    after: Vec<Finding>,
+    renamed: HashMap<String, String>,
+    created: HashSet<String>,
+}
+
+/// What applying an action in memory does.
+struct Outcome {
+    /// The finding it answers is still on the document.
+    remains: bool,
+    /// The findings it adds (on a created file, the gaps of a new element excepted).
+    new: Vec<NewFinding>,
 }
 
 /// The model the fixes are computed over.
@@ -100,12 +156,17 @@ struct Base<'a> {
 
 impl<'a> Base<'a> {
     fn new(store: &'a LspStore, dirty: &'a [(PathBuf, String)], sel: Option<&'a Selection>, caps: Caps) -> Base<'a> {
+        let mut b = Self::unvalidated(store, dirty, sel, caps);
+        b.findings = b.validate(&b.elements);
+        b
+    }
+
+    /// The model without its findings yet (the caller validates it, possibly alongside other work).
+    fn unvalidated(store: &'a LspStore, dirty: &'a [(PathBuf, String)], sel: Option<&'a Selection>, caps: Caps) -> Base<'a> {
         let elements = super::overlay::elements(store, dirty).into_owned();
         let resolver = Resolver::new(&elements);
         let active = sel.map(|s| syscribe_model::projection::project_raw(&elements, s).into_iter().map(|e| e.qualified_name).collect());
-        let mut b = Base { store, dirty, elements, resolver, findings: Vec::new(), sel, active, caps };
-        b.findings = b.validate(&b.elements);
-        b
+        Base { store, dirty, elements, resolver, findings: Vec::new(), sel, active, caps }
     }
 
     /// The findings of `elements`: of the whole model, or of the selected configuration's projection.
@@ -145,9 +206,10 @@ impl<'a> Base<'a> {
         IdContext::over(&self.elements, &self.store.model_root, &dir.join("_new_.md"))
     }
 
-    /// Apply `plan` in memory and keep it only if the finding it answers is gone from `file` and no
-    /// finding is new (on a created file, only [`GAPS_OF_A_NEW_ELEMENT`] warnings).
-    fn holds(&self, plan: &Plan, file: &str) -> bool {
+    /// Apply `plan` in memory over the model as diagnostics see it and validate the result. Needs
+    /// only the elements, not [`Base::findings`]. `None` when the edit does not apply to the files as
+    /// they are.
+    fn apply(&self, plan: &Plan) -> Option<Applied> {
         let mut files: BTreeMap<PathBuf, String> = self.dirty.iter().cloned().collect();
         let mut removed: HashSet<PathBuf> = HashSet::new();
         let mut renamed: HashMap<String, String> = HashMap::new();
@@ -155,21 +217,21 @@ impl<'a> Base<'a> {
         for c in &plan.changes {
             match c {
                 Change::Edit(p, edits) => {
-                    let Some(t) = files.get(p).cloned().or_else(|| std::fs::read_to_string(p).ok()) else { return false };
+                    let t = files.get(p).cloned().or_else(|| std::fs::read_to_string(p).ok())?;
                     files.insert(p.clone(), super::ple_actions::apply(&t, edits));
                 }
                 Change::Create(p, t) => {
                     if p.exists() || files.contains_key(p) {
-                        return false;
+                        return None;
                     }
                     files.insert(p.clone(), t.clone());
                     created.insert(p.display().to_string());
                 }
                 Change::Rename(a, b) => {
                     if b.exists() || files.contains_key(b) {
-                        return false;
+                        return None;
                     }
-                    let Some(t) = files.remove(a).or_else(|| std::fs::read_to_string(a).ok()) else { return false };
+                    let t = files.remove(a).or_else(|| std::fs::read_to_string(a).ok())?;
                     files.insert(b.clone(), t);
                     removed.insert(a.clone());
                     renamed.insert(b.display().to_string(), a.display().to_string());
@@ -179,20 +241,80 @@ impl<'a> Base<'a> {
         let overlay: Vec<(PathBuf, String)> = files.into_iter().collect();
         let mut elements = super::overlay::elements(self.store, &overlay).into_owned();
         elements.retain(|e| !removed.contains(Path::new(&e.file_path)));
-        let after = self.validate(&elements);
+        Some(Applied { after: self.validate(&elements), renamed, created })
+    }
+
+    /// What `applied` does against [`Base::findings`]: whether the finding `plan` answers remains on
+    /// `file`, and which findings are new (on a created file, the [`GAPS_OF_A_NEW_ELEMENT`] warnings
+    /// excepted).
+    fn outcome(&self, plan: &Plan, applied: &Applied, file: &str) -> Outcome {
+        let Applied { after, renamed, created } = applied;
         let file_of = |f: &Finding| renamed.get(&f.file).cloned().unwrap_or_else(|| f.file.clone());
-        if let Some(code) = plan.answers {
-            if after.iter().any(|f| f.code == code && file_of(f) == file) {
-                return false;
+        let remains = plan.answers.is_some_and(|code| after.iter().any(|f| f.code == code && file_of(f) == file));
+        let before: HashSet<(&str, &str)> = self.findings.iter().map(|f| (f.code, f.file.as_str())).collect();
+        let mut seen: HashSet<(&str, String)> = HashSet::new();
+        let new = after
+            .iter()
+            .filter(|f| {
+                let at = file_of(f);
+                !before.contains(&(f.code, at.as_str()))
+                    && !(created.contains(&f.file) && matches!(f.severity, Severity::Warning) && GAPS_OF_A_NEW_ELEMENT.contains(&f.code))
+                    && seen.insert((f.code, at))
+            })
+            .map(|f| NewFinding { code: f.code, file: self.rel(Path::new(&f.file)), severity: f.severity.clone() })
+            .collect();
+        Outcome { remains, new }
+    }
+
+    /// Decide whether `plan` is offered, by its [`Check`]: `Err` with the reason it is not. A
+    /// [`Check::Report`] action is always offered and gets what it raises for its title.
+    fn judge(&self, plan: &mut Plan, file: &str) -> Result<(), String> {
+        if plan.disabled.is_some() {
+            return Ok(());
+        }
+        let applied = self.apply(plan);
+        self.judge_applied(plan, applied.as_ref(), file)
+    }
+
+    /// [`Base::judge`] with `plan` already applied ([`Base::apply`]).
+    fn judge_applied(&self, plan: &mut Plan, applied: Option<&Applied>, file: &str) -> Result<(), String> {
+        let Some(applied) = applied else {
+            return Err("The edit no longer applies to the files as they are; ask for the actions again.".to_string());
+        };
+        let out = self.outcome(plan, applied, file);
+        let new = || out.new.iter().map(|f| format!("{} on {}", f.code, f.file)).collect::<Vec<_>>().join(", ");
+        match plan.check {
+            Check::Strict if out.remains => Err(format!(
+                "Applied in memory, it leaves {} on this file{}.",
+                plan.answers.unwrap_or("its finding"),
+                if out.new.is_empty() { String::new() } else { format!(" and raises {}", new()) }
+            )),
+            Check::Strict | Check::Draft if !out.new.is_empty() => Err(format!("Applied in memory, it raises {}.", new())),
+            Check::Strict | Check::Draft => Ok(()),
+            Check::Report => {
+                plan.raises = describe(&out.new, &self.rel(Path::new(file)));
+                Ok(())
             }
         }
-        let before: HashSet<(&str, &str)> = self.findings.iter().map(|f| (f.code, f.file.as_str())).collect();
-        after.iter().all(|f| {
-            let at = file_of(f);
-            before.contains(&(f.code, at.as_str()))
-                || (created.contains(&f.file) && matches!(f.severity, Severity::Warning) && GAPS_OF_A_NEW_ELEMENT.contains(&f.code))
-        })
     }
+}
+
+/// How a title names the findings an action raises: the coverage a new parent owes in words, any
+/// other finding by its code and file.
+fn describe(new: &[NewFinding], file: &str) -> Vec<String> {
+    new.iter()
+        .map(|f| {
+            let here = f.file == file;
+            match f.code {
+                "W305" if here => "the parent will need an integration-level test (W305)".to_string(),
+                "E312" if here => "the parent may no longer be satisfied directly: move its satisfies: links to the child (E312)".to_string(),
+                _ => {
+                    let what = if matches!(f.severity, Severity::Error) { "error" } else { "warning" };
+                    format!("raises {what} {} on {}", f.code, if here { "the parent".to_string() } else { f.file.clone() })
+                }
+            }
+        })
+        .collect()
 }
 
 // ── Text helpers ──────────────────────────────────────────────────────────────────────────
@@ -545,6 +667,8 @@ fn w001(base: &Base<'_>, path: &Path, text: &str) -> Option<Plan> {
             preferred: false,
             changes: Vec::new(),
             answers: Some("W001"),
+            check: Check::Strict,
+            raises: Vec::new(),
             disabled: Some(
                 "State each obligation as \"<subject> shall <verb> …\" (W001). The text is not a single sentence, so the server does not choose where \"shall\" goes."
                     .to_string(),
@@ -619,7 +743,9 @@ fn create_test(base: &Base<'_>, req: &RawElement, code: &'static str) -> Option<
     let text = skeleton_text(base, "TestCase", &file)?;
     let text = put_key(&text, "id", &[format!("id: {id}")]);
     let text = put_key(&text, "name", &[format!("name: {}", quote(&format!("Verify {req_id}: {req_name}")))]);
-    let text = put_key(&text, "status", &["status: active".to_string()]);
+    // Draft: the scenario is a stub until someone writes it (GH #384 owner decision), so the
+    // `W002`/`W305` it answers stays until the test case is activated (`Check::Draft`).
+    let text = put_key(&text, "status", &["status: draft".to_string()]);
     let text = put_key(&text, "testLevel", &[format!("testLevel: {level}")]);
     let text = put_key(&text, "verifies", &["verifies:".to_string(), format!("  - {req_id}")]);
     // The scenario skeleton of `scaffold-gherkin`, in place of the template's example block.
@@ -628,9 +754,10 @@ fn create_test(base: &Base<'_>, req: &RawElement, code: &'static str) -> Option<
         (Some(a), Some(b)) => format!("{}{}{}", &text[..a], block.trim_end_matches('\n'), &text[b..]),
         _ => format!("{}\n{block}", text.trim_end()),
     };
-    let title = format!("Create TestCase {id} ({level}, active) verifying {req_id}: new file {}", base.rel(&file));
+    let title = format!("Create draft TestCase {id} ({level}) verifying {req_id}: new file {}; activate it when written", base.rel(&file));
     let mut plan = Plan::fix(title, code, vec![Change::Create(file, text)]);
     plan.preferred = true;
+    plan.check = Check::Draft;
     Some(plan)
 }
 
@@ -1032,21 +1159,36 @@ fn create_child(base: &Base<'_>, req: &RawElement) -> Option<Plan> {
     let title = format!("Create child requirement {id} (derivedFrom: {pid}, {adr_title}): new file {}", base.rel(&file));
     let mut changes = vec![Change::Create(file, t)];
     changes.extend(create);
-    Some(Plan { title, kind: CodeActionKind::REFACTOR_EXTRACT, preferred: false, changes, answers: None, disabled: None })
+    Some(Plan { title, kind: CodeActionKind::REFACTOR_EXTRACT, preferred: false, changes, answers: None, disabled: None, check: Check::Report, raises: Vec::new() })
 }
 
 // ── Entry point ───────────────────────────────────────────────────────────────────────────
 
-fn to_action(plan: Plan) -> CodeActionOrCommand {
-    let data = plan.answers.map(|c| serde_json::json!({ "code": c }));
+/// The `data` of an action: the code it answers and, in a list sent for `codeAction/resolve`, the
+/// candidate (the document and its title before what it raises is added).
+fn data_of(plan: &Plan, lazy_for: Option<&Path>) -> Option<serde_json::Value> {
+    let mut d = serde_json::Map::new();
+    if let Some(c) = plan.answers {
+        d.insert("code".into(), c.into());
+    }
+    if let Some(p) = lazy_for {
+        d.insert(RESOLVE_KEY.into(), serde_json::json!({ "path": p.display().to_string(), "title": plan.title }));
+    }
+    (!d.is_empty()).then_some(serde_json::Value::Object(d))
+}
+
+/// The action of a verified `plan`, its edit built.
+fn to_action(plan: Plan) -> CodeAction {
+    let data = data_of(&plan, None);
+    let title = plan.shown_title();
     if let Some(reason) = plan.disabled {
-        return CodeActionOrCommand::CodeAction(CodeAction {
-            title: plan.title,
+        return CodeAction {
+            title,
             kind: Some(plan.kind),
             disabled: Some(CodeActionDisabled { reason }),
             data,
             ..Default::default()
-        });
+        };
     }
     let ops = plan.changes.iter().any(|c| !matches!(c, Change::Edit(..)));
     let uri = |p: &Path| Url::from_file_path(p).ok();
@@ -1099,72 +1241,172 @@ fn to_action(plan: Plan) -> CodeActionOrCommand {
         }
         WorkspaceEdit { changes: Some(changes), ..Default::default() }
     };
-    CodeActionOrCommand::CodeAction(CodeAction {
-        title: plan.title,
-        kind: Some(plan.kind),
-        diagnostics: None,
-        edit: Some(edit),
-        command: None,
-        is_preferred: Some(plan.preferred),
-        disabled: None,
-        data,
-    })
+    CodeAction { title, kind: Some(plan.kind), diagnostics: None, edit: Some(edit), command: None, is_preferred: Some(plan.preferred), disabled: None, data }
 }
 
-/// The quick fixes and refactors of GH #384 for the document `path`, over the model with `dirty` laid
-/// over it and, with a configuration selected, in its projection (`sel`). The caller offers them for a
-/// range that touches the frontmatter, where every diagnostic is.
-pub(super) fn actions(store: &LspStore, dirty: &[(PathBuf, String)], path: &Path, sel: Option<&Selection>, caps: Caps) -> Vec<CodeActionOrCommand> {
+/// The key of a candidate in the `data` of an action listed for `codeAction/resolve`.
+pub(super) const RESOLVE_KEY: &str = "syscribeFix";
+
+/// The candidate quick fixes and refactors of GH #384 for the document `path`, unverified, and the
+/// document's key. `None` when the document is not an element the fixes may edit.
+fn candidates(base: &Base<'_>, path: &Path) -> Option<(Vec<Plan>, String)> {
     let key = path.to_string_lossy().to_string();
-    let base = Base::new(store, dirty, sel, caps);
-    let Some(text) = base.text(path) else { return Vec::new() };
+    let text = base.text(path)?;
     // An imported element's file is a read-only base (ADR-SYS-OVERLAY-001).
-    let Some(elem) = base.elements.iter().find(|e| e.file_path == key && e.imported.is_none()) else { return Vec::new() };
+    let elem = base.elements.iter().find(|e| e.file_path == key && e.imported.is_none())?;
     if !base.candidate(elem) {
-        return Vec::new();
+        return None;
     }
+    let caps = base.caps;
     let is_req = Base::ty(elem) == "Requirement";
     let mut plans: Vec<Plan> = Vec::new();
     let mine: Vec<&Finding> = base.findings.iter().filter(|f| f.file == key).collect();
     for f in &mine {
         match f.code {
-            "W001" if is_req => plans.extend(w001(&base, path, &text)),
-            "W002" | "W305" if is_req && caps.create => plans.extend(create_test(&base, elem, f.code)),
-            "W300" if is_req => plans.extend(add_satisfies(&base, elem)),
-            "W005" if is_req => plans.extend(set_parent(&base, path, &text, elem)),
-            "E310" if is_req => plans.extend(create_adr(&base, path, &text, elem)),
-            c if UNRESOLVED.iter().any(|(u, _, _)| *u == c) => plans.extend(unresolved(&base, path, &text, elem, f)),
+            "W001" if is_req => plans.extend(w001(base, path, &text)),
+            "W002" | "W305" if is_req && caps.create => plans.extend(create_test(base, elem, f.code)),
+            "W300" if is_req => plans.extend(add_satisfies(base, elem)),
+            "W005" if is_req => plans.extend(set_parent(base, path, &text, elem)),
+            "E310" if is_req => plans.extend(create_adr(base, path, &text, elem)),
+            c if UNRESOLVED.iter().any(|(u, _, _)| *u == c) => plans.extend(unresolved(base, path, &text, elem, f)),
             _ => {}
         }
         if f.message.contains("does not match") {
-            plans.extend(fix_id(&base, elem, f));
+            plans.extend(fix_id(base, elem, f));
         }
         plans.extend(fix_status(path, &text, elem, f));
     }
     if is_req {
-        plans.extend(create_child(&base, elem));
+        plans.extend(create_child(base, elem));
     }
     // Two findings may ask for the same fix (a status outside the vocabulary).
     let mut seen = HashSet::new();
     plans.retain(|p| seen.insert(p.title.clone()));
-    // Applied in memory, in parallel: each is kept only if it holds.
-    let held: Vec<bool> = {
-        let n = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1).clamp(1, 4);
-        let chunk = plans.len().div_ceil(n).max(1);
-        std::thread::scope(|s| {
-            let handles: Vec<_> = plans.chunks(chunk).map(|ps| s.spawn(|| ps.iter().map(|p| p.disabled.is_some() || base.holds(p, &key)).collect::<Vec<bool>>())).collect();
-            handles.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
-        })
-    };
-    let mut kept: Vec<Plan> = plans.into_iter().zip(held).filter(|(_, h)| *h).map(|(p, _)| p).collect();
-    // For each finding, the only surviving fix is the obvious one.
-    let codes: Vec<Option<&'static str>> = kept.iter().map(|p| p.answers).collect();
-    for p in kept.iter_mut() {
+    Some((plans, key))
+}
+
+/// For each finding, the only fix offered for it is the obvious one.
+fn mark_preferred(plans: &mut [Plan]) {
+    let codes: Vec<Option<&'static str>> = plans.iter().map(|p| p.answers).collect();
+    for p in plans.iter_mut() {
         if p.disabled.is_none() && p.answers.is_some() && codes.iter().filter(|c| **c == p.answers).count() == 1 && p.kind == CodeActionKind::QUICKFIX {
             p.preferred = true;
         }
     }
-    kept.into_iter().map(to_action).collect()
+}
+
+/// The quick fixes and refactors of GH #384 for the document `path`, over the model with `dirty` laid
+/// over it and, with a configuration selected, in its projection (`sel`). The caller offers them for a
+/// range that touches the frontmatter, where every diagnostic is.
+///
+/// Eager (the client cannot resolve an edit): each candidate is applied in memory, in parallel, and
+/// only those that pass their [`Check`] are listed, with their edits. Lazy (`caps.resolve`): every
+/// candidate is listed at once with no edit and a `data` naming it; [`resolve`] verifies it and builds
+/// its edit. The child refactor is checked in both, since its title names what it raises.
+pub(super) fn actions(store: &LspStore, dirty: &[(PathBuf, String)], path: &Path, sel: Option<&Selection>, caps: Caps) -> Vec<CodeActionOrCommand> {
+    if caps.resolve {
+        return lazy_actions(store, dirty, path, sel, caps);
+    }
+    let base = Base::new(store, dirty, sel, caps);
+    let Some((mut plans, key)) = candidates(&base, path) else { return Vec::new() };
+    // Applied in memory, in parallel: each is kept only if it passes its check.
+    let held: Vec<bool> = {
+        let n = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1).clamp(1, 4);
+        let chunk = plans.len().div_ceil(n).max(1);
+        let base = &base;
+        let key = key.as_str();
+        std::thread::scope(|s| {
+            let handles: Vec<_> = plans.chunks_mut(chunk).map(|ps| s.spawn(move || ps.iter_mut().map(|p| base.judge(p, key).is_ok()).collect::<Vec<bool>>())).collect();
+            handles.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
+        })
+    };
+    let mut kept: Vec<Plan> = plans.into_iter().zip(held).filter(|(_, h)| *h).map(|(p, _)| p).collect();
+    mark_preferred(&mut kept);
+    kept.into_iter().map(|p| CodeActionOrCommand::CodeAction(to_action(p))).collect()
+}
+
+/// The lazy list of [`actions`]: every candidate with no edit. The child refactor is the one checked
+/// now (its title names what it raises); its in-memory validation runs alongside that of the model, so
+/// the list costs about one validation.
+fn lazy_actions(store: &LspStore, dirty: &[(PathBuf, String)], path: &Path, sel: Option<&Selection>, caps: Caps) -> Vec<CodeActionOrCommand> {
+    let mut base = Base::unvalidated(store, dirty, sel, caps);
+    let key = path.to_string_lossy().to_string();
+    let child = base
+        .elements
+        .iter()
+        .find(|e| e.file_path == key && e.imported.is_none() && Base::ty(e) == "Requirement" && base.candidate(e))
+        .and_then(|e| create_child(&base, e));
+    let (findings, child) = {
+        let b = &base;
+        std::thread::scope(|s| {
+            let applied = s.spawn(move || child.map(|c| (b.apply(&c), c)));
+            let findings = b.validate(&b.elements);
+            (findings, applied.join().ok().flatten())
+        })
+    };
+    base.findings = findings;
+    let Some((mut plans, key)) = candidates(&base, path) else { return Vec::new() };
+    // The child refactor (the only `Check::Report` action) is the plan prepared above.
+    if let Some((applied, child)) = child {
+        for p in plans.iter_mut().filter(|p| p.check == Check::Report && p.title == child.title) {
+            let _ = base.judge_applied(p, applied.as_ref(), &key);
+        }
+    }
+    mark_preferred(&mut plans);
+    plans
+        .into_iter()
+        .map(|p| {
+            if p.disabled.is_some() {
+                return CodeActionOrCommand::CodeAction(to_action(p));
+            }
+            CodeActionOrCommand::CodeAction(CodeAction {
+                title: p.shown_title(),
+                kind: Some(p.kind.clone()),
+                is_preferred: Some(p.preferred),
+                data: data_of(&p, Some(path)),
+                ..Default::default()
+            })
+        })
+        .collect()
+}
+
+/// The path of the document a listed candidate belongs to, when `action` is one of ours.
+pub(super) fn resolve_path(action: &CodeAction) -> Option<PathBuf> {
+    action.data.as_ref()?.get(RESOLVE_KEY)?.get("path")?.as_str().map(PathBuf::from)
+}
+
+/// `codeAction/resolve` of a candidate listed by [`actions`] in lazy mode: recomputed over the model as
+/// it is now, checked in memory, and returned with its edit. When it fails its check (or is no longer a
+/// candidate), it is returned with no edit, and the reason: as `disabled` when the client shows
+/// disabled actions, else for the caller to tell the user.
+pub(super) fn resolve(store: &LspStore, dirty: &[(PathBuf, String)], sel: Option<&Selection>, caps: Caps, action: CodeAction) -> (CodeAction, Option<String>) {
+    let fail = |mut a: CodeAction, reason: String| {
+        a.edit = None;
+        if caps.disabled {
+            a.disabled = Some(CodeActionDisabled { reason: reason.clone() });
+        }
+        (a, Some(reason))
+    };
+    let Some(path) = resolve_path(&action) else { return (action, None) };
+    let Some(title) = action.data.as_ref().and_then(|d| d[RESOLVE_KEY]["title"].as_str()).map(String::from) else { return (action, None) };
+    let base = Base::new(store, dirty, sel, caps);
+    let Some((plans, key)) = candidates(&base, &path) else {
+        return fail(action, "The document is no longer an element this fix may edit.".to_string());
+    };
+    let Some(mut plan) = plans.into_iter().find(|p| p.title == title) else {
+        return fail(action, "The model changed since the actions were listed; ask for them again.".to_string());
+    };
+    match base.judge(&mut plan, &key) {
+        Ok(()) => {
+            let mut done = to_action(plan);
+            // The client keeps what it listed; only the edit is resolved.
+            done.title = action.title;
+            done.is_preferred = action.is_preferred;
+            done.data = action.data;
+            (done, None)
+        }
+        Err(reason) => fail(action, reason),
+    }
 }
 
 #[cfg(test)]

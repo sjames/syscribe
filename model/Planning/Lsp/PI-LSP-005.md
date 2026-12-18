@@ -23,6 +23,9 @@ evidence:
   - ref: TC-TRS-LSP-039
   - path: repo:crates/syscribe/src/lsp/fixes.rs
   - path: repo:crates/syscribe/tests/lsp_quickfix.rs
+  - ref: ADR-SYS-LSP-005
+  - path: repo:crates/syscribe/src/lsp/mod.rs
+  - commit: 1e52f17f
 ---
 
 Quick fixes for `W001`, `W002`/`W305`, `W300`, `W005`, `E310`, unresolved references, id patterns
@@ -32,3 +35,9 @@ first (`REQ-TRS-LSP-030`..`039`), then `crates/syscribe/tests/lsp_quickfix.rs`, 
 `syscribe template` skeletons as completion renders them, scenario stubs from `scaffold-gherkin`
 and the nearest matches from `suggest::nearest`. Every fix is applied in memory and re-validated
 before it is offered.
+
+Owner follow-ups (GH #384, 2026-12-18), recorded in `ADR-SYS-LSP-005` (proposed): "Create TestCase"
+now creates a draft and stays offered while its `W002`/`W305` remains; "Create child requirement" is
+exempt from the strict check and its title names the findings it raises; a client that resolves
+`edit` gets the candidates at once and each is checked in `codeAction/resolve` (`lsp/mod.rs`), with
+the eager checked list kept for other clients.

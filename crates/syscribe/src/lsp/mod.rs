@@ -809,9 +809,12 @@ impl LanguageServer for Backend {
         }
         let workspace = params.capabilities.workspace.as_ref();
         let ops = workspace.and_then(|w| w.workspace_edit.as_ref()).and_then(|e| e.resource_operations.clone()).unwrap_or_default();
-        let disabled = params.capabilities.text_document.as_ref().and_then(|t| t.code_action.as_ref()).and_then(|c| c.disabled_support) == Some(true);
+        let code_action = params.capabilities.text_document.as_ref().and_then(|t| t.code_action.as_ref());
+        let disabled = code_action.and_then(|c| c.disabled_support) == Some(true);
+        // Lazy verification (ADR-SYS-LSP-005): only a client that resolves an action's `edit`.
+        let resolve = code_action.and_then(|c| c.resolve_support.as_ref()).is_some_and(|r| r.properties.iter().any(|p| p == "edit"));
         if let Ok(mut c) = self.caps.write() {
-            *c = fixes::Caps { create: ops.contains(&ResourceOperationKind::Create), rename: ops.contains(&ResourceOperationKind::Rename), disabled };
+            *c = fixes::Caps { create: ops.contains(&ResourceOperationKind::Create), rename: ops.contains(&ResourceOperationKind::Rename), disabled, resolve };
         }
         self.progress.store(params.capabilities.window.as_ref().and_then(|w| w.work_done_progress) == Some(true), Ordering::Relaxed);
         self.lens_refresh.store(workspace.and_then(|w| w.code_lens.as_ref()).and_then(|c| c.refresh_support) == Some(true), Ordering::Relaxed);
@@ -835,7 +838,7 @@ impl LanguageServer for Backend {
                 code_lens_provider: Some(CodeLensOptions { resolve_provider: None }),
                 code_action_provider: Some(CodeActionProviderCapability::Options(CodeActionOptions {
                     code_action_kinds: Some(vec![CodeActionKind::QUICKFIX, CodeActionKind::REFACTOR_EXTRACT]),
-                    resolve_provider: None,
+                    resolve_provider: Some(true),
                     work_done_progress_options: Default::default(),
                 })),
                 execute_command_provider: Some(ExecuteCommandOptions {
@@ -1180,6 +1183,29 @@ impl LanguageServer for Backend {
             CodeActionOrCommand::Command(_) => true,
         }));
         Ok(Some(out))
+    }
+
+    /// The edit of a requirement quick fix listed unverified (ADR-SYS-LSP-005): checked in memory now,
+    /// over the model as diagnostics see it. A fix that fails its check comes back with no edit,
+    /// `disabled` with the reason for a client that shows disabled actions; any other client gets the
+    /// reason as a `window/showMessage` warning.
+    async fn code_action_resolve(&self, params: CodeAction) -> LspResult<CodeAction> {
+        // Only a candidate of ours (an element file of the model, checked in `fixes::resolve`).
+        if fixes::resolve_path(&params).is_none() {
+            return Ok(params);
+        }
+        let store = self.store.clone().read_owned().await;
+        let caps = self.caps.read().map(|c| *c).unwrap_or_default();
+        let dirty = self.live.dirty(&store.model_root).await;
+        let view = self.view(&store);
+        let fallback = params.clone();
+        let (action, failed) = tokio::task::spawn_blocking(move || fixes::resolve(&store, &dirty, view.as_deref().map(|v| &v.sel), caps, params))
+            .await
+            .unwrap_or((fallback, None));
+        if let (Some(reason), false) = (&failed, caps.disabled) {
+            self.client.show_message(MessageType::WARNING, format!("{}: not applied. {reason}", action.title)).await;
+        }
+        Ok(action)
     }
 
     async fn execute_command(&self, params: ExecuteCommandParams) -> LspResult<Option<serde_json::Value>> {

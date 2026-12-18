@@ -2,8 +2,11 @@
 //! Realises TC-TRS-LSP-030 .. TC-TRS-LSP-039.
 //!
 //! Every action is applied to a copy of the model, as an editor would apply its `WorkspaceEdit`, and the
-//! copy is validated: the finding the action answers is gone and no finding is new (a file the action
-//! creates may only carry the coverage gaps of a new element, `W005`/`W104`/`W007`).
+//! copy is validated (ADR-SYS-LSP-005): the finding a quick fix answers is gone and no finding is new (a
+//! file the action creates may only carry the coverage gaps of a new element, `W005`/`W104`/`W007`);
+//! the draft TestCase adds nothing (its `W002`/`W305` stays until it is activated); the child refactor
+//! adds only what its title names. A client that resolves `edit` gets the candidates unverified and each
+//! is checked in `codeAction/resolve`.
 
 mod common;
 use common::*;
@@ -19,6 +22,14 @@ fn caps() -> Value {
     json!({
         "workspace": {"workspaceEdit": {"documentChanges": true, "resourceOperations": ["create", "rename"]}},
         "textDocument": {"codeAction": {"disabledSupport": true}}
+    })
+}
+
+/// [`caps`], and the client resolves an action's `edit` through `codeAction/resolve`.
+fn lazy_caps(disabled: bool) -> Value {
+    json!({
+        "workspace": {"workspaceEdit": {"documentChanges": true, "resourceOperations": ["create", "rename"]}},
+        "textDocument": {"codeAction": {"disabledSupport": disabled, "resolveSupport": {"properties": ["edit"]}}}
     })
 }
 
@@ -166,18 +177,37 @@ fn findings(model: &Path, config: Option<&str>) -> BTreeSet<(String, String, Str
 
 /// Apply `action` to a copy of `model`; assert `code` on `file` is gone and nothing is new. Returns the copy.
 fn holds(model: &Path, action: &Value, code: Option<&str>, file: &str, config: Option<&str>) -> PathBuf {
+    check(model, action, code, file, config, false)
+}
+
+/// [`holds`] for the draft TestCase: `code` may remain on `file` (until the draft is activated).
+fn holds_draft(model: &Path, action: &Value, code: &str, file: &str) -> PathBuf {
+    check(model, action, Some(code), file, None, true)
+}
+
+/// The findings applying `action` adds: `(code, file)`.
+fn added(model: &Path, action: &Value, config: Option<&str>) -> (PathBuf, BTreeSet<(String, String, String)>, Vec<(String, String)>) {
     let before = findings(model, config);
     let (copy, created) = applied(model, action);
     let after = findings(&copy, config);
-    if let Some(code) = code {
-        assert!(before.iter().any(|(c, f, _)| c == code && f == file), "{code} on {file} before: {before:?}");
-        assert!(!after.iter().any(|(c, f, _)| c == code && f == file), "{code} on {file} is gone after {}: {after:?}", action["title"]);
-    }
     let pairs: BTreeSet<(String, String)> = before.iter().map(|(c, f, _)| (c.clone(), f.clone())).collect();
-    let new: Vec<_> = after
+    let new: Vec<(String, String)> = after
         .iter()
         .filter(|(c, f, sev)| !pairs.contains(&(c.clone(), f.clone())) && !(created.contains(f) && sev == "warning" && ["W005", "W104", "W007"].contains(&c.as_str())))
+        .map(|(c, f, _)| (c.clone(), f.clone()))
         .collect();
+    (copy, before, new)
+}
+
+fn check(model: &Path, action: &Value, code: Option<&str>, file: &str, config: Option<&str>, may_remain: bool) -> PathBuf {
+    let (copy, before, new) = added(model, action, config);
+    if let Some(code) = code {
+        assert!(before.iter().any(|(c, f, _)| c == code && f == file), "{code} on {file} before: {before:?}");
+        if !may_remain {
+            let after = findings(&copy, config);
+            assert!(!after.iter().any(|(c, f, _)| c == code && f == file), "{code} on {file} is gone after {}: {after:?}", action["title"]);
+        }
+    }
     assert!(new.is_empty(), "{} adds {new:?}", action["title"]);
     copy
 }
@@ -219,31 +249,38 @@ fn created_text(action: &Value) -> (String, String) {
     (uri, text)
 }
 
-// ---- TC-TRS-LSP-032: W002 / W305 — Create TestCase ------------------------------------------------
+// ---- TC-TRS-LSP-032: W002 / W305 — Create draft TestCase--------------------------------------------
 
 #[test]
-fn w002_create_test_case_with_the_next_free_id_removes_the_finding() {
+fn w002_creates_a_draft_test_case_with_the_next_free_id() {
     let model = fixture_copy();
     let req = model.join("Requirements/REQ-FX-003.md");
     let before = snapshot(&model);
     let mut lsp = start(&model, caps(), json!({}));
     let all = actions(&mut lsp, &req);
-    let a = find(&all, |t| t.starts_with("Create TestCase"));
-    assert_eq!(a["title"], "Create TestCase TC-FX-002 (L1, active) verifying REQ-FX-003: new file Verification/TC-FX-002.md", "{a:#}");
+    let a = find(&all, |t| t.starts_with("Create draft TestCase"));
+    assert_eq!(a["title"], "Create draft TestCase TC-FX-002 (L1) verifying REQ-FX-003: new file Verification/TC-FX-002.md; activate it when written", "{a:#}");
     assert_eq!(a["kind"], "quickfix");
     assert_eq!(a["isPreferred"], true);
     let (uri, text) = created_text(a);
     assert!(uri.ends_with("/Verification/TC-FX-002.md"), "{uri}");
     assert!(text.contains("\nid: TC-FX-002\n") && text.contains("\nverifies:\n  - REQ-FX-003\n") && text.contains("\ntestLevel: L1\n"), "{text}");
+    assert!(text.contains("\nstatus: draft\n"), "a draft until its scenario is written: {text}");
     assert!(text.contains("Feature: Unverified fixture requirement") && text.contains("  Scenario: REQ-FX-003 is met\n    Given <precondition>"), "the scaffold-gherkin stub: {text}");
     assert!(!keeps_placeholder(&text), "{text}");
-    holds(&model, a, Some("W002"), "Requirements/REQ-FX-003.md", None);
+    // Offered although its W002 stays: the draft adds nothing else.
+    holds_draft(&model, a, "W002", "Requirements/REQ-FX-003.md");
+    // Activated, the written test case clears the finding.
+    let (copy, _) = applied(&model, a);
+    let tc = copy.join("Verification/TC-FX-002.md");
+    std::fs::write(&tc, std::fs::read_to_string(&tc).unwrap().replace("\nstatus: draft\n", "\nstatus: active\n")).unwrap();
+    assert!(!findings(&copy, None).iter().any(|(c, f, _)| c == "W002" && f == "Requirements/REQ-FX-003.md"));
     // W305: a parent gets an integration-level test.
     let parent = model.join("Requirements/REQ-FXPARENT-001.md");
     let all = actions(&mut lsp, &parent);
-    let a = find(&all, |t| t.starts_with("Create TestCase"));
-    assert!(a["title"].as_str().unwrap().contains("(L4, active)"), "{a:#}");
-    holds(&model, a, Some("W305"), "Requirements/REQ-FXPARENT-001.md", None);
+    let a = find(&all, |t| t.starts_with("Create draft TestCase"));
+    assert!(a["title"].as_str().unwrap().contains("(L4)"), "{a:#}");
+    holds_draft(&model, a, "W305", "Requirements/REQ-FXPARENT-001.md");
     lsp.shutdown();
     assert_eq!(before, snapshot(&model), "the server writes nothing");
 }
@@ -259,14 +296,14 @@ fn created_ids_skip_live_reservations_and_follow_ids_prefixes() {
     let reserved = |m: &Path| Command::new(env!("CARGO_BIN_EXE_syscribe")).arg("-m").arg(m).args(["next-id", "--list-reserved", "--json"]).output().unwrap().stdout;
     let reservations = reserved(&model);
     let mut lsp = start(&model, caps(), json!({}));
-    let a = find(&actions(&mut lsp, &model.join("Requirements/REQ-FX-003.md")), |t| t.starts_with("Create TestCase")).clone();
-    assert!(a["title"].as_str().unwrap().starts_with("Create TestCase TC-FX-003 "), "{a:#}");
-    let b = find(&actions(&mut lsp, &model.join("Requirements/FXREQ-SCHED-001.md")), |t| t.starts_with("Create TestCase")).clone();
-    assert!(b["title"].as_str().unwrap().starts_with("Create TestCase TC-SCHED-001 "), "{b:#}");
+    let a = find(&actions(&mut lsp, &model.join("Requirements/REQ-FX-003.md")), |t| t.starts_with("Create draft TestCase")).clone();
+    assert!(a["title"].as_str().unwrap().starts_with("Create draft TestCase TC-FX-003 "), "{a:#}");
+    let b = find(&actions(&mut lsp, &model.join("Requirements/FXREQ-SCHED-001.md")), |t| t.starts_with("Create draft TestCase")).clone();
+    assert!(b["title"].as_str().unwrap().starts_with("Create draft TestCase TC-SCHED-001 "), "{b:#}");
     lsp.shutdown();
     assert_eq!(reservations, reserved(&model), "the server reserves nothing");
-    holds(&model, &a, Some("W002"), "Requirements/REQ-FX-003.md", None);
-    holds(&model, &b, Some("W002"), "Requirements/FXREQ-SCHED-001.md", None);
+    holds_draft(&model, &a, "W002", "Requirements/REQ-FX-003.md");
+    holds_draft(&model, &b, "W002", "Requirements/FXREQ-SCHED-001.md");
 }
 
 #[test]
@@ -465,7 +502,7 @@ fn w001_rephrases_a_single_sentence_and_only_explains_otherwise() {
 // ---- TC-TRS-LSP-039: Create child requirement -----------------------------------------------------
 
 #[test]
-fn create_child_requirement_is_a_refactor_that_adds_nothing() {
+fn create_child_requirement_is_a_refactor_that_names_what_it_raises() {
     let model = fixture_copy();
     let parent = model.join("Requirements/REQ-FX-001.md");
     let mut lsp = start(&model, caps(), json!({}));
@@ -481,7 +518,26 @@ fn create_child_requirement_is_a_refactor_that_adds_nothing() {
     assert_eq!(titles(r.as_array().unwrap()).len(), 1, "{r:#}");
     let s = lsp.code_action_only(&parent, 0, 3, json!(["source"]));
     assert!(s.as_array().unwrap().is_empty(), "{s:#}");
+    // An approved leaf with no test: as a parent it will need an integration-level test. The refactor
+    // is still offered, and its title says so.
+    let leaf = model.join("Requirements/REQ-FX-003.md");
+    let all = actions(&mut lsp, &leaf);
+    let a = find(&all, |t| t.starts_with("Create child requirement"));
+    let title = a["title"].as_str().unwrap();
+    assert!(title.ends_with("; the parent will need an integration-level test (W305)"), "{title}");
+    let (_, _, new) = added(&model, a, None);
+    assert!(new.contains(&("W305".to_string(), "Requirements/REQ-FX-003.md".to_string())), "{new:?}");
+    names_what_it_raises(a, &new, "Requirements/REQ-FX-003.md");
     lsp.shutdown();
+}
+
+/// Every finding the child refactor adds is named in its title.
+fn names_what_it_raises(action: &Value, new: &[(String, String)], file: &str) {
+    let title = action["title"].as_str().unwrap();
+    for (c, f) in new {
+        let named = title.contains(&format!("({c})")) || title.contains(&format!("{c} on {}", if f == file { "the parent" } else { f.as_str() }));
+        assert!(named, "{title} does not name {c} on {f}");
+    }
 }
 
 // ---- TC-TRS-LSP-030: every action holds -----------------------------------------------------------
@@ -508,11 +564,131 @@ fn every_offered_action_removes_its_finding_and_adds_none() {
             }
             let rel = f.strip_prefix(&model).unwrap().display().to_string();
             let code = a["data"]["code"].as_str().map(String::from);
-            holds(&model, &a, code.as_deref(), &rel, None);
+            let title = a["title"].as_str().unwrap();
+            if title.starts_with("Create draft TestCase") {
+                holds_draft(&model, &a, code.as_deref().unwrap(), &rel);
+            } else if title.starts_with("Create child requirement") {
+                let (_, _, new) = added(&model, &a, None);
+                names_what_it_raises(&a, &new, &rel);
+            } else {
+                holds(&model, &a, code.as_deref(), &rel, None);
+            }
             n += 1;
         }
     }
     lsp.shutdown();
     assert!(n >= 8, "{n} actions checked");
     assert_eq!(before, snapshot(&model), "the server writes nothing");
+}
+
+// ---- TC-TRS-LSP-030: lazy verification through codeAction/resolve ---------------------------------
+
+/// A requirement whose status is a typo: "Set status to `approved`" answers E007 but makes it an
+/// approved leaf with no test and no satisfying element (W002, W300), so it fails its check.
+const TYPO_APPROVED: &str = "---\ntype: Requirement\nid: REQ-FX-030\nname: \"Typo approved\"\nstatus: aproved\nreqDomain: software\nreqClass: system\nderivedFrom: [REQ-FX-001]\nbreakdownAdr: Decisions::ADR-FX-001\n---\n\nThe fixture system shall resolve lazily.\n";
+
+fn resolve(lsp: &mut Lsp, action: &Value) -> Value {
+    lsp.custom_request("codeAction/resolve", action.clone())
+}
+
+#[test]
+fn a_resolving_client_gets_the_candidates_at_once_and_each_is_checked_on_resolve() {
+    let model = fixture_copy();
+    let typo = write(&model, "Requirements/REQ-FX-030.md", TYPO_APPROVED);
+    let req = model.join("Requirements/REQ-FX-003.md");
+    let before = snapshot(&model);
+    // The eager list, for comparison: checked, with edits.
+    let mut eager = start(&model, caps(), json!({}));
+    let eager_req = actions(&mut eager, &req);
+    let eager_typo = actions(&mut eager, &typo);
+    eager.shutdown();
+    assert!(eager_req.iter().all(|a| a["edit"].is_object()), "{:#?}", titles(&eager_req));
+    assert!(!titles(&eager_typo).iter().any(|t| t.starts_with("Set status to `approved`")), "eager withholds the failing fix: {:#?}", titles(&eager_typo));
+
+    let mut lsp = Lsp::start(&model);
+    let init = lsp.initialize_with(lazy_caps(true), json!({}));
+    assert_eq!(init["capabilities"]["codeActionProvider"]["resolveProvider"], true, "{init:#}");
+    // The list: every candidate, no edit, `data` naming it; a superset of the checked eager list.
+    let lazy_req = actions(&mut lsp, &req);
+    for a in &lazy_req {
+        assert!(a["edit"].is_null(), "no edit before resolve: {a:#}");
+        if a["disabled"].is_null() {
+            assert!(a["data"]["syscribeFix"]["title"].is_string(), "{a:#}");
+        }
+    }
+    let lazy_titles: BTreeSet<String> = titles(&lazy_req).into_iter().collect();
+    for t in titles(&eager_req) {
+        assert!(lazy_titles.contains(&t), "{t} missing from {lazy_titles:#?}");
+    }
+    // The child refactor is checked while listing: its title already names what it raises.
+    let c = find(&lazy_req, |t| t.starts_with("Create child requirement")).clone();
+    assert!(c["title"].as_str().unwrap().ends_with("; the parent will need an integration-level test (W305)"), "{c:#}");
+    assert_eq!(c["title"], find(&eager_req, |t| t.starts_with("Create child requirement"))["title"]);
+    let rc = resolve(&mut lsp, &c);
+    assert!(rc["edit"].is_object() && rc["disabled"].is_null(), "{rc:#}");
+    // A resolve returns the checked edit, the same one the eager path sends.
+    let a = find(&lazy_req, |t| t.starts_with("Create draft TestCase")).clone();
+    let r = resolve(&mut lsp, &a);
+    assert_eq!(r["title"], a["title"]);
+    assert!(r["edit"].is_object() && r["disabled"].is_null(), "{r:#}");
+    assert_eq!(r["edit"], find(&eager_req, |t| t.starts_with("Create draft TestCase"))["edit"]);
+    holds_draft(&model, &r, "W002", "Requirements/REQ-FX-003.md");
+    let s = resolve(&mut lsp, find(&lazy_req, |t| t.starts_with("Add `satisfies: REQ-FX-003` to Parts::Base")));
+    holds(&model, &s, Some("W300"), "Requirements/REQ-FX-003.md", None);
+    // A candidate that fails its check comes back with no edit and the reason, disabled.
+    let lazy_typo = actions(&mut lsp, &typo);
+    let f = find(&lazy_typo, |t| t.starts_with("Set status to `approved`")).clone();
+    let r = resolve(&mut lsp, &f);
+    assert!(r["edit"].is_null(), "{r:#}");
+    let reason = r["disabled"]["reason"].as_str().unwrap_or_else(|| panic!("{r:#}"));
+    assert!(reason.contains("raises") && reason.contains("W002"), "{reason}");
+    // A candidate the model no longer offers (its id is now taken) fails the same way.
+    write(&model, "Verification/TC-FX-002.md", "---\ntype: TestCase\nid: TC-FX-002\nname: \"Taken\"\nstatus: draft\ntestLevel: L1\nverifies: [REQ-FX-001]\n---\n\n```gherkin\nFeature: x\n  Scenario: y\n    Given a\n```\n");
+    lsp.did_change_watched_files(&model.join("Verification/TC-FX-002.md"), 1);
+    let r = (0..50)
+        .map(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            resolve(&mut lsp, &a)
+        })
+        .find(|r| r["edit"].is_null())
+        .expect("the stale candidate is refused once the change is seen");
+    assert!(r["disabled"]["reason"].as_str().unwrap().contains("changed"), "{r:#}");
+    lsp.shutdown();
+    std::fs::remove_file(model.join("Verification/TC-FX-002.md")).unwrap();
+    assert_eq!(before, snapshot(&model), "the server writes nothing");
+}
+
+#[test]
+fn a_failed_resolve_without_disabled_support_is_explained_in_a_message() {
+    let model = fixture_copy();
+    let typo = write(&model, "Requirements/REQ-FX-030.md", TYPO_APPROVED);
+    let mut lsp = start(&model, lazy_caps(false), json!({}));
+    let all = actions(&mut lsp, &typo);
+    let f = find(&all, |t| t.starts_with("Set status to `approved`")).clone();
+    let r = resolve(&mut lsp, &f);
+    assert!(r["edit"].is_null() && r["disabled"].is_null(), "{r:#}");
+    let msg = (0..10).map(|_| lsp.wait_for_notification("window/showMessage")).find(|m| m["message"].as_str().is_some_and(|s| s.contains("not applied"))).unwrap();
+    assert_eq!(msg["type"], 2, "a warning: {msg:#}");
+    assert!(msg["message"].as_str().unwrap().contains("W002"), "{msg:#}");
+    lsp.shutdown();
+}
+
+#[test]
+fn a_client_without_resolve_support_keeps_the_eager_checked_list() {
+    let model = fixture_copy();
+    let typo = write(&model, "Requirements/REQ-FX-030.md", TYPO_APPROVED);
+    // `resolveSupport` without `edit` is not enough.
+    let mut lsp = start(
+        &model,
+        json!({
+            "workspace": {"workspaceEdit": {"documentChanges": true, "resourceOperations": ["create", "rename"]}},
+            "textDocument": {"codeAction": {"disabledSupport": true, "resolveSupport": {"properties": ["command"]}}}
+        }),
+        json!({}),
+    );
+    let all = actions(&mut lsp, &model.join("Requirements/REQ-FX-003.md"));
+    assert!(!all.is_empty() && all.iter().all(|a| a["edit"].is_object() && a["data"]["syscribeFix"].is_null()), "{all:#?}");
+    let all = actions(&mut lsp, &typo);
+    assert!(!titles(&all).iter().any(|t| t.starts_with("Set status to `approved`")), "{:#?}", titles(&all));
+    lsp.shutdown();
 }

@@ -6,7 +6,7 @@ status: draft
 reqDomain: software
 reqClass: system
 derivedFrom: [REQ-TRS-LSP-000]
-breakdownAdr: Decisions::LSPCodeActionsADR
+breakdownAdr: Decisions::LSPQuickFixVerificationADR
 tags:
   - codeaction
   - quickfix

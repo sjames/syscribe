@@ -121,21 +121,31 @@ Advertised in `initialize`:
   derived Requirement with no `breakdownAdr:`), one "Set breakdownAdr: …" edit
   per accepted ADR; for `W090` (suspect link), an "Accept as reviewed" command.
 - **Requirement quick fixes** (GH #384) — `textDocument/codeAction` also fixes the findings new
-  authors meet most. Each is a `WorkspaceEdit` the editor applies; the server never writes. Each is
-  first applied in memory and offered only if its finding goes away and no new finding appears. A
-  file the fix creates may still have the gaps every new element has until it is linked (`W005`,
-  `W104`, `W007`). Each title states the result ("Create TestCase TC-ABC-004 (L1, active) verifying
-  REQ-ABC-004: new file …"). The fix most likely to be right is `isPreferred`, and so is a fix that
-  is the only one for its finding. When nothing sensible fits, no action is offered.
+  authors meet most (`ADR-SYS-LSP-005`). Each is a `WorkspaceEdit` the editor applies; the server
+  never writes. Each is first applied in memory and offered only if its finding goes away and no new
+  finding appears. A file the fix creates may still have the gaps every new element has until it is
+  linked (`W005`, `W104`, `W007`). Two actions are exempt: "Create draft TestCase" may leave its
+  `W002`/`W305` until the test is activated, and "Create child requirement" is always offered and
+  names in its title what it raises. Each title states the result ("Create draft TestCase
+  TC-ABC-004 (L1) verifying REQ-ABC-004: new file …; activate it when written"). The fix most likely
+  to be right is `isPreferred`, and so is a fix that is the only one for its finding. When nothing
+  sensible fits, no action is offered.
+  - **Lazy checking.** The server advertises `resolveProvider: true`. A client that lists `edit` in
+    `codeAction.resolveSupport.properties` (VS Code does) gets the candidates at once, with no edit
+    and a `data.syscribeFix` naming each. The check runs when one is picked (`codeAction/resolve`),
+    over the model as it is then. A candidate that fails its check is returned with no edit: as a
+    disabled action with the reason, or, for a client that does not show disabled actions, with a
+    warning message giving the reason. Other clients get only the checked fixes, with their edits.
   - `W001` (no *shall*): "Rephrase with "shall"" replaces one word or phrase, only when the
     normative text is a single sentence. `must`, `will`, `should`, `needs to` and `is required to`
     become `shall`; `does not` becomes `shall not`; `is`/`are` become `shall be`; a third-person verb
     after "The <noun>" becomes `shall <verb>`. For several sentences, a client that shows disabled
     actions gets the guideline as the reason of a disabled action.
-  - `W002`/`W305` (no verifying test): "Create TestCase" makes a new `TC-…` file. The id is the next
-    free one after the requirement's own prefix (`REQ-TRS-LSP-014` → `TC-TRS-LSP-…`), counted as
-    `next-id` counts it, with live reservations skipped and nothing reserved. The test is
-    `status: active` with `verifies:` set and a scenario stub from `scaffold-gherkin`. Its level is
+  - `W002`/`W305` (no verifying test): "Create draft TestCase" makes a new `TC-…` file. The id is
+    the next free one after the requirement's own prefix (`REQ-TRS-LSP-014` → `TC-TRS-LSP-…`),
+    counted as `next-id` counts it, with live reservations skipped and nothing reserved. The test is
+    `status: draft` with `verifies:` set and a scenario stub from `scaffold-gherkin`. A draft does not
+    verify, so the finding stays until you write the scenario and set `status: active`. Its level is
     L1 for a leaf and L4 for a parent; `analysis` gives L3, and `demonstration` or `asilLevel: D`
     give L5. The file goes beside the tests of neighbouring requirements.
   - `W300` (no satisfier): "Add `satisfies: REQ-…` to <element>" for up to three architecture
@@ -157,7 +167,9 @@ Advertised in `initialize`:
   - Status outside the type's vocabulary (`E007`, `E304`, …): "Set status to `…`", the nearest
     values first.
   - Refactor (`refactor.extract`): "Create child requirement" makes a new `REQ-…` with
-    `derivedFrom:` set to this requirement and the `breakdownAdr:` chosen as for `W005`.
+    `derivedFrom:` set to this requirement and the `breakdownAdr:` chosen as for `W005`. It is
+    offered whatever it raises, and its title names each finding, e.g. "…; the parent will need an
+    integration-level test (W305)".
 
   Actions that create or rename a file use `CreateFile`/`RenameFile` resource operations. They are
   offered only to a client that declares them (`workspace.workspaceEdit.resourceOperations`). With

@@ -15,8 +15,9 @@ tags:
 ```gherkin
 Feature: Create child requirement is a refactor on any Requirement
 
-  Scenario: create child requirement is a refactor that adds nothing
+  Scenario: create child requirement is a refactor that names what it raises
     Given a copy of the LSP fixture model
-    When the behaviour of REQ-TRS-LSP-039 is exercised
-    Then the result is as the requirement states and no file of the model is written
+    When "Create child requirement" is asked for on an approved leaf requirement with no test case
+    Then it is offered and its title ends "the parent will need an integration-level test (W305)"
+    And every finding the applied action adds is named in its title
 ```
