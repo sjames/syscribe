@@ -68,11 +68,13 @@ fn hover_on_applies_when_lists_the_configurations_it_is_active_in() {
     // An element that is not gated has no activity to report, and its other keys have no variability hover.
     let plain = m.join("Plain.md");
     std::fs::write(&plain, "---\ntype: PartDef\nname: Plain\n---\n\np\n").unwrap();
-    assert!(hover_text(&m, &plain, "name", 1).is_none());
+    // (A key does have the field documentation of REQ-TRS-LSP-019, GH #381 — but no activity.)
+    assert!(hover_text(&m, &plain, "name", 1).is_none_or(|t| !t.contains("Active in")));
     let (l, _) = pos(&part, "name: Gadget", 0);
     let mut lsp = Lsp::start(&m);
     lsp.initialize();
-    assert!(lsp.hover(&part, l, 1)["contents"]["value"].is_null(), "another key of a gated element");
+    let other = lsp.hover(&part, l, 1);
+    assert!(other["contents"]["value"].as_str().is_none_or(|t| !t.contains("Active in")), "another key of a gated element");
     lsp.shutdown();
     let _ = std::fs::remove_dir_all(&m);
 }

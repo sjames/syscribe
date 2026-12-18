@@ -471,6 +471,15 @@ mod tests {
     }
 
     #[test]
+    fn lsp_field_completion_is_discoverable() {
+        // GH #381: field-name completion, skeletons, field hover and value hints reach search.
+        for kw in ["skeleton", "field completion", "field hover", "value hints", "completion"] {
+            let names: Vec<String> = search(kw).into_iter().map(|h| h.name).collect();
+            assert!(names.iter().any(|n| n == "lsp"), "{kw}: {names:?}");
+        }
+    }
+
+    #[test]
     fn an_exact_command_name_ranks_first() {
         assert_eq!(search("claim")[0].name, "claim");
     }

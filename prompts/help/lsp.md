@@ -36,6 +36,30 @@ Advertised in `initialize`:
   `references`/`crosses`/`redefines` → same type, `typedBy` → the matching `*Def`, `satisfies`/
   `verifies`/`derivedFrom` → `Requirement`, `breakdownAdr` → `ADR`), plus enum
   candidates for `type:` and `status:`.
+- **Field-name completion** (GH #381) — at a key position in the frontmatter (a new line, or a
+  partial key with no `:` yet) the fields valid for the element's `type:`: required ones first, each
+  with its type as `detail`, its description and allowed values as `documentation`, and a snippet
+  (`key: ${1|a,b|}` for an enumerated field, a list or mapping scaffold for a structured one). Inside
+  an entry of `quantities:`, `transitions:`, `parameters:`, a non-Configuration `features:` and the
+  other structured fields, the entry's keys (`kind`/`value`/`unit`). A field already set is not
+  offered again.
+- **Element skeletons** (GH #381) — in an empty file, a "<Type> (skeleton)" item per type, and in a
+  file holding only `type: <Type>`, that type's skeleton: the whole of `syscribe template <Type>`,
+  with an unused id (the file name when it is a free id of the type, else the next free id for the
+  prefix the directory's elements of that type use, as `next-id` counts it, live reservations
+  skipped and nothing written) or, for a name-identified type, the file name as `name:`. Placeholder
+  references left in the frontmatter (a TestCase's `verifies:` target) are tab stops to fill.
+- **Field hover** (GH #381) — hovering a frontmatter key shows the field's type, whether it is
+  required for this type, its description, its values with their meanings, the keys of an entry,
+  and the validation codes that govern it (`breakdownAdr` → `E310`, `E311`, `W303`, …). A key of an
+  entry (`kind` in a `quantities:` entry) shows that key and its values.
+- **Value hints** (GH #381) — completing the value of an enumerated field (`status`, `testLevel`,
+  `reqDomain`, `verificationMethod`, `silLevel`, `asilLevel`, and every field whose reference row
+  lists its values) offers each value with a one-line meaning as `detail`.
+
+  The field catalogue behind these four is read from `syscribe spec fields` (its tables, and its
+  "Enumerated values" table for the meanings), `help <Type>` and `syscribe template`, and the
+  codes from `syscribe spec validation`: there is no second list to keep up to date.
 - **Rename** (`textDocument/prepareRename` + `textDocument/rename`) — rename a
   stable id (id-identified elements only) and every reference to it. The server
   never writes: it returns a `WorkspaceEdit` for the client to apply, after
@@ -110,4 +134,6 @@ Advertised in `initialize`:
 The model state is disk-backed and reloads in full on `textDocument/didSave`
 and `workspace/didChangeWatchedFiles` — `textDocument/didChange` alone never
 triggers a reload or diagnostics (the server validates saved content, not
-unsaved buffers).
+unsaved buffers). The server does keep each open document's text, so completion
+and field hover work on what is typed before it is saved, and a new unsaved file
+gets its skeleton.

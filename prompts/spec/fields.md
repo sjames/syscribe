@@ -134,7 +134,7 @@ Sub-action entry keys (spec §8.7.3) beyond `name`/`kind`: `payload`/`via`/`to`/
 | `variables` | StateDef/State | list | Executable machines: `{name, value, typedBy?, unit?}` data of the machine (`E883`) |
 | `initialEffect` | StateDef/State | map | Executable machines: `{assign}` run by the initial transition (`E884`) |
 | `subStates` | StateDef/State | list | Nested states; each may itself carry `transitions`/`subStates` |
-| `transitions` | StateDef/State | list | Each entry: `source` · `target` · `accept` (event/payload) · `guard`. The deprecated spellings `from`/`to`/`trigger` still parse but warn **W075** — prefer `source`/`target`/`accept`. |
+| `transitions` | StateDef/State | list | Each entry `{name?, source?, target, accept?, guard?, effect?}`: `accept` is the event/payload, `effect` the action run on the transition. The deprecated spellings `from`/`to`/`trigger` still parse but warn **W075** — prefer `source`/`target`/`accept`. |
 
 ## Executable behaviour, plants and architecture links
 
@@ -376,7 +376,7 @@ field there is `E574`. Every local field lives in the element's overlay (`syscri
 
 | Field | Applies to | Type | Notes |
 |---|---|---|---|
-| `metadata` | All | list | `{type: MetaDef::Name, field: value, ...}` |
+| `metadata` | All | list | `{type: MetaDef::Name, <field>: value, ...}`: the metadata definition, then a value for each of its fields |
 | `about` | All | string or list | Qualified names or stable ids the body annotates: the file is a §3.10 `about:` comment — its body is attached as a note to every listed element and the file is not an element (`E027` unresolved entry; `W052` any field besides `type`/`name`/`about`/`locale`, a malformed entry, or `about:` on an `_index.md`) |
 | `locale` | All | string | BCP 47 tag of the Markdown body. With `qualifiedName:` the file is a §3.10 locale variant: its body is attached to that element as `locale` documentation and the file is not an element (`E026` unresolved target; `W051` duplicate locale, differing `type:`, or any field besides `type`/`name`/`locale`/`qualifiedName`) |
 | `rep` | All | string | SysML textual notation representation hint |
@@ -573,6 +573,54 @@ Fields defined in the full specification (`spec/markdown-sysml-format.md`) that 
 | `value` | spec §3.6.1, §8.5.2 | Literal default value or expression body (opaque string) / Bound expression (when specializing a non-enum AttributeDef). A single scalar `value:` (on a `features:` entry or an `Attribute`) is citable from prose as `{{Elem.attr}}` (§5.8, GH #452) |
 | `valueKind` | spec §3.6.1, §8.5.2 | Binding semantics: `bound` (`=`), `initial` (`:=`), `default-bound` (`default =`), `default-initial` (`default :=`) / Binding semantics (default: `bound`); see §3.6.1 |
 | `viewpoint` | View | qualified name of the `ViewpointDef` the view conforms to (`W500` if it does not resolve) |
+
+## Enumerated values
+
+What each value of the most-used enumerated fields means: one line each, shown by the language
+server beside a completion candidate (`syscribe lsp`). The full rules are in the sections above
+and in `syscribe spec validation`.
+
+| Field | Applies to | Value | Meaning |
+|---|---|---|---|
+| `status` | Requirement | `draft` | Being written; the coverage checks (`W002`, `W300`) do not apply yet |
+| `status` | Requirement | `review` | Written and under review; not yet agreed |
+| `status` | Requirement | `approved` | Agreed; a leaf now needs a satisfying design element (`W300`) and an active test (`W002`) |
+| `status` | Requirement | `implemented` | The design that satisfies it is built; verification still outstanding |
+| `status` | Requirement | `verified` | Shown to be met by its active, passing verification (`W003`, `E319`) |
+| `status` | TestCase, TestPlan | `draft` | Being written; does not count as verification |
+| `status` | TestCase, TestPlan | `review` | Written and under review; does not count yet |
+| `status` | TestCase, TestPlan | `approved` | Agreed but not yet running; does not count as verification |
+| `status` | TestCase, TestPlan | `active` | Running; counts toward the coverage of what it verifies |
+| `status` | TestCase, TestPlan | `retired` | No longer run; never counts as verification |
+| `status` | ADR | `proposed` | Under discussion; cannot yet justify an approved breakdown (`W303`) |
+| `status` | ADR | `accepted` | In force; may be cited as a `breakdownAdr` |
+| `status` | ADR | `deprecated` | No longer recommended, with no successor |
+| `status` | ADR | `superseded` | Replaced by a later ADR that names it in `supersedes` |
+| `status` | PlanningItem | `todo` | Not started |
+| `status` | PlanningItem | `in_progress` | Being worked on (overlaps with other active items warn `W311`) |
+| `status` | PlanningItem | `blocked` | Waiting on what `blockedBy` names |
+| `status` | PlanningItem | `done` | Finished; a leaf needs evidence (`E719`) |
+| `testLevel` | TestCase | `L1` | Unit test, run hosted |
+| `testLevel` | TestCase | `L2` | Property-based or fuzz test, run hosted |
+| `testLevel` | TestCase | `L3` | Formal proof; counts as integration-level for a parent (`W305`) |
+| `testLevel` | TestCase | `L4` | Integration test on an emulator |
+| `testLevel` | TestCase | `L5` | Hardware-in-the-loop test |
+| `reqDomain` | Requirement | `system` | Not yet allocated to hardware or software |
+| `reqDomain` | Requirement | `hardware` | Met by hardware; satisfied only by `domain: hardware` or `system` elements (`E313`) |
+| `reqDomain` | Requirement | `software` | Met by software; satisfied only by `domain: software` or `system` elements (`E313`) |
+| `verificationMethod` | Requirement | `test` | Shown by executing a test case |
+| `verificationMethod` | Requirement | `inspection` | Shown by examining the item or its documents |
+| `verificationMethod` | Requirement | `analysis` | Shown by calculation or modelling, e.g. passing `budgetChecks` |
+| `verificationMethod` | Requirement | `demonstration` | Shown by operating the item, without measurement |
+| `silLevel` | Requirement, SafetyGoal | `1` | IEC 61508 SIL 1, the lowest integrity level |
+| `silLevel` | Requirement, SafetyGoal | `2` | IEC 61508 SIL 2 |
+| `silLevel` | Requirement, SafetyGoal | `3` | IEC 61508 SIL 3 |
+| `silLevel` | Requirement, SafetyGoal | `4` | IEC 61508 SIL 4, the highest integrity level |
+| `asilLevel` | Requirement, SafetyGoal | `QM` | ISO 26262 quality management only; no ASIL |
+| `asilLevel` | Requirement, SafetyGoal | `A` | ISO 26262 ASIL A, the lowest integrity level |
+| `asilLevel` | Requirement, SafetyGoal | `B` | ISO 26262 ASIL B; with B or higher set a `verificationMethod` (`W701`) |
+| `asilLevel` | Requirement, SafetyGoal | `C` | ISO 26262 ASIL C |
+| `asilLevel` | Requirement, SafetyGoal | `D` | ISO 26262 ASIL D, the highest; needs an active L5 test (`W702`) |
 
 ## `.syscribe.toml` — project configuration reference
 

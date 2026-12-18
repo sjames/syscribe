@@ -10,12 +10,16 @@
 //! effect, not a client-applicable edit). No custom (non-LSP) methods anywhere.
 //!
 //! The store is disk-backed and full-reload only (REQ-TRS-LSP-007):
-//! `textDocument/didChange` never triggers reparsing or diagnostics — only
-//! `completion`/`hover`/`definition`/`references`/`prepareRename`/`rename`/`codeLens`/
-//! `codeAction` read live off already-saved disk state.
+//! `textDocument/didChange` never triggers reparsing or diagnostics. It only records the
+//! buffer's text, which `completion` and the key `hover` read (GH #381: a key typed but not
+//! yet saved is completed, and a new unsaved file gets a skeleton); the model itself, and
+//! `definition`/`references`/`prepareRename`/`rename`/`codeLens`/`codeAction`, read
+//! already-saved disk state.
 
 mod actions;
 mod completion;
+mod fields;
+mod keys;
 mod ple_actions;
 mod ple_completion;
 mod ple_hover;
@@ -45,6 +49,8 @@ struct Backend {
     client: Client,
     store: Arc<RwLock<LspStore>>,
     open_docs: Arc<RwLock<HashSet<Url>>>,
+    /// The text of each open document as the editor holds it (full sync), for completion and key hover.
+    buffers: Arc<RwLock<std::collections::HashMap<Url, String>>>,
     /// The client asked for `syscribe/modelChanged` (`capabilities.experimental.syscribe.modelChanged`).
     wants_model_changed: Arc<AtomicBool>,
     /// The state last told to the client; `None` until the first reload takes the baseline.
@@ -364,6 +370,14 @@ fn hover_markdown(elem: &RawElement) -> String {
 }
 
 impl Backend {
+    /// The editor's text of `uri` when it is open, else the file on disk.
+    async fn document_text(&self, uri: &Url, path: &Path) -> Option<String> {
+        if let Some(t) = self.buffers.read().await.get(uri) {
+            return Some(t.clone());
+        }
+        std::fs::read_to_string(path).ok()
+    }
+
     async fn diagnostics_by_file(&self) -> std::collections::HashMap<String, Vec<Diagnostic>> {
         let store = self.store.read().await;
         let result = validate_with_config(&store.elements, &store.config);
@@ -558,13 +572,20 @@ impl LanguageServer for Backend {
     async fn did_open(&self, params: DidOpenTextDocumentParams) {
         let uri = params.text_document.uri;
         self.open_docs.write().await.insert(uri.clone());
+        self.buffers.write().await.insert(uri.clone(), params.text_document.text);
         self.publish_for_uri(&uri).await;
     }
 
-    async fn did_change(&self, _params: DidChangeTextDocumentParams) {
+    async fn did_change(&self, params: DidChangeTextDocumentParams) {
         // v1 validates saved disk state only (REQ-TRS-LSP-002 / ADR-SYS-LSP-001's
         // full-reload, no-incremental-parsing decision) — unsaved buffer edits do
-        // not trigger a reload or diagnostics republish.
+        // not trigger a reload or diagnostics republish. The text is kept for completion
+        // and key hover (GH #381); the sync is full, so the last change is the whole text.
+        if let Some(change) = params.content_changes.into_iter().last() {
+            if change.range.is_none() {
+                self.buffers.write().await.insert(params.text_document.uri, change.text);
+            }
+        }
     }
 
     async fn did_save(&self, _params: DidSaveTextDocumentParams) {
@@ -575,6 +596,7 @@ impl LanguageServer for Backend {
     async fn did_close(&self, params: DidCloseTextDocumentParams) {
         let uri = params.text_document.uri;
         self.open_docs.write().await.remove(&uri);
+        self.buffers.write().await.remove(&uri);
         self.client.publish_diagnostics(uri, vec![], None).await;
     }
 
@@ -591,6 +613,12 @@ impl LanguageServer for Backend {
         // Variability context first (the `appliesWhen:` key, a `parameterBindings:` key); else the token's element.
         if let Some(h) = ple_hover::hover(&store, &path, position) {
             return Ok(Some(h));
+        }
+        // A frontmatter key: the field's documentation (GH #381, REQ-TRS-LSP-019).
+        if let Some(text) = self.document_text(&uri, &path).await {
+            if let Some(h) = keys::hover(&store, &path, &text, position) {
+                return Ok(Some(h));
+            }
         }
         let Some(elem) = resolve_token_element(&store, &path, position) else {
             return Ok(resolve_token_peer(&store, &path, position).map(|pe| Hover {
@@ -727,8 +755,9 @@ impl LanguageServer for Backend {
         let uri = params.text_document_position.text_document.uri;
         let position = params.text_document_position.position;
         let Ok(path) = uri.to_file_path() else { return Ok(None) };
+        let Some(text) = self.document_text(&uri, &path).await else { return Ok(None) };
         let store = self.store.read().await;
-        Ok(completion::candidates(&store, &path, position))
+        Ok(completion::candidates(&store, &path, &text, position))
     }
 
     async fn prepare_rename(&self, params: TextDocumentPositionParams) -> LspResult<Option<PrepareRenameResponse>> {
@@ -818,6 +847,7 @@ pub fn cmd_lsp(model_root: &Path) -> anyhow::Result<()> {
             client,
             store: Arc::new(RwLock::new(store)),
             open_docs: Arc::new(RwLock::new(HashSet::new())),
+            buffers: Arc::new(RwLock::new(std::collections::HashMap::new())),
             wants_model_changed: Arc::new(AtomicBool::new(false)),
             notified: Arc::new(tokio::sync::Mutex::new(None)),
             notify_pending: Arc::new(AtomicBool::new(false)),

@@ -71,12 +71,40 @@ fn enclosing_frontmatter_field(lines: &[&str], line: usize) -> Option<String> {
     None
 }
 
-pub(super) fn candidates(store: &LspStore, path: &Path, position: Position) -> Option<CompletionResponse> {
-    // Product-line contexts (features, parameters, enumerations, stages) first; they claim only their own fields.
-    if let Some(r) = super::ple_completion::candidates(store, path, position) {
-        return Some(r);
+/// Completion at `position` of `text` (the editor's buffer for `path`). Skeletons come first
+/// (REQ-TRS-LSP-018); then frontmatter keys (REQ-TRS-LSP-017), the product-line contexts,
+/// enumerated values with their meanings (REQ-TRS-LSP-020), and the cross-reference and
+/// `type:`/`status:` candidates.
+pub(super) fn candidates(store: &LspStore, path: &Path, text: &str, position: Position) -> Option<CompletionResponse> {
+    let answer = super::keys::completion(store, path, text, position);
+    let with = |mut items: Vec<CompletionItem>| {
+        let mut all = answer.skeletons.clone();
+        all.append(&mut items);
+        Some(CompletionResponse::Array(all))
+    };
+    let ple = || super::ple_completion::candidates(store, path, text, position);
+    let rest = match (&answer.keys, &answer.values) {
+        (Some((items, true)), _) => Some(items.clone()),
+        (Some((items, false)), _) => Some(match ple() {
+            Some(CompletionResponse::Array(a)) => a,
+            Some(CompletionResponse::List(l)) => l.items,
+            None => items.clone(),
+        }),
+        (None, _) => match ple() {
+            Some(CompletionResponse::Array(a)) => Some(a),
+            Some(CompletionResponse::List(l)) => Some(l.items),
+            None => answer.values.clone().or_else(|| other(store, path, text, position)),
+        },
+    };
+    match rest {
+        Some(items) => with(items),
+        None if !answer.skeletons.is_empty() => with(Vec::new()),
+        None => None,
     }
-    let text = std::fs::read_to_string(path).ok()?;
+}
+
+/// The cross-reference and `type:`/`status:` candidates (REQ-TRS-LSP-008/009).
+fn other(store: &LspStore, path: &Path, text: &str, position: Position) -> Option<Vec<CompletionItem>> {
     let lines: Vec<&str> = text.lines().collect();
     let field = enclosing_frontmatter_field(&lines, position.line as usize)?;
 
@@ -89,14 +117,14 @@ pub(super) fn candidates(store: &LspStore, path: &Path, position: Position) -> O
             .into_iter()
             .map(|s| CompletionItem { label: s, kind: Some(CompletionItemKind::ENUM_MEMBER), ..Default::default() })
             .collect();
-        return Some(CompletionResponse::Array(items));
+        return Some(items);
     }
     if field == "type" {
         let items: Vec<CompletionItem> = crate::mcp::known_type_names()
             .into_iter()
             .map(|t| CompletionItem { label: t.to_string(), kind: Some(CompletionItemKind::ENUM_MEMBER), ..Default::default() })
             .collect();
-        return Some(CompletionResponse::Array(items));
+        return Some(items);
     }
 
     let target_types = cross_ref_target_types(&field, enclosing_type)?;
@@ -118,5 +146,5 @@ pub(super) fn candidates(store: &LspStore, path: &Path, position: Position) -> O
             ..Default::default()
         })
         .collect();
-    Some(CompletionResponse::Array(items))
+    Some(items)
 }

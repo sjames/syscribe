@@ -10,10 +10,13 @@ Open any `.md` file in a workspace containing a [Syscribe] model
 
 - **Diagnostics** — validation findings (`E***`/`W***`) on open/save.
 - **Go to definition** / **find references** on a qualified name or stable id.
-- **Hover** — resolved element summary (type, id, qname, status).
+- **Hover** — resolved element summary (type, id, qname, status); on a frontmatter key, the
+  field's documentation: type, whether it is required, values and the validation codes that govern it.
 - **Workspace symbol search** (`Ctrl+T` / `Cmd+T`) across the whole model.
 - **Completion** inside cross-reference fields (`derivedFrom:`, `verifies:`, `supertype:`, ...)
-  and enum fields (`status:`, `testLevel:`, `reqDomain:`, ...).
+  and enum fields (`status:`, `testLevel:`, `reqDomain:`, ..., each value with its meaning);
+  frontmatter field names for the element's `type:` (required first, as snippets); and, in an
+  empty or `type:`-only file, a whole-element skeleton with the next free id.
 - **Rename** (`F2`) on a stable id, rewritten safely across every referencing file.
 - **CodeLens / CodeAction** (lightbulb) on findings like `E310`/`W090`.
 

@@ -238,8 +238,7 @@ fn with_edit(items: Vec<CompletionItem>, line: u32, start: u32, end: u32) -> Vec
         .collect()
 }
 
-pub(super) fn candidates(store: &LspStore, path: &std::path::Path, position: Position) -> Option<CompletionResponse> {
-    let text = std::fs::read_to_string(path).ok()?;
+pub(super) fn candidates(store: &LspStore, _path: &std::path::Path, text: &str, position: Position) -> Option<CompletionResponse> {
     let lines: Vec<&str> = text.lines().collect();
     let (line, col) = (position.line as usize, position.character as usize);
     let w = want(&lines, line, col)?;
