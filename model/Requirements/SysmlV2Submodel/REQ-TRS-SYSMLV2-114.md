@@ -38,8 +38,11 @@ shall not count them as degraded (`REQ-TRS-SYSMLV2-072`) (GitHub #579):
    guard that changes spelling this way keeps its authored text in the annotation's `guard`, and a send
    argument is read back with the unit unbracketed.
 
-A transition that names a feature parameter (`{{Feature.param}}`) has no SysML v2 form and stays a
-`// transition not exported (feature-parameter placeholder has no SysML v2 form)` comment. An entry these
-forms would not read back identically stays a comment too. The repository ratchet
+7. **Feature parameters.** A feature-parameter placeholder (`{{Features::P.x}}`) in a guard or an
+   `after:` shall be written as the feature reference `Features::P.x` (the `FeatureDef`'s qualified name,
+   then the parameter by feature chaining), a unit after it bracketed (`Features::P.x [ms]`), with the
+   authored text in the annotation's `guard`/`'after'`, so that ingestion reads the placeholder back.
+
+An entry these forms would not read back identically stays a comment. The repository ratchet
 (`REQ-TRS-SYSMLV2-071`) shall export the whole of `model_gti`, its state machines included, with the
-budget unchanged at 0 and the placeholder transitions counted apart.
+budget unchanged at 0 and no entry counted apart.

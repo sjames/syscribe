@@ -338,6 +338,8 @@ const SEMANTIC: &[&str] = &[
     "rendering", "allocatedTo", "allocatedFrom", "visibility", "shortName", "constraints", "itemType",
     "annotates", "extends", "extensionPoints", "clients", "suppliers", "verdictType", "verdictExpression",
     "evaluate", "satisfiedBy",
+    // GH #579 (`REQ-TRS-SYSMLV2-115`): an executable machine's or action's data and initial effect.
+    "variables", "initialEffect",
 ];
 
 /// The SysML-semantic fields present (set, non-empty) on one element; each writer that consumes one
@@ -937,13 +939,18 @@ impl Writer {
         {
             // `REQ-TRS-SYSMLV2-056`..`-058`: action/state bodies, only as ingestion reads them back.
             let r = |s: &str| self.reference(s);
+            let mut state_drops = Vec::new();
             let text = match fm.element_type {
                 Some(ElementType::ActionDef) => super::export_behavior::action_body(fm, ActionHost::ActionDef, &inner, &r),
                 Some(ElementType::Action) => super::export_behavior::action_body(fm, ActionHost::Action, &inner, &r),
                 // GH #581 (`REQ-TRS-SYSMLV2-113`): a case's action flow, before its children (and so
                 // before the result expression, which is written last).
                 Some(ref t) if is_case_like(t) => super::export_behavior::action_body(fm, ActionHost::Case, &inner, &r),
-                Some(ElementType::StateDef) | Some(ElementType::State) => super::export_behavior::state_body(fm, &inner, &r),
+                Some(ElementType::StateDef) | Some(ElementType::State) => {
+                    let (text, drops) = super::export_behavior::state_body(fm, &inner, &r);
+                    state_drops = drops;
+                    text
+                }
                 // `REQ-TRS-SYSMLV2-092`: structural successions of a part.
                 Some(ElementType::PartDef) => super::export_behavior::part_successions(fm, false, &inner, &r),
                 Some(ElementType::Part) => super::export_behavior::part_successions(fm, true, &inner, &r),
@@ -965,8 +972,12 @@ impl Writer {
                     }
                 }
                 Some(ElementType::StateDef) | Some(ElementType::State) => {
-                    for k in ["entryAction", "doAction", "exitAction", "subStates", "transitions"] {
+                    for k in ["entryAction", "doAction", "exitAction", "subStates", "transitions", "variables", "initialEffect"] {
                         f.take(k);
+                    }
+                    // GH #579: a variable or initial effect that does not read back is reported.
+                    for label in state_drops {
+                        self.drop_field(qname, &label, &inner, &mut body);
                     }
                 }
                 Some(ElementType::PartDef) | Some(ElementType::Part) => {

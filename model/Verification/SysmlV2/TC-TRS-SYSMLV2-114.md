@@ -15,7 +15,7 @@ testFunctions:
   - after_and_when_are_time_and_change_triggers_with_the_authored_text
   - an_internal_transition_is_a_self_transition_marked_internal
   - a_send_entry_or_exit_action_is_a_native_send
-  - a_feature_parameter_placeholder_stays_a_comment_with_its_reason
+  - a_feature_parameter_placeholder_is_a_feature_reference_with_the_authored_text
   - plain_sysml_reads_a_named_payload_a_constructed_send_and_a_send_entry
   - plain_sysml_assign_effects_and_time_triggers_ingest_as_before
   - model_gti_state_machines_read_back_to_the_same_fields
@@ -65,10 +65,10 @@ Feature: Export of executable transition fields (TC-TRS-SYSMLV2-114)
     When they are exported
     Then the export contains entry send new GridLost() via trip; and exit send new Rearm() via trip;
 
-  Scenario: A feature-parameter placeholder stays a comment with its reason
-    Given transitions whose guard and after name a feature parameter
-    When they are exported
-    Then each is a comment saying feature-parameter placeholder has no SysML v2 form and no placeholder text is in the SysML
+  Scenario: A feature-parameter placeholder is a feature reference with the authored text
+    Given transitions whose guard uses placeholders of Features::Grid.over and Features::Grid.fMax and whose after is a placeholder of Features::Grid.clearMs with the unit ms, or of Features::Grid.delayS alone
+    When they are exported and read back
+    Then the export contains if s.v > Features::Grid.over and s.f < Features::Grid.fMax and accept after Features::Grid.clearMs [ms] with the authored text in the annotation, 0 entries are degraded, and the substates read back equal to the authored ones
 
   Scenario: Plain SysML reads a named payload, a constructed send and a send entry
     Given SysML text with accept cmd : StartCmd, do send new Trip(code = 3, t = 2 [s]) via out and entry send new Shutdown() via gridCtl
@@ -83,5 +83,5 @@ Feature: Export of executable transition fields (TC-TRS-SYSMLV2-114)
   Scenario: model_gti state machines read back to the same fields
     Given the whole of model_gti exported to SysML v2
     When it is ingested as a sysmlSubmodel
-    Then every StateDef's subStates, transitions and entryAction equal the authored ones except the transitions that name a feature parameter
+    Then every StateDef's subStates, transitions and entryAction equal the authored ones, the transitions that name a feature parameter included
 ```

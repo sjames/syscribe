@@ -39,7 +39,9 @@ fn find_model_dirs(dir: &Path, out: &mut Vec<PathBuf>) {
 
 /// Every repository model root. GH #572 (`REQ-TRS-SYSMLV2-109`) added `model_gti`'s actions, which
 /// hold the GH #365 worked example (`Behavior::ReportFault`); GH #579 (`REQ-TRS-SYSMLV2-114`) the
-/// rest of `model_gti`, its state machines included.
+/// rest of `model_gti`, its state machines included; the owner's decision on GH #579 writes a
+/// feature-parameter placeholder as a feature reference, so its seven placeholder transitions are in
+/// the budget like every other entry.
 fn roots() -> Vec<PathBuf> {
     let r = repo_root();
     let mut v: Vec<PathBuf> = ["model", "model_auto", "model_mg", "model_sil", "model_gti"].iter().map(|d| r.join(d)).filter(|p| p.is_dir()).collect();
@@ -47,20 +49,12 @@ fn roots() -> Vec<PathBuf> {
     v
 }
 
-/// GH #579: `model_gti`'s grid monitor and supervisor name feature parameters (`{{Features::GridProfile
-/// .overVoltagePu}}`) in seven transitions' guards and timers. A placeholder has no SysML v2 form, so
-/// those transitions stay comments with that reason until the owner decides how to export one
-/// (`REQ-TRS-SYSMLV2-114`); they are counted here, apart from the budget, which stays 0.
-const PLACEHOLDER_BUDGET: usize = 7;
-const PLACEHOLDER_REASON: &str = "not exported (feature-parameter placeholder has no SysML v2 form)";
-
 #[test]
 fn behaviour_export_degradations_do_not_exceed_the_budget() {
     let mut total = 0usize;
     let mut behavioural = 0usize;
     let mut detail = Vec::new();
     let mut calls = 0usize;
-    let mut placeholders = 0usize;
     let mut machines = 0usize;
     for root in roots() {
         let mut els = walk_model(&root).unwrap();
@@ -84,22 +78,16 @@ fn behaviour_export_degradations_do_not_exceed_the_budget() {
             })
             .count();
         let out = export_sysml(&els, None).unwrap();
-        let (mut here, mut held) = (0usize, 0usize);
+        let mut here = 0usize;
         for l in out.text.lines().filter(|l| l.trim_start().starts_with("// ") && l.contains(" not exported (")) {
-            if l.contains(PLACEHOLDER_REASON) {
-                held += 1;
-            } else {
-                here += 1;
-                detail.push(format!("{}: {}", root.display(), l.trim()));
-            }
+            here += 1;
+            detail.push(format!("{}: {}", root.display(), l.trim()));
         }
         // The report counts the same comment lines the text holds.
-        assert_eq!(out.report.degraded_behaviour, here + held, "{}", root.display());
-        placeholders += held;
+        assert_eq!(out.report.degraded_behaviour, here, "{}", root.display());
         total += here;
     }
     assert!(machines >= 10, "the ratchet must see model_gti's state machines (saw {machines})");
-    assert_eq!(placeholders, PLACEHOLDER_BUDGET, "feature-parameter placeholders left as comments");
     assert!(behavioural >= 8, "the ratchet must see the repository's behavioural elements (saw {behavioural})");
     assert!(calls >= 4, "the ratchet must see the GH #365 operation calls (saw {calls})");
     assert!(total <= BUDGET, "behaviour export regressed: {total} degraded entries, budget {BUDGET}\n{}", detail.join("\n"));

@@ -739,6 +739,9 @@ struct Spec {
     entry_action: Option<serde_yaml::Value>,
     do_action: Option<serde_yaml::Value>,
     exit_action: Option<serde_yaml::Value>,
+    /// GH #579 (`REQ-TRS-SYSMLV2-115`) -- an executable machine's `variables:`/`initialEffect:`.
+    variables: Option<Vec<serde_yaml::Value>>,
+    initial_effect: Option<serde_yaml::Value>,
     /// `REQ-TRS-SYSMLV2-019` -- an `ActionDef`/`ActionUsage`'s own nested,
     /// `kind:`-tagged action tree (`PerformAction`/`IfAction`/`LoopAction`/
     /// `AssignmentAction`/`TerminateAction`).
@@ -1052,6 +1055,8 @@ fn push_synth(
             fm.entry_action = spec.entry_action;
             fm.do_action = spec.do_action;
             fm.exit_action = spec.exit_action;
+            fm.variables = spec.variables;
+            fm.initial_effect = spec.initial_effect;
             fm.sub_actions = spec.sub_actions;
             fm.control_nodes = spec.control_nodes;
             fm.succession_connections = spec.succession_connections;
@@ -2450,6 +2455,11 @@ struct StateBody {
     entry_action: Option<serde_yaml::Value>,
     do_action: Option<serde_yaml::Value>,
     exit_action: Option<serde_yaml::Value>,
+    /// GH #579 (`REQ-TRS-SYSMLV2-115`): the outermost state's `@SyscribeStep { variable = 'true'; }`
+    /// attribute usages, as `variables:` entries.
+    variables: Vec<serde_yaml::Value>,
+    /// GH #579 (`REQ-TRS-SYSMLV2-115`): the outermost state's `@SyscribeStep { initialEffect = '…'; }`.
+    initial_effect: Option<serde_yaml::Value>,
 }
 
 /// Walk one state's body-element slice, producing its `StateBody`.
@@ -2509,9 +2519,20 @@ fn build_state_body(
     let mut exit_action = None;
     let mut then_names: Vec<String> = Vec::new();
     let mut final_names: Vec<String> = Vec::new();
+    let mut variables: Vec<serde_yaml::Value> = Vec::new();
+    let mut initial_effect = None;
 
     for n in elements {
         match &n.value {
+            // GH #579 (`REQ-TRS-SYSMLV2-115`): an executable machine's data and initial effect, only
+            // where the export writes them (the outermost state) and only when annotated, so a plain
+            // attribute stays the state's child element.
+            E::AttributeUsage(a) if require_explicit_source && state_variable(&a.value).is_some() => {
+                variables.extend(state_variable(&a.value).map(serde_yaml::Value::Mapping));
+            }
+            E::Annotating(a) if require_explicit_source && initial_effect_annotation(a).is_some() => {
+                initial_effect = initial_effect_annotation(a);
+            }
             E::StateUsage(su) => {
                 let Some(su_name) = odn(su.value.name).filter(|n| !n.is_empty()) else {
                     continue; // anonymous nested state: no identity to key isInitial/isFinal against
@@ -2581,7 +2602,45 @@ fn build_state_body(
         entry_action,
         do_action,
         exit_action,
+        variables,
+        initial_effect,
     }
+}
+
+/// GH #579 (`REQ-TRS-SYSMLV2-115`): an attribute usage of a state whose body carries `@SyscribeStep {
+/// variable = 'true'; }` as the executable machine's `variables:` entry `{name, value, typedBy?,
+/// unit?}`: the value is the annotation's `value` (the authored text) or else the attribute's own
+/// value in the format's spelling (`0 [SI::V]` is `0 SI::V`), the unit the annotation's `unit`. `None`
+/// for any other attribute, which stays the state's child `Attribute`.
+fn state_variable(a: &sysml_v2_parser::AttributeUsage) -> Option<serde_yaml::Mapping> {
+    let sysml_v2_parser::AttributeBody::Brace { elements, .. } = &a.body else { return None };
+    let ann = elements.iter().rev().find_map(|n| match &n.value {
+        sysml_v2_parser::ast::AttributeBodyElement::Annotating(x) => annotating_meta(x).filter(|m| qr(m.type_reference) == "SyscribeStep"),
+        _ => None,
+    })?;
+    if attribute_body_string(&ann.body, "variable").as_deref() != Some("true") {
+        return None;
+    }
+    let name = odn(a.name).filter(|n| !n.is_empty())?;
+    let value = attribute_body_string(&ann.body, "value").or_else(|| a.value.as_ref().map(|v| format_expression(&render_expression(&v.value.expression.value))))?;
+    let mut m = serde_yaml::Mapping::new();
+    m.insert(ykey("name"), serde_yaml::Value::String(name));
+    m.insert(ykey("value"), serde_yaml::Value::String(value));
+    if let Some(t) = &a.typing {
+        m.insert(ykey("typedBy"), serde_yaml::Value::String(refs_display(&t.value.target)));
+    }
+    if let Some(u) = attribute_body_string(&ann.body, "unit") {
+        m.insert(ykey("unit"), serde_yaml::Value::String(u));
+    }
+    Some(m)
+}
+
+/// GH #579 (`REQ-TRS-SYSMLV2-115`): the `initialEffect:` map of a state body's `@SyscribeStep {
+/// initialEffect = '<JSON>'; }` (SysML v2 has no effect on the initial transition).
+fn initial_effect_annotation(a: &sysml_v2_parser::ast::AnnotatingMember) -> Option<serde_yaml::Value> {
+    let m = annotating_meta(a).filter(|m| qr(m.type_reference) == "SyscribeStep")?;
+    let text = attribute_body_string(&m.body, "initialEffect")?;
+    serde_yaml::from_str::<serde_yaml::Value>(&text).ok().filter(serde_yaml::Value::is_mapping)
 }
 
 /// GH #577: the `W543` kind of a state-body member that a sub-state cannot hold (a `subStates:`
@@ -2619,6 +2678,8 @@ fn convert_state_body_element(
     use sysml_v2_parser::ast::StateDefBodyElement as E;
     match elem {
         E::PartUsage(n) => convert_part_usage(&n.value, qname, file_path, out),
+        // GH #579: an annotated machine variable is a `variables:` entry (see [`build_state_body`]).
+        E::AttributeUsage(n) if state_variable(&n.value).is_some() => {}
         E::AttributeUsage(n) => convert_attribute_usage(&n.value, qname, file_path, out),
         E::ItemUsage(n) => convert_item_usage(&n.value, qname, file_path, out),
         E::PortUsage(n) => convert_port_usage(&n.value, qname, file_path, out),
@@ -3060,6 +3121,8 @@ fn convert_state_def(s: &sysml_v2_parser::ast::StateDef, qname: &str, file_path:
         entry_action: body.entry_action,
         do_action: body.do_action,
         exit_action: body.exit_action,
+        variables: nonempty_vec(body.variables),
+        initial_effect: body.initial_effect,
         ..Default::default()
     }
     .with_syscribe_meta(state_def_syscribe_meta(elements))
@@ -3087,6 +3150,8 @@ fn convert_state_usage(s: &sysml_v2_parser::ast::StateUsage, qname: &str, file_p
         entry_action: body.entry_action,
         do_action: body.do_action,
         exit_action: body.exit_action,
+        variables: nonempty_vec(body.variables),
+        initial_effect: body.initial_effect,
         ..Default::default()
     }
     .with_syscribe_meta(state_def_syscribe_meta(elements))
@@ -8567,6 +8632,8 @@ pub(crate) struct ProbedState {
     pub entry: Option<serde_yaml::Value>,
     pub do_action: Option<serde_yaml::Value>,
     pub exit: Option<serde_yaml::Value>,
+    pub variables: Vec<serde_yaml::Value>,
+    pub initial_effect: Option<serde_yaml::Value>,
 }
 
 /// The exporter's faithfulness check: parse `body` as the body of an `action def` (or `action`
@@ -8693,6 +8760,8 @@ fn probe_state_root(root: &sysml_v2_parser::RootNamespace) -> Option<ProbedState
                     entry: b.entry_action,
                     do_action: b.do_action,
                     exit: b.exit_action,
+                    variables: b.variables,
+                    initial_effect: b.initial_effect,
                 });
             }
         }

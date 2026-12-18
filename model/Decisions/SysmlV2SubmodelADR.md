@@ -36,6 +36,10 @@ amendments:
     by: claude
     reason: 'Records the GH #579 export forms for executable transition fields (REQ-TRS-SYSMLV2-114); @SyscribeStep also in a transition body, no earlier decision reversed'
     kind: clarification
+  - date: 2026-12-18
+    by: sjames
+    reason: 'Records the GH #579 owner decisions: a feature-parameter placeholder in a guard or after: exports as the feature reference Features::P.x with the authored text in @SyscribeStep, the ratchet is a plain budget 0 over model_gti; the internal-transition stand-in is kept; StateDef variables: export as attribute usages marked @SyscribeStep variable = ''true'' (read back as variables: only when marked) and initialEffect: as @SyscribeStep initialEffect beside the initial then, since SysML v2 has no effect on the initial transition (REQ-TRS-SYSMLV2-114, REQ-TRS-SYSMLV2-115); no earlier decision reversed'
+    kind: clarification
 ---
 
 ## Context
@@ -1310,3 +1314,27 @@ second annotation type:
   template text bound per Configuration and has no SysML v2 form; its transition stays a comment with
   that reason. Seven transitions of `model_gti` are left so; the ratchet counts them apart from its
   budget of 0, which now covers the whole of `model_gti`. How to export one is an owner question.
+  (Decided by the owner, see the next addendum.)
+
+## Addendum: feature parameters, variables and the initial effect in export (REQ-TRS-SYSMLV2-114, REQ-TRS-SYSMLV2-115)
+
+The owner decided the open points of the previous addendum in GitHub #579 (2026-12-18):
+
+1. **Feature-parameter placeholders** in a guard or `after:` are written as the feature reference they
+   name, `Features::GridProfile.overVoltagePu` (the `FeatureDef`'s qualified name, then the parameter by
+   feature chaining, which the 0.62 parser reads as a feature-chain expression; a unit after it is
+   bracketed, `Features::GridProfile.clearingMs [ms]`), with the authored text in the transition's
+   `@SyscribeStep`, so ingestion reads it back exactly. The ratchet is a plain budget of 0 over the whole
+   of `model_gti`; nothing is counted apart. The export does not write the feature model (`FeatureDef`
+   and `FeatureModel` are `// skipped:`), so another SysML tool sees the reference unresolved.
+2. **Internal transitions** stay as decided: a self-transition with `internal = 'true'`.
+3. **Variables and the initial effect.** An executable machine's `variables:` are attribute usages of
+   the state def (`attribute x [: T] = 0 [SI::V];`), each marked as a variable by `@SyscribeStep {
+   variable = 'true'; }` in its body, which also carries `unit` and, when the native value would not
+   read back, the authored `value`. Ingestion reads an attribute as a `variables:` entry only when it
+   carries that marker, so a plain attribute of a state def in SysML from elsewhere keeps its reading as
+   a child `Attribute` (the same gate as `assign:`). SysML v2 has no effect on the initial transition
+   (`EntryTransitionMember` is `then S;` or `if g then S;`, and the 0.62 parser has no body on `then
+   S;`), so `initialEffect:` travels as JSON in `@SyscribeStep { initialEffect = '…'; }` in the state
+   def's body after that `then`. A variable or initial effect that would not read back, and an
+   `ActionDef`'s `variables:`, are `// dropped:` lines, never silent drops.

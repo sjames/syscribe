@@ -1197,7 +1197,9 @@ accept awaitArrival : Items::GPSFix { @SyscribeStep { triggerKind = 'change'; tr
 | `isParallel: true` (GH #572, §36) | `isParallel = 'true'` | `LoopAction` (on the named-step wrapper) |
 | `internal: true` (GH #579, §41) | `internal = 'true'` | a transition (in its body) |
 | `accept: {after: d}` / `{when: c}` (GH #579, §41) | `'after'` / `'when'` | a transition |
-| `assign:`, and `guard:` when a unit changed its spelling (GH #579, §41) | `'assign'`, `guard` | a transition |
+| `assign:`, and `guard:` when a unit or a feature-parameter placeholder changed its spelling (GH #579, §41) | `'assign'`, `guard` | a transition |
+| a `variables:` entry (GH #579, §41) | `variable = 'true'`, `unit`, and `value` when the native value would not read back | an attribute usage of a state def |
+| `initialEffect:` (GH #579, §41) | `initialEffect` (the map as JSON) | the state def's body, after the initial `then S;` |
 
 Ingestion reads the annotation back into the same entry fields; a statement that carries one is written
 as the named-step wrapper (§27), which owns the annotation, and so never takes a synthesized name. Other
@@ -1736,7 +1738,7 @@ before), none lost; `W543` 220 (336): `reference usage` 59 → 1, `case action m
 constraint` 43 → 19. `constraint member` went from 21 to 23: two anonymous `assert constraint`s sit in
 `ref :>> start { … }` bodies that are now read, and they stay counted.
 
-## 41. Executable transition fields in export — `REQ-TRS-SYSMLV2-114` (GH #579)
+## 41. Executable state machines in export — `REQ-TRS-SYSMLV2-114`, `REQ-TRS-SYSMLV2-115` (GH #579)
 
 `export-sysml` writes the fields of an executable state machine ([State machines](state-machines.md#executing-a-machine))
 that used to degrade a transition to a comment, so the state machines of `model_gti` export and read
@@ -1756,6 +1758,8 @@ would not read back is a comment and its substate is still exported.
 | `internal: true` | `then <its own source> { @SyscribeStep { internal = 'true'; } }` | `internal: true`, no `target:` |
 | `entryAction: {send: Shutdown, via: gridCtl}` (also `doAction`, `exitAction`) | `entry send new Shutdown() via gridCtl;` | the same map |
 | `guard: "(v0 - s.v) * (230 SI::V) >= iInj * (0.1 SI::ohm)"` | `if (v0 - s.v) * (230 [SI::V]) >= iInj * (0.1 [SI::ohm])` and `guard = '…'` in the annotation | the authored guard |
+| `guard: "s.v > {{Features::GridProfile.overVoltagePu}}"` | `if s.v > Features::GridProfile.overVoltagePu` and `guard = '…'` in the annotation | the authored guard, placeholder included |
+| `accept: {after: "{{Features::GridProfile.clearingMs}} ms"}` | `accept after Features::GridProfile.clearingMs [ms] { @SyscribeStep { 'after' = '…'; } }` | the authored `after:` |
 
 The annotation follows the transition's `then <target>`:
 
@@ -1790,10 +1794,60 @@ annotation. Without it, a `do assign x := 1` keeps its display-only `effect: {na
 trigger its `accept: {payload: "after 5 [s]"}`. A `.sysml` machine declares no `variables:`, so an
 `assign:` there would raise `E884`.
 
-**What still degrades.** A transition that names a feature parameter (`{{Features::GridProfile.clearingMs}}`)
-stays `// transition not exported (feature-parameter placeholder has no SysML v2 form)`: the placeholder
-is bound per Configuration and SysML v2 has no form for it. Seven transitions of `model_gti`'s
-`GridMonitor` and `Supervisor` are left so, and the ratchet counts them apart from its budget. A send
-with a `to:` or positional arguments, an effect action beside `assign:`, an effect map with its own
-`assign:`, a `done:` trigger, or anything that does not read back identically also stays a comment. A
-machine's `variables:` and `initialEffect:` are not written.
+**Feature parameters.** A placeholder `{{Features::GridProfile.clearingMs}}` in a guard or `after:` is
+bound per Configuration. The export writes it as the feature reference it names,
+`Features::GridProfile.clearingMs`: the qualified name of the `FeatureDef`, then the parameter by feature
+chaining (`.`), which the parser reads as a feature-chain expression. A unit after it is bracketed like a
+unit after a number (`Features::GridProfile.clearingMs [ms]`). The authored text, placeholder included,
+is the annotation's `guard`/`'after'`, so ingestion reads the transition back exactly. `export-sysml`
+does not write the feature model (a `FeatureDef` or `FeatureModel` is `// skipped:`), so another SysML v2
+tool sees `Features::GridProfile` as an unresolved name.
+
+**What still degrades.** A send with a `to:` or positional arguments, an effect action beside `assign:`,
+an effect map with its own `assign:`, a `done:` trigger, or anything that does not read back identically
+stays a comment.
+
+### Variables and the initial effect — `REQ-TRS-SYSMLV2-115`
+
+An executable machine's `variables:` are attribute usages of the state def, in the order declared, each
+marked as a variable by `@SyscribeStep { variable = 'true'; }`:
+
+| Native field | SysML v2 text |
+|---|---|
+| `{name: vRef, value: "600"}` | `attribute vRef = 600 { @SyscribeStep { variable = 'true'; } }` |
+| `{name: dv, value: "0 SI::V"}` | `attribute dv = 0 [SI::V] { … }` |
+| `{name: n, value: "0", typedBy: ScalarValues::Integer}` | `attribute n : ScalarValues::Integer = 0 { … }` |
+| `{name: iInj, value: "0", unit: A}` | `attribute iInj = 0 [A] { @SyscribeStep { variable = 'true'; value = '0'; unit = 'A'; } }` |
+
+The value is written in SysML v2 spelling (a unit bracketed, a placeholder as its feature reference). A
+`typedBy:` is written as the attribute's type; a variable without one has no type in the export either.
+The annotation carries `unit` when the variable has one, and the authored `value` whenever the native
+value would not read back as written. Ingestion reads a marked attribute as a `variables:` entry
+`{name, value, typedBy?, unit?}` and not as a child `Attribute`. An attribute without the marker, as in
+SysML from another tool, stays the state def's child `Attribute`: a value there is not known to be the
+machine's data.
+
+SysML v2 gives the initial transition no effect: its grammar (`EntryTransitionMember`) allows only `then
+S;` or `if g then S;`, and the 0.62 parser reads only `then S;`, which has no body. `initialEffect:`
+therefore travels as JSON in `@SyscribeStep { initialEffect = '…'; }` in the state def's body, right after
+the initial `then S;`:
+
+```sysml
+state def Counter {
+    attribute n : ScalarValues::Integer = 0 {
+        @SyscribeStep {
+            variable = 'true';
+        }
+    }
+    state Idle;
+    then Idle;
+    @SyscribeStep {
+        initialEffect = '{"assign":"n := 1","send":"Hello","via":"out"}';
+    }
+}
+```
+
+A variable or an initial effect that would not read back identically (an unknown key on a variable, an
+`initialEffect:` that is not a map) is reported as `// dropped: variables[<name>] on <qname>` or
+`// dropped: initialEffect on <qname>`, never dropped silently. An `ActionDef`'s `variables:` are not
+written yet and are reported as `// dropped: variables on <qname>`.

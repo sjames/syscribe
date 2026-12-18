@@ -3,7 +3,8 @@
 //! payload}`, `assign:`, `internal: true`) and a `{send, via, payload}` entry/do/exit action in a form
 //! the 0.62 parser and ingestion read back to the same fields: the native statement where SysML v2 has
 //! one, `@SyscribeStep` in the transition's body for the rest. A feature-parameter placeholder
-//! (`{{Feature.param}}`) has no SysML v2 form and stays a `// … not exported (…)` comment.
+//! (`{{Features::P.x}}`) in a guard or `after:` is written as the feature reference `Features::P.x`
+//! (owner decision on GH #579), the authored text in the annotation.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -200,16 +201,26 @@ fn a_send_entry_or_exit_action_is_a_native_send() {
 }
 
 #[test]
-fn a_feature_parameter_placeholder_stays_a_comment_with_its_reason() {
+fn a_feature_parameter_placeholder_is_a_feature_reference_with_the_authored_text() {
     let sm = "---\ntype: StateDef\nname: P\nsubStates:\n  - name: a\n    isInitial: true\n    transitions:\n\
-              \x20     - {target: b, accept: {payload: S, as: s}, guard: \"s.v > {{Features::Grid.over}}\"}\n\
+              \x20     - {target: b, accept: {payload: S, as: s}, guard: \"s.v > {{Features::Grid.over}} and s.f < {{Features::Grid.fMax}}\"}\n\
               \x20     - {target: b, accept: {after: \"{{Features::Grid.clearMs}} ms\"}}\n\
-              \x20     - {target: b, accept: S}\n  - name: b\n---\n";
-    let out = export_sysml(&native(&[("B/P.md", sm)]), None).unwrap();
-    assert_eq!(out.report.degraded_behaviour, 2, "{}", out.text);
-    assert_eq!(out.text.matches("not exported (feature-parameter placeholder").count(), 2, "{}", out.text);
-    assert!(out.text.contains("accept S then b;"), "{}", out.text);
-    assert!(!out.text.contains("{{"), "no placeholder text in the SysML: {}", out.text);
+              \x20     - {target: b, accept: {after: \"{{Features::Grid.delayS}}\"}}\n  - name: b\n---\n";
+    let els = native(&[("B/P.md", sm)]);
+    let out = export_sysml(&els, None).unwrap();
+    assert_eq!(out.report.degraded_behaviour, 0, "{}", out.text);
+    for needle in [
+        "accept s : S if s.v > Features::Grid.over and s.f < Features::Grid.fMax then b {",
+        "guard = 's.v > {{Features::Grid.over}} and s.f < {{Features::Grid.fMax}}';",
+        "accept after Features::Grid.clearMs [ms] then b {",
+        "'after' = '{{Features::Grid.clearMs}} ms';",
+        "accept after Features::Grid.delayS then b {",
+    ] {
+        assert!(out.text.contains(needle), "missing `{needle}`:\n{}", out.text);
+    }
+    let back = reimport(&out.text);
+    let (a, b) = (find(&els, "B::P"), find(&back, "Imp::B::P"));
+    assert_eq!(seq(&b.frontmatter.sub_states), seq(&a.frontmatter.sub_states), "{}", out.text);
 }
 
 // ── Ingestion of plain SysML v2 (no annotation) ────────────────────────────
@@ -254,31 +265,6 @@ fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap()
 }
 
-/// A transition that names a feature parameter, which the export leaves as a comment.
-fn has_placeholder(v: &Value) -> bool {
-    serde_yaml::to_string(v).is_ok_and(|s| s.contains("{{"))
-}
-
-fn without_placeholders(v: &Value) -> Value {
-    match v {
-        Value::Mapping(m) => {
-            let mut out = Mapping::new();
-            for (k, x) in m {
-                let x = match (k.as_str(), x) {
-                    (Some("transitions"), Value::Sequence(ts)) => Value::Sequence(ts.iter().filter(|t| !has_placeholder(t)).map(without_placeholders).collect()),
-                    _ => without_placeholders(x),
-                };
-                if !matches!(&x, Value::Sequence(s) if s.is_empty() && k.as_str() == Some("transitions")) {
-                    out.insert(k.clone(), x);
-                }
-            }
-            Value::Mapping(out)
-        }
-        Value::Sequence(s) => Value::Sequence(s.iter().map(without_placeholders).collect()),
-        other => other.clone(),
-    }
-}
-
 #[test]
 fn model_gti_state_machines_read_back_to_the_same_fields() {
     let els = walk_model(&repo_root().join("model_gti")).unwrap();
@@ -292,7 +278,7 @@ fn model_gti_state_machines_read_back_to_the_same_fields() {
             ("subStates", &m.frontmatter.sub_states, &b.frontmatter.sub_states),
             ("transitions", &m.frontmatter.transitions, &b.frontmatter.transitions),
         ] {
-            assert_eq!(seq(y), without_placeholders(&seq(x)), "{} {what}", m.qualified_name);
+            assert_eq!(seq(y), seq(x), "{} {what}", m.qualified_name);
         }
         assert_eq!(b.frontmatter.entry_action, m.frontmatter.entry_action, "{}", m.qualified_name);
     }

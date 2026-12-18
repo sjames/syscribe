@@ -878,8 +878,10 @@ fn behaviour_lines(entry: Option<&Value>, doa: Option<&Value>, exit: Option<&Val
 }
 
 /// GH #579 (`REQ-TRS-SYSMLV2-114`): the format's expression text in SysML v2 spelling, where a unit
-/// after a number is bracketed (`230 SI::V` is `230 [SI::V]`); everything else is kept as written.
-/// Ingestion's `format_expression` is the inverse.
+/// after a number is bracketed (`230 SI::V` is `230 [SI::V]`) and a feature-parameter placeholder
+/// `{{Features::P.x}}` is the feature reference `Features::P.x` (a unit after it bracketed too);
+/// everything else is kept as written. Ingestion's `format_expression` is the inverse of the unit
+/// spelling; a placeholder comes back from the `@SyscribeStep` text.
 fn sysml_expr(src: &str) -> String {
     const KEYWORDS: &[&str] = &["and", "or", "not", "true", "false", "if", "then", "else"];
     let cs: Vec<char> = src.chars().collect();
@@ -899,6 +901,22 @@ fn sysml_expr(src: &str) -> String {
             }
         }
     };
+    // A unit name right after a value (`2 s`, `{{F.t}} ms`) is bracketed (`2 [s]`); a keyword is not a unit.
+    let unit_after = |out: &mut String, i: usize| -> usize {
+        let mut j = i;
+        while j < cs.len() && cs[j].is_whitespace() {
+            j += 1;
+        }
+        if j < cs.len() && ident_start(cs[j]) {
+            let e = name_end(j);
+            let unit: String = cs[j..e].iter().collect();
+            if !KEYWORDS.contains(&unit.as_str()) {
+                out.push_str(&format!(" [{unit}]"));
+                return e;
+            }
+        }
+        i
+    };
     let mut out = String::new();
     let mut i = 0;
     while i < cs.len() {
@@ -907,6 +925,13 @@ fn sysml_expr(src: &str) -> String {
             let close = (i + 1..cs.len()).find(|&j| cs[j] == c).unwrap_or(cs.len() - 1);
             out.extend(&cs[i..=close]);
             i = close + 1;
+        } else if let Some(close) = (c == '{' && cs.get(i + 1) == Some(&'{')).then(|| placeholder_end(&cs, i + 2)).flatten() {
+            // GH #579 owner decision: a feature-parameter placeholder `{{Features::P.x}}` is the
+            // feature reference `Features::P.x` (a qualified name, then the parameter by feature
+            // chaining); the authored text travels in `@SyscribeStep`.
+            let path: String = cs[i + 2..close].iter().collect();
+            out.push_str(path.trim());
+            i = unit_after(&mut out, close + 2);
         } else if ident_start(c) {
             let e = name_end(i);
             out.extend(&cs[i..e]);
@@ -929,24 +954,21 @@ fn sysml_expr(src: &str) -> String {
                 }
             }
             out.extend(&cs[start..i]);
-            let mut j = i;
-            while j < cs.len() && cs[j].is_whitespace() {
-                j += 1;
-            }
-            if j < cs.len() && ident_start(cs[j]) {
-                let e = name_end(j);
-                let unit: String = cs[j..e].iter().collect();
-                if !KEYWORDS.contains(&unit.as_str()) {
-                    out.push_str(&format!(" [{unit}]"));
-                    i = e;
-                }
-            }
+            i = unit_after(&mut out, i);
         } else {
             out.push(c);
             i += 1;
         }
     }
     out
+}
+
+/// The index of the `}}` closing a placeholder whose path starts at `from`, when the path is a plain
+/// (qualified, dotted) name: `{{Features::GridProfile.clearingMs}}`.
+fn placeholder_end(cs: &[char], from: usize) -> Option<usize> {
+    let close = (from..cs.len().saturating_sub(1)).find(|&j| cs[j] == '}' && cs[j + 1] == '}')?;
+    let path: String = cs[from..close].iter().collect();
+    is_plain_ref(path.trim()).then_some(close)
 }
 
 /// GH #579 (`REQ-TRS-SYSMLV2-114`): an executable send `{send: T, via: p, payload: {k: e}}` as
@@ -1064,11 +1086,6 @@ fn transition_text(v: &Value, own: Option<&str>, pad: &str, r: Refs) -> Result<S
     let m = v.as_mapping().ok_or("not a mapping")?;
     if !only_keys(m, &["source", "target", "accept", "guard", "effect", "assign", "internal"]) {
         return Err("unsupported fields".into());
-    }
-    // GH #579: a feature-parameter placeholder is template text, bound per Configuration; SysML v2 has
-    // no form for it (an owner question, see REQ-TRS-SYSMLV2-114).
-    if serde_yaml::to_string(v).is_ok_and(|y| y.contains("{{")) {
-        return Err("feature-parameter placeholder has no SysML v2 form".into());
     }
     let mut ann: Vec<(&'static str, String)> = Vec::new();
     // GH #579: SysML v2 has no internal transition; it is written as a transition back to its own
@@ -1216,9 +1233,119 @@ fn state_list(list: &[Value], pad: &str, r: Refs) -> (String, Vec<Value>) {
     (out, kept)
 }
 
-/// `entryAction:`/`doAction:`/`exitAction:`/`subStates:`/`transitions:` of a `StateDef`/`State`.
-pub(super) fn state_body(fm: &RawFrontmatter, pad: &str, r: Refs) -> String {
-    let mut out = String::new();
+/// GH #579 (`REQ-TRS-SYSMLV2-115`): one `variables:` entry `{name, value, typedBy?, unit?}` as an
+/// attribute usage of the machine, `attribute x [: T] = <value> [[unit]] { @SyscribeStep { variable =
+/// 'true'; … } }`. The annotation marks it as the executable machine's variable (ingestion reads only
+/// a marked attribute back as `variables:`) and carries `unit` and, with `with_value`, the authored
+/// value text.
+fn variable_text(v: &Value, pad: &str, with_value: bool) -> Result<String, String> {
+    let m = v.as_mapping().ok_or("not a mapping")?;
+    if !only_keys(m, &["name", "value", "typedBy", "unit"]) {
+        return Err("unsupported fields".into());
+    }
+    let name = text(m, "name").filter(|n| !n.is_empty()).ok_or("no name")?;
+    let value = scalar(m, "value").ok_or("no value")?;
+    let unit = match get(m, "unit") {
+        None => None,
+        Some(u) => Some(u.as_str().filter(|u| is_plain_ref(u)).ok_or("`unit` is not a unit name")?),
+    };
+    let mut s = format!("{pad}attribute {}", sysml_ident(name));
+    if let Some(t) = get(m, "typedBy") {
+        s.push_str(&format!(" : {}", chain(t.as_str().filter(|t| is_plain_ref(t)).ok_or("`typedBy` is not a name")?)));
+    }
+    let native = sysml_expr(&value);
+    let native = match unit {
+        Some(u) if value.trim().parse::<f64>().is_ok() => format!("{native} [{u}]"),
+        Some(u) => format!("({native}) [{u}]"),
+        None => native,
+    };
+    let mut ann: Vec<(&str, String)> = vec![("variable", "true".to_string())];
+    if with_value {
+        ann.push(("value", value.clone()));
+    }
+    if let Some(u) = unit {
+        ann.push(("unit", u.to_string()));
+    }
+    s.push_str(&format!(" = {native} {{\n{}{pad}}}\n", step_annotation(&ann, &format!("{pad}    "))));
+    Ok(s)
+}
+
+/// A `variables:` entry with its scalars as text, the form ingestion reads back (`value: 0` is `"0"`).
+fn variable_as_read(v: &Value) -> Value {
+    match v {
+        Value::Mapping(m) => Value::Mapping(
+            m.iter()
+                .map(|(k, x)| (k.clone(), match x {
+                    Value::Number(_) | Value::Bool(_) => Value::String(scalar_text(x)),
+                    other => other.clone(),
+                }))
+                .collect(),
+        ),
+        other => other.clone(),
+    }
+}
+
+/// A variable's attribute text, the authored value annotated only when the native text does not read
+/// back as it; `Err` when neither form reads back identically.
+fn verified_variable(v: &Value, pad: &str) -> Result<String, String> {
+    let want = vec![variable_as_read(v)];
+    for with_value in [false, true] {
+        let line = variable_text(v, "", with_value)?;
+        let p = probe_state_body(&line).ok_or("does not parse")?;
+        if p.variables == want && p.sub_states.is_empty() && p.transitions.is_empty() {
+            return variable_text(v, pad, with_value);
+        }
+    }
+    Err("does not read back identically".into())
+}
+
+/// GH #579 (`REQ-TRS-SYSMLV2-115`): the `initialEffect:` of an executable machine. SysML v2 gives the
+/// initial transition no effect (`EntryTransitionMember` is `then S;` or `if g then S;`, and the 0.62
+/// parser reads only `then S;`), so the map travels in `@SyscribeStep { initialEffect = '<JSON>'; }`
+/// beside that `then`, read back exactly.
+fn initial_effect_text(v: &Value, pad: &str) -> Result<String, String> {
+    if !v.is_mapping() {
+        return Err("not a mapping".into());
+    }
+    let json = serde_json::to_string(v).map_err(|e| format!("not representable: {e}"))?;
+    let p = probe_state_body(&step_annotation(&[("initialEffect", json.clone())], "")).ok_or("does not parse")?;
+    if p.initial_effect.as_ref() == Some(v) {
+        Ok(step_annotation(&[("initialEffect", json)], pad))
+    } else {
+        Err("does not read back identically".into())
+    }
+}
+
+/// The `variables:` and `initialEffect:` of a `StateDef`/`State` (GH #579, `REQ-TRS-SYSMLV2-115`):
+/// the attribute text, the `initialEffect` annotation, and the field labels that could not be written,
+/// each reported as `// dropped: <label> on <qname>` by the caller.
+fn state_data(fm: &RawFrontmatter, pad: &str) -> (String, String, Vec<String>) {
+    let (mut attrs, mut dropped) = (String::new(), Vec::new());
+    for (i, v) in fm.variables.as_deref().unwrap_or(&[]).iter().enumerate() {
+        match verified_variable(v, pad) {
+            Ok(t) => attrs.push_str(&t),
+            Err(_) => {
+                let label = v.as_mapping().and_then(|m| text(m, "name")).map_or_else(|| i.to_string(), str::to_string);
+                dropped.push(format!("variables[{label}]"));
+            }
+        }
+    }
+    let initial = match fm.initial_effect.as_ref() {
+        None => String::new(),
+        Some(v) => initial_effect_text(v, pad).unwrap_or_else(|_| {
+            dropped.push("initialEffect".to_string());
+            String::new()
+        }),
+    };
+    (attrs, initial, dropped)
+}
+
+/// `variables:`/`entryAction:`/`doAction:`/`exitAction:`/`subStates:`/`initialEffect:`/`transitions:`
+/// of a `StateDef`/`State`, and the labels of the `variables:`/`initialEffect:` parts it could not
+/// write (GH #579), which the caller reports as dropped.
+pub(super) fn state_body(fm: &RawFrontmatter, pad: &str, r: Refs) -> (String, Vec<String>) {
+    let (attrs, initial, dropped) = state_data(fm, pad);
+    let mut out = attrs;
     for (kw, v) in [("entry", &fm.entry_action), ("do", &fm.do_action), ("exit", &fm.exit_action)] {
         let Some(v) = v else { continue };
         let line = behaviour_lines(
@@ -1257,6 +1384,8 @@ pub(super) fn state_body(fm: &RawFrontmatter, pad: &str, r: Refs) -> String {
         }
     }
     out.push_str(&markers);
+    // The initial transition's effect, next to its `then S;`.
+    out.push_str(&initial);
     for t in fm.transitions.as_deref().unwrap_or(&[]) {
         let verdict = verify_transition(t, r).and_then(|()| transition_text(t, None, pad, r));
         match verdict {
@@ -1264,7 +1393,7 @@ pub(super) fn state_body(fm: &RawFrontmatter, pad: &str, r: Refs) -> String {
             Err(reason) => out.push_str(&comment(pad, "transition", &describe_transition(t), &reason)),
         }
     }
-    out
+    (out, dropped)
 }
 
 fn verify_substate(v: &Value, r: Refs) -> Result<(), String> {

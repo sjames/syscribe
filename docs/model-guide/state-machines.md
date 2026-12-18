@@ -145,8 +145,9 @@ for branching. It deliberately omits UML's pseudostate zoo (choice / junction / 
 history) — those are not part of SysMLv2.
 
 `syscribe export-sysml` writes a machine as SysML v2 text, including the executable fields below
-(`as`, `after`, `when`, a send effect, `assign`, `internal`); a transition that names a feature parameter
-stays a comment ([SysML v2 submodels §41](sysmlv2-submodel.md)).
+(`as`, `after`, `when`, a send effect, `assign`, `internal`, `variables:` as attribute usages and
+`initialEffect:`); a feature-parameter placeholder is written as the feature reference it names
+(`Features::GridProfile.clearingMs`) ([SysML v2 submodels §41](sysmlv2-submodel.md)).
 
 ## See also
 
