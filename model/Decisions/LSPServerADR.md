@@ -16,6 +16,10 @@ amendments:
     by: sjames
     reason: 'The editor may select one product configuration through standard LSP settings and show its projected diagnostics (GH #383); within this ADR''s standard-LSP-only scope.'
     kind: clarification
+  - date: 2026-12-18
+    by: sjames
+    reason: 'Trace navigation uses standard hierarchy, link and symbol requests (GH #385); typeHierarchyProvider is added to the initialize result by a wrapper until lsp-types is upgraded.'
+    kind: clarification
 ---
 
 ## Context
@@ -159,3 +163,14 @@ initialization option and through `workspace/didChangeConfiguration` /
 unsaved buffers overlaid, and an element inactive in the selection gets a standard
 Information diagnostic tagged `Unnecessary`. With nothing selected the server's output is
 unchanged. Requirements: `REQ-TRS-LSP-025`..`029`.
+
+## Addendum (2026-12-18): trace navigation (GH #385)
+
+The trace is navigated through standard requests only: the type hierarchy follows
+`derivedFrom:` between requirements (and `supertype:` between definitions), the call hierarchy
+follows `satisfies:`/`verifies:` (including custom link types that extend them), and
+`documentLink`, `documentSymbol`, `foldingRange` and `workspace/symbol` cover ids in prose and
+the outline. The pinned `lsp-types` 0.94 (through `tower-lsp` 0.20) has no
+`typeHierarchyProvider` field, so the server adds that one capability to its `initialize` result
+with a small response wrapper; the wrapper goes when `lsp-types` is upgraded. No custom request
+is introduced. Requirements: `REQ-TRS-LSP-042`..`047`.
