@@ -184,7 +184,7 @@ fn is_publish_for(n: &Value, path: &Path) -> bool {
 }
 
 #[test]
-#[ignore = "builds a 10,000-element model; run with --ignored (measured in the release notes of GH #382)"]
+#[ignore = "builds a 10,000-element model; run with --ignored, in release for the GH #429 whole-model target"]
 fn the_document_local_pass_answers_in_under_100_ms_on_10k_elements() {
     let model = synthetic_model(10_000);
     let req = model.join("Pkg000/REQ-SYN-00000.md");
@@ -196,7 +196,10 @@ fn the_document_local_pass_answers_in_under_100_ms_on_10k_elements() {
     let mut fast = Vec::new();
     let mut full = Vec::new();
     for v in 0..8 {
-        let text = if v % 2 == 0 { disk.replace("id: REQ-SYN-00000", "id: REQ-SYN-0") } else { disk.clone() };
+        // Every edit is a new overlay state (a new name), so no pass is answered from the memo of an
+        // earlier one (GH #429); every other edit also breaks the id.
+        let named = disk.replace("name: \"Requirement 0\"", &format!("name: \"Requirement 0 v{v}\""));
+        let text = if v % 2 == 0 { named.replace("id: REQ-SYN-00000", "id: REQ-SYN-0") } else { named };
         let t = std::time::Instant::now();
         lsp.did_change(&req, v + 2, &text);
         // First publish: the document-local pass; second: the whole-model pass.
@@ -216,4 +219,9 @@ fn the_document_local_pass_answers_in_under_100_ms_on_10k_elements() {
     let (f, w) = (fast[fast.len() / 2], full[full.len() / 2]);
     eprintln!("10k elements, median of 7: document-local pass {f:.1} ms, whole-model pass {w:.1} ms (debounce 0)");
     assert!(f < 100.0, "document-local pass: {f:.1} ms on 10,000 elements");
+    // GH #429 (REQ-TRS-LSP-053): the whole-model findings after a one-file edit within 300 ms in a
+    // release build (the incremental revalidation; a debug build is several times slower).
+    if !cfg!(debug_assertions) {
+        assert!(w <= 300.0, "whole-model pass: {w:.1} ms on 10,000 elements (target 300 ms)");
+    }
 }

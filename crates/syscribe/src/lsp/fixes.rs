@@ -158,7 +158,12 @@ struct Base<'a> {
 impl<'a> Base<'a> {
     fn new(store: &'a LspStore, dirty: &'a [(PathBuf, String)], sel: Option<&'a Selection>, caps: Caps) -> Base<'a> {
         let mut b = Self::unvalidated(store, dirty, sel, caps);
-        b.findings = b.validate(&b.elements);
+        // The diagnostics pass validated this overlay already: its findings are memoized (GH #429).
+        let rv = store.revalidator();
+        b.findings = match sel {
+            None => rv.findings(&store.elements, &store.config, dirty).as_ref().clone(),
+            Some(sel) => rv.projected_findings(&store.elements, &store.config, dirty, sel).as_ref().clone(),
+        };
         b
     }
 

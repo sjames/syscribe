@@ -1,0 +1,333 @@
+//! Incremental revalidation of a loaded model under unsaved edits (GH #429,
+//! `REQ-TRS-LSP-053`, `ADR-SYS-LSP-006`).
+//!
+//! A [`Revalidator`] is built once per load of a model. Given the open documents whose text
+//! differs from their files (the *overlay*), it produces the elements a fresh walk of the edited
+//! model would produce and the findings a full validation of them gives, without reading the rest
+//! of the model again:
+//!
+//! - **Parse** is incremental: only the edited documents are parsed ([`walker::parse_document`]);
+//!   their elements replace the old ones of the same file at the position the walker gives them
+//!   (a new file at its walk-order position, a sheet's synthesized rows where the old rows were).
+//!   The whole-model walker passes that read other elements (stereotype profiles and the
+//!   `StdMetadata` library, the `derive:` pass, Configuration inheritance) run again over the
+//!   result. An edit those passes cannot be redone for in place (an overlay or imported base, a
+//!   §3.10 locale variant or `about:` comment, a package handed to a SysML/plugin/annotation
+//!   ingestion pass, a sheet growing rows it did not have) falls back to
+//!   [`walker::walk_model_with_overlay`].
+//! - **Validation** is the full [`validate_with_config`] (or
+//!   [`projection::validate_projected`]) over the spliced elements, the reference itself, so the
+//!   findings are identical to a full validation by construction. It is linear in the model size;
+//!   GH #429 removed the quadratic passes that made it slow.
+//! - **Findings are memoized** per overlay content and selection, so the passes that ask again for
+//!   the same state (every open document's publish, quick-fix verification, a buffer reverted to
+//!   its file) do not validate again.
+//!
+//! The lookup the splice needs (which elements a file holds) is indexed once per load instead of
+//! scanned per edit.
+
+use std::collections::{HashMap, HashSet};
+use std::hash::{Hash, Hasher};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use crate::config::ValidateConfig;
+use crate::element::RawElement;
+use crate::projection::Selection;
+use crate::validator::{validate_with_config, Finding};
+use crate::walker::{parse_document, walk_model_with_overlay, walk_order};
+
+/// How many overlay states keep their findings.
+const MEMO_SLOTS: usize = 4;
+
+/// The splice of one edited document, or the reason it needs a re-walk.
+enum Splice {
+    /// Replace `old` (indices into the base elements) with `new`.
+    Replace { old: Vec<usize>, new: Vec<RawElement> },
+    Walk,
+}
+
+/// The per-load index and memo of the incremental revalidation (see the module docs).
+pub struct Revalidator {
+    model_root: PathBuf,
+    /// The indices of the elements each file holds, in element order.
+    by_file: HashMap<String, Vec<usize>>,
+    /// Indices of the first element of each file (its own element), in element order: the
+    /// walk-ordered prefix a new file is placed in.
+    mains: Vec<usize>,
+    /// Directories whose `_index.md` hands its subtree to a whole-model pass (SysML, plugin or
+    /// annotation ingestion) or imports it (`importedFrom:`).
+    handed_over: HashSet<PathBuf>,
+    /// The model attaches files to elements by identity (§3.10 locale variants and `about:`
+    /// comments, overlays): an edit that changes an element's identity re-walks.
+    attaches: bool,
+    /// The model uses `derive:` blocks.
+    derives: bool,
+    memo: Mutex<Vec<(u64, Arc<Vec<Finding>>)>>,
+    /// The last overlay's elements.
+    spliced: Mutex<Option<(u64, Arc<Vec<RawElement>>)>>,
+}
+
+/// The model with an overlay laid over it ([`Revalidator::elements`]): the loaded elements, or a
+/// spliced copy shared with the revalidator's cache.
+pub enum Overlaid<'a> {
+    Base(&'a [RawElement]),
+    Spliced(Arc<Vec<RawElement>>),
+}
+
+impl std::ops::Deref for Overlaid<'_> {
+    type Target = [RawElement];
+    fn deref(&self) -> &[RawElement] {
+        match self {
+            Overlaid::Base(b) => b,
+            Overlaid::Spliced(s) => s,
+        }
+    }
+}
+
+impl Overlaid<'_> {
+    /// The elements, owned (a copy unless this is the only reference to a spliced model).
+    pub fn into_owned(self) -> Vec<RawElement> {
+        match self {
+            Overlaid::Base(b) => b.to_vec(),
+            Overlaid::Spliced(s) => Arc::try_unwrap(s).unwrap_or_else(|s| (*s).clone()),
+        }
+    }
+}
+
+impl Revalidator {
+    /// Index `elements`, the walk of `model_root`.
+    pub fn new(model_root: &Path, elements: &[RawElement]) -> Self {
+        let mut by_file: HashMap<String, Vec<usize>> = HashMap::with_capacity(elements.len());
+        let mut mains = Vec::new();
+        let mut in_prefix = true;
+        let mut handed_over = HashSet::new();
+        let mut attaches = false;
+        for (i, e) in elements.iter().enumerate() {
+            let list = by_file.entry(e.file_path.clone()).or_default();
+            // The walker reads each file into one element, in walk order; the passes after it
+            // append (sheet rows, ingested and built-in elements). The prefix ends at the first
+            // element that is not a file's own.
+            in_prefix = in_prefix && list.is_empty() && is_walked_file(model_root, e);
+            if in_prefix {
+                mains.push(i);
+            }
+            list.push(i);
+            let fm = &e.frontmatter;
+            if e.file_path.ends_with("_index.md")
+                && (fm.sysml_submodel == Some(true) || fm.foreign_format.is_some() || fm.annotation_format.is_some() || e.imported.is_some())
+            {
+                if let Some(dir) = Path::new(&e.file_path).parent() {
+                    handed_over.insert(dir.to_path_buf());
+                }
+            }
+            attaches |= !e.locale_docs.is_empty()
+                || !e.about_notes.is_empty()
+                || e.imported.is_some()
+                || fm.about.is_some()
+                || fm.locale.is_some()
+                || fm.qualified_name.is_some()
+                || e.derive_findings.iter().any(|(c, _, _)| c.starts_with("E57") || c.starts_with("W57") || matches!(c.as_str(), "E026" | "E027"));
+        }
+        let derives = elements.iter().any(|e| e.frontmatter.derive.is_some());
+        Self { model_root: model_root.to_path_buf(), by_file, mains, handed_over, attaches, derives, memo: Mutex::new(Vec::new()), spliced: Mutex::new(None) }
+    }
+
+    fn in_handed_over_package(&self, path: &Path) -> bool {
+        let mut dir = path.parent();
+        while let Some(d) = dir {
+            if !d.starts_with(&self.model_root) {
+                break;
+            }
+            if self.handed_over.contains(d) {
+                return true;
+            }
+            dir = d.parent();
+        }
+        false
+    }
+
+    fn splice_one(&self, base: &[RawElement], path: &Path, text: &str) -> Option<Splice> {
+        let doc = parse_document(&self.model_root, path, text)?;
+        let key = path.display().to_string();
+        let old: Vec<usize> = self.by_file.get(&key).cloned().unwrap_or_default();
+        // A file on disk with no element of its own was folded into another one by a walker pass.
+        let folded = old.is_empty() && path.exists();
+        if doc.needs_walk || folded || old.iter().any(|&i| base[i].imported.is_some()) || self.in_handed_over_package(path) {
+            return Some(Splice::Walk);
+        }
+        // An attachment pass resolves by identity: a new element, or one whose id or type
+        // changed, may gain or lose what another file attaches to it.
+        if self.attaches {
+            let same_identity = !old.is_empty()
+                && old.len() == doc.elements.len()
+                && old.iter().zip(&doc.elements).all(|(&o, n)| {
+                    let o = &base[o];
+                    o.qualified_name == n.qualified_name && o.frontmatter.id == n.frontmatter.id && o.frontmatter.element_type == n.frontmatter.element_type
+                });
+            if !same_identity {
+                return Some(Splice::Walk);
+            }
+        }
+        // A sheet's rows sit with the rows of the other sheets: in place of its old rows, so rows
+        // where there were none need the walk to place them.
+        if doc.elements.len() > 1 && old.len() <= 1 {
+            return Some(Splice::Walk);
+        }
+        let mut new = doc.elements;
+        // What other files attached to the element (§3.10 locale variants, `about:` comments) stays.
+        for n in &mut new {
+            if let Some(&o) = old.iter().find(|&&o| base[o].qualified_name == n.qualified_name) {
+                n.locale_docs = base[o].locale_docs.clone();
+                n.about_notes = base[o].about_notes.clone();
+            }
+        }
+        Some(Splice::Replace { old, new })
+    }
+
+    /// The elements a walk of the model with `dirty` (path, unsaved text) in place of those files
+    /// would give: `base` itself when there is no overlay. The last overlay's elements are kept, so
+    /// the findings and the other requests of one pass splice once.
+    pub fn elements<'a>(&self, base: &'a [RawElement], dirty: &[(PathBuf, String)]) -> Overlaid<'a> {
+        if dirty.is_empty() {
+            return Overlaid::Base(base);
+        }
+        let key = Self::memo_key(dirty, None);
+        if let Some(hit) = self.spliced.lock().ok().and_then(|s| s.as_ref().filter(|(k, _)| *k == key).map(|(_, e)| e.clone())) {
+            return Overlaid::Spliced(hit);
+        }
+        let elements = Arc::new(self.overlay(base, dirty));
+        if let Ok(mut s) = self.spliced.lock() {
+            *s = Some((key, elements.clone()));
+        }
+        Overlaid::Spliced(elements)
+    }
+
+    fn overlay(&self, base: &[RawElement], dirty: &[(PathBuf, String)]) -> Vec<RawElement> {
+        let mut splices = Vec::new();
+        for (path, text) in dirty {
+            match self.splice_one(base, path, text) {
+                None => {}
+                Some(Splice::Walk) => return self.walk(base, dirty),
+                Some(Splice::Replace { old, new }) => splices.push((path, old, new)),
+            }
+        }
+        if splices.is_empty() {
+            // Only non-model paths: the walk would read the files unchanged.
+            return base.to_vec();
+        }
+        // Slot per base element: what to put there instead (None = keep), and insertions before
+        // a base index (len = at the end of the walk-ordered prefix).
+        let mut removed = vec![false; base.len()];
+        let mut at: HashMap<usize, Vec<RawElement>> = HashMap::new();
+        for (path, old, mut new) in splices {
+            for &o in &old {
+                removed[o] = true;
+            }
+            let rows = if new.len() > 1 { new.split_off(1) } else { Vec::new() };
+            let own = new.pop();
+            match old.first() {
+                Some(&o) => {
+                    at.entry(o).or_default().extend(own);
+                    if let Some(&r) = old.get(1) {
+                        at.entry(r).or_default().extend(rows);
+                    }
+                }
+                None => {
+                    // A new file: before the first file that walks after it.
+                    let pos = self
+                        .mains
+                        .iter()
+                        .copied()
+                        .find(|&m| walk_order(path, Path::new(&base[m].file_path)) == std::cmp::Ordering::Less)
+                        .unwrap_or_else(|| self.mains.last().map_or(0, |&m| m + 1));
+                    at.entry(pos).or_default().extend(own);
+                }
+            }
+        }
+        let builtin = |e: &RawElement| e.file_path.starts_with(crate::tagged_values::BUILTIN_PREFIX);
+        let mut out = Vec::with_capacity(base.len() + 1);
+        for (i, e) in base.iter().enumerate() {
+            if let Some(ins) = at.remove(&i) {
+                out.extend(ins);
+            }
+            if !removed[i] && !builtin(e) {
+                out.push(e.clone());
+            }
+        }
+        if let Some(ins) = at.remove(&base.len()) {
+            out.extend(ins);
+        }
+        self.finish(&mut out);
+        out
+    }
+
+    /// The walker passes after parsing that read other elements, again over the spliced model.
+    fn finish(&self, elements: &mut Vec<RawElement>) {
+        crate::tagged_values::finish_walk(elements, &self.model_root);
+        if self.derives || elements.iter().any(|e| e.frontmatter.derive.is_some()) {
+            for e in elements.iter_mut() {
+                e.derived.clear();
+                e.derive_findings.retain(|(code, _, _)| !matches!(code.as_str(), "E504" | "E505" | "E506"));
+            }
+            crate::derive::derive_pass(elements);
+        }
+        crate::config_inherit::apply_configuration_inheritance(elements);
+        for e in elements.iter_mut() {
+            e.frontmatter.shrink();
+        }
+    }
+
+    fn walk(&self, base: &[RawElement], dirty: &[(PathBuf, String)]) -> Vec<RawElement> {
+        let map: HashMap<PathBuf, String> = dirty.iter().cloned().collect();
+        walk_model_with_overlay(&self.model_root, &map).unwrap_or_else(|_| base.to_vec())
+    }
+
+    fn memo_key(dirty: &[(PathBuf, String)], selection: Option<&Selection>) -> u64 {
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        dirty.hash(&mut h);
+        selection.hash(&mut h);
+        // A projection reads the Configuration its selection was resolved from (this thread's).
+        selection.map(|_| crate::projection::current_config()).hash(&mut h);
+        h.finish()
+    }
+
+    fn memoized(&self, key: u64, compute: impl FnOnce() -> Vec<Finding>) -> Arc<Vec<Finding>> {
+        if let Some((_, f)) = self.memo.lock().ok().and_then(|m| m.iter().find(|(k, _)| *k == key).cloned()) {
+            return f;
+        }
+        let f = Arc::new(compute());
+        if let Ok(mut m) = self.memo.lock() {
+            m.retain(|(k, _)| *k != key);
+            m.insert(0, (key, f.clone()));
+            m.truncate(MEMO_SLOTS);
+        }
+        f
+    }
+
+    /// The findings of the whole model with `dirty` laid over it: equal to a full validation of a
+    /// fresh walk of the edited model.
+    pub fn findings(&self, base: &[RawElement], config: &ValidateConfig, dirty: &[(PathBuf, String)]) -> Arc<Vec<Finding>> {
+        self.memoized(Self::memo_key(dirty, None), || validate_with_config(&self.elements(base, dirty), config).findings)
+    }
+
+    /// [`Self::findings`] of the variant `selection` projects (`projection::validate_projected`).
+    pub fn projected_findings(
+        &self,
+        base: &[RawElement],
+        config: &ValidateConfig,
+        dirty: &[(PathBuf, String)],
+        selection: &Selection,
+    ) -> Arc<Vec<Finding>> {
+        self.memoized(Self::memo_key(dirty, Some(selection)), || {
+            crate::projection::validate_projected(&self.elements(base, dirty), config, selection)
+        })
+    }
+}
+
+/// True when `e` is the element the walker read from its own `.md` file under `model_root`.
+fn is_walked_file(model_root: &Path, e: &RawElement) -> bool {
+    let p = Path::new(&e.file_path);
+    p.extension().is_some_and(|x| x == "md")
+        && p.strip_prefix(model_root).is_ok_and(|rel| crate::walker::derive_qname(rel) == e.qualified_name)
+}

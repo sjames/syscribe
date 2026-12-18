@@ -96,6 +96,18 @@ fn is_ignored(rel: &Path, patterns: &[String]) -> bool {
     false
 }
 
+/// The order the walker reads files in, and so the order of their elements: shallower paths
+/// first, `_index.md` before its siblings at the same depth, then by path.
+pub fn walk_order(a: &Path, b: &Path) -> std::cmp::Ordering {
+    let da = a.components().count();
+    let db = b.components().count();
+    da.cmp(&db).then_with(|| {
+        let a_is_index = a.file_name().is_some_and(|n| n == "_index.md");
+        let b_is_index = b.file_name().is_some_and(|n| n == "_index.md");
+        b_is_index.cmp(&a_is_index).then_with(|| a.cmp(b))
+    })
+}
+
 /// Walk `model_root`, parse every `.md` file, return `Vec<RawElement>`.
 pub fn walk_model(model_root: &Path) -> Result<Vec<RawElement>> {
     walk_model_with_overlay(model_root, &HashMap::new())
@@ -143,16 +155,7 @@ pub fn walk_model_with_overlay(model_root: &Path, overlay: &HashMap<PathBuf, Str
         }
     }
 
-    // Sort: shallower paths first, _index.md before siblings at same depth
-    paths.sort_by(|a, b| {
-        let da = a.components().count();
-        let db = b.components().count();
-        da.cmp(&db).then_with(|| {
-            let a_is_index = a.file_name().is_some_and(|n| n == "_index.md");
-            let b_is_index = b.file_name().is_some_and(|n| n == "_index.md");
-            b_is_index.cmp(&a_is_index).then_with(|| a.cmp(b))
-        })
-    });
+    paths.sort_by(|a, b| walk_order(a, b));
 
     // Imported read-only requirements with local overlays (ADR-SYS-OVERLAY-001): sees
     // every file as it is read, sets `type: Overlay` files aside and remembers base files.

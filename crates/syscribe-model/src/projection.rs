@@ -210,10 +210,14 @@ fn true_features(sel: &Selection) -> std::collections::BTreeSet<String> {
 /// and baseline checks use this: their recorded hashes were taken on the base model, so a
 /// substituted body would read as drift (GH #265 review).
 pub fn project_raw(elements: &[RawElement], sel: &Selection) -> Vec<RawElement> {
+    project_raw_with(elements, sel, &Resolver::new(elements))
+}
+
+/// [`project_raw`] with the caller's resolver over `elements`.
+fn project_raw_with(elements: &[RawElement], sel: &Selection, resolver: &Resolver) -> Vec<RawElement> {
     let pkg = variability::package_conditions(elements);
     let alias = variability::feature_id_to_qname(elements);
     let sel = variability::canon_selection(sel, &alias);
-    let resolver = Resolver::new(elements);
     // A staged Configuration leaves later-bound features open; an element whose `appliesWhen:`
     // they decide is retained rather than dropped (REQ-TRS-BT-031). Empty — and the original,
     // two-valued gate — for an unstaged Configuration or a model with no binding windows.
@@ -225,9 +229,9 @@ pub fn project_raw(elements: &[RawElement], sel: &Selection) -> Vec<RawElement> 
             crate::retention::state(e, &sel, &pkg, &alias, &open) != Some(false)
         }
     };
-    let plan_bound_here = |e: &RawElement| plan_bound_here(e, elements, &resolver, &pkg, &alias, &sel);
+    let plan_bound_here = |e: &RawElement| plan_bound_here(e, elements, resolver, &pkg, &alias, &sel);
     let mut out: Vec<RawElement> =
-        elements.iter().filter(|e| gate(e) && plan_bound_here(e) && !allocation_gated_off(e, elements, &resolver, &gate)).cloned().collect();
+        elements.iter().filter(|e| gate(e) && plan_bound_here(e) && !allocation_gated_off(e, elements, resolver, &gate)).cloned().collect();
     if !open.is_empty() {
         for e in out.iter_mut().filter(|e| crate::retention::state(e, &sel, &pkg, &alias, &open).is_none()) {
             e.frontmatter.variant_retained = true;
@@ -407,14 +411,18 @@ pub fn outbound_refs(elem: &RawElement) -> Vec<(RefKind, String)> {
 /// full model but is inactive in the selection. Structural → E226 (error),
 /// traceability → W019 (warning).
 pub fn escaping_refs(full: &[RawElement], sel: &Selection) -> Vec<Finding> {
-    let resolver = Resolver::new(full);
+    escaping_refs_with(full, sel, &Resolver::new(full))
+}
+
+/// [`escaping_refs`] with the caller's resolver over `full`.
+fn escaping_refs_with(full: &[RawElement], sel: &Selection, resolver: &Resolver) -> Vec<Finding> {
     let pkg = variability::package_conditions(full);
     let alias = variability::feature_id_to_qname(full);
     let sel = &variability::canon_selection(sel, &alias);
     let mut findings = Vec::new();
     let gate = |e: &RawElement| is_active_canon(e, sel, &pkg, &alias);
     for x in full {
-        if !gate(x) || !plan_bound_here(x, full, &resolver, &pkg, &alias, sel) || allocation_gated_off(x, full, &resolver, &gate) {
+        if !gate(x) || !plan_bound_here(x, full, resolver, &pkg, &alias, sel) || allocation_gated_off(x, full, resolver, &gate) {
             continue;
         }
         for (kind, target) in outbound_refs(x) {
@@ -532,7 +540,10 @@ pub fn validate_projected(
     config: &ValidateConfig,
     sel: &Selection,
 ) -> Vec<Finding> {
-    let mut findings = escaping_refs(full, sel);
+    // One resolver over the full model for the escaping references and the projection (GH #429).
+    let resolver = Resolver::new(full);
+    let mut findings = escaping_refs_with(full, sel, &resolver);
+    crate::stage_timer::mark("escaping references");
     // What the stage leaves undecided, and what relies on its absence (REQ-TRS-BT-032/033).
     {
         let canon = variability::canon_selection(sel, &variability::feature_id_to_qname(full));
@@ -540,7 +551,8 @@ pub fn validate_projected(
             findings.extend(retention_findings(full, i));
         }
     }
-    let mut active = project_raw(full, sel);
+    crate::stage_timer::mark("retention");
+    let mut active = project_raw_with(full, sel, &resolver);
     // Per-configuration findings (W015) are about the selected variant only: keep the
     // stored Configuration(s) whose selection is this one, drop the others so a
     // requirement is not reported against configurations outside the lens (GH #245).
@@ -553,6 +565,7 @@ pub fn validate_projected(
     // them: the elements themselves keep their symbolic text, which suspect links and baselines hash.
     let mut config = config.clone();
     config.machine_config = crate::placeholders::matching_config(full, &wanted).map(|c| c.qualified_name.clone());
+    crate::stage_timer::mark("projection");
     let res = validator::validate_with_config(&active, &config);
     // Tagged values that hold a feature-parameter placeholder are checked at this variant's value
     // (REQ-TRS-META-015). Only a substituted copy is checked, and only for the typed-value codes.

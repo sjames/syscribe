@@ -4,8 +4,10 @@
 //! store: the whole-model pass splices each such document's freshly parsed elements into a copy
 //! of the loaded elements (or, for a document that takes part in a whole-model walker pass,
 //! re-walks with the buffers in place of the files) and validates that copy in memory, the way
-//! `rename` validates its candidate. The document-local pass validates the document's own
-//! elements alone and keeps only the findings that depend on nothing else ([`LOCAL_CODES`]).
+//! `rename` validates its candidate. The splice and the memoized findings are
+//! `syscribe_model::incremental::Revalidator` (GH #429), built once per load. The document-local
+//! pass validates the document's own elements alone and keeps only the findings that depend on
+//! nothing else ([`LOCAL_CODES`]).
 //! Nothing here writes a file, and the store itself is never changed: it stays the disk state.
 
 use std::collections::HashMap;
@@ -14,9 +16,9 @@ use std::time::Duration;
 
 use tower_lsp::lsp_types::Url;
 
-use syscribe_model::element::RawElement;
+use syscribe_model::incremental::Overlaid;
 use syscribe_model::validator::{validate_with_config, Finding};
-use syscribe_model::walker::{parse_document, walk_model_with_overlay};
+use syscribe_model::walker::parse_document;
 
 use super::store::LspStore;
 
@@ -83,86 +85,13 @@ pub(super) fn dirty(root: &Path, buffers: &HashMap<Url, String>) -> Vec<(PathBuf
 /// disk model's validation.
 #[cfg(test)]
 pub(super) fn model_findings(store: &LspStore, dirty: &[(PathBuf, String)]) -> Vec<Finding> {
-    if dirty.is_empty() {
-        return validate_with_config(&store.elements, &store.config).findings;
-    }
-    validate_with_config(&overlay_elements(store, dirty), &store.config).findings
+    store.revalidator().findings(&store.elements, &store.config, dirty).as_ref().clone()
 }
 
-/// The elements the whole-model pass validates: the loaded ones, with `dirty` laid over them.
-pub(super) fn elements<'a>(store: &'a LspStore, dirty: &[(PathBuf, String)]) -> std::borrow::Cow<'a, [RawElement]> {
-    if dirty.is_empty() {
-        std::borrow::Cow::Borrowed(&store.elements)
-    } else {
-        std::borrow::Cow::Owned(overlay_elements(store, dirty))
-    }
-}
-
-/// True when a package above `path` hands its subtree to a whole-model ingestion pass.
-fn in_handed_over_package(store: &LspStore, path: &Path) -> bool {
-    let mut dir = path.parent();
-    while let Some(d) = dir {
-        if !d.starts_with(&store.model_root) {
-            break;
-        }
-        let index = d.join("_index.md").display().to_string();
-        if let Some(e) = store.elements.iter().find(|e| e.file_path == index) {
-            let fm = &e.frontmatter;
-            if fm.sysml_submodel == Some(true) || fm.foreign_format.is_some() || fm.annotation_format.is_some() {
-                return true;
-            }
-        }
-        dir = d.parent();
-    }
-    false
-}
-
-/// The loaded elements with each dirty document's elements replaced by its buffer's.
-fn overlay_elements(store: &LspStore, dirty: &[(PathBuf, String)]) -> Vec<RawElement> {
-    let mut parsed: Vec<(String, Vec<RawElement>)> = Vec::new();
-    let mut walk = false;
-    for (path, text) in dirty {
-        let Some(doc) = parse_document(&store.model_root, path, text) else { continue };
-        let key = path.display().to_string();
-        let old: Vec<&RawElement> = store.elements.iter().filter(|e| e.file_path == key).collect();
-        // A file on disk with no element of its own was folded into another one by a walker pass.
-        let folded = old.is_empty() && path.exists();
-        if doc.needs_walk || folded || old.iter().any(|e| e.imported.is_some()) || in_handed_over_package(store, path) {
-            walk = true;
-        }
-        parsed.push((key, doc.elements));
-    }
-    if walk {
-        let map: HashMap<PathBuf, String> = dirty.iter().cloned().collect();
-        if let Ok(elements) = walk_model_with_overlay(&store.model_root, &map) {
-            return elements;
-        }
-    }
-    let mut elements = store.elements.clone();
-    for (key, mut new) in parsed {
-        // What other files attached to the element (§3.10 locale variants, `about:` comments) stays.
-        for n in &mut new {
-            if let Some(o) = store.elements.iter().find(|e| e.file_path == key && e.qualified_name == n.qualified_name) {
-                n.locale_docs = o.locale_docs.clone();
-                n.about_notes = o.about_notes.clone();
-            }
-        }
-        let at = elements.iter().position(|e| e.file_path == key).unwrap_or(elements.len());
-        elements.retain(|e| e.file_path != key);
-        let at = at.min(elements.len());
-        elements.splice(at..at, new);
-    }
-    // The whole-model walker passes that read other elements run again over the result.
-    if elements.iter().any(|e| e.frontmatter.derive.is_some()) {
-        for e in &mut elements {
-            e.derived.clear();
-            e.derive_findings.retain(|(code, _, _)| !matches!(code.as_str(), "E504" | "E505" | "E506"));
-        }
-        syscribe_model::derive::derive_pass(&mut elements);
-    }
-    syscribe_model::tagged_values::finish_walk(&mut elements, &store.model_root);
-    syscribe_model::config_inherit::apply_configuration_inheritance(&mut elements);
-    elements
+/// The elements the whole-model pass validates: the loaded ones, with `dirty` laid over them
+/// (GH #429: only the edited documents are parsed again; `syscribe_model::incremental`).
+pub(super) fn elements<'a>(store: &'a LspStore, dirty: &[(PathBuf, String)]) -> Overlaid<'a> {
+    store.revalidator().elements(&store.elements, dirty)
 }
 
 /// The document-local findings of `text` as the file `path`: its own elements validated alone,

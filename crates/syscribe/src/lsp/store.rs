@@ -22,6 +22,8 @@ pub struct LspStore {
     pub model_root: PathBuf,
     /// The trace edges for the hierarchy requests (GH #385), built on first use per load.
     pub trace: std::sync::OnceLock<super::trace::TraceIndex>,
+    /// The incremental revalidation of unsaved buffers (GH #429), built on first use per load.
+    pub revalidator: std::sync::OnceLock<syscribe_model::incremental::Revalidator>,
 }
 
 impl LspStore {
@@ -38,12 +40,17 @@ impl LspStore {
         // ADR-SYS-REPO-001 / REQ-TRS-REPO-008: the `repoImports:` mounts, so definition and
         // hover resolve a mount-path reference to a peer element. A no-op without `[repos]`.
         syscribe_model::peer_view::install_mounts(&mut config, &elements);
-        Ok(Self { elements, resolver, config, model_root, trace: std::sync::OnceLock::new() })
+        Ok(Self { elements, resolver, config, model_root, trace: std::sync::OnceLock::new(), revalidator: std::sync::OnceLock::new() })
     }
 
     /// The trace index of the loaded model (GH #385).
     pub fn trace(&self) -> &super::trace::TraceIndex {
         self.trace.get_or_init(|| super::trace::TraceIndex::build(self))
+    }
+
+    /// The incremental revalidation of the loaded model (GH #429).
+    pub fn revalidator(&self) -> &syscribe_model::incremental::Revalidator {
+        self.revalidator.get_or_init(|| syscribe_model::incremental::Revalidator::new(&self.model_root, &self.elements))
     }
 
     /// Re-read the model from disk, replacing all derived state in place. On error the

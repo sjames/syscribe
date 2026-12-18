@@ -1347,7 +1347,10 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
             }
         }
     }
-    for (file, msg) in crate::vis::flow::element_problems(elements, &Resolver::new(elements)) {
+    // One resolver over the authored elements, kept for the rules below unless an extending link
+    // type gives them a different view (GH #429: each resolver is a pass over the model).
+    let authored_resolver = Resolver::new(elements);
+    for (file, msg) in crate::vis::flow::element_problems(elements, &authored_resolver) {
         findings.push(warning("W419", &file, &msg));
     }
 
@@ -1372,7 +1375,8 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
         None => (authored_elements, &default_prov),
     };
 
-    let resolver = Resolver::new(elements);
+    crate::stage_timer::mark("setup and config findings");
+    let resolver = if effective.is_some() { Resolver::new(elements) } else { authored_resolver };
     // GH #331: typed ports and lowered machines, looked up once per model
     let port_ctx = crate::port_types::Ctx::new(machine_view);
 
@@ -5624,6 +5628,7 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
     }
 
     // Build verified_by and derived_children reverse indices, and check E102–E105
+    crate::stage_timer::mark("per-element checks");
     let mut verified_by: HashMap<String, Vec<String>> = HashMap::new();
     let mut derived_children: HashMap<String, Vec<String>> = HashMap::new();
     // REQ-TRS-EVCODE-003 — the links that give no coverage credit under `[traceability]
@@ -6220,6 +6225,7 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
     // Resource budgets (REQ-TRS-BUD-001..007, GH #368, #565): evaluated once here, because a requirement whose
     // `budgetChecks:` all pass under `verificationMethod: analysis` is verified by the roll-up (W002/W003, the leaf
     // branch of W310 and a `rollup` parent's leaves); the findings are emitted with the other architecture checks below.
+    crate::stage_timer::mark("reverse indices, planning");
     let budget_eval = crate::budgets::evaluate(elements, &resolver, crate::budgets::project_margin(config.model_root.as_deref()));
     let budget_verified = budget_eval.verified_ids();
 
@@ -7575,6 +7581,7 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
     // each Configuration C and each non-draft requirement R that is *active* in
     // C, require a non-draft TestCase that runs in C and verifies R; otherwise
     // emit W015 on C's file. Dormant models keep the flat uncovered check.
+    crate::stage_timer::mark("coverage");
     if crate::variability::is_active(elements) {
         use crate::variability::FeatureExpr;
         // Feature id→qname alias: appliesWhen operands and Configuration selections
@@ -7652,11 +7659,20 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
             v.sort_by(|a, b| a.0.cmp(&b.0));
             v
         };
+        // The TestCases crediting each `verifies:` entry, so a requirement looks only at its own
+        // verifiers instead of scanning every TestCase per configuration (GH #429).
+        let mut tcs_by_key: HashMap<&str, Vec<usize>> = HashMap::new();
+        for (i, (_, verifies)) in tcs.iter().enumerate() {
+            for v in verifies {
+                let list = tcs_by_key.entry(v.as_str()).or_default();
+                if list.last() != Some(&i) {
+                    list.push(i);
+                }
+            }
+        }
         // Is a (non-draft) requirement covered in the configuration `selected` describes?
         let covered_in = |keys: &[String], selected: &dyn Fn(&str) -> bool| -> bool {
-            tcs.iter().any(|(texpr, verifies)| {
-                texpr.as_ref().is_none_or(|e| e.eval(&selected)) && verifies.iter().any(|v| keys.iter().any(|k| k == v))
-            })
+            keys.iter().filter_map(|k| tcs_by_key.get(k.as_str())).flatten().any(|&i| tcs[i].0.as_ref().is_none_or(|e| e.eval(&selected)))
         };
         // Leaf descendants of a parent, by id (cycle-safe).
         let leaf_ids = |root: &str| -> Vec<String> {
@@ -9412,20 +9428,20 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
         }
     }
 
+    crate::stage_timer::mark("variability, safety, security");
     // E016/E017/E018: cycle detection in supertype, derivedFrom, and subsets graphs
     {
-        let (full_graph, node_idx) = crate::graph::build_graph(elements);
-        // Map NodeIndex back to file path for error reporting.
+        let (full_graph, node_idx) = crate::graph::build_graph_with(elements, &resolver);
+            // Map NodeIndex back to file path for error reporting.
+        // The first element of each qualified name (a duplicate is E108), indexed once: a
+        // per-node scan was quadratic (GH #429).
+        let mut file_of: HashMap<&str, &str> = HashMap::with_capacity(elements.len());
+        for e in elements {
+            file_of.entry(e.qualified_name.as_str()).or_insert(e.file_path.as_str());
+        }
         let idx_to_file: HashMap<petgraph::graph::NodeIndex, &str> = node_idx
             .iter()
-            .map(|(qn, &ni)| {
-                let file = elements
-                    .iter()
-                    .find(|e| &e.qualified_name == qn)
-                    .map(|e| e.file_path.as_str())
-                    .unwrap_or(qn.as_str());
-                (ni, file)
-            })
+            .map(|(qn, &ni)| (ni, file_of.get(qn.as_str()).copied().unwrap_or(qn.as_str())))
             .collect();
         // Configuration inheritance cycles are E236 (§9.8), not E017.
         let configuration_qnames: HashSet<&str> = elements
@@ -9494,6 +9510,7 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
     // index always run. Everything in the `MG###` namespace is gated behind the
     // MagicGrid profile (`config.magicgrid`), so a model that does not opt in
     // sees none of those findings.
+    crate::stage_timer::mark("cycles");
     let mut refined_by: HashMap<String, Vec<String>> = HashMap::new();
     let mut actor_in: HashMap<String, Vec<String>> = HashMap::new();
     let mut mop_refined_by: HashMap<String, Vec<String>> = HashMap::new();
@@ -10475,6 +10492,7 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
     // edge set. `allocated_from[target_key]` lists the sources allocated to the
     // target, keyed by the target's stable id else qname (matching the other
     // reverse indices); each source is labelled by its stable id else qname.
+    crate::stage_timer::mark("MagicGrid, amendments, values");
     let tagged_edges = allocation_edges_tagged(elements, &resolver);
     // qname → label (stable id when present, else qname) for both endpoints.
     let label_of: HashMap<String, String> = elements
@@ -10551,6 +10569,7 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
     // E110–E114 (REQ-TRS-XREF-007, GH #125): unresolved supertype/typedBy/
     // subsets/redefines/satisfies references. Before the root-name hint so the
     // hint annotates them too.
+    crate::stage_timer::mark("allocations");
     findings.extend(crate::structural_refs::unresolved_structural_ref_findings(elements, &resolver, config));
     findings.extend(ambiguous_peer_ref_findings(elements, &resolver, config));
 
@@ -10591,7 +10610,8 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
     // (`suspect = false`, REQ-TRS-LINKTYPE-011).
     // `implementedBy: path#symbol` code symbols are tracked the same way (GH #564,
     // REQ-TRS-CODESYM-002): the stored hash is of the symbol's source text.
-    for link in crate::suspect::scan_all(authored_elements, &resolver, &config.link_types, config) {
+    crate::stage_timer::mark("structural references");
+    for link in crate::suspect::suspects(authored_elements, &resolver, &config.link_types, config) {
         if !matches!(link.state, crate::suspect::LinkState::Suspect) {
             continue;
         }
@@ -10629,6 +10649,7 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
 
     // REQ-TRS-SUS-LINKS-009 — W097: an anchor's `elementBaselines:` (or, GH #575, `elementLinkProvenance:`) entry for a
     // qualified name that is not one of its elements without a file of their own (renamed or removed), so it is never read.
+    crate::stage_timer::mark("suspect links");
     for (file, msg) in crate::fileless::stale_entries(authored_elements) {
         findings.push(warning("W097", &file, &msg));
     }
@@ -10707,6 +10728,7 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
 
     // REQ-TRS-OVERLAY-007: findings about an imported element go where they can be
     // fixed — its overlay, or its base with a re-import hint. No-op without the feature.
+    crate::stage_timer::mark("configurations, rules");
     crate::overlay::place_findings(&mut findings, elements);
 
     ValidationResult {

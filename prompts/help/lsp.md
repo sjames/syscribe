@@ -31,8 +31,12 @@ Advertised in `initialize`:
   values, unknown fields `W047`, body checks, …), kept with the whole-model findings last shown so
   nothing flickers. It takes a few milliseconds on a 10,000-element model. Then comes the whole-model
   pass for that document, and for every other open document whose findings changed, such as a child
-  requirement whose `derivedFrom:` stops resolving when its parent's id is edited. Diagnostics carry
-  the document version. The disk wins: `didSave` replaces the buffer by the saved file and reloads.
+  requirement whose `derivedFrom:` stops resolving when its parent's id is edited. The whole-model
+  pass is an incremental revalidation (GH #429): the model is parsed once per load, only the edited
+  documents are parsed again and spliced in, and its findings, which equal a full validation of the
+  saved edit, are computed once per overlay state and reused by every open document's publish and by
+  quick-fix verification. On a 10,000-element model it answers within 300 ms in a release build.
+  Diagnostics carry the document version. The disk wins: `didSave` replaces the buffer by the saved file and reloads.
   `didClose` drops the document from the overlay, clears its diagnostics and recomputes the others
   from the saved state. Nothing is written. Set it in `initializationOptions`, at the top level or
   under `syscribe`: `validateOnType` (default `true`; `false` validates saved content only, for very

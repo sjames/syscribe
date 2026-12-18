@@ -150,7 +150,12 @@ pub type ModelGraph = DiGraph<String, EdgeKind>;
 /// Build a graph from a flat list of elements.
 /// Returns (graph, node_index_by_qname).
 pub fn build_graph(elements: &[RawElement]) -> (ModelGraph, HashMap<String, NodeIndex>) {
-    let resolver = Resolver::new(elements);
+    build_graph_with(elements, &Resolver::new(elements))
+}
+
+/// [`build_graph`] with the caller's resolver over the same `elements` (GH #429: validation builds
+/// one already).
+pub fn build_graph_with(elements: &[RawElement], resolver: &Resolver) -> (ModelGraph, HashMap<String, NodeIndex>) {
     // User-defined link types (REQ-TRS-LINKTYPE-009) — the vocabulary installed
     // for the loaded model; empty (no custom edges) when none is declared.
     let link_types = crate::link_types::active();

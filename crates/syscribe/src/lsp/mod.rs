@@ -582,8 +582,8 @@ impl Live {
             let elements = overlay::elements(&store, &dirty);
             let unsaved: std::collections::HashMap<String, String> = dirty.iter().map(|(p, t)| (p.to_string_lossy().to_string(), t.clone())).collect();
             let pass = match selected {
-                None => variant::Pass::Whole { findings: validate_with_config(&elements, &store.config).findings },
-                Some(arg) => variant::pass(&store, &elements, &arg, &keys),
+                None => variant::Pass::Whole { findings: store.revalidator().findings(&store.elements, &store.config, &dirty).as_ref().clone() },
+                Some(arg) => variant::pass(&store, &elements, &dirty, &arg, &keys),
             };
             // The other elements each finding involves (GH #386), over the model just validated.
             let label = match &pass {

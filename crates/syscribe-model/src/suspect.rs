@@ -378,6 +378,16 @@ pub fn scan(elements: &[RawElement], resolver: &Resolver) -> Vec<SuspectLink> {
 /// [`scan`] against an explicit link-type vocabulary (the validator passes its
 /// config's, REQ-TRS-LINKTYPE-011).
 pub fn scan_with(elements: &[RawElement], resolver: &Resolver, link_types: &LinkTypeRegistry) -> Vec<SuspectLink> {
+    scan_inner(elements, resolver, link_types, false)
+}
+
+/// The links of [`scan_with`] that have a stored baseline, each with the state [`scan_with`] gives
+/// it: what `validate` reads for `W090`. An unbaselined link is never resolved or hashed (GH #429).
+fn scan_baselined(elements: &[RawElement], resolver: &Resolver, link_types: &LinkTypeRegistry) -> Vec<SuspectLink> {
+    scan_inner(elements, resolver, link_types, true)
+}
+
+fn scan_inner(elements: &[RawElement], resolver: &Resolver, link_types: &LinkTypeRegistry, baselined_only: bool) -> Vec<SuspectLink> {
     let mut out: Vec<SuspectLink> = Vec::new();
     // An element without a file of its own keeps its baselines on its anchor (GH #573).
     let anchors = crate::fileless::anchors(elements);
@@ -401,6 +411,9 @@ pub fn scan_with(elements: &[RawElement], resolver: &Resolver, link_types: &Link
                 continue;
             }
             let stored = baselines.get(&target_ref).cloned();
+            if baselined_only && stored.is_none() {
+                continue;
+            }
 
             let (current, state) = match resolve_target(elements, resolver, &target_ref) {
                 None => (
@@ -432,7 +445,9 @@ pub fn scan_with(elements: &[RawElement], resolver: &Resolver, link_types: &Link
 
         // Item-granular links (GH #453, REQ-TRS-ITEMREF-005): a `REQ-X#slug` citation in
         // the body, or a `traceBaselines` key of that form, baselines that one item only.
-        let mut item_keys: Vec<String> = crate::req_items::scan_citations(&src.doc)
+        // Every baselined item key is among the `traceBaselines` keys added below.
+        let cited = if baselined_only { Vec::new() } else { crate::req_items::scan_citations(&src.doc) };
+        let mut item_keys: Vec<String> = cited
             .into_iter()
             .filter(|c| matches!(c.part, crate::req_items::Part::Anchor(_)))
             .filter(|c| {
@@ -447,6 +462,9 @@ pub fn scan_with(elements: &[RawElement], resolver: &Resolver, link_types: &Link
                 continue;
             }
             let stored = baselines.get(&key).cloned();
+            if baselined_only && stored.is_none() {
+                continue;
+            }
             let current = item_link_hash(elements, resolver, &key);
             let state = match (&current, &stored) {
                 (None, _) => if stored.is_some() { LinkState::Unresolved } else { LinkState::Unbaselined },
@@ -493,6 +511,21 @@ pub fn scan_all(
 ) -> Vec<SuspectLink> {
     let mut out = scan_with(elements, resolver, link_types);
     out.extend(crate::code_symbols::scan(elements, config));
+    sort_links(&mut out);
+    out
+}
+
+/// The links of [`scan_all`] whose state is [`LinkState::Suspect`], in report order: what
+/// `validate` turns into `W090`. Hashes only baselined targets (GH #429).
+pub fn suspects(
+    elements: &[RawElement],
+    resolver: &Resolver,
+    link_types: &LinkTypeRegistry,
+    config: &crate::config::ValidateConfig,
+) -> Vec<SuspectLink> {
+    let mut out = scan_baselined(elements, resolver, link_types);
+    out.extend(crate::code_symbols::scan(elements, config));
+    out.retain(|l| matches!(l.state, LinkState::Suspect));
     sort_links(&mut out);
     out
 }

@@ -696,8 +696,15 @@ impl Resolver {
     ) -> Option<&'a RawElement> {
         if !is_stable_id(r) {
             let mut scope = from_qname;
+            // One buffer for every candidate (GH #429: this runs for each typed reference).
+            let mut candidate = String::with_capacity(from_qname.len() + r.len() + 2);
             loop {
-                let candidate = if scope.is_empty() { r.to_string() } else { format!("{scope}::{r}") };
+                candidate.clear();
+                if !scope.is_empty() {
+                    candidate.push_str(scope);
+                    candidate.push_str("::");
+                }
+                candidate.push_str(r);
                 if let Some(elem) = self.get(elements, &candidate) {
                     return Some(elem);
                 }

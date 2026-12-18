@@ -31,6 +31,8 @@ pub mod config_inherit;
 pub mod connections;
 pub mod derive;
 pub mod derived;
+pub mod stage_timer;
+pub mod incremental;
 pub mod element;
 pub mod feature_edit;
 pub mod fileless;
