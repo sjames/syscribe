@@ -12,6 +12,10 @@ amendments:
     by: sjames
     reason: 'Unsaved buffers are now re-parsed per document and overlaid for diagnostics (GH #382), the latency trigger this ADR named for incremental parsing; full reload on save is unchanged.'
     kind: clarification
+  - date: 2026-12-18
+    by: sjames
+    reason: 'The editor may select one product configuration through standard LSP settings and show its projected diagnostics (GH #383); within this ADR''s standard-LSP-only scope.'
+    kind: clarification
 ---
 
 ## Context
@@ -144,3 +148,14 @@ for diagnostics only: a document-local pass, then a whole-model pass over a copy
 elements (`crates/syscribe/src/lsp/overlay.rs`; `REQ-TRS-LSP-022`..`024`). This is the
 narrow, per-document incremental parsing the decision deferred, not a second incremental
 store; `validateOnType: false` restores the on-save-only behaviour.
+
+## Addendum (2026-12-18): selecting a product configuration (GH #383)
+
+A product-line model is validated as a whole by default; the editor may instead show one
+product. The selection is a standard LSP setting only — `syscribe.configuration` as an
+initialization option and through `workspace/didChangeConfiguration` /
+`workspace/configuration` — never a custom request. Its value is resolved exactly as
+`validate --config`, diagnostics come from the same projection (`validate_projected`) with
+unsaved buffers overlaid, and an element inactive in the selection gets a standard
+Information diagnostic tagged `Unnecessary`. With nothing selected the server's output is
+unchanged. Requirements: `REQ-TRS-LSP-025`..`029`.
