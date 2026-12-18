@@ -9,7 +9,7 @@ tc_TRS_BT_039() {
     missing=""
     for c in $codes; do
         grep -qE "^\| \`?${c}\`? \|" "$R/prompts/spec/validation.md" || missing="$missing validation.md:$c"
-        grep -qE "^\| \`?${c}\`? \|" "$R/docs/validation/rules.md" || missing="$missing rules.md:$c"
+        grep -qE "^\| (<a id=\"[a-z0-9]+\"></a>)?\`?${c}\`? \|" "$R/docs/validation/rules.md" || missing="$missing rules.md:$c"
         grep -qE "^\| \`${c}\` \|" "$R/spec/markdown-sysml-format.md" || missing="$missing spec:$c"
     done
     [ -z "$missing" ] && pass "all $(echo $codes | wc -w) codes are documented in the three places" || fail "undocumented:$missing"
