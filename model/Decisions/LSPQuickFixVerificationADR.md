@@ -2,7 +2,7 @@
 type: ADR
 id: ADR-SYS-LSP-005
 name: "LSP quick fixes — verified in memory before they are offered, lazily through codeAction/resolve"
-status: proposed
+status: accepted
 tags:
   - lsp
   - editor
