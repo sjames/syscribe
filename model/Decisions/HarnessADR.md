@@ -2,7 +2,7 @@
 type: ADR
 id: ADR-SYS-HARNESS-001
 name: "Syscribe is the rulebook other agent harnesses plug into: guard hooks, claim leases, generated harness config and code-to-model lookup"
-status: proposed
+status: accepted
 tags:
   - agents
   - cli
