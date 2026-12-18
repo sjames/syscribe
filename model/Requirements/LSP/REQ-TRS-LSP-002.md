@@ -19,9 +19,10 @@ its findings as LSP `textDocument/publishDiagnostics` notifications, scoped per 
 
 - Diagnostics are (re-)published after `textDocument/didOpen` and after any full model reload
   (`REQ-TRS-LSP-007` — triggered by `textDocument/didSave` or `workspace/didChangeWatchedFiles`).
-- Diagnostics are **not** recomputed on `textDocument/didChange` alone: v1 validates the
-  on-disk model state, not unsaved buffer content, per `ADR-SYS-LSP-001`'s full-reload,
-  no-incremental-parsing decision. An editor sees updated diagnostics once it saves.
+- With the initialization option `validateOnType: false`, diagnostics are **not** recomputed
+  on `textDocument/didChange` alone: the server validates the on-disk model state, not unsaved
+  buffer content, and an editor sees updated diagnostics once it saves. With the default
+  `validateOnType: true`, unsaved buffers are validated as `REQ-TRS-LSP-022`..`024` specify.
 - Each diagnostic's `code` is the validator's `E*`/`W*` identifier, its `severity` maps
   `E*` → `Error` and `W*` → `Warning`, and its `message` is the validator's existing
   human-readable text.

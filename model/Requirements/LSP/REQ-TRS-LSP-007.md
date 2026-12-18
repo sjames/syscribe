@@ -23,5 +23,8 @@ reparsing — whenever the model may have changed.
   full reload.
 - Diagnostics for all currently open documents are recomputed and republished
   (`REQ-TRS-LSP-002`) after every reload.
+- The reload reads the saved files only; validation of unsaved buffer content on top of the
+  reloaded model is `REQ-TRS-LSP-022`..`024` (on save, a document's buffer is replaced by its
+  saved file — `REQ-TRS-LSP-024`).
 - A reload that fails (e.g. a transient filesystem error) leaves the previous in-memory state
   in place rather than clearing it.

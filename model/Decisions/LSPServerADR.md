@@ -7,6 +7,11 @@ tags:
   - lsp
   - editor
   - tooling
+amendments:
+  - date: 2026-12-18
+    by: sjames
+    reason: 'Unsaved buffers are now re-parsed per document and overlaid for diagnostics (GH #382), the latency trigger this ADR named for incremental parsing; full reload on save is unchanged.'
+    kind: clarification
 ---
 
 ## Context
@@ -127,3 +132,15 @@ LSP stays the mechanism for everything it can express, the server never writes t
 custom request, and the rest of this decision (placement, SDK, reload strategy, phasing) is
 unchanged.
 
+
+## Addendum (2026-12-18): validating unsaved buffers (GH #382)
+
+The trigger this decision named for revisiting full reload — reload latency becoming an
+actual problem — arrived with the requirement to show diagnostics while typing on a
+10,000-element model (a full reload there takes seconds). The store still reloads fully on
+save and on watched-file changes, and remains the saved state for every request. On top of it,
+open buffers whose text differs from disk are re-parsed one document at a time and overlaid
+for diagnostics only: a document-local pass, then a whole-model pass over a copy of the loaded
+elements (`crates/syscribe/src/lsp/overlay.rs`; `REQ-TRS-LSP-022`..`024`). This is the
+narrow, per-document incremental parsing the decision deferred, not a second incremental
+store; `validateOnType: false` restores the on-save-only behaviour.
