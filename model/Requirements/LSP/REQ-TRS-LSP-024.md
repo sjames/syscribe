@@ -29,3 +29,5 @@ document, and shall let the client turn the validation of unsaved buffers off.
   settings section). With `validateOnType: false` no overlay is used and `didChange` publishes
   nothing: diagnostics follow saved content only, as `REQ-TRS-LSP-002` describes. This supersedes
   `REQ-TRS-LSP-002`'s "not recomputed on `didChange` alone" for the default setting.
+- Both options are read once, at `initialize`: a change takes effect when the server restarts
+  (unlike `syscribe.configuration`, which changes live, `REQ-TRS-LSP-025`).

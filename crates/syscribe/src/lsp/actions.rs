@@ -19,7 +19,7 @@ fn ranges_overlap(a: &Range, b: &Range) -> bool {
 /// Display-only lenses: `Command.title` is the visible text, `Command.command` is an
 /// empty no-op sentinel (the LSP type requires a command identifier, but this phase
 /// attaches no click behavior — drilling in uses `textDocument/references`, v1).
-pub(super) fn lenses_for(store: &LspStore, path: &Path) -> Vec<CodeLens> {
+pub(super) fn lenses_for(store: &LspStore, path: &Path, view: Option<&super::variant::View>) -> Vec<CodeLens> {
     let path_str = path.to_string_lossy().to_string();
     let Some(elem) = store.elements.iter().find(|e| e.file_path == path_str) else {
         return vec![];
@@ -45,7 +45,7 @@ pub(super) fn lenses_for(store: &LspStore, path: &Path) -> Vec<CodeLens> {
     if suspect_count > 0 {
         parts.push(format!("{suspect_count} suspect link{}", if suspect_count == 1 { "" } else { "s" }));
     }
-    let mut lenses = super::ple_hover::lenses(store, path);
+    let mut lenses = super::ple_hover::lenses(store, path, view);
     if !parts.is_empty() {
         lenses.insert(
             0,

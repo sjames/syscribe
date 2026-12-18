@@ -459,7 +459,7 @@ pub fn escaping_refs(full: &[RawElement], sel: &Selection) -> Vec<Finding> {
 /// member of the same family, and `E110`–`E114` (unresolved supertype/typedBy/
 /// subsets/redefines/satisfies, REQ-TRS-XREF-007) are the structural members:
 /// a target pruned from the variant is E226/W019 here, never a dangling ref.
-const LENS_SUPPRESS: &[&str] = &[
+pub const LENS_SUPPRESS: &[&str] = &[
     "E102", "E103", "E104", "E105", "E106", "E110", "E111", "E112", "E113", "E114", "E320", "E632",
     // Per-kind resolution of list-valued references (GH #234): a member inactive in the variant is
     // a W019 escape; one that resolves nowhere is still reported by whole-model `validate`.

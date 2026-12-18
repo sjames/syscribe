@@ -3836,43 +3836,56 @@ fn worst_exit(a: i32, b: i32) -> i32 {
     if rank(b) > rank(a) { b } else { a }
 }
 
-/// `validate --all-configs`: run the lens validation for every stored
-/// Configuration, evaluate the gate (flags + `--profile`, and `--file`) **per
-/// variant**, summarise, and exit with the worst per-variant code
-/// (`1` any variant has errors · else `2` any variant tripped a gate · else `0`).
-pub fn cmd_validate_all_configs(
+/// One stored Configuration's row of `validate --all-configs`.
+pub struct AllConfigsRow {
+    pub id: String,
+    pub errors: usize,
+    pub warnings: usize,
+    pub gated: usize,
+    /// The variant's `validate` exit code: `1` errors, `2` a tripped gate, `0` clean.
+    pub code: i32,
+}
+
+/// The `result` word of an exit code: `error`, `gate` or `pass`.
+pub fn all_configs_result_word(code: i32) -> &'static str {
+    match code {
+        1 => "error",
+        2 => "gate",
+        _ => "pass",
+    }
+}
+
+impl AllConfigsRow {
+    /// The row as `validate --all-configs --json` prints it.
+    pub fn to_json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "configuration": self.id,
+            "errors": self.errors,
+            "warnings": self.warnings,
+            "gated": self.gated,
+            "result": all_configs_result_word(self.code),
+        })
+    }
+}
+
+/// The lens validation of every stored Configuration, the gate (flags + `--profile`, and `--file`)
+/// evaluated **per variant**: the rows sorted by id, and the worst per-variant exit code. Shared by
+/// `validate --all-configs` and the language server's `syscribe.validateAllConfigurations` (GH #383).
+pub fn validate_all_configs_rows(
     elements: &[RawElement],
     config: &syscribe_model::config::ValidateConfig,
     gate: &GateOptions,
     profile: Option<&syscribe_model::config::Profile>,
     file_filter: Option<&str>,
-    json: bool,
-) {
-    if gate.new_since.is_some() || gate.baseline_file.is_some() || gate.write_baseline.is_some() {
-        eprintln!("Error: --new-since, --baseline-file and --write-baseline do not combine with --all-configs; use --config <C> for one variant");
-        std::process::exit(1);
-    }
+) -> (Vec<AllConfigsRow>, i32) {
     let mut configs: Vec<&RawElement> = elements
         .iter()
         .filter(|e| e.frontmatter.element_type.as_ref() == Some(&ElementType::Configuration))
         .collect();
     configs.sort_by_key(|a| cfg_id(a));
 
-    struct Row {
-        id: String,
-        errors: usize,
-        warnings: usize,
-        gated: usize,
-        code: i32,
-    }
-    let result_word = |code: i32| match code {
-        1 => "error",
-        2 => "gate",
-        _ => "pass",
-    };
-
     let mut worst = 0;
-    let mut rows: Vec<Row> = Vec::new();
+    let mut rows: Vec<AllConfigsRow> = Vec::new();
     for cfg in &configs {
         let sel = cfg.frontmatter.feature_selections();
         // Each variant is judged on its own evidence (GH #258, REQ-TRS-CFGRES-001).
@@ -3890,7 +3903,7 @@ pub fn cmd_validate_all_configs(
         let findings = filter_by_file(&all, file_filter);
         let eval = evaluate_gate(&findings, gate, profile, elements);
         worst = worst_exit(worst, eval.exit_code);
-        rows.push(Row {
+        rows.push(AllConfigsRow {
             id: cfg_id(cfg),
             errors: eval.errors.len(),
             warnings: eval.warnings.len(),
@@ -3898,20 +3911,43 @@ pub fn cmd_validate_all_configs(
             code: eval.exit_code,
         });
     }
+    (rows, worst)
+}
+
+/// The closing line of `validate --all-configs`: `N configuration(s): a pass, b gate, c error`.
+pub fn all_configs_summary_line(rows: &[AllConfigsRow], worst: i32) -> String {
+    let n = |code: i32| rows.iter().filter(|r| r.code == code).count();
+    format!(
+        "{} configuration(s): {} pass, {} gate, {} error{}",
+        rows.len(),
+        n(0),
+        n(2),
+        n(1),
+        if worst != 0 { " — FAIL" } else { "" }
+    )
+}
+
+/// `validate --all-configs`: run the lens validation for every stored
+/// Configuration, evaluate the gate (flags + `--profile`, and `--file`) **per
+/// variant**, summarise, and exit with the worst per-variant code
+/// (`1` any variant has errors · else `2` any variant tripped a gate · else `0`).
+pub fn cmd_validate_all_configs(
+    elements: &[RawElement],
+    config: &syscribe_model::config::ValidateConfig,
+    gate: &GateOptions,
+    profile: Option<&syscribe_model::config::Profile>,
+    file_filter: Option<&str>,
+    json: bool,
+) {
+    if gate.new_since.is_some() || gate.baseline_file.is_some() || gate.write_baseline.is_some() {
+        eprintln!("Error: --new-since, --baseline-file and --write-baseline do not combine with --all-configs; use --config <C> for one variant");
+        std::process::exit(1);
+    }
+    let (rows, worst) = validate_all_configs_rows(elements, config, gate, profile, file_filter);
+    let result_word = all_configs_result_word;
 
     if json {
-        let items: Vec<serde_json::Value> = rows
-            .iter()
-            .map(|r| {
-                serde_json::json!({
-                    "configuration": r.id,
-                    "errors": r.errors,
-                    "warnings": r.warnings,
-                    "gated": r.gated,
-                    "result": result_word(r.code),
-                })
-            })
-            .collect();
+        let items: Vec<serde_json::Value> = rows.iter().map(AllConfigsRow::to_json).collect();
         println!("{}", serde_json::to_string_pretty(&items).unwrap());
     } else if rows.is_empty() {
         println!("No configurations to validate.");
@@ -3925,14 +3961,7 @@ pub fn cmd_validate_all_configs(
         }
         let n = |code: i32| rows.iter().filter(|r| r.code == code).count();
         println!();
-        println!(
-            "{} configuration(s): {} pass, {} gate, {} error{}",
-            rows.len(),
-            n(0),
-            n(2),
-            n(1),
-            if worst != 0 { " — FAIL" } else { "" }
-        );
+        println!("{}", all_configs_summary_line(&rows, worst));
         if n(2) > 0 {
             println!(
                 "Gate failure: {} variant(s) tripped a gate; run `validate --config <id>` with the same flags for the per-finding detail.",

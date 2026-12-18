@@ -489,6 +489,15 @@ mod tests {
     }
 
     #[test]
+    fn lsp_configuration_awareness_is_discoverable() {
+        // GH #383: selecting a configuration in the language server reaches search.
+        for kw in ["syscribe.configuration", "configuration awareness", "didChangeConfiguration", "validateAllConfigurations", "inactive elements", "projected diagnostics"] {
+            let names: Vec<String> = search(kw).into_iter().map(|h| h.name).collect();
+            assert!(names.iter().any(|n| n == "lsp"), "{kw}: {names:?}");
+        }
+    }
+
+    #[test]
     fn an_exact_command_name_ranks_first() {
         assert_eq!(search("claim")[0].name, "claim");
     }

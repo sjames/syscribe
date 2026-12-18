@@ -34,11 +34,15 @@ completion item "<Type> (skeleton)" that replaces the document with the type's s
 - An example reference the template gives as the value of a cross-reference field (the fields
   completion knows as references, a `Configuration`'s `features:` keys, a `Zone`'s `members:`
   items, `allocatedFrom:`/`allocatedTo:`, `featureModel:`, `assetOwner:`, …) is an empty tab stop,
-  not the example name: a list or map of examples is one empty entry. A `-PREFIX-` placeholder
-  keeps its text as the tab stop's placeholder (the `TestCase` `verifies:` stop names no guessed
-  target), and commented example lines are kept as they are. So the `Part`, `Allocation`,
-  `Configuration`, `Zone`, `Conduit`, `Asset` and `ResidualRisk` skeletons, inserted with every tab
-  stop left empty, name no element that does not exist (required-field findings such as `E013` may
-  remain). `syscribe template <Type>` itself is unchanged.
+  not the example name: a list or map of examples is one empty entry. A `-PREFIX-` placeholder id
+  in such a field (`fromZone: ZN-PREFIX-001`, `relatedSafetyGoal: SG-PREFIX-001`,
+  `faultSet: [FTE-PREFIX-001, …]`, `mitigatedBy:`) is an empty tab stop too (GH #383), with one
+  exception: a `TestCase`'s `verifies:` target keeps its text as the tab stop's placeholder (it names
+  no guessed target, and a test case must verify something). A `-PREFIX-` placeholder outside a
+  reference field keeps its text, and commented example lines are kept as they are. So the `Part`,
+  `Allocation`, `Configuration`, `Zone`, `Conduit`, `Asset` and `ResidualRisk` skeletons, inserted
+  with every tab stop left empty or accepted with its placeholder text, name no element that does
+  not exist and leave no `-PREFIX-` reference (required-field findings such as `E013` may remain).
+  `syscribe template <Type>` itself is unchanged.
 - The edit is a `textEdit` on the cursor line plus `additionalTextEdits` deleting the rest of the
   document (LSP requires the main edit to be single-line).

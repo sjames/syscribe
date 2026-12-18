@@ -6,7 +6,7 @@
 mod memory;
 mod store;
 mod util;
-mod variability;
+pub(crate) mod variability;
 mod watch;
 mod write;
 

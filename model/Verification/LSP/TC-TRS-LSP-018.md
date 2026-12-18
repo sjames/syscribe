@@ -38,6 +38,14 @@ Feature: Element skeletons
     Given empty new files for a Part, an Allocation, a Configuration, a Zone, a Conduit, an Asset and a ResidualRisk
     When each skeleton is applied with every tab stop emptied and the file written
     Then validation reports no reference in that file that fails to resolve
+    When each skeleton is applied with every tab stop accepted as its placeholder text and the file written
+    Then validation reports no reference in that file that fails to resolve
+    And no -PREFIX- placeholder is left in a reference field
+
+  Scenario: a -PREFIX- id in a reference field is an empty tab stop, except a TestCase's verifies
+    Given the Conduit and TestCase skeletons
+    Then the Conduit's fromZone: is an empty tab stop with no ZN-PREFIX id
+    And the TestCase's verifies: target is a tab stop whose placeholder is REQ-PREFIX-001
 
   Scenario: the template is unchanged and commented examples stay
     Given the Part, Configuration and Zone skeletons

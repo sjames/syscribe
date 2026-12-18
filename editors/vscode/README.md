@@ -46,8 +46,12 @@ anything. It resolves one automatically, in order:
 | `syscribe.serverPath` | `""` (auto) | Explicit path to the `syscribe` binary. Leave empty to auto-resolve. |
 | `syscribe.version` | `"latest"` | Release tag to download when auto-resolving and no `syscribe` is on `PATH`. |
 | `syscribe.modelRoot` | `""` (auto) | Model root passed as `-m <path>`. Leave empty to let the server auto-discover it (`.syscribe.toml` walk-up). |
-| `syscribe.validateOnType` | `true` | Validate unsaved edits as you type (after `syscribe.validateDebounceMs`). Turn off for very large models: diagnostics then follow saved content only. Restart the server to apply. |
-| `syscribe.validateDebounceMs` | `300` | Idle time (ms) after an edit before unsaved text is validated. Restart the server to apply. |
+| `syscribe.validateOnType` | `true` | Validate unsaved edits as you type (after `syscribe.validateDebounceMs`). Turn off for very large models: diagnostics then follow saved content only. Read at startup: restart the server to apply (Developer: Reload Window). |
+| `syscribe.validateDebounceMs` | `300` | Idle time (ms) after an edit before unsaved text is validated. Read at startup: restart the server to apply (Developer: Reload Window). |
+| `syscribe.configuration` | `""` (whole model) | The product (`Configuration` id or qualified name) to work on. Diagnostics become those of `syscribe validate --config <C>`, files of elements not active in it are greyed with a "not active in …" hint, and hover and the activation lens say whether an element is active and why. Applies at once, without a restart. |
+
+The server also answers the command `syscribe.validateAllConfigurations` (`workspace/executeCommand`): the
+rows of `syscribe validate --all-configs --json`, the worst result and the summary line.
 
 ## Developing this extension
 

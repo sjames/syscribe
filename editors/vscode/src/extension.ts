@@ -102,10 +102,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       fileEvents: vscode.workspace.createFileSystemWatcher("**/*.md"),
     },
     outputChannel: log,
-    // Validation of unsaved buffers (GH #382), read once at startup.
+    // Validation of unsaved buffers (GH #382), read once at startup; the selected
+    // configuration (GH #383), which also changes live (below).
     initializationOptions: {
       validateOnType: config.get<boolean>("validateOnType", true),
       validateDebounceMs: config.get<number>("validateDebounceMs", 300),
+      configuration: config.get<string>("configuration", ""),
     },
   };
 
@@ -136,6 +138,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     return;
   }
   context.subscriptions.push({ dispose: () => void client?.stop() });
+  // `syscribe.configuration` applies live: forwarded as workspace/didChangeConfiguration (GH #383).
+  context.subscriptions.push(
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (!client || !e.affectsConfiguration("syscribe.configuration")) {
+        return;
+      }
+      const configuration = vscode.workspace.getConfiguration("syscribe").get<string>("configuration", "");
+      void client.sendNotification("workspace/didChangeConfiguration", { settings: { syscribe: { configuration } } });
+    }),
+  );
 }
 
 export function deactivate(): Thenable<void> | undefined {

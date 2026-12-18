@@ -76,7 +76,7 @@ fn top_level_key(lines: &[&str], line: usize) -> Option<String> {
     None
 }
 
-pub(super) fn hover(store: &LspStore, path: &Path, position: Position) -> Option<Hover> {
+pub(super) fn hover(store: &LspStore, path: &Path, position: Position, view: Option<&super::variant::View>) -> Option<Hover> {
     let text = std::fs::read_to_string(path).ok()?;
     let lines: Vec<&str> = text.lines().collect();
     let (line, col) = (position.line as usize, position.character as usize);
@@ -97,6 +97,10 @@ pub(super) fn hover(store: &LspStore, path: &Path, position: Position) -> Option
         }
         if !off.is_empty() {
             s.push_str(&format!("\n\nInactive in: {}", off.iter().map(|c| format!("`{c}`")).collect::<Vec<_>>().join(", ")));
+        }
+        // The selected configuration (GH #383): active there or not, and why.
+        if let Some(view) = view {
+            s.push_str(&format!("\n\n{}", super::variant::hover_section(view, &store.elements, elem)));
         }
         return Some(Hover { contents: md(s), range: None });
     }
@@ -172,8 +176,9 @@ fn line_range(lines: &[&str], line: usize) -> Range {
     Range::new(Position::new(line as u32, 0), Position::new(line as u32, lines.get(line).map_or(0, |l| l.chars().count()) as u32))
 }
 
-/// The variability lenses of one file.
-pub(super) fn lenses(store: &LspStore, path: &Path) -> Vec<CodeLens> {
+/// The variability lenses of one file. With a configuration selected (GH #383), the activation lens
+/// also names it: `active in N of M configurations · not active in CONF-X`.
+pub(super) fn lenses(store: &LspStore, path: &Path, view: Option<&super::variant::View>) -> Vec<CodeLens> {
     let Ok(text) = std::fs::read_to_string(path) else { return vec![] };
     let lines: Vec<&str> = text.lines().collect();
     let path_str = path.to_string_lossy();
@@ -185,7 +190,16 @@ pub(super) fn lenses(store: &LspStore, path: &Path) -> Vec<CodeLens> {
         // On the `appliesWhen:` line when the element has its own; else at the top of its frontmatter.
         let at = lines.iter().position(|l| l.starts_with("appliesWhen:")).map(|i| line_range(&lines, i)).unwrap_or_else(|| super::frontmatter_range(path));
         let total = on.len() + off.len();
-        out.push(lens(at, format!("active in {} of {} configuration{}", on.len(), total, if total == 1 { "" } else { "s" })));
+        let mut title = format!("active in {} of {} configuration{}", on.len(), total, if total == 1 { "" } else { "s" });
+        if let Some(view) = view {
+            title.push_str(&format!(" · {}", selected_state(view, store, elem)));
+        }
+        out.push(lens(at, title));
+    } else if let Some(view) = view {
+        // Not gated by `appliesWhen:`, yet outside the projection (a TestPlan bound elsewhere, an Allocation).
+        if matches!(view.state(&store.elements, elem), super::variant::State::Inactive(_)) {
+            out.push(lens(super::frontmatter_range(path), selected_state(view, store, elem)));
+        }
     }
 
     if elem.frontmatter.element_type == Some(ElementType::FeatureDef) {
@@ -223,6 +237,14 @@ pub(super) fn lenses(store: &LspStore, path: &Path) -> Vec<CodeLens> {
         }
     }
     out
+}
+
+/// `active in CONF-X` or `not active in CONF-X`, for the activation lens.
+fn selected_state(view: &super::variant::View, store: &LspStore, elem: &RawElement) -> String {
+    match view.state(&store.elements, elem) {
+        super::variant::State::Inactive(_) => format!("not active in {}", view.label),
+        _ => format!("active in {}", view.label),
+    }
 }
 
 #[cfg(test)]

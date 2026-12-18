@@ -64,6 +64,11 @@
           "default": 300,
           "minimum": 0,
           "description": "Idle time in milliseconds after an edit before unsaved text is validated (with syscribe.validateOnType). Takes effect when the language server restarts."
+        },
+        "syscribe.configuration": {
+          "type": "string",
+          "default": "",
+          "description": "The product (Configuration id or qualified name) the editor works on. Diagnostics become those of `syscribe validate --config`, files whose element is not active in it are greyed with a hint, and hover shows why an element is active or not. Empty for the whole (150%) model. Applies at once, without a restart."
         }
       }
     }

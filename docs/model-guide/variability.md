@@ -398,6 +398,17 @@ The single-element queries `trace`, `why`, `who-verifies`, `refs` and `links` ho
 
 `feature-check --deep` proves the same can't happen in **any** valid configuration: for each reference edge it checks `appliesWhen(X) ⇒ appliesWhen(Y)` via SAT and reports a violable structural edge as `E227` (with a witness selection), a traceability edge as `W020`.
 
+### In the editor — `syscribe.configuration`
+
+The language server (`syscribe lsp`, GH #383) applies the same lens while you edit. Set `syscribe.configuration` to a Configuration id (in VS Code, the setting of that name; for another editor, the `configuration` initialization option or a `workspace/didChangeConfiguration` with `{"syscribe": {"configuration": "CONF-…"}}`); empty is the 150% model. Changing it takes effect at once, without restarting the server:
+
+- diagnostics are the findings of `validate --config`, escaping references included, also for unsaved edits;
+- a file whose element is not active in that product is greyed, with a single hint, `not active in CONF-X: appliesWhen: …`, instead of findings;
+- hover says whether the element is active and why (`why-active`); the lens reads `active in N of M configurations · not active in CONF-X`;
+- the command `syscribe.validateAllConfigurations` runs `validate --all-configs` and returns its rows and summary line.
+
+See `syscribe help lsp`.
+
 ---
 
 ## 5. Hierarchical composition — `subConfigurations:` { #hierarchical-composition }

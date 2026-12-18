@@ -566,6 +566,11 @@ impl Lsp {
         self.notify("textDocument/didSave", params);
     }
 
+    /// Send `workspace/didChangeConfiguration` with `settings` (GH #383).
+    pub fn did_change_configuration(&mut self, settings: Value) {
+        self.notify("workspace/didChangeConfiguration", json!({ "settings": settings }));
+    }
+
     pub fn did_change_watched_files(&mut self, path: &Path, change_type: u32) {
         self.notify(
             "workspace/didChangeWatchedFiles",

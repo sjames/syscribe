@@ -16,6 +16,13 @@
 //! document, then a whole-model pass for it and for every open document whose findings changed.
 //! The store itself stays the saved state, which `definition`/`references`/`prepareRename`/
 //! `rename`/`codeLens`/`codeAction` read. `validateOnType: false` turns the overlay off.
+//!
+//! The setting `syscribe.configuration` (GH #383, `variant`) selects a product: an initialization
+//! option, and live through `workspace/didChangeConfiguration`. With one selected, the whole-model
+//! pass publishes the findings of the projected model (`validate --config`), over the same overlay,
+//! and a document not part of the projection gets an informational hint tagged `Unnecessary`
+//! instead of its findings; hover and the activation lens say whether an element is active in it.
+//! With none selected every answer is the one given without the setting.
 
 mod actions;
 mod completion;
@@ -29,6 +36,7 @@ mod preview;
 mod ple_tokens;
 mod rename;
 mod store;
+mod variant;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -64,6 +72,12 @@ struct Backend {
     health_cache: Arc<std::sync::Mutex<Option<(u64, serde_json::Value)>>>,
     /// Diagnostics publishing, with the unsaved-buffer overlay (GH #382).
     live: Live,
+    /// The projection of the saved model onto the selected configuration, per generation (GH #383).
+    view_cache: Arc<std::sync::Mutex<Option<(u64, String, Option<Arc<variant::View>>)>>>,
+    /// The client supports `workspace/codeLens/refresh`.
+    lens_refresh: Arc<AtomicBool>,
+    /// The client answers `workspace/configuration`.
+    pull_config: Arc<AtomicBool>,
 }
 
 /// What diagnostics publishing shares with its debounced tasks (GH #382).
@@ -84,6 +98,10 @@ struct Live {
     validate_on_type: Arc<AtomicBool>,
     /// `validateDebounceMs` (initialization option, default 300).
     debounce_ms: Arc<AtomicU64>,
+    /// `syscribe.configuration` (GH #383): the selected Configuration, `None` for the whole model.
+    configuration: Arc<std::sync::RwLock<Option<String>>>,
+    /// The last whole-model pass published a projection (a configuration is selected and resolves).
+    projecting: Arc<AtomicBool>,
 }
 
 /// Parameters of the `syscribe/propagate` request.
@@ -453,6 +471,14 @@ impl Live {
         if !self.current(seq) {
             return;
         }
+        let mut local = local;
+        if self.selected().is_some() && self.projecting.load(Ordering::SeqCst) {
+            // A document outside the projection shows the hint alone; the whole-model pass decides again.
+            if published.get(uri).is_some_and(|p| p.iter().any(variant::is_inactive_hint)) {
+                return;
+            }
+            local.retain(|f| !syscribe_model::projection::LENS_SUPPRESS.contains(&f.code));
+        }
         let mut diags: Vec<Diagnostic> = local.iter().map(|f| finding_to_diagnostic(f, Some(&text))).collect();
         if let Some(prev) = published.get(uri) {
             diags.extend(prev.iter().filter(|d| !matches!(&d.code, Some(NumberOrString::String(c)) if overlay::is_local(c))).cloned());
@@ -460,14 +486,43 @@ impl Live {
         self.publish(&mut published, uri.clone(), diags).await;
     }
 
+    /// The selected configuration (`syscribe.configuration`), if any.
+    fn selected(&self) -> Option<String> {
+        self.configuration.read().map(|c| c.clone()).unwrap_or(None)
+    }
+
     /// The whole-model pass (REQ-TRS-LSP-022): validate the model with the overlay, publish for
-    /// `first` (always), then for every other open document whose diagnostics changed.
+    /// `first` (always), then for every other open document whose diagnostics changed. With a
+    /// configuration selected (REQ-TRS-LSP-026), the findings are those of the projected model and a
+    /// document outside the projection gets the inactive hint alone.
     async fn model_pass(&self, first: Option<Url>, seq: u64) {
         let store = self.store.clone().read_owned().await;
         let dirty = self.dirty(&store.model_root).await;
         let root = store.model_root.clone();
         let texts: std::collections::HashMap<String, String> = dirty.iter().map(|(p, t)| (p.to_string_lossy().to_string(), t.clone())).collect();
-        let Ok(findings) = tokio::task::spawn_blocking(move || overlay::model_findings(&store, &dirty)).await else { return };
+        let selected = self.selected();
+        let keys: Vec<String> = match &selected {
+            Some(_) => self.open_docs.read().await.iter().chain(first.iter()).filter_map(|u| overlay::file_key(&root, u)).collect(),
+            None => Vec::new(),
+        };
+        let pass = tokio::task::spawn_blocking(move || match selected {
+            None => variant::Pass::Whole { findings: overlay::model_findings(&store, &dirty) },
+            Some(arg) => variant::pass(&store, &dirty, &arg, &keys),
+        });
+        let Ok(pass) = pass.await else { return };
+        let (findings, inactive, other) = match pass {
+            variant::Pass::Whole { findings } => {
+                self.projecting.store(false, Ordering::SeqCst);
+                (findings, Default::default(), Default::default())
+            }
+            variant::Pass::Projected { findings, inactive, other } => {
+                self.projecting.store(true, Ordering::SeqCst);
+                (findings, inactive, other)
+            }
+        };
+        let label = self.selected().unwrap_or_default();
+        let inactive: std::collections::HashMap<String, String> = inactive;
+        let other: std::collections::HashMap<String, Vec<Finding>> = other;
         let mut by_file: std::collections::HashMap<String, Vec<Finding>> = std::collections::HashMap::new();
         for f in findings {
             by_file.entry(f.file.clone()).or_default().push(f);
@@ -475,7 +530,12 @@ impl Live {
         let diags_for = |uri: &Url| -> Vec<Diagnostic> {
             let Some(key) = overlay::file_key(&root, uri) else { return Vec::new() };
             let text = texts.get(&key).map(String::as_str);
-            by_file.get(&key).map(|fs| fs.iter().map(|f| finding_to_diagnostic(f, text)).collect()).unwrap_or_default()
+            if let Some(message) = inactive.get(&key) {
+                let disk = if text.is_none() { std::fs::read_to_string(&key).ok() } else { None };
+                return vec![variant::inactive_diagnostic(message, text.or(disk.as_deref()), &label)];
+            }
+            let fs = other.get(&key).or_else(|| by_file.get(&key));
+            fs.map(|fs| fs.iter().map(|f| finding_to_diagnostic(f, text)).collect()).unwrap_or_default()
         };
         let open: Vec<Url> = self.open_docs.read().await.iter().cloned().collect();
         let mut published = self.published.lock().await;
@@ -505,6 +565,65 @@ impl Backend {
             return Some(t.clone());
         }
         std::fs::read_to_string(path).ok()
+    }
+
+    /// The projection of the saved model onto the selected configuration (GH #383), kept until the
+    /// next reload or change of the setting. `None` with no configuration selected, or one that
+    /// does not project (unresolved, or a model with no feature model).
+    fn view(&self, store: &LspStore) -> Option<Arc<variant::View>> {
+        let arg = self.live.selected()?;
+        let gen = self.generation.load(Ordering::SeqCst);
+        let mut cache = self.view_cache.lock().ok()?;
+        if let Some((g, a, v)) = cache.as_ref() {
+            if *g == gen && *a == arg {
+                return v.clone();
+            }
+        }
+        let v = match variant::resolve(&store.elements, &arg) {
+            variant::Lens::Projected { label, sel } => Some(Arc::new(variant::View::new(&store.elements, label, &sel))),
+            _ => None,
+        };
+        *cache = Some((gen, arg, v.clone()));
+        v
+    }
+
+    /// Select a configuration (`None`: the whole model) and republish every open document's
+    /// diagnostics (REQ-TRS-LSP-025). The same value again changes nothing.
+    async fn set_configuration(&self, value: Option<String>) {
+        {
+            let Ok(mut c) = self.live.configuration.write() else { return };
+            if *c == value {
+                return;
+            }
+            *c = value;
+        }
+        if let Ok(mut cache) = self.view_cache.lock() {
+            *cache = None;
+        }
+        self.warn_if_unresolved().await;
+        self.publish_for_all_open().await;
+        if self.lens_refresh.load(Ordering::Relaxed) {
+            let client = self.client.clone();
+            tokio::spawn(async move {
+                let _ = client.code_lens_refresh().await;
+            });
+        }
+    }
+
+    /// A selected configuration that names nothing is reported once; the whole model is shown.
+    async fn warn_if_unresolved(&self) {
+        let Some(arg) = self.live.selected() else { return };
+        let message = {
+            let store = self.store.read().await;
+            match variant::resolve(&store.elements, &arg) {
+                variant::Lens::Unresolved(m) => Some(m),
+                _ => None,
+            }
+        };
+        if let Some(m) = message {
+            let m = m.replacen("--config", "syscribe.configuration", 1);
+            self.client.show_message(MessageType::WARNING, format!("{m}; diagnostics are those of the whole model")).await;
+        }
     }
 
     async fn publish_for_uri(&self, uri: &Url) {
@@ -634,6 +753,15 @@ impl LanguageServer for Backend {
         let (on, debounce) = overlay::settings(params.initialization_options.as_ref());
         self.live.validate_on_type.store(on, Ordering::Relaxed);
         self.live.debounce_ms.store(debounce.as_millis() as u64, Ordering::Relaxed);
+        // The selected configuration (GH #383); unlike the two above, it also changes live.
+        if let Some(Some(c)) = variant::setting(params.initialization_options.as_ref()) {
+            if let Ok(mut cur) = self.live.configuration.write() {
+                *cur = Some(c);
+            }
+        }
+        let workspace = params.capabilities.workspace.as_ref();
+        self.lens_refresh.store(workspace.and_then(|w| w.code_lens.as_ref()).and_then(|c| c.refresh_support) == Some(true), Ordering::Relaxed);
+        self.pull_config.store(workspace.and_then(|w| w.configuration) == Some(true), Ordering::Relaxed);
         Ok(InitializeResult {
             server_info: Some(ServerInfo {
                 name: "syscribe-lsp".to_string(),
@@ -657,7 +785,7 @@ impl LanguageServer for Backend {
                     work_done_progress_options: Default::default(),
                 })),
                 execute_command_provider: Some(ExecuteCommandOptions {
-                    commands: vec!["syscribe.suspectAccept".to_string(), "syscribe.apply".to_string()],
+                    commands: vec!["syscribe.suspectAccept".to_string(), "syscribe.apply".to_string(), "syscribe.validateAllConfigurations".to_string()],
                     work_done_progress_options: Default::default(),
                 }),
                 semantic_tokens_provider: Some(SemanticTokensServerCapabilities::SemanticTokensOptions(SemanticTokensOptions {
@@ -674,7 +802,29 @@ impl LanguageServer for Backend {
         })
     }
 
-    async fn initialized(&self, _params: InitializedParams) {}
+    async fn initialized(&self, _params: InitializedParams) {
+        self.warn_if_unresolved().await;
+    }
+
+    async fn did_change_configuration(&self, params: DidChangeConfigurationParams) {
+        // `syscribe.configuration` changes live (GH #383); `validateOnType` and
+        // `validateDebounceMs` are read once, at initialize.
+        let value = match variant::setting(Some(&params.settings)) {
+            Some(v) => v,
+            None if self.pull_config.load(Ordering::Relaxed) => {
+                let item = ConfigurationItem { scope_uri: None, section: Some("syscribe".to_string()) };
+                match self.client.configuration(vec![item]).await {
+                    Ok(values) => match values.first().map(|v| variant::setting(Some(&serde_json::json!({ "syscribe": v })))) {
+                        Some(Some(v)) => v,
+                        _ => return,
+                    },
+                    Err(_) => return,
+                }
+            }
+            None => return,
+        };
+        self.set_configuration(value).await;
+    }
 
     async fn shutdown(&self) -> LspResult<()> {
         Ok(())
@@ -757,8 +907,9 @@ impl LanguageServer for Backend {
         let position = params.text_document_position_params.position;
         let Ok(path) = uri.to_file_path() else { return Ok(None) };
         let store = self.store.read().await;
+        let view = self.view(&store);
         // Variability context first (the `appliesWhen:` key, a `parameterBindings:` key); else the token's element.
-        if let Some(h) = ple_hover::hover(&store, &path, position) {
+        if let Some(h) = ple_hover::hover(&store, &path, position, view.as_deref()) {
             return Ok(Some(h));
         }
         // A frontmatter key: the field's documentation (GH #381, REQ-TRS-LSP-019).
@@ -773,10 +924,11 @@ impl LanguageServer for Backend {
                 range: None,
             }));
         };
-        Ok(Some(Hover {
-            contents: HoverContents::Markup(MarkupContent { kind: MarkupKind::Markdown, value: hover_markdown(elem) }),
-            range: None,
-        }))
+        let mut value = hover_markdown(elem);
+        if let Some(view) = &view {
+            value.push_str(&format!("\n\n{}", variant::hover_section(view, &store.elements, elem)));
+        }
+        Ok(Some(Hover { contents: HoverContents::Markup(MarkupContent { kind: MarkupKind::Markdown, value }), range: None }))
     }
 
     async fn goto_definition(&self, params: GotoDefinitionParams) -> LspResult<Option<GotoDefinitionResponse>> {
@@ -930,7 +1082,8 @@ impl LanguageServer for Backend {
     async fn code_lens(&self, params: CodeLensParams) -> LspResult<Option<Vec<CodeLens>>> {
         let Ok(path) = params.text_document.uri.to_file_path() else { return Ok(None) };
         let store = self.store.read().await;
-        Ok(Some(actions::lenses_for(&store, &path)))
+        let view = self.view(&store);
+        Ok(Some(actions::lenses_for(&store, &path, view.as_deref())))
     }
 
     async fn code_action(&self, params: CodeActionParams) -> LspResult<Option<CodeActionResponse>> {
@@ -940,6 +1093,24 @@ impl LanguageServer for Backend {
     }
 
     async fn execute_command(&self, params: ExecuteCommandParams) -> LspResult<Option<serde_json::Value>> {
+        // `syscribe.validateAllConfigurations` (GH #383): `validate --all-configs` over the model as
+        // diagnostics see it (the overlay of unsaved buffers included). Read-only.
+        if params.command == "syscribe.validateAllConfigurations" {
+            let store = self.store.clone().read_owned().await;
+            let dirty = self.live.dirty(&store.model_root).await;
+            let out = tokio::task::spawn_blocking(move || {
+                let elements = overlay::elements(&store, &dirty);
+                let (rows, worst) = crate::query::validate_all_configs_rows(&elements, &store.config, &Default::default(), None, None);
+                serde_json::json!({
+                    "configurations": rows.iter().map(crate::query::AllConfigsRow::to_json).collect::<Vec<_>>(),
+                    "result": crate::query::all_configs_result_word(worst),
+                    "summary": crate::query::all_configs_summary_line(&rows, worst),
+                })
+            })
+            .await
+            .map_err(|_| LspError::internal_error())?;
+            return Ok(Some(out));
+        }
         // `syscribe.apply` (GH #426): commit a previewed bind or scaffold, only if it adds no error.
         if params.command == "syscribe.apply" {
             let arg = params.arguments.first().cloned().unwrap_or(serde_json::Value::Null);
@@ -952,6 +1123,7 @@ impl LanguageServer for Backend {
                 self.client.log_message(MessageType::ERROR, format!("model reload failed, keeping prior state: {e}")).await;
             }
             drop(store);
+            self.generation.fetch_add(1, Ordering::SeqCst);
             self.publish_for_all_open().await;
             let mut out = preview::preview_json(&planned);
             out["report"]["written"] = serde_json::json!(true);
@@ -973,6 +1145,7 @@ impl LanguageServer for Backend {
                     self.client.log_message(MessageType::ERROR, format!("model reload failed, keeping prior state: {e}")).await;
                 }
                 drop(store);
+                self.generation.fetch_add(1, Ordering::SeqCst);
                 self.publish_for_all_open().await;
                 Ok(Some(serde_json::json!({"accepted": true})))
             }
@@ -1004,7 +1177,12 @@ pub fn cmd_lsp(model_root: &Path) -> anyhow::Result<()> {
                 edit_seq: Arc::new(AtomicU64::new(0)),
                 validate_on_type: Arc::new(AtomicBool::new(true)),
                 debounce_ms: Arc::new(AtomicU64::new(300)),
+                configuration: Arc::new(std::sync::RwLock::new(None)),
+                projecting: Arc::new(AtomicBool::new(false)),
             },
+            view_cache: Arc::new(std::sync::Mutex::new(None)),
+            lens_refresh: Arc::new(AtomicBool::new(false)),
+            pull_config: Arc::new(AtomicBool::new(false)),
             client,
             store,
             open_docs,

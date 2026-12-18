@@ -356,7 +356,11 @@ fn stops_removed(snippet: &str) -> String {
 #[test]
 fn skeletons_leave_no_example_reference_that_fails_to_resolve() {
     // The example cross-references some templates carry (`typedBy: SomePackage::SomePartDef`,
-    // `featureModel: Features::MyFeatureDef`, ...) are empty tab stops in the skeleton.
+    // `featureModel: Features::MyFeatureDef`, ...) are empty tab stops in the skeleton, and so are
+    // the `-PREFIX-` placeholder ids in reference fields (`fromZone: ZN-PREFIX-001`,
+    // `relatedSafetyGoal: SG-PREFIX-001`, `faultSet: [FTE-PREFIX-001, ...]`, GH #383): a skeleton
+    // left unfilled, whether its stops are emptied or accepted with their placeholder text, names
+    // nothing that does not exist.
     let model = fixture_copy();
     let mut failures = Vec::new();
     for ty in ["Part", "Allocation", "Configuration", "Zone", "Conduit", "Asset", "ResidualRisk"] {
@@ -367,13 +371,19 @@ fn skeletons_leave_no_example_reference_that_fails_to_resolve() {
         let all = items(&lsp.completion(&path, 0, 0));
         lsp.shutdown();
         let snippet = item(&all, &format!("{ty} (skeleton)"))["textEdit"]["newText"].as_str().unwrap().to_string();
-        let text = stops_removed(&snippet);
-        std::fs::write(&path, &text).unwrap();
-        let unresolved = unresolved_for(&model, &path);
-        if !unresolved.is_empty() {
-            failures.push(format!("{ty}: {unresolved:?}\n{text}"));
+        for (how, text) in [("stops emptied", stops_removed(&snippet)), ("placeholders accepted", unsnippet(&snippet, &[]))] {
+            std::fs::write(&path, &text).unwrap();
+            let unresolved = unresolved_for(&model, &path);
+            if !unresolved.is_empty() {
+                failures.push(format!("{ty} ({how}): {unresolved:?}\n{text}"));
+            }
+            let fm: String = text.lines().skip(1).take_while(|l| *l != "---").filter(|l| !l.trim_start().starts_with('#')).collect::<Vec<_>>().join("\n");
+            let leftover: Vec<&str> = fm.lines().filter(|l| l.contains("PREFIX") && !l.starts_with("id:")).collect();
+            if !leftover.is_empty() {
+                failures.push(format!("{ty} ({how}): a -PREFIX- placeholder reference is left: {leftover:?}"));
+            }
+            std::fs::remove_file(&path).unwrap();
         }
-        std::fs::remove_file(&path).unwrap();
     }
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));
 }
@@ -394,6 +404,11 @@ fn skeleton_example_references_are_empty_tab_stops_and_the_template_is_unchanged
     assert!(cfg.contains("\nfeatureModel: ${") && !cfg.contains("MyFeatureDef") && !cfg.contains("FeatureA"), "{cfg}");
     let zone = item(&all, "Zone (skeleton)")["textEdit"]["newText"].as_str().unwrap().to_string();
     assert!(!zone.contains("PLCController"), "{zone}");
+    // GH #383: a `-PREFIX-` id in a reference field is an empty stop; a TestCase's `verifies:` keeps its placeholder.
+    let conduit = item(&all, "Conduit (skeleton)")["textEdit"]["newText"].as_str().unwrap().to_string();
+    assert!(conduit.contains("\nfromZone: ${") && !conduit.contains("ZN-PREFIX"), "{conduit}");
+    let tc = item(&all, "TestCase (skeleton)")["textEdit"]["newText"].as_str().unwrap().to_string();
+    assert!(tc.contains(":REQ-PREFIX-001}"), "the verifies: target stays a tab stop with its placeholder:\n{tc}");
     // `syscribe template` itself is unchanged.
     let out = Command::new(env!("CARGO_BIN_EXE_syscribe")).args(["template", "Part"]).output().unwrap();
     assert!(String::from_utf8_lossy(&out.stdout).contains("typedBy: SomePackage::SomePartDef"));

@@ -37,7 +37,28 @@ Advertised in `initialize`:
   from the saved state. Nothing is written. Set it in `initializationOptions`, at the top level or
   under `syscribe`: `validateOnType` (default `true`; `false` validates saved content only, for very
   large models) and `validateDebounceMs` (default 300, or `SYSCRIBE_LSP_VALIDATE_DEBOUNCE_MS`). In VS
-  Code these are the settings `syscribe.validateOnType` and `syscribe.validateDebounceMs`.
+  Code these are the settings `syscribe.validateOnType` and `syscribe.validateDebounceMs`. Both are
+  read once, at startup: changing them takes a restart of the server (in VS Code, "Developer: Reload
+  Window"), unlike `syscribe.configuration` below.
+- **Configuration awareness** (GH #383) — the setting `syscribe.configuration` selects the product the
+  editor works on: a `Configuration` id or qualified name (or a comma-separated feature set, as
+  `validate --config` takes), empty for the whole model. It is read from `initializationOptions` and,
+  live, from `workspace/didChangeConfiguration` (top level or under `syscribe`; with no settings the
+  server asks `workspace/configuration` for the `syscribe` section when the client supports it).
+  Changing it republishes every open document's diagnostics without a restart. A value that names
+  nothing is reported once (`window/showMessage`) and the whole model is shown.
+  - *Projected diagnostics*: with a configuration selected, diagnostics are the findings of
+    `validate --config <C>`, including the escaping references `W019`/`E226` of that variant, over the
+    same overlay of unsaved buffers (an unsaved edit that gates an element on or off shows at once).
+    A document holding another product's `Configuration` keeps its whole-model findings.
+  - *Inactive elements*: a document none of whose elements is active in the selection gets one
+    informational diagnostic, "not active in CONF-X: `appliesWhen: Features::…`", tagged
+    `Unnecessary` (editors grey the inactive document) with `data.inactiveIn`, instead of its findings.
+  - *Hover and lens*: hovering an element (or its `appliesWhen:` key) adds whether it is active in the
+    selected configuration and why (`why-active`: the effective condition, the package it is inherited
+    from, each feature selected or not); the lens `active in N of M configurations` adds
+    `· active in CONF-X` or `· not active in CONF-X`.
+  - With no configuration selected, the output is exactly that of a server without the setting.
 - **Go to definition** (`textDocument/definition`) — resolves the qualified
   name or stable id under the cursor to its defining file.
 - **Find references** (`textDocument/references`) — every element whose
@@ -65,8 +86,10 @@ Advertised in `initialize`:
   skipped and nothing written) or, for a name-identified type, the file name as `name:`. Placeholder
   references left in the frontmatter (a TestCase's `verifies:` target) are tab stops to fill. An
   example reference the template carries in a cross-reference field (`typedBy:`, `allocatedTo:`,
-  `featureModel:`, a Configuration's `features:` keys, a Zone's `members:`) is an empty tab stop, so a
-  skeleton left unfilled names nothing that does not exist; commented examples stay as they are.
+  `featureModel:`, a Configuration's `features:` keys, a Zone's `members:`) is an empty tab stop, and so
+  is a `-PREFIX-` placeholder id there (`fromZone: ZN-PREFIX-001`, `goal: SG-PREFIX-001`), except a
+  TestCase's `verifies:` target, which stays a tab stop with its placeholder. A skeleton left unfilled
+  names nothing that does not exist; commented examples stay as they are.
 - **Field hover** (GH #381) — hovering a frontmatter key shows the field's type, whether it is
   required for this type, its description, its values with their meanings, the keys of an entry,
   and the validation codes that govern it (`breakdownAdr` → `E310`, `E311`, `W303`, …). A key of an
@@ -97,6 +120,11 @@ Advertised in `initialize`:
 - **Execute command** (`workspace/executeCommand`) — `syscribe.apply` (above) and `syscribe.suspectAccept
   <source> <target>` re-baselines one suspect link (the only LSP path that
   writes to disk), then reloads and republishes diagnostics.
+- **Whole-product gate** (`syscribe.validateAllConfigurations`, GH #383) — read-only, no arguments; the
+  result is `{configurations, result, summary}`: the rows of `validate --all-configs --json`
+  (`configuration`, `errors`, `warnings`, `gated`, `result`), the worst result (`pass`, `gate` or
+  `error`) and the closing line (`N configuration(s): a pass, b gate, c error`), computed over the
+  model as diagnostics see it (unsaved buffers included).
 - **Capabilities handshake** (`experimental`) — the `initialize` result carries the document of
   `syscribe capabilities --json` under `capabilities.experimental.syscribe`: tool version, commands and
   options, the published JSON contracts, optional capabilities (`stagedConfiguration`, …), MCP tools and the

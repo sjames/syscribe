@@ -88,6 +88,15 @@ pub(super) fn model_findings(store: &LspStore, dirty: &[(PathBuf, String)]) -> V
     validate_with_config(&overlay_elements(store, dirty), &store.config).findings
 }
 
+/// The elements the whole-model pass validates: the loaded ones, with `dirty` laid over them.
+pub(super) fn elements<'a>(store: &'a LspStore, dirty: &[(PathBuf, String)]) -> std::borrow::Cow<'a, [RawElement]> {
+    if dirty.is_empty() {
+        std::borrow::Cow::Borrowed(&store.elements)
+    } else {
+        std::borrow::Cow::Owned(overlay_elements(store, dirty))
+    }
+}
+
 /// True when a package above `path` hands its subtree to a whole-model ingestion pass.
 fn in_handed_over_package(store: &LspStore, path: &Path) -> bool {
     let mut dir = path.parent();

@@ -519,16 +519,22 @@ fn split_comment(value: &str) -> (&str, &str) {
 /// Escape `text` as a snippet and make each placeholder reference left in the frontmatter a tab
 /// stop. An example value of a reference field (`typedBy: SomePackage::SomePartDef`, the keys of
 /// a Configuration's `features:`, a Zone's `members:` items) becomes an empty tab stop, so a
-/// skeleton inserted and left unfilled names nothing that does not exist; a `-PREFIX-`
-/// placeholder keeps its text as the tab stop's placeholder. Commented lines are kept as they are.
+/// skeleton inserted and left unfilled names nothing that does not exist. A `-PREFIX-` placeholder
+/// id in a reference field (`fromZone: ZN-PREFIX-001`, GH #383) is an empty stop too, except a
+/// `TestCase`'s `verifies:` target, which keeps its text as the stop's placeholder (a test case
+/// must name what it verifies); a `-PREFIX-` placeholder anywhere else keeps its text as well.
+/// Commented lines are kept as they are.
 fn tab_stops(text: &str, ty: &str) -> String {
     let escape = |l: &str| l.replace('\\', "\\\\").replace('$', "\\$").replace('}', "\\}");
     let lines: Vec<&str> = text.lines().collect();
     let close = frontmatter(&lines).map(|(_, c)| c).unwrap_or(0);
     let mut n = 0;
     let mut out: Vec<String> = Vec::new();
-    // The reference field whose indented entries follow, and whether its one empty stop is out.
-    let mut ref_block: Option<bool> = None;
+    // A `-PREFIX-` placeholder in this reference field keeps its text as a placeholder.
+    let keeps_placeholder = |key: &str| ty == "TestCase" && key == "verifies";
+    // The reference field whose indented entries follow: whether its one empty stop is out, and
+    // whether its `-PREFIX-` placeholders stay.
+    let mut ref_block: Option<(bool, bool)> = None;
     for (i, l) in lines.iter().enumerate() {
         let in_fm = i > 0 && i < close;
         let comment = l.trim_start().starts_with('#');
@@ -537,9 +543,9 @@ fn tab_stops(text: &str, ty: &str) -> String {
             if let Some((key, value)) = l.split_once(':') {
                 let key = key.trim();
                 let (v, rest) = split_comment(value);
-                if super::completion::is_reference_field(key, ty) && !v.contains("PREFIX") {
+                if super::completion::is_reference_field(key, ty) && !(v.contains("PREFIX") && keeps_placeholder(key)) {
                     if v.trim().is_empty() {
-                        ref_block = Some(false);
+                        ref_block = Some((false, keeps_placeholder(key)));
                     } else {
                         n += 1;
                         let stop = if v.trim_start().starts_with('[') { format!("[${{{n}}}]") } else { format!("${{{n}}}") };
@@ -550,15 +556,15 @@ fn tab_stops(text: &str, ty: &str) -> String {
                 }
             }
         } else if in_fm && !comment {
-            if let Some(done) = ref_block {
+            if let Some((done, keep)) = ref_block {
                 // An indented example entry of a reference field: one empty stop for the whole block.
-                if !l.contains("PREFIX") {
+                if !(keep && l.contains("PREFIX")) {
                     if !done {
                         n += 1;
                         let indent = &l[..l.len() - l.trim_start().len()];
                         let stop = if l.trim_start().starts_with("- ") { format!("{indent}- ${{{n}}}") } else { format!("{indent}${{{n}}}") };
                         out.push(stop);
-                        ref_block = Some(true);
+                        ref_block = Some((true, keep));
                     }
                     continue;
                 }
