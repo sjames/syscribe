@@ -64,6 +64,7 @@ mod impact;
 mod impactfiles;
 mod tracecode;
 mod guard;
+mod harness;
 mod owners;
 mod n2;
 mod peercov;
@@ -2654,7 +2655,7 @@ fn main() {
             "context" => {
                 let results = runhist::load_results(model_root);
                 let findings = validator::validate_with_config(&elems, &vcfg).findings;
-                let code = context::cmd_context(&elems, results.as_ref(), &findings, subcommand_args.get(1..).unwrap_or(&[]));
+                let code = context::cmd_context(&elems, results.as_ref(), &findings, &vcfg, subcommand_args.get(1..).unwrap_or(&[]));
                 if code != 0 {
                     std::process::exit(code);
                 }

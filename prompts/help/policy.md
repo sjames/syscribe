@@ -38,7 +38,9 @@ under `--dry-run`, so a dry run reports what a real run would be refused:
 - `protected_paths` beyond syscribe's own writers: an agent harness's file tools (Claude Code's Write/Edit) do
   not go through them. `syscribe guard <path>` answers the same question for any path, and
   `guard --hook claude-code` blocks such an edit as a Claude Code `PreToolUse` hook (`syscribe help guard`); a
-  change made through a shell is caught at commit by `check-staged` and by `W760`.
+  change made through a shell is refused when an agent commits it, by the `commit-msg` hook
+  `check-staged --install-hook` installs (`check-staged --commit-msg`, the same agent rule as `W760`); a commit
+  that skips the hooks is still reported as `W760`.
 - `human_only_answers`: an agent may not answer a PlanningItem question — set its `answer`, `answeredBy` or
   `answeredAt`, move it to `answered`, create it answered, or lift the reservation (`set … question.answer`,
   the MCP `question`/`update_element`/`apply_changes` tools, any writer). A question's own `answerBy: human | any`

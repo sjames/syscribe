@@ -420,6 +420,24 @@ mod tests {
     }
 
     #[test]
+    fn harness_config_backstop_and_brief_are_discoverable() {
+        // GH #485 step 2: harness configuration, the commit-msg backstop and the PlanningItem brief.
+        let first = |kw: &str| search(kw).into_iter().take(3).map(|h| h.name).collect::<Vec<String>>();
+        for kw in ["harness", "settings.json", "cursor", "SessionStart", "alwaysApply"] {
+            assert!(first(kw).iter().any(|n| n == "agent-guide"), "{kw}: {:?}", first(kw));
+        }
+        for kw in ["commit-msg", "backstop"] {
+            assert!(first(kw).iter().any(|n| n == "check-staged"), "{kw}: {:?}", first(kw));
+        }
+        for kw in ["hazards", "ancestors", "briefing"] {
+            assert!(first(kw).iter().any(|n| n == "context"), "{kw}: {:?}", first(kw));
+        }
+        for cmd in ["--harness claude-code --write", "--harness cursor", "check-staged --install-hook", "context <PI-id>"] {
+            assert!(TASKS.contains(cmd), "{cmd}");
+        }
+    }
+
+    #[test]
     fn harness_guard_lease_and_owners_are_discoverable() {
         // GH #485: `guard`, the claim lease and `owners` reach search, the tasks page and the type page.
         let first = |kw: &str| search(kw).into_iter().take(3).map(|h| h.name).collect::<Vec<String>>();

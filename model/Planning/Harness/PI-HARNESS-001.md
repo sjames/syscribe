@@ -2,13 +2,16 @@
 type: PlanningItem
 id: PI-HARNESS-001
 name: "Syscribe as the rulebook agent harnesses plug into (GH #485, ADR-SYS-HARNESS-001)"
-status: in_progress
+status: done
 itemType: feature
 achieves:
   - REQ-TRS-HARNESS-001
   - REQ-TRS-HARNESS-002
   - REQ-TRS-HARNESS-003
   - REQ-TRS-HARNESS-004
+  - REQ-TRS-HARNESS-005
+  - REQ-TRS-HARNESS-006
+  - REQ-TRS-HARNESS-007
 tags:
   - agents
   - cli

@@ -6,6 +6,7 @@ or `syscribe help --search <keyword>` to find a command by what it does.
 ## Start a new model
     Start a new model                syscribe init [<dir>] [--name <Name>]    (model/_index.md + model/.syscribe.toml; no model needed, never overwrites)
     ... with agent rules and guide   syscribe init --agent-policy --agent-guide AGENTS.md   (then: claude mcp add …, printed by init)
+    ... with harness configuration   syscribe init --agent-policy --harness claude-code [--harness cursor]   (CLAUDE.md + .claude/settings.json hooks; see `help agent-guide`)
 
 ## Create and edit safely
     Find the next free id            syscribe -m model/ next-id REQ-FX
@@ -24,6 +25,12 @@ or `syscribe help --search <keyword>` to find a command by what it does.
     What does this code serve        syscribe -m model/ owners crates/x/src/lib.rs   (design elements, requirements, tests to run; also a dir or path#symbol)
     May an agent write this file     syscribe -m model/ guard <path>...      ([agents] protected_paths; exit 1 = protected)
     Block protected edits in Claude  PreToolUse hook: syscribe -m model/ guard --hook claude-code   (see `help guard`)
+    Configure Claude Code            syscribe -m model/ agent-guide --harness claude-code --write   (CLAUDE.md + merged .claude/settings.json: guard hook, drift check)
+    Configure Codex / AGENTS.md      syscribe -m model/ agent-guide --harness agents-md --write
+    Configure Cursor                 syscribe -m model/ agent-guide --harness cursor --write   (.cursor/rules/syscribe.mdc, alwaysApply)
+    Gate generated config in CI      syscribe -m model/ agent-guide --check .claude/settings.json   (one line per file: CLAUDE.md, AGENTS.md, .cursor/rules/syscribe.mdc)
+    Stop agent commits of protected  syscribe -m model/ check-staged --install-hook   (commit-msg hook: check-staged --commit-msg refuses an agent's commit of a protected path)
+    Brief a PlanningItem             syscribe -m model/ context <PI-id>      (requirement text + ancestors + breakdownAdr, design + implementedBy, hazards: suspect links, protected paths, claim lease)
     Record a decision you need       syscribe -m model/ set <PI-id> question.add text="Which UART?" [recommended=UART2]
     Reserve a decision to a person   answerBy: human on the question (or [agents] human_only_answers = true); see `help policy`
     Protect results, let CI ingest   [agents] protected_paths = [".syscribe/**"] + sidecar_writers = ["ingest-results"]; see `help policy`

@@ -3,6 +3,7 @@
 ## SYNOPSIS
     syscribe -m <root> agent-guide [--format markdown|json] [--sections ids,types,gates,rules]
         [--write <file> | --check <file>]
+    syscribe -m <root> agent-guide --harness claude-code|agents-md|cursor... [--write | --check]
 
 ## DESCRIPTION
 Prints the guidance a script or LLM agent needs to edit *this* model safely, built from the
@@ -24,21 +25,57 @@ markers are refused. **`--check <file>`** exits 1 when the region is missing or 
 The MCP server's `initialize` instructions are generated from the same data
 (`syscribe mcp --print-instructions`).
 
+**Harness configuration** (GH #485, `ADR-SYS-HARNESS-001`). `--harness <h>` (repeatable) generates the
+files a harness reads, under the project directory (the repository root, else the working directory
+when it holds the model; nothing is written outside it):
+
+| Harness | Files |
+|---|---|
+| `claude-code` | `CLAUDE.md` (the region) and `.claude/settings.json`: a `PreToolUse` hook, matcher `Edit\|Write\|NotebookEdit`, running `syscribe -m "$CLAUDE_PROJECT_DIR/<model>/" guard --hook claude-code` (timeout 10 s), and a `SessionStart` hook running `agent-guide --harness claude-code --check` (the drift gate, timeout 60 s) |
+| `agents-md` | `AGENTS.md` (the region), read by Codex and the other AGENTS.md readers |
+| `cursor` | `.cursor/rules/syscribe.mdc`: front matter `description` and `alwaysApply: true`, then the region |
+
+Without `--write`/`--check` it prints the files, the git backstop line and the CI lines, and writes
+nothing. `--write` writes them all, or none: every file is planned and cleared by the agent
+`protected_paths` guard first (with `--by`), and `--dry-run` writes nothing. `--check` exits 1 naming
+each file that is missing or stale.
+
+- **`settings.json` is merged, never replaced.** syscribe's own hooks are recognised by their command
+  (`syscribe … guard --hook claude-code`, `syscribe … agent-guide … --check`) and added or replaced;
+  every other setting and hook, and the key order, stay as they were. A file that is not a JSON object,
+  or whose `hooks` is not shaped as Claude Code reads it, is refused and left unchanged.
+- **The hooks call `syscribe` on `PATH`** and find the model through `$CLAUDE_PROJECT_DIR`, so the
+  checked-in file works on every machine; `--write` warns when `syscribe` is not on `PATH`.
+- **A Cursor rule** syscribe did not write (no guide region) is never overwritten. Cursor's own hooks
+  are not generated yet; the git `commit-msg` hook (`check-staged --install-hook`) is the backstop for
+  any harness.
+
+`--write <file>` and `--check <file>` work on each kind by its name, so CI can gate every generated file:
+`agent-guide --check CLAUDE.md`, `--check AGENTS.md`, `--check .claude/settings.json`,
+`--check .cursor/rules/syscribe.mdc`. `init --harness <h>` does the same when it creates a model.
+
 ## OPTIONS
     --format markdown|json   Markdown block (default) or the structured guide (schemaVersion 1.0).
     --sections <list>        Comma-separated subset of ids, types, gates, rules (default: all).
-    --write <file>           Update the marked region of <file> in place.
-    --check <file>           Fail (exit 1) if <file>'s region differs from what would be generated.
+    --write <file>           Update the marked region of <file> in place (a settings.json is merged, an .mdc
+                             rule generated whole).
+    --check <file>           Fail (exit 1) if <file> differs from what would be generated.
+    --harness <h>            claude-code, agents-md or cursor (repeatable): print that harness's files;
+                             with --write write them, with --check check them.
 
 ## EXIT CODES
     0  printed / written / up to date
-    1  usage error, unknown section, unreadable or damaged file, or a stale region under --check
+    1  usage error, unknown section or harness, unreadable, damaged or refused file, or a stale file
+       under --check
 
 ## EXAMPLES
     syscribe -m model/ agent-guide
     syscribe -m model/ agent-guide --write CLAUDE.md
     syscribe -m model/ agent-guide --check CLAUDE.md          # in CI
     syscribe -m model/ agent-guide --format json --sections types
+    syscribe -m model/ agent-guide --harness claude-code                 # print CLAUDE.md block + hooks
+    syscribe -m model/ agent-guide --harness claude-code --write         # write CLAUDE.md, merge .claude/settings.json
+    syscribe -m model/ agent-guide --harness cursor --harness agents-md --write
 
 ## SEE ALSO
-    mcp, help, template, next-id, validate
+    mcp, help, template, next-id, validate, guard, check-staged, init

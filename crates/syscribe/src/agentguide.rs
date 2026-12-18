@@ -245,7 +245,8 @@ fn rules(g: &Guide) -> Vec<String> {
         "Cite one item of a requirement by its anchor, not its number: write `{#slug}` after the item's number in the requirement body and cite it as `REQ-X#slug` (a number such as `REQ-X#5` shifts when an item is inserted); cite a PlanningItem question as `PI-X#Q3`. `check-ref REQ-X#slug` confirms it resolves; a dangling citation is `W092`.".to_string(),
         format!("Write a design value as a value reference, never a copied number: `{{{{Elem.attr}}}}` (an element id or qualified name, then an attribute such as a `features:` entry with a `value:`) in prose or a gherkin scenario renders the current value and unit; `syscribe -m {root} refs <Elem>.<attr>` lists every use and every copy. An unresolvable reference is `E331`; a literal equal to a previous value of a linked attribute is `W096` (a stale copy)."),
         format!("Design before code: before adding a crate, module, script or test file, add the design element whose `implementedBy:` names it or the TestCase whose `sourceFile:` names it; `syscribe -m {root} trace-code` lists the code nothing names (with a `[traceCode]` table in `.syscribe.toml`)."),
-        format!("Before changing code, run `syscribe -m {root} owners <path>` (also a directory or `path#symbol`): it lists the design elements whose `implementedBy:` names the code, the requirements they satisfy and the tests to run afterwards. `syscribe -m {root} guard <path>` says whether `[agents] protected_paths` lets you write a file."),
+        format!("Before changing code, run `syscribe -m {root} owners <path>` (also a directory or `path#symbol`): it lists the design elements whose `implementedBy:` names the code, the requirements they satisfy and the tests to run afterwards. `syscribe -m {root} guard <path>` says whether `[agents] protected_paths` lets you write a file; an agent's commit of a protected path is refused by the commit-msg hook (`check-staged --install-hook`), so leave such a change for a person."),
+        format!("Start a PlanningItem with `syscribe -m {root} context <PI-id>`: it gives the full text of the requirements it achieves with their ancestors and `breakdownAdr`, the design elements that satisfy them with their `implementedBy:` paths, and the hazards (claim lease, protected paths, suspect links). After a context reset, re-read it."),
         "Check a reference with `check-ref <ref>`; an unfamiliar finding with `syscribe explain <code>`; a type with `syscribe help <Type>`.".to_string(),
         "A task is not finished until every command under \"Before declaring work done\" exits 0.".to_string(),
     ];
@@ -399,6 +400,7 @@ pub fn mcp_instructions(g: &Guide, read_only: bool) -> String {
         o.push_str("Add an element: `next_id` → `template` → `create_element` (dry_run, read the delta, then dry_run:false) → `validate_element`. Change one: `update_element` (dry_run first). ");
     }
     o.push_str("Before changing code, `owners` lists the design elements, requirements and tests a source path serves.\n");
+    o.push_str("Brief a PlanningItem with `context` (requirement text and ancestry, satisfying design and its code paths, hazards). ");
     o.push_str("Pick work with `next_item`. Before calling it done run `done_check` for the item (it covers steps, questions, blockers, evidence, validate, gates and trace-code); `ready` must be true.\n");
     o.push_str("Before calling work done run `validate` and `gates`; neither may report an error or a tripped gate.\n");
     o.push_str("Rules: never invent an id (`next_id`); never set `claimedBy`/`claimedAt` through a tool — ownership is the CLI `syscribe claim`/`release`; ");
@@ -459,7 +461,16 @@ pub fn mcp_instructions(g: &Guide, read_only: bool) -> String {
     o
 }
 
-/// `agent-guide [--format markdown|json] [--sections a,b] [--write <file> | --check <file>]`.
+/// `agent-guide --harness <h>… [--write | --check]`, and `init --harness` (GH #485): the files each harness reads,
+/// under `project`.
+pub fn run_harnesses(model_root: &Path, elements: &[RawElement], sections: &[String], project: &Path, harnesses: &[String], mode: crate::harness::Mode) -> i32 {
+    let g = build(model_root, elements);
+    let block = markdown(&g, sections);
+    let gen = crate::harness::Gen { block: &block, model_abs: std::fs::canonicalize(model_root).unwrap_or_else(|_| syscribe_model::fsio::lenient_abs(model_root)) };
+    crate::harness::run(&gen, &g.root, project, harnesses, mode)
+}
+
+/// `agent-guide [--format markdown|json] [--sections a,b] [--write <file> | --check <file>] [--harness <h>… [--write | --check]]`.
 /// Returns the process exit code: `0` ok / up to date, `1` usage error, unwritable file, or a stale region.
 pub fn cmd_agent_guide(model_root: &Path, elements: &[RawElement], args: &[String]) -> i32 {
     let value = |flag: &str| args.windows(2).find(|w| w[0] == flag).map(|w| w[1].as_str());
@@ -481,21 +492,108 @@ pub fn cmd_agent_guide(model_root: &Path, elements: &[RawElement], args: &[Strin
         );
         return 1;
     }
-    let (write, check) = (value("--write"), value("--check"));
-    if write.is_some() && check.is_some() {
+    // `--write`/`--check` take a file, except with `--harness`, which names its own files (GH #485).
+    let opt = |flag: &str| args.iter().position(|a| a == flag).map(|i| args.get(i + 1).filter(|v| !v.starts_with('-')).map(String::as_str));
+    let (write_opt, check_opt) = (opt("--write"), opt("--check"));
+    if write_opt.is_some() && check_opt.is_some() {
         eprintln!("agent-guide: --write and --check are mutually exclusive");
         return 1;
     }
-    if (write.is_some() || check.is_some()) && format == "json" {
+    if (write_opt.is_some() || check_opt.is_some()) && format == "json" {
         eprintln!("agent-guide: --write and --check work on the Markdown block; omit --format json");
         return 1;
     }
+    let harnesses: Vec<String> = args.windows(2).filter(|w| w[0] == "--harness").map(|w| w[1].clone()).collect();
+    if args.last().is_some_and(|a| a == "--harness") {
+        eprintln!("agent-guide: --harness expects one of {}", crate::harness::HARNESSES.join(", "));
+        return 1;
+    }
+    if !harnesses.is_empty() {
+        if let Some(bad) = harnesses.iter().find(|h| !crate::harness::HARNESSES.contains(&h.as_str())) {
+            eprintln!(
+                "agent-guide: unknown harness '{bad}';{} supported: {}",
+                crate::suggest::did_you_mean(bad, crate::harness::HARNESSES.iter().copied()),
+                crate::harness::HARNESSES.join(", ")
+            );
+            return 1;
+        }
+        if format == "json" {
+            eprintln!("agent-guide: --harness generates files; omit --format json");
+            return 1;
+        }
+        if let Some(Some(f)) = write_opt.or(check_opt) {
+            eprintln!("agent-guide: --harness writes and checks its own files; drop '{f}', or name one file with --write <file> / --check <file> without --harness");
+            return 1;
+        }
+        let project = match crate::harness::project_dir(model_root) {
+            Ok(p) => p,
+            Err(m) => {
+                eprintln!("agent-guide: {m}");
+                return 1;
+            }
+        };
+        let mode = if write_opt.is_some() {
+            crate::harness::Mode::Write
+        } else if check_opt.is_some() {
+            crate::harness::Mode::Check
+        } else {
+            crate::harness::Mode::Print
+        };
+        return run_harnesses(model_root, elements, &sections, &project, &harnesses, mode);
+    }
+    let (write, check) = match (write_opt, check_opt) {
+        (Some(None), _) | (_, Some(None)) => {
+            eprintln!("agent-guide: --write and --check expect a file (or pass --harness {} to use its files)", crate::harness::HARNESSES.join("|"));
+            return 1;
+        }
+        (w, c) => (w.flatten(), c.flatten()),
+    };
     let g = build(model_root, elements);
     if format == "json" {
         println!("{}", serde_json::to_string_pretty(&json(&g, &sections)).unwrap());
         return 0;
     }
     let block = markdown(&g, &sections);
+    // A Claude Code settings.json or a Cursor rule named directly (GH #485): merged or generated by kind.
+    if let Some(path) = write.or(check).filter(|p| crate::harness::kind_of(Path::new(p)) != crate::harness::Kind::Region) {
+        let gen = crate::harness::Gen { block: &block, model_abs: std::fs::canonicalize(model_root).unwrap_or_else(|_| model_root.to_path_buf()) };
+        let p = Path::new(path);
+        if check.is_some() {
+            return match crate::harness::check(&gen, p) {
+                Ok(()) => {
+                    println!("{path} is up to date.");
+                    0
+                }
+                Err(m) => {
+                    eprintln!("{path}: {m}. Regenerate it with `syscribe -m <root> agent-guide --write {path}`.");
+                    1
+                }
+            };
+        }
+        let text = match crate::harness::plan(&gen, p) {
+            Ok(Some(t)) => t,
+            Ok(None) => {
+                println!("{path} is already up to date.");
+                return 0;
+            }
+            Err(m) => {
+                eprintln!("agent-guide: refusing to write {path}: {m}. Nothing was written.");
+                return 1;
+            }
+        };
+        if let Some(dir) = p.parent().filter(|d| !d.as_os_str().is_empty()) {
+            if let Err(e) = syscribe_model::fsio::create_dir_all(dir) {
+                eprintln!("agent-guide: cannot create {}: {e}", dir.display());
+                return 1;
+            }
+        }
+        if let Err(e) = syscribe_model::fsio::write(p, text) {
+            eprintln!("agent-guide: cannot write {path}: {e}");
+            return 1;
+        }
+        println!("{} {path}.", syscribe_model::fsio::verb("Wrote", "Would write"));
+        return 0;
+    }
     if let Some(path) = write {
         let existing = match std::fs::read_to_string(path) {
             Ok(t) => t,

@@ -469,13 +469,10 @@ pub fn answer_provenance(
                 if find(&new, &q.id) == find(&old, &q.id) {
                     return true;
                 }
-                let human = trailer(f[4], "Syscribe-As").as_deref() == Some("human");
-                let actor = trailer(f[4], "Syscribe-Actor");
-                let agent = !human && (actor.is_some() || actors.iter().any(|g| crate::annotations::glob_match(g, f[2])));
-                out.insert(
-                    (q.item.clone(), q.id.clone()),
-                    AnswerProvenance { by: actor.unwrap_or_else(|| f[2].to_string()), agent, at: f[3].to_string(), commit: f[1].to_string() },
-                );
+                let agent = commit_agent(actors, f[2], f[4]);
+                // `by` is the actor named in the trailer even on a `Syscribe-As: human` commit.
+                let by = agent.clone().or_else(|| trailer(f[4], "Syscribe-Actor")).unwrap_or_else(|| f[2].to_string());
+                out.insert((q.item.clone(), q.id.clone()), AnswerProvenance { by, agent: agent.is_some(), at: f[3].to_string(), commit: f[1].to_string() });
                 false
             });
         }
@@ -591,22 +588,96 @@ fn looks_like_sidecar(path: &str) -> bool {
     start.is_some_and(|i| is_sidecar_path(&p[i..]))
 }
 
+/// Who made a commit, when it is an agent's: the `Syscribe-Actor` trailer, else the author. A commit is an agent's
+/// when its message carries a `Syscribe-Actor` trailer, or its author name matches one of `actors`, unless the
+/// message says `Syscribe-As: human`. The one rule the `W760`/`W761` audit, answer provenance (`W323`) and the
+/// commit-time backstop (`check-staged --commit-msg`, GH #485) apply, so they cannot disagree.
+pub fn commit_agent(actors: &[String], author: &str, message: &str) -> Option<String> {
+    if trailer(message, "Syscribe-As").as_deref() == Some("human") {
+        return None;
+    }
+    let actor = trailer(message, "Syscribe-Actor");
+    let by_author = actors.iter().any(|g| crate::annotations::glob_match(g, author));
+    if actor.is_none() && !by_author {
+        return None;
+    }
+    Some(actor.unwrap_or_else(|| author.to_string()))
+}
+
+/// The command a tool commit records (`Syscribe-Command: ingest-results <args>`): its first word.
+pub fn commit_command(message: &str) -> Option<String> {
+    trailer(message, "Syscribe-Command").and_then(|c| c.split_whitespace().next().map(str::to_string))
+}
+
+/// Where the model and a moved `[results] runs_dir` sit inside the repository, as git spells paths: what
+/// [`Policy::protected_change`] needs to judge a path of a commit.
+#[derive(Debug, Clone)]
+pub struct CommitScope {
+    /// The repository root.
+    pub git_root: std::path::PathBuf,
+    /// The model directory relative to the repository, `/`-terminated (empty at the root).
+    pub model_prefix: String,
+    /// A moved `[results] runs_dir` inside the repository, `/`-terminated.
+    pub runs_prefix: Option<String>,
+}
+
+impl CommitScope {
+    /// The scope of the model at `model_root`; `None` outside a git repository.
+    pub fn of(model_root: &Path, policy: &Policy) -> Option<CommitScope> {
+        let abs = std::fs::canonicalize(model_root).ok()?;
+        let git_root = crate::config::detect_git_root(&abs)?;
+        let rel = abs.strip_prefix(&git_root).unwrap_or(Path::new("")).to_string_lossy().replace('\\', "/");
+        let model_prefix = if rel.is_empty() { String::new() } else { format!("{rel}/") };
+        let runs_prefix = policy.runs_dir.as_ref().and_then(|d| d.strip_prefix(&git_root).ok()).map(|r| format!("{}/", r.to_string_lossy().replace('\\', "/")));
+        Some(CommitScope { git_root, model_prefix, runs_prefix })
+    }
+
+    /// The model directory relative to the repository, without the trailing `/` (`"."` at the root).
+    pub fn model_rel(&self) -> String {
+        let r = self.model_prefix.trim_end_matches('/');
+        if r.is_empty() { ".".to_string() } else { r.to_string() }
+    }
+}
+
+/// A protected path an agent's commit changed: the glob that protects it, and whether it is the evidence sidecar.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProtectedChange {
+    pub pattern: String,
+    pub sidecar: bool,
+}
+
+impl Policy {
+    /// Does an agent's commit that changes `path` (repository-relative, as git spells it) touch a protected path?
+    /// `command` is the commit's `Syscribe-Command` ([`commit_command`]). The path is matched in both spellings, and
+    /// the evidence sidecar is exempt as `sidecar_writers`/`sidecar_audit` say: under `exempt` (the default) it is
+    /// never reported, because git cannot tell a listed command's write from a hand edit; under `command` it is
+    /// reported unless a listed writer made the commit.
+    pub fn protected_change(&self, scope: &CommitScope, path: &str, command: Option<&str>) -> Option<ProtectedChange> {
+        let mp = scope.model_prefix.as_str();
+        let spellings = [path.to_string(), path.strip_prefix(mp).unwrap_or(path).to_string()];
+        let in_runs_dir = scope.runs_prefix.as_ref().is_some_and(|p| path.starts_with(p.as_str()));
+        let is_sidecar = !self.sidecar_writers.is_empty() && (path.strip_prefix(mp).is_some_and(is_sidecar_path) || in_runs_dir);
+        let by_writer = command.is_some_and(|c| self.sidecar_writers.iter().any(|w| w == c));
+        let exempt = is_sidecar && (self.sidecar_audit == SidecarAudit::Exempt || by_writer);
+        if exempt {
+            return None;
+        }
+        self.protecting_pattern(&spellings).map(|pat| ProtectedChange { pattern: pat.to_string(), sidecar: is_sidecar })
+    }
+}
+
 fn audit_inner(model_root: &Path, policy: &Policy) -> Vec<Finding> {
     let mut out: Vec<Finding> = policy.problems.iter().map(|m| warning("W762", ".syscribe.toml", m.clone())).collect();
     if policy.protected_paths.is_empty() && policy.human_only_status.is_empty() {
         return out;
     }
-    let Ok(abs) = std::fs::canonicalize(model_root) else { return out };
-    let Some(root) = crate::config::detect_git_root(&abs) else { return out };
-    let rel = abs.strip_prefix(&root).unwrap_or(Path::new("")).to_string_lossy().replace('\\', "/");
+    let Some(cs) = CommitScope::of(model_root, policy) else { return out };
+    let root = cs.git_root.clone();
     let limit = policy.audit_limit.to_string();
-    let model_prefix = if rel.is_empty() { String::new() } else { format!("{rel}/") };
-    // A moved `[results] runs_dir` inside the repository, as git spells it (a directory outside it is not in the history).
-    let runs_prefix: Option<String> = policy.runs_dir.as_ref().and_then(|d| d.strip_prefix(&root).ok()).map(|r| format!("{}/", r.to_string_lossy().replace('\\', "/")));
-    let scope = if rel.is_empty() { ".".to_string() } else { rel };
+    let scope = cs.model_rel();
     // The model, and a moved runs directory when it is outside it: a commit touching only that is not in the model's
     // history, so it must be named or the audit would never see it.
-    let runs_scope = runs_prefix.as_ref().map(|p| p.trim_end_matches('/').to_string()).filter(|p| scope != "." && !(p.as_str() == scope || p.starts_with(&format!("{scope}/"))));
+    let runs_scope = cs.runs_prefix.as_ref().map(|p| p.trim_end_matches('/').to_string()).filter(|p| scope != "." && !(p.as_str() == scope || p.starts_with(&format!("{scope}/"))));
     let mut log_args: Vec<&str> = vec!["log", "--format=\u{1e}%H\u{1f}%an\u{1f}%B\u{1f}", "--name-status", "--no-renames", "-n", &limit, "--", &scope];
     if let Some(r) = &runs_scope {
         log_args.push(r);
@@ -625,30 +696,14 @@ fn audit_inner(model_root: &Path, policy: &Policy) -> Vec<Finding> {
         }
         let (full, author, body, files) = (f[0], f[1], f[2], f[3]);
         let hash = &full[..full.len().min(7)];
-        let human = trailer(body, "Syscribe-As").as_deref() == Some("human");
-        let actor = trailer(body, "Syscribe-Actor");
-        let by_author = policy.actors.iter().any(|g| crate::annotations::glob_match(g, author));
-        if human || !(actor.is_some() || by_author) {
-            continue;
-        }
-        let who = actor.unwrap_or_else(|| author.to_string());
-        // The command a tool commit records (`Syscribe-Command: ingest-results <args>`): its first word.
-        let command = trailer(body, "Syscribe-Command").and_then(|c| c.split_whitespace().next().map(str::to_string));
+        let Some(who) = commit_agent(&policy.actors, author, body) else { continue };
+        let command = commit_command(body);
         for line in files.lines().filter(|l| !l.trim().is_empty()) {
             let mut parts = line.split('\t');
             let (Some(status), Some(path)) = (parts.next(), parts.next()) else { continue };
-            // The policy may spell a protected path relative to the repository or to the model root.
-            let spellings = [path.to_string(), path.strip_prefix(&model_prefix).unwrap_or(path).to_string()];
-            // The evidence sidecar, when `sidecar_writers` names the commands that write it. `exempt` (default): never
-            // reported, because git cannot tell such a write from a hand edit. `command`: reported unless this
-            // commit's `Syscribe-Command` (what `--commit` writes) is a listed writer.
-            let in_runs_dir = runs_prefix.as_ref().is_some_and(|p| path.starts_with(p.as_str()));
-            let is_sidecar = !policy.sidecar_writers.is_empty() && (path.strip_prefix(&model_prefix).is_some_and(is_sidecar_path) || in_runs_dir);
-            let by_writer = || command.as_deref().is_some_and(|c| policy.sidecar_writers.iter().any(|w| w == c));
-            let exempt = is_sidecar && (policy.sidecar_audit == SidecarAudit::Exempt || by_writer());
-            if let Some(pat) = policy.protecting_pattern(&spellings).filter(|_| !exempt) {
-                let mut message = format!("{path} was changed in commit {hash} by {who}, although [agents] protected_paths protects it (`{pat}`).");
-                if is_sidecar {
+            if let Some(hit) = policy.protected_change(&cs, path, command.as_deref()) {
+                let mut message = format!("{path} was changed in commit {hash} by {who}, although [agents] protected_paths protects it (`{}`).", hit.pattern);
+                if hit.sidecar {
                     message.push_str(" It is the evidence sidecar and `sidecar_audit = \"command\"` reports it unless a listed `sidecar_writers` command made the commit: commit an ingest with `--commit`, or set `sidecar_audit = \"exempt\"`.");
                 }
                 out.push(warning("W760", path, message));

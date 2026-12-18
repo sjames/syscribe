@@ -2,7 +2,7 @@
 type: PlanningItem
 id: PI-HARNESS-005
 name: "Step 2: generated harness configuration, a richer context, agent-guide --check as a gate"
-status: todo
+status: done
 itemType: task
 parent: PI-HARNESS-001
 tags:
@@ -20,4 +20,5 @@ tags:
   section with its own byte budget;
 - `agent-guide --check` is wired into the generated hook and CI configuration.
 
-Requirements for these are written when the step starts.
+Split into PI-HARNESS-006 (the commit-msg backstop, the owner decision of 2026-12-18), PI-HARNESS-007 (harness
+configuration) and PI-HARNESS-008 (the richer `context`).

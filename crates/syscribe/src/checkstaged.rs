@@ -10,6 +10,7 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use syscribe_model::agent_policy::{CommitScope, Policy};
 use syscribe_model::config::{detect_git_root, ValidateConfig};
 use syscribe_model::element::{ElementType, RawElement};
 use syscribe_model::validator::{validate_with_config, Finding, Severity};
@@ -64,51 +65,174 @@ fn severity_word(s: &Severity) -> &'static str {
     }
 }
 
-/// Write the pre-commit hook. Refuses to overwrite a hook it did not write.
+/// The hooks `--install-hook` writes: `pre-commit` validates what is staged; `commit-msg` is the backstop for
+/// `[agents] protected_paths` (GH #485), run where git knows both the message and the author.
+const HOOKS: &[(&str, &str)] = &[("pre-commit", "check-staged"), ("commit-msg", "check-staged --commit-msg \"$msg\"")];
+
+/// Where git runs `hook` from (honours `core.hooksPath`).
+fn hook_path(git_root: &Path, hook: &str) -> Result<PathBuf, String> {
+    let p = PathBuf::from(git(git_root, &["rev-parse", "--git-path", &format!("hooks/{hook}")])?.trim());
+    Ok(if p.is_absolute() { p } else { git_root.join(p) })
+}
+
+/// Write the pre-commit and commit-msg hooks. Never overwrites a hook it did not write: that one is reported with the
+/// line to add to it, the other is still installed, and the exit code is `1`.
 fn install_hook(git_root: &Path, model_rel: &str) -> i32 {
-    let path = match git(git_root, &["rev-parse", "--git-path", "hooks/pre-commit"]) {
-        Ok(p) => {
-            let p = PathBuf::from(p.trim());
-            if p.is_absolute() { p } else { git_root.join(p) }
+    let root = model_rel_or_dot(model_rel).replace('\'', "'\\''");
+    let mut code = 0;
+    for (hook, invocation) in HOOKS {
+        let path = match hook_path(git_root, hook) {
+            Ok(p) => p,
+            Err(m) => {
+                eprintln!("check-staged: {m}");
+                return 1;
+            }
+        };
+        let line = format!("syscribe -m '{root}' {}", invocation.replace("\"$msg\"", "\"$1\""));
+        if let Ok(existing) = std::fs::read_to_string(&path) {
+            if !existing.contains(MARKER) {
+                eprintln!("check-staged: {} already exists and was not installed by syscribe; add this line to it instead:\n\n  {line}\n", path.display());
+                code = 1;
+                continue;
+            }
         }
-        Err(m) => {
-            eprintln!("check-staged: {m}");
+        let what = if *hook == "commit-msg" { "the protected-path check of agent commits" } else { "the staged-model check" };
+        // git hands commit-msg a path relative to the directory it runs the hook in: make it absolute before `cd`.
+        let msg = if *hook == "commit-msg" { "msg=\"$1\"\ncase \"$msg\" in /*) ;; *) msg=\"$PWD/$msg\" ;; esac\n" } else { "" };
+        let script = format!(
+            "#!/bin/sh\n{MARKER} (installed by `syscribe check-staged --install-hook`; safe to delete)\n\
+             if ! command -v syscribe >/dev/null 2>&1; then\n  echo \"syscribe not found on PATH; skipping {what}\" >&2\n  exit 0\nfi\n\
+             {msg}cd \"$(git rev-parse --show-toplevel)\" || exit 0\nexec syscribe -m '{root}' {invocation}\n"
+        );
+        if let Some(dir) = path.parent() {
+            if let Err(e) = syscribe_model::fsio::create_dir_all(dir) {
+                eprintln!("check-staged: cannot create {}: {e}", dir.display());
+                return 1;
+            }
+        }
+        if let Err(e) = syscribe_model::fsio::write(&path, script) {
+            eprintln!("check-staged: cannot write {}: {e}", path.display());
+            return 1;
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755));
+        }
+        println!("{} the {hook} hook at {}.", syscribe_model::fsio::verb("Installed", "Would install"), path.display());
+    }
+    code
+}
+
+/// Every staged path in the repository (added, modified, deleted), as git spells it.
+fn all_staged(git_root: &Path) -> Result<Vec<String>, String> {
+    let out = git(git_root, &["diff", "--cached", "--name-only", "-z", "--no-renames"])?;
+    Ok(out.split('\0').filter(|s| !s.is_empty()).map(str::to_string).collect())
+}
+
+/// A staged path a `protected_paths` glob covers, judged as for an agent's commit.
+struct Protected {
+    path: String,
+    pattern: String,
+    sidecar: bool,
+}
+
+fn protected_staged(policy: &Policy, scope: &CommitScope, command: Option<&str>) -> Result<Vec<Protected>, String> {
+    if policy.protected_paths.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(all_staged(&scope.git_root)?
+        .into_iter()
+        .filter_map(|p| policy.protected_change(scope, &p, command).map(|h| Protected { path: p, pattern: h.pattern, sidecar: h.sidecar }))
+        .collect())
+}
+
+/// The commit message as git will record it: without comment lines and without what follows the scissors line
+/// (`git commit -v` appends the diff there).
+fn message_text(raw: &str) -> String {
+    let mut out = String::new();
+    for l in raw.lines() {
+        if l.starts_with('#') && l.contains(">8") && l.contains("------------------------") {
+            break;
+        }
+        if l.starts_with('#') {
+            continue;
+        }
+        out.push_str(l);
+        out.push('\n');
+    }
+    out
+}
+
+/// The author name of the commit being made: git exports `GIT_AUTHOR_NAME` to its hooks, and `git var` falls back to
+/// the configured identity.
+fn author_name(git_root: &Path) -> Option<String> {
+    if let Ok(n) = std::env::var("GIT_AUTHOR_NAME") {
+        if !n.trim().is_empty() {
+            return Some(n.trim().to_string());
+        }
+    }
+    let ident = git(git_root, &["var", "GIT_AUTHOR_IDENT"]).ok()?;
+    ident.split(" <").next().map(|n| n.trim().to_string()).filter(|n| !n.is_empty())
+}
+
+/// `check-staged --commit-msg <file>` (GH #485, `REQ-TRS-HARNESS-005`): refuse an agent's commit that changes a
+/// protected path. Exit `0` to let the commit through, `1` to refuse it (or on a usage problem).
+fn commit_msg(model_root: &Path, file: &str, json: bool) -> i32 {
+    let raw = match std::fs::read_to_string(file) {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("check-staged: cannot read the commit message {file}: {e}");
             return 1;
         }
     };
-    if let Ok(existing) = std::fs::read_to_string(&path) {
-        if !existing.contains(MARKER) {
-            eprintln!(
-                "check-staged: {} already exists and was not installed by syscribe; add this line to it instead:\n\n  syscribe -m '{}' check-staged\n",
-                path.display(),
-                model_rel_or_dot(model_rel)
-            );
-            return 1;
+    let Some(policy) = syscribe_model::agent_policy::load(model_root) else {
+        if json {
+            println!("{}", serde_json::json!({"schemaVersion": "1.0", "configured": false, "agent": null, "refused": [], "ok": true}));
         }
-    }
-    let root = model_rel_or_dot(model_rel).replace('\'', "'\\''");
-    let script = format!(
-        "#!/bin/sh\n{MARKER} (installed by `syscribe check-staged --install-hook`; safe to delete)\n\
-         if ! command -v syscribe >/dev/null 2>&1; then\n  echo \"syscribe not found on PATH; skipping the staged-model check\" >&2\n  exit 0\nfi\n\
-         cd \"$(git rev-parse --show-toplevel)\" || exit 0\nexec syscribe -m '{root}' check-staged\n"
-    );
-    if let Some(dir) = path.parent() {
-        if let Err(e) = syscribe_model::fsio::create_dir_all(dir) {
-            eprintln!("check-staged: cannot create {}: {e}", dir.display());
-            return 1;
-        }
-    }
-    if let Err(e) = syscribe_model::fsio::write(&path, script) {
-        eprintln!("check-staged: cannot write {}: {e}", path.display());
+        return 0;
+    };
+    let Some(scope) = CommitScope::of(model_root, &policy) else {
+        eprintln!("check-staged: {} is not inside a git repository", model_root.display());
         return 1;
+    };
+    let message = message_text(&raw);
+    let author = author_name(&scope.git_root).unwrap_or_default();
+    let agent = syscribe_model::agent_policy::commit_agent(&policy.actors, &author, &message);
+    let refused = match agent.as_ref() {
+        Some(_) => match protected_staged(&policy, &scope, syscribe_model::agent_policy::commit_command(&message).as_deref()) {
+            Ok(r) => r,
+            Err(m) => {
+                eprintln!("check-staged: {m}");
+                return 1;
+            }
+        },
+        None => Vec::new(),
+    };
+    if json {
+        let items: Vec<serde_json::Value> = refused.iter().map(|p| serde_json::json!({"path": p.path, "rule": "protected_paths", "pattern": p.pattern, "sidecar": p.sidecar})).collect();
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({"schemaVersion": "1.0", "configured": true, "agent": agent, "refused": items, "ok": refused.is_empty()})).unwrap_or_default()
+        );
     }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755));
+    let Some(who) = agent.filter(|_| !refused.is_empty()) else { return 0 };
+    let why = if syscribe_model::agent_policy::commit_agent(&[], &author, &message).is_some() {
+        format!("its message carries `Syscribe-Actor: {who}`")
+    } else {
+        format!("its author `{who}` matches [agents] actors")
+    };
+    let mut m = format!("check-staged: refusing this commit: it is an agent's ({why}) and it changes {} protected path(s):\n", refused.len());
+    for p in &refused {
+        m.push_str(&format!("  {} — refused by [agents] protected_paths (`{}`){}\n", p.path, p.pattern, if p.sidecar { " — the evidence sidecar: commit it with the listed sidecar_writers command and --commit" } else { "" }));
     }
-    println!("{} the pre-commit hook at {}.", syscribe_model::fsio::verb("Installed", "Would install"), path.display());
-    0
+    m.push_str(
+        "A person commits these changes: with their own author identity (one that does not match [agents] actors) and no \
+         `Syscribe-Actor` trailer, or with a `Syscribe-As: human` trailer (what `--as-human` records). An agent leaves them \
+         for a person: unstage them (`git restore --staged <path>`) and commit the rest.",
+    );
+    eprintln!("{m}");
+    1
 }
 
 fn model_rel_or_dot(rel: &str) -> &str {
@@ -119,6 +243,13 @@ fn model_rel_or_dot(rel: &str) -> &str {
 /// problem, `2` a warning gated by `--deny`/`--warnings-as-errors`/`--max-warnings`.
 pub fn cmd_check_staged(model_root: &Path, args: &[String]) -> i32 {
     let json = args.iter().any(|a| a == "--json");
+    if let Some(i) = args.iter().position(|a| a == "--commit-msg") {
+        let Some(file) = args.get(i + 1).filter(|f| !f.starts_with("--")) else {
+            eprintln!("check-staged: --commit-msg expects the commit message file git passes to a commit-msg hook");
+            return 1;
+        };
+        return commit_msg(model_root, file, json);
+    }
     let fix_hints = args.iter().any(|a| a == "--fix-hints");
     let skip_configs = args.iter().any(|a| a == "--skip-configs");
     let gate = crate::parse_gate_options(args);
@@ -146,9 +277,29 @@ pub fn cmd_check_staged(model_root: &Path, args: &[String]) -> i32 {
             return 1;
         }
     };
+    // Staged protected paths (GH #485). The message is not known yet, so whether the commit is an agent's is the
+    // commit-msg hook's to judge; here they are only named.
+    let protected: Vec<Protected> = match syscribe_model::agent_policy::load(model_root).and_then(|p| CommitScope::of(model_root, &p).map(|s| (p, s))) {
+        Some((p, scope)) => match protected_staged(&p, &scope, None) {
+            Ok(v) => v,
+            Err(m) => {
+                eprintln!("check-staged: {m}");
+                return 1;
+            }
+        },
+        None => Vec::new(),
+    };
+    let protected_json: Vec<serde_json::Value> = protected.iter().map(|p| serde_json::json!({"path": p.path, "pattern": p.pattern})).collect();
+    if !json && !protected.is_empty() {
+        println!(
+            "check-staged: {} staged path(s) are protected by [agents] protected_paths: {}. A person may commit them; the commit-msg hook refuses them in an agent's commit (`check-staged --install-hook`).",
+            protected.len(),
+            protected.iter().map(|p| format!("{} (`{}`)", p.path, p.pattern)).collect::<Vec<_>>().join(", ")
+        );
+    }
     if staged.is_empty() {
         if json {
-            println!("{}", serde_json::json!({ "schemaVersion": "1.0", "stagedFiles": [], "checked": [], "findings": [], "ok": true }));
+            println!("{}", serde_json::json!({ "schemaVersion": "1.0", "stagedFiles": [], "checked": [], "findings": [], "protectedPaths": protected_json, "ok": true }));
         } else {
             println!("check-staged: no staged model files — nothing to check.");
         }
@@ -275,6 +426,7 @@ pub fn cmd_check_staged(model_root: &Path, args: &[String]) -> i32 {
                 "checked": checked,
                 "judged": if dirty { "index" } else { "working tree" },
                 "findings": items,
+                "protectedPaths": protected_json,
                 "ok": code == 0,
             }))
             .unwrap()

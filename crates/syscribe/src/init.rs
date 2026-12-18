@@ -8,7 +8,7 @@
 use std::path::{Path, PathBuf};
 use syscribe_model::fsio;
 
-const USAGE: &str = "Usage: syscribe init [<dir>] [--name <name>] [--agent-policy] [--agent-guide <file>] [--dry-run]";
+const USAGE: &str = "Usage: syscribe init [<dir>] [--name <name>] [--agent-policy] [--agent-guide <file>] [--harness claude-code|agents-md|cursor]... [--dry-run]";
 
 /// The `.syscribe.toml` every new model gets: valid TOML with no tables, only pointers to the useful ones.
 const CONFIG: &str = "\
@@ -40,15 +40,30 @@ struct Opts {
     name: Option<String>,
     policy: bool,
     guide: Option<String>,
+    /// `--harness` (repeatable, GH #485): the harness configuration `agent-guide --harness … --write` generates.
+    harnesses: Vec<String>,
 }
 
 fn parse(args: &[String]) -> Result<Opts, String> {
-    let mut o = Opts { dir: None, name: None, policy: false, guide: None };
+    let mut o = Opts { dir: None, name: None, policy: false, guide: None, harnesses: Vec::new() };
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--dry-run" => {}
             "--agent-policy" => o.policy = true,
+            "--harness" => {
+                let v = it.next().filter(|v| !v.starts_with("--")).ok_or_else(|| format!("init: option '{a}' expects one of {}", crate::harness::HARNESSES.join(", ")))?;
+                if !crate::harness::HARNESSES.contains(&v.as_str()) {
+                    return Err(format!(
+                        "init: unknown harness '{v}';{} supported: {}",
+                        crate::suggest::did_you_mean(v, crate::harness::HARNESSES.iter().copied()),
+                        crate::harness::HARNESSES.join(", ")
+                    ));
+                }
+                if !o.harnesses.contains(v) {
+                    o.harnesses.push(v.clone());
+                }
+            }
             "--name" | "--agent-guide" => {
                 let v = it.next().filter(|v| !v.starts_with("--")).ok_or_else(|| format!("init: option '{a}' expects a value"))?;
                 if a == "--name" {
@@ -247,6 +262,17 @@ pub fn cmd_init(args: &[String], model_flag: Option<&str>) -> i32 {
         let guide_root = if opts.dir.is_some() { fsio::lenient_abs(&model_dir) } else { model_dir.clone() };
         let _ = syscribe_model::config::ValidateConfig::with_model_root(&guide_root);
         let code = crate::agentguide::cmd_agent_guide(&guide_root, &elems, &["--write".to_string(), g.to_string_lossy().into_owned()]);
+        if code != 0 {
+            return code;
+        }
+    }
+
+    if !opts.harnesses.is_empty() {
+        let elems = if dry { Vec::new() } else { syscribe_model::walker::walk_model(&model_dir).unwrap_or_default() };
+        let guide_root = fsio::lenient_abs(&model_dir);
+        let _ = syscribe_model::config::ValidateConfig::with_model_root(&guide_root);
+        let project_abs = fsio::lenient_abs(if project.as_os_str().is_empty() { Path::new(".") } else { &project });
+        let code = crate::agentguide::run_harnesses(&guide_root, &elems, &[], &project_abs, &opts.harnesses, crate::harness::Mode::Write);
         if code != 0 {
             return code;
         }

@@ -32,14 +32,17 @@ read as `/`, and a relative path is read against the input's `cwd`. Any other to
   unparseable `.syscribe.toml`, a missing model directory): exit 2 with the message on stderr, which
   blocks the call. A broken guard fails closed.
 
-Wire it in `.claude/settings.json`:
+Wire it in `.claude/settings.json` with `syscribe -m model/ agent-guide --harness claude-code --write`,
+which merges this hook (and a session-start drift check) into the file and keeps everything else:
 
-    {"hooks": {"PreToolUse": [{"matcher": "Write|Edit|MultiEdit|NotebookEdit",
-      "hooks": [{"type": "command", "command": "syscribe -m model/ guard --hook claude-code"}]}]}}
+    {"hooks": {"PreToolUse": [{"matcher": "Edit|Write|NotebookEdit",
+      "hooks": [{"type": "command", "command": "syscribe -m \"$CLAUDE_PROJECT_DIR/model/\" guard --hook claude-code", "timeout": 10}]}]}}
 
 **What it does not cover.** Shell commands are not parsed: variables, scripts and pipes escape any parse,
 so checking them would give false assurance. A protected file changed through a shell, or by a harness
-with no hooks, is caught at commit time by `check-staged --install-hook` and by the `W760` audit.
+with no hooks, is refused when an agent commits it, by the `commit-msg` hook that
+`check-staged --install-hook` installs (`check-staged --commit-msg`; the same agent rule as `W760`). A
+commit that skips the hooks (`--no-verify`) is still reported by `validate` as `W760`.
 
 ## OPTIONS
     --json             `{schemaVersion, configured, allowed, paths: [{path, allowed, outsideRepository?,
@@ -59,4 +62,4 @@ with no hooks, is caught at commit time by `check-staged --install-hook` and by 
       | syscribe -m /repo/model guard --hook claude-code
 
 ## SEE ALSO
-    policy, check-staged, owners, claim
+    policy, check-staged, agent-guide, owners, claim

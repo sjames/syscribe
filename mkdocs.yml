@@ -82,6 +82,7 @@ nav:
       - MagicGrid: model-guide/magicgrid.md
       - Custom Fields: model-guide/custom-fields.md
       - LLM-Assisted Modeling: model-guide/llm-workflow.md
+      - Agent Harnesses: model-guide/agent-harnesses.md
   - CLI:
       - cli/index.md
   - Validation:

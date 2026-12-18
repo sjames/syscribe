@@ -195,7 +195,10 @@ fn plan(ex: &Example, tmp: &Path, n: usize) -> Plan {
     }
     let dry_runnable = matches!(cmd.as_str(), "set" | "move" | "claim" | "release")
         || (cmd == "applies-when" && (has(&a, "--set") || has(&a, "--clear")))
-        || (cmd == "plantuml" && !has(&a, "--output"));
+        || (cmd == "plantuml" && !has(&a, "--output"))
+        // `agent-guide --write` (and `--harness … --write`, GH #485) writes CLAUDE.md, AGENTS.md, .claude/ and .cursor/
+        // of the repository the tests run in.
+        || (cmd == "agent-guide" && has(&a, "--write"));
     if dry_runnable && !has(&a, "--dry-run") {
         a.push("--dry-run".into());
     }

@@ -2764,7 +2764,10 @@ impl SyscribeMcp {
         description = "One bounded briefing bundle for an element or PlanningItem: its summary and body, upstream and downstream \
         neighbours to `depth` (id, type, status, relationship, one-line summary), verifying tests with the latest verdict and the \
         environment it ran on, for a PlanningItem its parent/children, achieves, evidence, claim and open questions, and the \
-        validation findings on those elements. The output never exceeds `max_bytes`; `truncated` says what was left out. Prefer this \
+        validation findings on those elements. For a PlanningItem also `requirements` (each `achieves:` requirement's full text, \
+        `breakdownAdr` and `derivedFrom` ancestors), `ancestors` (their text), `design` (the elements satisfying them, with their \
+        `implementedBy:` paths) and `hazards` (suspect links, protected paths among those files, the claim lease), each within its \
+        own share of `max_bytes`. The output never exceeds `max_bytes`; `truncated` says what was left out. Prefer this \
         to several show/trace/links calls. Same data as `syscribe context --format json`. A `[repos]` peer element is \
         briefed read-only (tagged `\"repo\"`): nothing upstream (links inside the peer are not followed), and \
         downstream the local elements linking to it.",
@@ -2781,7 +2784,7 @@ impl SyscribeMcp {
         // stand-in for it — a leaf upstream, with the local elements linking to it downstream.
         if let Some(pe) = peer_of(&store, &args.element) {
             let view = syscribe_model::peer_view::stand_in_view(&store.elements, &store.resolver, &store.config, &pe);
-            return match crate::context::build(&view.elements, store.config.results.as_ref(), &result.findings, &view.qname, args.depth.unwrap_or(1) as usize) {
+            return match crate::context::build(&view.elements, store.config.results.as_ref(), &result.findings, &store.config, &view.qname, args.depth.unwrap_or(1) as usize) {
                 Ok(mut b) => {
                     let shown = store.config.peer_display_name(&pe);
                     for list in [&mut b.upstream, &mut b.downstream, &mut b.verification] {
@@ -2799,7 +2802,7 @@ impl SyscribeMcp {
                 Err(m) => tool_error(format!("peer element: {m}")),
             };
         }
-        match crate::context::build(&store.elements, store.config.results.as_ref(), &result.findings, &args.element, args.depth.unwrap_or(1) as usize) {
+        match crate::context::build(&store.elements, store.config.results.as_ref(), &result.findings, &store.config, &args.element, args.depth.unwrap_or(1) as usize) {
             Ok(b) => Ok(CallToolResult::success(vec![Content::text(crate::context::render(b, crate::context::Format::Json, max))])),
             Err(m) => tool_error(m),
         }

@@ -24,9 +24,11 @@ pub enum Arity {
     Value,
     /// Takes a value either as the next token or inline (`--deny W1` / `--deny=W1`).
     ValueOrEq,
+    /// Takes the next token as its value unless it is another option or absent (`agent-guide --write [<file>]`).
+    OptValue,
 }
 
-use Arity::{Switch, Value, ValueOrEq};
+use Arity::{OptValue, Switch, Value, ValueOrEq};
 
 type Spec = &'static [(&'static str, Arity)];
 
@@ -109,6 +111,7 @@ fn spec_for(cmd: &str) -> Option<Spec> {
             ("--warnings-as-errors", Switch),
             ("--skip-configs", Switch),
             ("--install-hook", Switch),
+            ("--commit-msg", Value),
         ],
         "policy" => &[("--json", Switch)],
         "log" => &[("--by", Value), ("--since", Value), ("--unattributed", Switch), ("--limit", Value), ("--item", Value), ("--json", Switch)],
@@ -126,8 +129,8 @@ fn spec_for(cmd: &str) -> Option<Spec> {
         "next" => &[("--limit", Value), ("--json", Switch)],
         "done" => &[("--json", Switch)],
         "steps" => &[("--open", Switch), ("--depth", Value), ("--json", Switch)],
-        "init" => &[("--name", Value), ("--agent-policy", Switch), ("--agent-guide", Value)],
-        "agent-guide" => &[("--format", Value), ("--sections", Value), ("--write", Value), ("--check", Value)],
+        "init" => &[("--name", Value), ("--agent-policy", Switch), ("--agent-guide", Value), ("--harness", Value)],
+        "agent-guide" => &[("--format", Value), ("--sections", Value), ("--write", OptValue), ("--check", OptValue), ("--harness", Value)],
         "generate" => &[("--config", Value), ("--out", Value), ("--check", Switch), ("--dry-run", Switch)],
         "trace-code" => &[("--root", Value), ("--json", Switch), ("--all", Switch), ("--write-baseline", Switch)],
         "guard" => &[("--hook", Value), ("--json", Switch)],
@@ -325,7 +328,11 @@ pub fn check_known_options(cmd: &str, args: &[String]) -> Result<(), String> {
             continue;
         }
         if let Some(&(name, arity)) = spec.iter().find(|(n, _)| *n == a) {
-            if arity != Switch {
+            if arity == OptValue {
+                if args.get(i + 1).is_some_and(|n| !n.starts_with('-')) {
+                    i += 1;
+                }
+            } else if arity != Switch {
                 if args.get(i + 1).is_none() {
                     return Err(format!("{cmd}: option '{name}' expects a value"));
                 }

@@ -1,7 +1,8 @@
 # init — start a new model in one command
 
 ## SYNOPSIS
-    syscribe init [<dir>] [--name <name>] [--agent-policy] [--agent-guide <file>] [--dry-run]
+    syscribe init [<dir>] [--name <name>] [--agent-policy] [--agent-guide <file>]
+        [--harness claude-code|agents-md|cursor]... [--dry-run]
 
 ## DESCRIPTION
 Starts a new model, the first thing to run in a project. Needs no existing model and no `-m`.
@@ -45,6 +46,10 @@ are not used: `init` only creates.
     --agent-guide <file>  Also write the agent-guide region of <file> (relative to <dir>), e.g.
                           AGENTS.md or CLAUDE.md, the same way `agent-guide` writes it: only the
                           marked region is written and the rest of an existing file is left alone.
+    --harness <h>         Also write the configuration of an agent harness (repeatable), in <dir>,
+                          as agent-guide --harness writes them: claude-code (CLAUDE.md and a
+                          merged .claude/settings.json with the guard hook), agents-md (AGENTS.md),
+                          cursor (.cursor/rules/syscribe.mdc). An unknown harness writes nothing.
     --dry-run             List what would be written and write nothing.
 
 ## EXIT STATUS
@@ -55,6 +60,7 @@ are not used: `init` only creates.
     syscribe init
     syscribe init --name RateLimiter --agent-policy --agent-guide AGENTS.md
     syscribe init my-project --dry-run
+    syscribe init --agent-policy --harness claude-code --harness cursor
 
 ## SEE ALSO
     validate, mcp, policy, agent-guide, check-staged, template, next-id

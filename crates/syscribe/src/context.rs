@@ -7,6 +7,7 @@
 
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use syscribe_model::config::ValidateConfig;
 use syscribe_model::element::{ElementType, RawElement};
 use syscribe_model::resolver::Resolver;
 use syscribe_model::results::ResultsData;
@@ -33,6 +34,16 @@ pub struct Bundle {
     pub verification: Vec<Value>,
     pub planning: Vec<Value>,
     pub findings: Vec<Value>,
+    /// A PlanningItem's briefing (GH #485, `REQ-TRS-HARNESS-007`): the `achieves:` requirements with their text,
+    /// `breakdownAdr` and ancestry; the ancestors' text; the elements satisfying them; and the hazards. Only for a
+    /// PlanningItem: for any other element these stay empty and are left out of the output.
+    pub planning_item: bool,
+    pub requirements: Vec<Value>,
+    pub ancestors: Vec<Value>,
+    pub design: Vec<Value>,
+    pub hazards: Vec<Value>,
+    /// Requirement texts cut to fit their section's share.
+    pub texts_cut: usize,
     /// Section name -> items left out by the size bound.
     pub omitted: BTreeMap<&'static str, usize>,
     pub body_truncated: bool,
@@ -76,7 +87,7 @@ fn with(mut m: serde_json::Map<String, Value>, k: &str, v: Value) -> Value {
 }
 
 /// Build the bundle for `key` (id or qualified name). `Err` when it names nothing.
-pub fn build(elements: &[RawElement], results: Option<&ResultsData>, findings: &[Finding], key: &str, depth: usize) -> Result<Bundle, String> {
+pub fn build(elements: &[RawElement], results: Option<&ResultsData>, findings: &[Finding], config: &ValidateConfig, key: &str, depth: usize) -> Result<Bundle, String> {
     let resolver = Resolver::new(elements);
     let root = resolver
         .resolve_ref(elements, key)
@@ -214,6 +225,9 @@ pub fn build(elements: &[RawElement], results: Option<&ResultsData>, findings: &
         }
     }
 
+    let is_pi = root.frontmatter.element_type == Some(ElementType::PlanningItem);
+    let (requirements, ancestors, design, hazards) = if is_pi { planning_brief(elements, &resolver, config, root) } else { Default::default() };
+
     // Findings on the element and on its listed neighbours, errors first.
     let mut files: HashMap<&str, String> = HashMap::new();
     files.insert(root.file_path.as_str(), ident(root));
@@ -240,7 +254,164 @@ pub fn build(elements: &[RawElement], results: Option<&ResultsData>, findings: &
     if let Some(n) = &root.frontmatter.name {
         el.insert("name".into(), json!(n));
     }
-    Ok(Bundle { element: Value::Object(el), body: root.doc.trim().to_string(), parents, upstream, downstream, verification, planning, findings: fs, ..Default::default() })
+    Ok(Bundle {
+        element: Value::Object(el),
+        body: root.doc.trim().to_string(),
+        parents,
+        upstream,
+        downstream,
+        verification,
+        planning,
+        findings: fs,
+        planning_item: is_pi,
+        requirements,
+        ancestors,
+        design,
+        hazards,
+        ..Default::default()
+    })
+}
+
+fn named(e: &RawElement) -> serde_json::Map<String, Value> {
+    let mut m = serde_json::Map::new();
+    m.insert("id".into(), json!(ident(e)));
+    if let Some(n) = &e.frontmatter.name {
+        m.insert("name".into(), json!(n));
+    }
+    if let Some(s) = &e.frontmatter.status {
+        m.insert("status".into(), json!(s));
+    }
+    m
+}
+
+/// Ancestors are followed this far up `derivedFrom`, so a cycle or a very deep tree cannot make the brief slow.
+const ANCESTOR_CAP: usize = 32;
+
+type PlanningBrief = (Vec<Value>, Vec<Value>, Vec<Value>, Vec<Value>);
+
+/// What an agent needs before starting a PlanningItem (GH #485, `ADR-SYS-HARNESS-001` decision 6): the requirements
+/// it achieves with their text, decision and ancestry; the ancestors' text; the elements that satisfy those
+/// requirements with their `implementedBy:` paths; and the hazards — suspect links touching any of them, protected
+/// paths among those files, and the claim lease.
+fn planning_brief(elements: &[RawElement], resolver: &Resolver, config: &ValidateConfig, root: &RawElement) -> PlanningBrief {
+    let (mut requirements, mut ancestors, mut design, mut hazards) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let mut reqs: Vec<&RawElement> = Vec::new();
+    for a in root.frontmatter.achieves.iter().flatten() {
+        match resolver.resolve_ref(elements, a) {
+            Some(r) if !reqs.iter().any(|x| std::ptr::eq(*x, r)) => reqs.push(r),
+            Some(_) => {}
+            None => requirements.push(json!({"id": a, "role": "achieves", "unresolved": true})),
+        }
+    }
+    let mut seen_ancestor: HashSet<&str> = HashSet::new();
+    for r in &reqs {
+        let mut item = named(r);
+        item.insert("role".into(), json!("achieves"));
+        item.insert("text".into(), json!(r.doc.trim()));
+        if let Some(adr) = r.frontmatter.breakdown_adr.as_deref() {
+            item.insert("breakdownAdr".into(), resolver.resolve_ref(elements, adr).map(|e| Value::Object(named(e))).unwrap_or_else(|| json!({"id": adr, "unresolved": true})));
+        }
+        // `derivedFrom` ancestors, breadth first: nearest first.
+        let mut chain: Vec<&RawElement> = Vec::new();
+        let mut queue: VecDeque<&RawElement> = VecDeque::from([*r]);
+        while let Some(e) = queue.pop_front() {
+            for p in e.frontmatter.derived_from.iter().flatten() {
+                if let Some(pe) = resolver.resolve_ref(elements, p) {
+                    if chain.len() < ANCESTOR_CAP && !std::ptr::eq(pe, *r) && !chain.iter().any(|c| std::ptr::eq(*c, pe)) {
+                        chain.push(pe);
+                        queue.push_back(pe);
+                    }
+                }
+            }
+        }
+        item.insert("ancestors".into(), json!(chain.iter().map(|a| Value::Object(named(a))).collect::<Vec<_>>()));
+        requirements.push(Value::Object(item));
+        for a in chain {
+            if seen_ancestor.insert(a.qualified_name.as_str()) {
+                let mut m = named(a);
+                m.insert("role".into(), json!("ancestor"));
+                m.insert("of".into(), json!(ident(r)));
+                m.insert("text".into(), json!(a.doc.trim()));
+                ancestors.push(Value::Object(m));
+            }
+        }
+    }
+
+    // The elements that `satisfies:` one of those requirements.
+    let mut touched: HashSet<&str> = HashSet::from([root.qualified_name.as_str()]);
+    touched.extend(reqs.iter().map(|r| r.qualified_name.as_str()));
+    let mut satisfiers: Vec<&RawElement> = Vec::new();
+    for e in elements {
+        let sat: Vec<String> = e.frontmatter.satisfies.iter().flatten().filter_map(|s| resolver.resolve_ref(elements, s)).filter(|t| reqs.iter().any(|r| std::ptr::eq(*r, *t))).map(ident).collect();
+        if sat.is_empty() {
+            continue;
+        }
+        let mut m = brief(e);
+        m.insert("role".into(), json!("satisfies"));
+        m.insert("satisfies".into(), json!(sat));
+        m.insert("implementedBy".into(), json!(e.frontmatter.implemented_by.clone().unwrap_or_default()));
+        design.push(Value::Object(m));
+        touched.insert(e.qualified_name.as_str());
+        satisfiers.push(e);
+    }
+
+    // Hazards, most pressing first (the last are dropped first under the bound). The claim lease ([agents] claim_ttl).
+    if root.frontmatter.claimed_by.as_deref().is_some_and(|c| !c.trim().is_empty()) {
+        let ttl = config.model_root.as_deref().map(syscribe_model::claim_lease::ttl_config).unwrap_or(syscribe_model::claim_lease::DEFAULT_CLAIM_TTL_SECS);
+        let now = syscribe_model::claim_lease::now();
+        if let Some(c) = syscribe_model::claim_lease::claim(root, ttl, now) {
+            let at = root.frontmatter.claimed_at.as_deref().map(str::trim).filter(|s| !s.is_empty());
+            let expires = at.and_then(syscribe_model::reserved_ids::parse_rfc3339).map(|t| syscribe_model::reserved_ids::format_rfc3339(t.saturating_add(ttl)));
+            let state = match (&c, &expires) {
+                (_, None) => "undated",
+                (syscribe_model::claim_lease::Claim::Expired { .. }, _) => "expired",
+                _ => "live",
+            };
+            let message = match state {
+                "expired" => format!("the claim by {} expired at {}: `claim` takes it over", c.by(), expires.as_deref().unwrap_or("")),
+                "live" => format!("claimed by {} until {}: re-run `claim` to keep a longer task", c.by(), expires.as_deref().unwrap_or("")),
+                _ => format!("claimed by {} with no readable `claimedAt`: the claim never expires", c.by()),
+            };
+            let mut h = json!({"role": "claimLease", "by": c.by(), "at": at, "state": state, "ttl": syscribe_model::claim_lease::format_ttl(ttl), "message": message});
+            if let Some(x) = expires {
+                h["expiresAt"] = json!(x);
+            }
+            hazards.push(h);
+        }
+    }
+    // `implementedBy:` paths an agent may not write ([agents] protected_paths, judged as `guard` judges them).
+    if let Some(guard) = config.model_root.as_deref().and_then(|m| crate::guard::Guard::load(m).ok()) {
+        for e in &satisfiers {
+            for entry in e.frontmatter.implemented_by.iter().flatten() {
+                let path = syscribe_model::code_symbols::path_part(entry);
+                let syscribe_model::config::SourceLocation::Local(abs) = config.classify_source(path) else { continue };
+                if let crate::guard::Verdict::Refused { pattern, .. } = guard.check(&abs) {
+                    hazards.push(json!({
+                        "role": "protectedPath",
+                        "path": entry,
+                        "element": ident(e),
+                        "pattern": pattern,
+                        "message": format!("[agents] protected_paths protects it (`{pattern}`): an agent may not edit it; leave the change to a person"),
+                    }));
+                }
+            }
+        }
+    }
+    // Suspect links (W090) whose source or target is any of those elements.
+    for l in syscribe_model::suspect::scan(elements, resolver).into_iter().filter(|l| l.state == syscribe_model::suspect::LinkState::Suspect) {
+        let target = resolver.resolve_ref(elements, &l.target_ref);
+        if touched.contains(l.source_qname.as_str()) || target.is_some_and(|t| touched.contains(t.qualified_name.as_str())) {
+            let tgt = target.map(ident).unwrap_or_else(|| l.target_ref.clone());
+            hazards.push(json!({
+                "role": "suspectLink",
+                "source": l.source_label(),
+                "target": tgt,
+                "link": l.kind,
+                "message": format!("{} changed since {} last reviewed its `{}` link: re-check it, then `suspect accept {} {}`", tgt, l.source_label(), l.kind, l.source_label(), l.target_ref),
+            }));
+        }
+    }
+    (requirements, ancestors, design, hazards)
 }
 
 fn serde_yaml_to_json(v: &serde_yaml::Value) -> Value {
@@ -271,6 +442,13 @@ fn line(v: &Value) -> String {
     if let Some(d) = v["depth"].as_u64().filter(|d| *d > 1) {
         s.push_str(&format!(" (depth {d} via {})", g("via")));
     }
+    let list = |k: &str| v[k].as_array().map(|a| a.iter().filter_map(Value::as_str).map(String::from).collect::<Vec<_>>()).unwrap_or_default();
+    if !list("satisfies").is_empty() {
+        s.push_str(&format!(" · satisfies {}", list("satisfies").join(", ")));
+    }
+    if !list("implementedBy").is_empty() {
+        s.push_str(&format!(" · implementedBy {}", list("implementedBy").iter().map(|p| format!("`{p}`")).collect::<Vec<_>>().join(", ")));
+    }
     if v.get("entry").is_some() {
         s.push_str(&format!(" {}", v["entry"]));
     }
@@ -297,19 +475,120 @@ fn section(out: &mut String, title: &str, items: &[Value], omitted: usize) {
     }
 }
 
+/// Requirements with their full text: a heading per requirement, its decision and ancestry, then the text.
+fn requirement_section(out: &mut String, title: &str, items: &[Value], omitted: usize) {
+    if items.is_empty() && omitted == 0 {
+        return;
+    }
+    out.push_str(&format!("\n## {title}\n"));
+    let label = |v: &Value| match v["name"].as_str() {
+        Some(n) => format!("{} ({n})", v["id"].as_str().unwrap_or("")),
+        None => v["id"].as_str().unwrap_or("").to_string(),
+    };
+    for v in items {
+        let g = |k: &str| v[k].as_str().unwrap_or("");
+        out.push_str(&format!("\n### {}{}{}", g("id"), if g("name").is_empty() { String::new() } else { format!(" — {}", g("name")) }, if g("status").is_empty() { String::new() } else { format!(" · {}", g("status")) }));
+        if !g("of").is_empty() {
+            out.push_str(&format!(" (ancestor of {})", g("of")));
+        }
+        if v["unresolved"] == true {
+            out.push_str(" (does not resolve)");
+        }
+        out.push('\n');
+        let mut meta: Vec<String> = Vec::new();
+        if let Some(a) = v.get("breakdownAdr") {
+            meta.push(format!("broken down by {}{}", label(a), a["status"].as_str().map(|s| format!(", {s}")).unwrap_or_default()));
+        }
+        if let Some(anc) = v["ancestors"].as_array().filter(|a| !a.is_empty()) {
+            meta.push(format!("derived from {}", anc.iter().map(label).collect::<Vec<_>>().join(" ← ")));
+        }
+        if !meta.is_empty() {
+            out.push_str(&format!("\n{}\n", meta.join(" · ")));
+        }
+        if !g("text").is_empty() {
+            out.push_str(&format!("\n{}{}\n", g("text"), if v["textTruncated"] == true { " …" } else { "" }));
+        }
+    }
+    if omitted > 0 {
+        out.push_str(&format!("\n_… {omitted} more omitted_\n"));
+    }
+}
+
+/// Each PlanningItem section's share of the bound (`REQ-TRS-HARNESS-007`), so a long requirement text cannot crowd
+/// out the design and the hazards.
+const SHARES: &[(&str, usize)] = &[("requirements", 30), ("ancestors", 8), ("design", 12), ("hazards", 10)];
+
+fn item_size(v: &Value) -> usize {
+    serde_json::to_string(v).map(|t| t.len()).unwrap_or(0) + 8
+}
+
+fn cut_at(s: &str, max: usize) -> &str {
+    let mut cut = max.min(s.len());
+    while !s.is_char_boundary(cut) {
+        cut -= 1;
+    }
+    &s[..cut]
+}
+
+/// Hold each PlanningItem section to its share of `max`: requirement texts are cut first (marked `textTruncated`),
+/// then items are dropped from the end, and the notice counts them.
+fn apply_shares(b: &mut Bundle, max: usize) {
+    for (name, pct) in SHARES {
+        let budget = max * pct / 100;
+        let list = match *name {
+            "requirements" => &mut b.requirements,
+            "ancestors" => &mut b.ancestors,
+            "design" => &mut b.design,
+            _ => &mut b.hazards,
+        };
+        if *name == "requirements" && !list.is_empty() {
+            let share = budget / list.len();
+            for v in list.iter_mut() {
+                let size = item_size(v);
+                if size <= share {
+                    continue;
+                }
+                let text = v["text"].as_str().unwrap_or("").to_string();
+                // Room for the `textTruncated` marker the cut adds.
+                let keep = text.len().saturating_sub(size - share + r#","textTruncated":true"#.len());
+                if keep < text.len() {
+                    v["text"] = json!(cut_at(&text, keep));
+                    v["textTruncated"] = json!(true);
+                    b.texts_cut += 1;
+                }
+            }
+        }
+        let mut dropped = 0;
+        while !list.is_empty() && list.iter().map(item_size).sum::<usize>() > budget {
+            list.pop();
+            dropped += 1;
+        }
+        if dropped > 0 {
+            *b.omitted.entry(*name).or_insert(0) += dropped;
+        }
+    }
+}
+
 fn om(b: &Bundle, k: &'static str) -> usize {
     b.omitted.get(k).copied().unwrap_or(0)
 }
 
 fn notice(b: &Bundle, max: usize) -> Option<Value> {
-    if b.omitted.is_empty() && !b.body_truncated {
+    if b.omitted.is_empty() && !b.body_truncated && b.texts_cut == 0 {
         return None;
     }
     let mut parts: Vec<String> = b.omitted.iter().map(|(k, n)| format!("{n} {k}")).collect();
     if b.body_truncated {
         parts.push("the end of the body".to_string());
     }
-    Some(json!({"maxBytes": max, "omitted": b.omitted, "bodyTruncated": b.body_truncated, "message": format!("Truncated to fit {max} bytes; omitted: {}. Raise --max-bytes or lower --depth.", parts.join(", "))}))
+    if b.texts_cut > 0 {
+        parts.push(format!("the end of {} requirement text(s)", b.texts_cut));
+    }
+    let mut v = json!({"maxBytes": max, "omitted": b.omitted, "bodyTruncated": b.body_truncated, "message": format!("Truncated to fit {max} bytes; omitted: {}. Raise --max-bytes or lower --depth.", parts.join(", "))});
+    if b.texts_cut > 0 {
+        v["requirementTextsCut"] = json!(b.texts_cut);
+    }
+    Some(v)
 }
 
 fn render_once(b: &Bundle, fmt: Format, max: usize) -> String {
@@ -327,6 +606,12 @@ fn render_once(b: &Bundle, fmt: Format, max: usize) -> String {
                 "planning": b.planning,
                 "findings": b.findings,
             });
+            if b.planning_item {
+                v["requirements"] = json!(b.requirements);
+                v["ancestors"] = json!(b.ancestors);
+                v["design"] = json!(b.design);
+                v["hazards"] = json!(b.hazards);
+            }
             if let Some(n) = note {
                 v["truncated"] = n;
             }
@@ -340,6 +625,12 @@ fn render_once(b: &Bundle, fmt: Format, max: usize) -> String {
                 s.push_str(&format!("\n{}{}\n", b.body, if b.body_truncated { " …" } else { "" }));
             }
             section(&mut s, "Planning", &b.planning, om(b, "planning"));
+            if b.planning_item {
+                requirement_section(&mut s, "Requirements (achieves)", &b.requirements, om(b, "requirements"));
+                section(&mut s, "Design (satisfies those requirements)", &b.design, om(b, "design"));
+                section(&mut s, "Hazards", &b.hazards, om(b, "hazards"));
+                requirement_section(&mut s, "Ancestor requirements", &b.ancestors, om(b, "ancestors"));
+            }
             section(&mut s, "Verification", &b.verification, om(b, "verification"));
             section(&mut s, "Upstream (this links to)", &b.upstream, om(b, "upstream"));
             section(&mut s, "Downstream (links to this)", &b.downstream, om(b, "downstream"));
@@ -354,7 +645,8 @@ fn render_once(b: &Bundle, fmt: Format, max: usize) -> String {
 }
 
 /// Render within `max` bytes, dropping the least important items first and saying what was dropped.
-/// Order of loss: downstream, upstream, parents, findings, then verification, planning and finally the body —
+/// Order of loss: downstream, upstream, parents, findings, then (for a PlanningItem) ancestors and design,
+/// verification, (hazards, requirements), planning and finally the body —
 /// the things that say what the element *is* and how it is verified go last.
 pub fn render(mut b: Bundle, fmt: Format, max: usize) -> String {
     // A long body must not crowd out the links and verification state: it is held to a third of the bound first.
@@ -366,6 +658,9 @@ pub fn render(mut b: Bundle, fmt: Format, max: usize) -> String {
         }
         b.body.truncate(cut);
         b.body_truncated = true;
+    }
+    if b.planning_item {
+        apply_shares(&mut b, max);
     }
     loop {
         let s = render_once(&b, fmt, max);
@@ -390,7 +685,11 @@ pub fn render(mut b: Bundle, fmt: Format, max: usize) -> String {
         shed!(upstream, "upstream");
         shed!(parents, "parents");
         shed!(findings, "findings");
+        shed!(ancestors, "ancestors");
+        shed!(design, "design");
         shed!(verification, "verification");
+        shed!(hazards, "hazards");
+        shed!(requirements, "requirements");
         shed!(planning, "planning");
         if !b.body.is_empty() {
             let mut cut = b.body.len().saturating_sub(over.max(64)).min(b.body.len() / 2 * 2);
@@ -451,7 +750,7 @@ pub fn parse_args(args: &[String]) -> Result<(String, usize, usize, Format), Str
 }
 
 /// `args` are the tokens after `context`. Returns the exit code.
-pub fn cmd_context(elements: &[RawElement], results: Option<&ResultsData>, findings: &[Finding], args: &[String]) -> i32 {
+pub fn cmd_context(elements: &[RawElement], results: Option<&ResultsData>, findings: &[Finding], config: &ValidateConfig, args: &[String]) -> i32 {
     let (key, depth, max, fmt) = match parse_args(args) {
         Ok(p) => p,
         Err(m) => {
@@ -459,7 +758,7 @@ pub fn cmd_context(elements: &[RawElement], results: Option<&ResultsData>, findi
             return 2;
         }
     };
-    match build(elements, results, findings, &key, depth) {
+    match build(elements, results, findings, config, &key, depth) {
         Ok(b) => {
             println!("{}", render(b, fmt, max));
             0
