@@ -40,6 +40,10 @@ amendments:
     by: sjames
     reason: 'Records the GH #579 owner decisions: a feature-parameter placeholder in a guard or after: exports as the feature reference Features::P.x with the authored text in @SyscribeStep, the ratchet is a plain budget 0 over model_gti; the internal-transition stand-in is kept; StateDef variables: export as attribute usages marked @SyscribeStep variable = ''true'' (read back as variables: only when marked) and initialEffect: as @SyscribeStep initialEffect beside the initial then, since SysML v2 has no effect on the initial transition (REQ-TRS-SYSMLV2-114, REQ-TRS-SYSMLV2-115); no earlier decision reversed'
     kind: clarification
+  - date: 2026-12-18
+    by: sjames
+    reason: 'ActionDef and Action variables: export as marked attribute usages like StateDef variables, instead of being reported dropped (owner decision, GH #582).'
+    kind: clarification
 ---
 
 ## Context
@@ -1336,5 +1340,6 @@ The owner decided the open points of the previous addendum in GitHub #579 (2026-
    a child `Attribute` (the same gate as `assign:`). SysML v2 has no effect on the initial transition
    (`EntryTransitionMember` is `then S;` or `if g then S;`, and the 0.62 parser has no body on `then
    S;`), so `initialEffect:` travels as JSON in `@SyscribeStep { initialEffect = '…'; }` in the state
-   def's body after that `then`. A variable or initial effect that would not read back, and an
-   `ActionDef`'s `variables:`, are `// dropped:` lines, never silent drops.
+   def's body after that `then`. An `ActionDef`'s or `Action`'s `variables:` take the same marked
+   attribute form in the action body (GH #582). A variable or initial effect that would not read
+   back is a `// dropped:` line, never a silent drop.

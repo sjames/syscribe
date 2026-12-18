@@ -939,18 +939,19 @@ impl Writer {
         {
             // `REQ-TRS-SYSMLV2-056`..`-058`: action/state bodies, only as ingestion reads them back.
             let r = |s: &str| self.reference(s);
-            let mut state_drops = Vec::new();
+            // GH #579/#582: the `variables:` (and a machine's `initialEffect:`) entries that do not read back.
+            let mut data_drops = Vec::new();
+            let mut with_drops = |(text, drops): (String, Vec<String>)| {
+                data_drops = drops;
+                text
+            };
             let text = match fm.element_type {
-                Some(ElementType::ActionDef) => super::export_behavior::action_body(fm, ActionHost::ActionDef, &inner, &r),
-                Some(ElementType::Action) => super::export_behavior::action_body(fm, ActionHost::Action, &inner, &r),
+                Some(ElementType::ActionDef) => with_drops(super::export_behavior::action_body(fm, ActionHost::ActionDef, &inner, &r)),
+                Some(ElementType::Action) => with_drops(super::export_behavior::action_body(fm, ActionHost::Action, &inner, &r)),
                 // GH #581 (`REQ-TRS-SYSMLV2-113`): a case's action flow, before its children (and so
                 // before the result expression, which is written last).
-                Some(ref t) if is_case_like(t) => super::export_behavior::action_body(fm, ActionHost::Case, &inner, &r),
-                Some(ElementType::StateDef) | Some(ElementType::State) => {
-                    let (text, drops) = super::export_behavior::state_body(fm, &inner, &r);
-                    state_drops = drops;
-                    text
-                }
+                Some(ref t) if is_case_like(t) => with_drops(super::export_behavior::action_body(fm, ActionHost::Case, &inner, &r)),
+                Some(ElementType::StateDef) | Some(ElementType::State) => with_drops(super::export_behavior::state_body(fm, &inner, &r)),
                 // `REQ-TRS-SYSMLV2-092`: structural successions of a part.
                 Some(ElementType::PartDef) => super::export_behavior::part_successions(fm, false, &inner, &r),
                 Some(ElementType::Part) => super::export_behavior::part_successions(fm, true, &inner, &r),
@@ -962,8 +963,12 @@ impl Writer {
             // another kind is reported below.
             match fm.element_type {
                 Some(ElementType::ActionDef) | Some(ElementType::Action) => {
-                    for k in ["subActions", "controlNodes", "successionConnections"] {
+                    for k in ["subActions", "controlNodes", "successionConnections", "variables"] {
                         f.take(k);
+                    }
+                    // GH #582: a variable that does not read back is reported.
+                    for label in data_drops {
+                        self.drop_field(qname, &label, &inner, &mut body);
                     }
                 }
                 Some(ref t) if is_case_like(t) => {
@@ -976,7 +981,7 @@ impl Writer {
                         f.take(k);
                     }
                     // GH #579: a variable or initial effect that does not read back is reported.
-                    for label in state_drops {
+                    for label in data_drops {
                         self.drop_field(qname, &label, &inner, &mut body);
                     }
                 }

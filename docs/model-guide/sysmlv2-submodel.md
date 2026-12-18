@@ -1809,8 +1809,9 @@ stays a comment.
 
 ### Variables and the initial effect — `REQ-TRS-SYSMLV2-115`
 
-An executable machine's `variables:` are attribute usages of the state def, in the order declared, each
-marked as a variable by `@SyscribeStep { variable = 'true'; }`:
+An executable machine's `variables:` are attribute usages of the state def, and an executable action's
+(an `ActionDef` or `Action`, GH #582) attribute usages of the action def or action before its steps, in
+the order declared, each marked as a variable by `@SyscribeStep { variable = 'true'; }`:
 
 | Native field | SysML v2 text |
 |---|---|
@@ -1824,8 +1825,21 @@ The value is written in SysML v2 spelling (a unit bracketed, a placeholder as it
 The annotation carries `unit` when the variable has one, and the authored `value` whenever the native
 value would not read back as written. Ingestion reads a marked attribute as a `variables:` entry
 `{name, value, typedBy?, unit?}` and not as a child `Attribute`. An attribute without the marker, as in
-SysML from another tool, stays the state def's child `Attribute`: a value there is not known to be the
-machine's data.
+SysML from another tool, stays the state def's or action def's child `Attribute`: a value there is not
+known to be the machine's or action's data. A directed attribute in an action body (`in attribute p :
+Real;`) stays one of the action's `parameters:`, marker or not.
+
+```sysml
+action def ReportFault {
+    attribute retries = 0 {
+        @SyscribeStep {
+            variable = 'true';
+        }
+    }
+    send logFault : Interfaces::EventLog::record { … }
+    …
+}
+```
 
 SysML v2 gives the initial transition no effect: its grammar (`EntryTransitionMember`) allows only `then
 S;` or `if g then S;`, and the 0.62 parser reads only `then S;`, which has no body. `initialEffect:`
@@ -1849,5 +1863,5 @@ state def Counter {
 
 A variable or an initial effect that would not read back identically (an unknown key on a variable, an
 `initialEffect:` that is not a map) is reported as `// dropped: variables[<name>] on <qname>` or
-`// dropped: initialEffect on <qname>`, never dropped silently. An `ActionDef`'s `variables:` are not
-written yet and are reported as `// dropped: variables on <qname>`.
+`// dropped: initialEffect on <qname>`, never dropped silently, on a state def or an action alike. A
+case has no `variables:`; any there are reported as `// dropped: variables on <qname>`.

@@ -2527,8 +2527,8 @@ fn build_state_body(
             // GH #579 (`REQ-TRS-SYSMLV2-115`): an executable machine's data and initial effect, only
             // where the export writes them (the outermost state) and only when annotated, so a plain
             // attribute stays the state's child element.
-            E::AttributeUsage(a) if require_explicit_source && state_variable(&a.value).is_some() => {
-                variables.extend(state_variable(&a.value).map(serde_yaml::Value::Mapping));
+            E::AttributeUsage(a) if require_explicit_source && marked_variable(&a.value).is_some() => {
+                variables.extend(marked_variable(&a.value).map(serde_yaml::Value::Mapping));
             }
             E::Annotating(a) if require_explicit_source && initial_effect_annotation(a).is_some() => {
                 initial_effect = initial_effect_annotation(a);
@@ -2607,12 +2607,16 @@ fn build_state_body(
     }
 }
 
-/// GH #579 (`REQ-TRS-SYSMLV2-115`): an attribute usage of a state whose body carries `@SyscribeStep {
-/// variable = 'true'; }` as the executable machine's `variables:` entry `{name, value, typedBy?,
-/// unit?}`: the value is the annotation's `value` (the authored text) or else the attribute's own
-/// value in the format's spelling (`0 [SI::V]` is `0 SI::V`), the unit the annotation's `unit`. `None`
-/// for any other attribute, which stays the state's child `Attribute`.
-fn state_variable(a: &sysml_v2_parser::AttributeUsage) -> Option<serde_yaml::Mapping> {
+/// GH #579 (`REQ-TRS-SYSMLV2-115`): an attribute usage of a state, or (GH #582) of an action, whose
+/// body carries `@SyscribeStep { variable = 'true'; }` as the executable machine's or action's
+/// `variables:` entry `{name, value, typedBy?, unit?}`: the value is the annotation's `value` (the
+/// authored text) or else the attribute's own value in the format's spelling (`0 [SI::V]` is `0
+/// SI::V`), the unit the annotation's `unit`. `None` for any other attribute, which stays the owner's
+/// child `Attribute` (or, directed, an action's parameter).
+fn marked_variable(a: &sysml_v2_parser::AttributeUsage) -> Option<serde_yaml::Mapping> {
+    if a.direction.is_some() {
+        return None;
+    }
     let sysml_v2_parser::AttributeBody::Brace { elements, .. } = &a.body else { return None };
     let ann = elements.iter().rev().find_map(|n| match &n.value {
         sysml_v2_parser::ast::AttributeBodyElement::Annotating(x) => annotating_meta(x).filter(|m| qr(m.type_reference) == "SyscribeStep"),
@@ -2679,7 +2683,7 @@ fn convert_state_body_element(
     match elem {
         E::PartUsage(n) => convert_part_usage(&n.value, qname, file_path, out),
         // GH #579: an annotated machine variable is a `variables:` entry (see [`build_state_body`]).
-        E::AttributeUsage(n) if state_variable(&n.value).is_some() => {}
+        E::AttributeUsage(n) if marked_variable(&n.value).is_some() => {}
         E::AttributeUsage(n) => convert_attribute_usage(&n.value, qname, file_path, out),
         E::ItemUsage(n) => convert_item_usage(&n.value, qname, file_path, out),
         E::PortUsage(n) => convert_port_usage(&n.value, qname, file_path, out),
@@ -4386,6 +4390,31 @@ fn action_usage_parameters(elements: &[sysml_v2_parser::Node<sysml_v2_parser::Ac
         .collect()
 }
 
+/// GH #582 (`REQ-TRS-SYSMLV2-115`): the `variables:` an `action def` body declares, its attribute
+/// usages marked `@SyscribeStep { variable = 'true'; }` (see [`marked_variable`]).
+fn action_def_variables(elements: &[sysml_v2_parser::Node<sysml_v2_parser::ActionDefBodyElement>]) -> Vec<serde_yaml::Value> {
+    use sysml_v2_parser::ActionDefBodyElement as E;
+    elements
+        .iter()
+        .filter_map(|n| match &n.value {
+            E::AttributeUsage(a) => marked_variable(&a.value).map(serde_yaml::Value::Mapping),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Same as [`action_def_variables`] for an `action` usage body.
+fn action_usage_variables(elements: &[sysml_v2_parser::Node<sysml_v2_parser::ActionUsageBodyElement>]) -> Vec<serde_yaml::Value> {
+    use sysml_v2_parser::ActionUsageBodyElement as E;
+    elements
+        .iter()
+        .filter_map(|n| match &n.value {
+            E::AttributeUsage(a) => marked_variable(&a.value).map(serde_yaml::Value::Mapping),
+            _ => None,
+        })
+        .collect()
+}
+
 /// GH #557: the parameters a sub-action declares, on the `subActions:` entry just pushed for it.
 fn set_sub_action_parameters(b: &mut ActionBodyBuilder, au: &sysml_v2_parser::ActionUsage) {
     let params = action_usage_parameters(au_body_elements(au));
@@ -4857,6 +4886,8 @@ fn convert_action_def_body_element(
         // reader consumes. A feature, a named calc/constraint/occurrence/state, a nested `action
         // def` and a dependency are the action's child elements, as in a part body; the rest is
         // counted, never dropped silently.
+        // GH #582: a marked variable is a `variables:` entry of the action (see [`marked_variable`]).
+        E::AttributeUsage(n) if marked_variable(&n.value).is_some() => {}
         E::AttributeUsage(n) if attribute_parameter_entry(&n.value).is_none() => convert_attribute_usage(&n.value, qname, file_path, out),
         E::DefaultReferenceUsage(n) => convert_default_reference_usage(&n.value, qname, file_path, out),
         E::CalcUsage(n) if ident_name(&n.value.identification).is_some() => convert_calc_usage(&n.value, qname, file_path, out),
@@ -4910,6 +4941,8 @@ fn convert_action_usage_body_element(
         // reader consumes. A feature, a named calc/constraint/occurrence/state, a nested `action
         // def` and a dependency are the action's child elements, as in a part body; the rest is
         // counted, never dropped silently.
+        // GH #582: a marked variable is a `variables:` entry of the action (see [`marked_variable`]).
+        E::AttributeUsage(n) if marked_variable(&n.value).is_some() => {}
         E::AttributeUsage(n) if attribute_parameter_entry(&n.value).is_none() => convert_attribute_usage(&n.value, qname, file_path, out),
         E::DefaultReferenceUsage(n) => convert_default_reference_usage(&n.value, qname, file_path, out),
         E::CalcUsage(n) if ident_name(&n.value.identification).is_some() => convert_calc_usage(&n.value, qname, file_path, out),
@@ -4942,6 +4975,8 @@ fn convert_action_def(a: &sysml_v2_parser::ActionDef, qname: &str, file_path: &s
         supertype: a.specializes.as_ref().map(|t| refs_display(&t.value.target)),
         // GH #557: the action's own `in`/`out` parameters.
         parameters: nonempty_vec(action_def_parameters(elements)),
+        // GH #582 (`REQ-TRS-SYSMLV2-115`): an executable action's data.
+        variables: nonempty_vec(action_def_variables(elements)),
         ..Default::default()
     }
     .with_syscribe_meta(action_def_syscribe_meta(elements))
@@ -4975,6 +5010,7 @@ fn convert_action_usage(a: &sysml_v2_parser::ActionUsage, qname: &str, file_path
         is_variation: a.is_variation.then_some(true),
         // GH #557: the action's own `in`/`out` parameters.
         parameters: nonempty_vec(action_usage_parameters(elements)),
+        variables: nonempty_vec(action_usage_variables(elements)),
         ..Default::default()
     }
     .with_syscribe_meta(action_usage_syscribe_meta(elements))
@@ -8623,6 +8659,8 @@ pub(crate) struct ProbedAction {
     pub sub_actions: Vec<serde_yaml::Value>,
     pub control_nodes: Vec<serde_yaml::Value>,
     pub successions: Vec<serde_yaml::Value>,
+    /// GH #582: the marked `variables:` of an `action def`/`action` body (none for a case).
+    pub variables: Vec<serde_yaml::Value>,
 }
 
 /// What ingestion reads out of one state body (`REQ-TRS-SYSMLV2-018`).
@@ -8667,15 +8705,17 @@ fn probe_action_root(host: ActionHost, root: &sysml_v2_parser::RootNamespace) ->
         let sysml_v2_parser::RootElement::Package(p) = &n.value else { continue };
         let sysml_v2_parser::PackageBody::Brace { elements, .. } = &p.value.body else { continue };
         for e in elements {
-            let built = match &e.value {
+            let (built, variables) = match &e.value {
                 sysml_v2_parser::PackageBodyElement::ActionDef(a) if host == ActionHost::ActionDef => {
-                    build_action_def_body(action_def_body_elements(&a.value.body))
+                    let els = action_def_body_elements(&a.value.body);
+                    (build_action_def_body(els), action_def_variables(els))
                 }
                 sysml_v2_parser::PackageBodyElement::ActionUsage(a) if host == ActionHost::Action => {
-                    build_action_usage_body(au_body_elements(&a.value))
+                    let els = au_body_elements(&a.value);
+                    (build_action_usage_body(els), action_usage_variables(els))
                 }
                 sysml_v2_parser::PackageBodyElement::CaseDef(c) if host == ActionHost::Case => {
-                    build_case_body(c.value.body.braced_elements().unwrap_or(&[]))
+                    (build_case_body(c.value.body.braced_elements().unwrap_or(&[])), Vec::new())
                 }
                 _ => continue,
             };
@@ -8683,6 +8723,7 @@ fn probe_action_root(host: ActionHost, root: &sysml_v2_parser::RootNamespace) ->
                 sub_actions: built.sub_actions,
                 control_nodes: built.control_nodes,
                 successions: built.succession_connections,
+                variables,
             });
         }
     }

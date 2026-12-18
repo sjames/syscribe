@@ -661,10 +661,17 @@ fn call_entry(m: &Mapping, name: &str, kind: &str, base: &mut Mapping, pad: &str
     Ok(s)
 }
 
-/// `subActions:`/`controlNodes:`/`successionConnections:` of an `ActionDef`/`Action`, or (GH #581,
-/// `REQ-TRS-SYSMLV2-113`) of a case-like element, each only as the `host`'s body reads it back.
-pub(super) fn action_body(fm: &RawFrontmatter, host: ActionHost, pad: &str, r: Refs) -> String {
-    let mut out = String::new();
+/// `variables:` (GH #582, an `ActionDef`/`Action` only), `subActions:`/`controlNodes:`/
+/// `successionConnections:` of an `ActionDef`/`Action`, or (GH #581, `REQ-TRS-SYSMLV2-113`) of a
+/// case-like element, each only as the `host`'s body reads it back; and the labels of the
+/// `variables:` entries it could not write, which the caller reports as dropped.
+pub(super) fn action_body(fm: &RawFrontmatter, host: ActionHost, pad: &str, r: Refs) -> (String, Vec<String>) {
+    // GH #582 (`REQ-TRS-SYSMLV2-115`): an executable action's data, declared before its steps. A
+    // case has no `variables:` (§8.12), so the caller reports any as an unexported field.
+    let (mut out, var_drops) = match host {
+        ActionHost::ActionDef | ActionHost::Action => variables_text(fm, pad, VariableHost::Action(host)),
+        ActionHost::Case => (String::new(), Vec::new()),
+    };
     let mut counters = Counters::default();
     // Names of top-level entries written as comments: a succession must not reference them.
     let mut dropped: Vec<String> = Vec::new();
@@ -783,7 +790,7 @@ pub(super) fn action_body(fm: &RawFrontmatter, host: ActionHost, pad: &str, r: R
             Err(reason) => out.push_str(&comment(pad, "successionConnection", &describe_succession(v), &reason)),
         }
     }
-    out
+    (out, var_drops)
 }
 
 /// One `successionConnections:` entry as a `first`/`succession` statement (no indentation).
@@ -1234,10 +1241,10 @@ fn state_list(list: &[Value], pad: &str, r: Refs) -> (String, Vec<Value>) {
 }
 
 /// GH #579 (`REQ-TRS-SYSMLV2-115`): one `variables:` entry `{name, value, typedBy?, unit?}` as an
-/// attribute usage of the machine, `attribute x [: T] = <value> [[unit]] { @SyscribeStep { variable =
-/// 'true'; … } }`. The annotation marks it as the executable machine's variable (ingestion reads only
-/// a marked attribute back as `variables:`) and carries `unit` and, with `with_value`, the authored
-/// value text.
+/// attribute usage of the machine or (GH #582) action, `attribute x [: T] = <value> [[unit]] {
+/// @SyscribeStep { variable = 'true'; … } }`. The annotation marks it as the executable machine's or
+/// action's variable (ingestion reads only a marked attribute back as `variables:`) and carries `unit`
+/// and, with `with_value`, the authored value text.
 fn variable_text(v: &Value, pad: &str, with_value: bool) -> Result<String, String> {
     let m = v.as_mapping().ok_or("not a mapping")?;
     if !only_keys(m, &["name", "value", "typedBy", "unit"]) {
@@ -1285,18 +1292,57 @@ fn variable_as_read(v: &Value) -> Value {
     }
 }
 
+/// The body whose `variables:` are written as marked attributes (GH #579, GH #582): what
+/// [`verified_variable`] parses a variable's text inside to check it reads back.
+#[derive(Clone, Copy)]
+enum VariableHost {
+    /// A `state def` (also used for a `state` usage, as the rest of the state body is).
+    State,
+    /// An `action def` or `action` usage.
+    Action(ActionHost),
+}
+
+impl VariableHost {
+    /// The `variables:` ingestion reads out of `body` in this host, `None` when it does not parse or
+    /// reads anything else out of it as well.
+    fn read_back(self, body: &str) -> Option<Vec<Value>> {
+        match self {
+            VariableHost::State => probe_state_body(body).filter(|p| p.sub_states.is_empty() && p.transitions.is_empty()).map(|p| p.variables),
+            VariableHost::Action(host) => probe_action_body(host, body)
+                .filter(|p| p.sub_actions.is_empty() && p.control_nodes.is_empty() && p.successions.is_empty())
+                .map(|p| p.variables),
+        }
+    }
+}
+
 /// A variable's attribute text, the authored value annotated only when the native text does not read
 /// back as it; `Err` when neither form reads back identically.
-fn verified_variable(v: &Value, pad: &str) -> Result<String, String> {
+fn verified_variable(v: &Value, pad: &str, host: VariableHost) -> Result<String, String> {
     let want = vec![variable_as_read(v)];
     for with_value in [false, true] {
         let line = variable_text(v, "", with_value)?;
-        let p = probe_state_body(&line).ok_or("does not parse")?;
-        if p.variables == want && p.sub_states.is_empty() && p.transitions.is_empty() {
+        if host.read_back(&line).ok_or("does not parse")? == want {
             return variable_text(v, pad, with_value);
         }
     }
     Err("does not read back identically".into())
+}
+
+/// The `variables:` of a machine or action (GH #579, GH #582, `REQ-TRS-SYSMLV2-115`) as marked
+/// attribute usages, and the labels (`variables[<name>]`) of the entries that could not be written,
+/// each reported as `// dropped: <label> on <qname>` by the caller.
+fn variables_text(fm: &RawFrontmatter, pad: &str, host: VariableHost) -> (String, Vec<String>) {
+    let (mut attrs, mut dropped) = (String::new(), Vec::new());
+    for (i, v) in fm.variables.as_deref().unwrap_or(&[]).iter().enumerate() {
+        match verified_variable(v, pad, host) {
+            Ok(t) => attrs.push_str(&t),
+            Err(_) => {
+                let label = v.as_mapping().and_then(|m| text(m, "name")).map_or_else(|| i.to_string(), str::to_string);
+                dropped.push(format!("variables[{label}]"));
+            }
+        }
+    }
+    (attrs, dropped)
 }
 
 /// GH #579 (`REQ-TRS-SYSMLV2-115`): the `initialEffect:` of an executable machine. SysML v2 gives the
@@ -1320,16 +1366,7 @@ fn initial_effect_text(v: &Value, pad: &str) -> Result<String, String> {
 /// the attribute text, the `initialEffect` annotation, and the field labels that could not be written,
 /// each reported as `// dropped: <label> on <qname>` by the caller.
 fn state_data(fm: &RawFrontmatter, pad: &str) -> (String, String, Vec<String>) {
-    let (mut attrs, mut dropped) = (String::new(), Vec::new());
-    for (i, v) in fm.variables.as_deref().unwrap_or(&[]).iter().enumerate() {
-        match verified_variable(v, pad) {
-            Ok(t) => attrs.push_str(&t),
-            Err(_) => {
-                let label = v.as_mapping().and_then(|m| text(m, "name")).map_or_else(|| i.to_string(), str::to_string);
-                dropped.push(format!("variables[{label}]"));
-            }
-        }
-    }
+    let (attrs, mut dropped) = variables_text(fm, pad, VariableHost::State);
     let initial = match fm.initial_effect.as_ref() {
         None => String::new(),
         Some(v) => initial_effect_text(v, pad).unwrap_or_else(|_| {
