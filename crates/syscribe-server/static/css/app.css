@@ -694,3 +694,18 @@ table.fm-mx tr.fm-mx-sel td.fm-mx-name { outline: 2px solid #1d4ed8; outline-off
 
 /* A node or edge outside a diagram view's `include:` (GH #338): sprotty's `cssClasses`. */
 #sprotty-viewport .faded { opacity: 0.25; }
+/* Requirements Explorer: editing from the graph and "N more" stubs (GH #362) */
+.req-edit details { margin: 6px 0; border: 1px solid #d5d9e6; border-radius: 4px; padding: 4px 8px; }
+.req-edit summary { cursor: pointer; font-weight: 600; }
+.req-edit-form { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.req-edit-field { display: flex; justify-content: space-between; gap: 6px; font-size: 12px; }
+.req-edit-field input, .req-edit-field select { flex: 1; min-width: 0; }
+.req-edit-field[hidden] { display: none; }
+.req-edit-result p { margin: 2px 0; font-size: 12px; }
+.req-edit-result.ok { color: #2e7d32; }
+.req-edit-result.refused { color: #c0392b; }
+.req-edit-diff { max-height: 14em; overflow: auto; font-size: 11px; background: #f5f6fb; padding: 4px; white-space: pre; }
+#req-graph .rg-more { cursor: pointer; }
+#req-graph .rg-more rect { fill: #1a4fd6; stroke: #fff; stroke-width: 1; }
+#req-graph .rg-more text { font: bold 10px sans-serif; fill: #fff; pointer-events: none; }
+#req-graph .rg-more:focus-visible rect { outline: 3px solid #1a4fd6; outline-offset: 2px; }

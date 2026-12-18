@@ -5,6 +5,7 @@
 (function () {
   'use strict';
 
+  var DEFAULT_LIMIT = 200, MAX_LIMIT = 2000; // the server's node cap: /api/req-graph `limit`
   var NODE_W = 190, NODE_H = 44, GAP_X = 96, GAP_Y = 22, PAD = 24;
   var EDGE_KINDS = ['derivedFrom', 'satisfies', 'verifies', 'allocatedTo', 'refines', 'supersedes',
     'derivedFromSafetyGoal', 'breakdownAdr', 'blockedBy', 'covers', 'analyses', 'runsOn', 'achieves', 'evidence', 'appliesWhen',
@@ -357,12 +358,25 @@
       g.addEventListener('click', function () { select(n); });
       g.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); select(n); } });
       svg.appendChild(g);
+      // "N more" (GH #362): the node cap left out some of this node's neighbours. The stub on the root
+      // raises the cap by that many (up to the server's 2000); on any other node it recentres on it.
+      if (n.more > 0) {
+        var stubLabel = n.more + ' more — ' + (n.root ? 'show them' : 'focus on ' + n.id);
+        var stub = el('g', { class: 'rg-more', tabindex: '0', role: 'button', 'aria-label': stubLabel, 'data-id': n.id });
+        stub.appendChild(el('title', {}, stubLabel));
+        stub.appendChild(el('rect', { x: n.x + n.w - 58, y: n.y + n.h - 9, width: 56, height: 16, rx: 8 }));
+        stub.appendChild(el('text', { x: n.x + n.w - 30, y: n.y + n.h + 3, 'text-anchor': 'middle' }, '+' + n.more + ' more'));
+        var expand = function () { if (n.root) { state.limit = Math.min(MAX_LIMIT, (state.limit || DEFAULT_LIMIT) + n.more); load(); } else focusOn(n.id, true); };
+        stub.addEventListener('click', function (ev) { ev.stopPropagation(); expand(); });
+        stub.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); expand(); } });
+        svg.appendChild(stub);
+      }
     });
     renderTable(graph, tr);
     renderMatrix(graph);
     state.drawn = graph; // only once the SVG and the table both show it
     labels.forEach(function (t) { svg.appendChild(t); }); // above the nodes, with a halo (see the stylesheet)
-    setStatus(graph.nodes.length + ' element(s), ' + (graph.edges || []).length + ' relation(s)' + (graph.hidden ? ', ' + graph.hidden + ' hidden by filters' : '') + (tr ? (tr.targets.length ? ', ' + tr.targets.length + ' ' + state.trace + ' element(s) on the trace' : ', no ' + state.trace + ' element in view — raise the depth or tick more relations') : '') + (graph.truncated ? ' — truncated at the server node limit — lower the depth or untick relations' : ''));
+    setStatus(graph.nodes.length + ' element(s), ' + (graph.edges || []).length + ' relation(s)' + (graph.hidden ? ', ' + graph.hidden + ' hidden by filters' : '') + (tr ? (tr.targets.length ? ', ' + tr.targets.length + ' ' + state.trace + ' element(s) on the trace' : ', no ' + state.trace + ' element in view — raise the depth or tick more relations') : '') + (graph.truncated ? ' — truncated at the server node limit: a "+N more" stub recentres on that element; or lower the depth or untick relations' : ''));
   }
 
   function cell(row, text, tag) {
@@ -477,7 +491,7 @@
   var SVG_STYLE = '.rg-node text{font:12px sans-serif}.rg-node .rg-sub{font-size:10px;fill:#555}.rg-node rect{stroke-width:1.5}' +
     '.rg-node.root rect{stroke-width:3.5}.rg-node.selected rect{stroke:#1a4fd6;stroke-width:3}.rg-edge{fill:none;stroke:#7a869a;stroke-width:1.4}' +
     '.rg-edge-label{font:10px sans-serif;fill:#2b3550;paint-order:stroke;stroke:#fff;stroke-width:3px;stroke-linejoin:round}' +
-    '.rg-colhead{font:bold 11px sans-serif;fill:#2b3550}.dim{opacity:.18}.rg-edge.hl{stroke-width:2.5px}.rg-node.target rect{stroke-width:3px;stroke-dasharray:5 2}';
+    '.rg-colhead{font:bold 11px sans-serif;fill:#2b3550}.rg-more rect{fill:#1a4fd6}.rg-more text{font:bold 10px sans-serif;fill:#fff}.dim{opacity:.18}.rg-edge.hl{stroke-width:2.5px}.rg-node.target rect{stroke-width:3px;stroke-dasharray:5 2}';
 
   function svgText() {
     var c = svg.cloneNode(true);
@@ -512,6 +526,202 @@
 
   function qnamePath(q) { return q.split('::').map(encodeURIComponent).join('/'); }
 
+  // ---- Editing from the graph (GH #362, REQ-TRS-REQEXPL-002) ----------------------------------------
+  // Every write goes to /api/req-graph/create or /api/req-graph/link, which run the server's guarded
+  // write (candidate copy, re-validation, the reference gate) and answer {written, reason, newErrors,
+  // newWarnings, diff}. A write reloads the model and broadcasts the live-reload event; the page also
+  // reloads the graph itself, so it refreshes without the socket.
+
+  // The relations offered for a selected element: `outgoing` ones it holds itself, `incoming` ones
+  // another element holds towards it (§12.1: the source always holds the reference).
+  var LINK_LABELS = {
+    'out:satisfies': 'this satisfies requirement…', 'out:verifies': 'this verifies requirement…', 'out:derivedFrom': 'this is derived from requirement…',
+    'in:satisfies': 'is satisfied by architecture element…', 'in:verifies': 'is verified by test case…', 'in:derivedFrom': 'has derived child requirement…'
+  };
+
+  // Pure: the link route's request for a choice made on the selected element `selId`.
+  function linkRequest(selId, choice, otherId, adr, dryRun) {
+    var parts = String(choice || '').split(':');
+    var dir = parts[0], kind = parts[1];
+    if ((dir !== 'out' && dir !== 'in') || !kind) return null;
+    var other = String(otherId || '').trim();
+    if (!other) return null;
+    var body = dir === 'out' ? { source: selId, kind: kind, target: other } : { source: other, kind: kind, target: selId };
+    if (kind === 'derivedFrom' && adr && String(adr).trim()) body.breakdownAdr = String(adr).trim();
+    if (dryRun) body.dryRun = true;
+    return body;
+  }
+
+  // Pure: the lines that report a write's answer (refusal reason, findings it adds or resolves).
+  function writeSummary(r, dryRun) {
+    var out = [];
+    if (!r) return ['No answer from the server.'];
+    if (r.reason) out.push((r.written ? 'Note: ' : 'Refused: ') + r.reason);
+    else if (r.written) out.push('Written' + (r.id ? ': ' + r.id : '') + '.');
+    else if (dryRun) out.push('Preview only — nothing was written.');
+    (r.newErrors || []).forEach(function (f) { out.push('new error ' + f.code + ' ' + f.file + ': ' + f.message); });
+    (r.newWarnings || []).forEach(function (f) { out.push('new warning ' + f.code + ' ' + f.file + ': ' + f.message); });
+    (r.resolvedErrors || []).forEach(function (f) { out.push('resolves error ' + f.code + ' ' + f.file); });
+    (r.resolvedWarnings || []).forEach(function (f) { out.push('resolves warning ' + f.code + ' ' + f.file); });
+    return out;
+  }
+
+  function field(form, label, input) {
+    var lab = document.createElement('label');
+    lab.className = 'req-edit-field';
+    lab.appendChild(document.createTextNode(label + ' '));
+    lab.appendChild(input);
+    form.appendChild(lab);
+    return input;
+  }
+
+  function textInput(value, placeholder) {
+    var i = document.createElement('input');
+    i.type = 'text'; i.value = value || ''; if (placeholder) i.placeholder = placeholder;
+    return i;
+  }
+
+  function selectInput(options, value) {
+    var s = document.createElement('select');
+    options.forEach(function (o) {
+      var opt = document.createElement('option');
+      opt.value = o.value; opt.textContent = o.label;
+      s.appendChild(opt);
+    });
+    if (value !== undefined) s.value = value;
+    return s;
+  }
+
+  function showResult(host, res, dryRun) {
+    host.textContent = '';
+    writeSummary(res, dryRun).forEach(function (line) { var p = document.createElement('p'); p.textContent = line; host.appendChild(p); });
+    if (dryRun && res && res.diff) { var pre = document.createElement('pre'); pre.className = 'req-edit-diff'; pre.textContent = res.diff; host.appendChild(pre); }
+    host.className = 'req-edit-result' + (res && res.written ? ' ok' : res && res.reason ? ' refused' : '');
+  }
+
+  function postJson(url, body) {
+    return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      .then(function (r) { return r.text().then(function (t) { try { return JSON.parse(t); } catch (e) { return { written: false, reason: 'Request failed (' + r.status + '): ' + t.slice(0, 160) }; } }); },
+        function () { return { written: false, reason: 'Request failed (network).' }; });
+  }
+
+  // Preview and commit buttons for one form; `build(dryRun)` returns the request body or a string error.
+  function actions(form, url, label, build, done) {
+    var bar = document.createElement('p');
+    var result = document.createElement('div');
+    result.setAttribute('role', 'status');
+    [['Preview', true], [label, false]].forEach(function (b) {
+      var btn = document.createElement('button');
+      btn.type = 'button'; btn.textContent = b[0];
+      btn.addEventListener('click', function () {
+        var body = build(b[1]);
+        if (typeof body === 'string' || !body) { showResult(result, { written: false, reason: body || 'Fill in the form first.' }, b[1]); return; }
+        btn.disabled = true;
+        postJson(url, body).then(function (res) {
+          btn.disabled = false;
+          showResult(result, res, b[1]);
+          if (res.written && done) done(res);
+        });
+      });
+      bar.appendChild(btn);
+      bar.appendChild(document.createTextNode(' '));
+    });
+    form.appendChild(bar);
+    form.appendChild(result);
+  }
+
+  function afterWrite(n) {
+    // The server already broadcast the reload; draw the new graph now and keep the element selected.
+    load().then(function () {
+      var cur = state.lastGraph && state.lastGraph.nodes.filter(function (x) { return x.id === n.id; })[0];
+      if (cur) select(cur);
+    });
+  }
+
+  function createForm(n, kind, opts) {
+    var o = kind === 'requirement' ? opts.child : opts.testCase;
+    var box = document.createElement('details');
+    var sum = document.createElement('summary');
+    sum.textContent = kind === 'requirement' ? 'New child requirement' : 'New verifying test case (draft)';
+    box.appendChild(sum);
+    var form = document.createElement('div');
+    form.className = 'req-edit-form';
+    var id = field(form, 'Id', textInput(o.id));
+    var name = field(form, 'Name', textInput('', kind === 'requirement' ? 'The system shall …' : 'Verify that …'));
+    var pkg = field(form, 'Package', textInput(o.package, '(model root)'));
+    var extra;
+    if (kind === 'requirement') {
+      var seen = {}, adrOpts = [{ value: '', label: '(none)' }];
+      (o.breakdownAdrs || []).forEach(function (a) { seen[a] = true; adrOpts.push({ value: a, label: a + ' (used by its other children)' }); });
+      (o.adrs || []).forEach(function (a) { if (!seen[a.id]) { seen[a.id] = true; adrOpts.push({ value: a.id, label: a.id + (a.name ? ' — ' + a.name : '') }); } });
+      extra = field(form, 'Breakdown ADR', selectInput(adrOpts, (o.breakdownAdrs || [])[0] || ''));
+    } else {
+      extra = field(form, 'Test level', selectInput((o.testLevels || ['L1', 'L2', 'L3', 'L4', 'L5']).map(function (l) { return { value: l, label: l }; }), o.testLevel || 'L2'));
+    }
+    actions(form, '/api/req-graph/create', 'Create', function (dryRun) {
+      if (!name.value.trim()) return 'A name is required.';
+      var body = { parent: n.id, kind: kind, name: name.value, id: id.value.trim(), package: pkg.value.trim() };
+      if (kind === 'requirement') { if (extra.value) body.breakdownAdr = extra.value; } else body.testLevel = extra.value;
+      if (dryRun) body.dryRun = true;
+      return body;
+    }, function () { afterWrite(n); });
+    box.appendChild(form);
+    return box;
+  }
+
+  var pickSeq = 0;
+  function linkForm(n, opts) {
+    var choices = (opts.outgoing || []).map(function (k) { return 'out:' + k; }).concat((opts.incoming || []).map(function (k) { return 'in:' + k; }));
+    if (!choices.length) return null;
+    var box = document.createElement('details');
+    var sum = document.createElement('summary');
+    sum.textContent = 'Add a link';
+    box.appendChild(sum);
+    var form = document.createElement('div');
+    form.className = 'req-edit-form';
+    var rel = field(form, 'Relation', selectInput(choices.map(function (c) { return { value: c, label: LINK_LABELS[c] || c }; })));
+    var other = field(form, 'Element', textInput('', 'id or qualified name'));
+    var listId = 'req-edit-pick-' + (++pickSeq);
+    var dl = document.createElement('datalist'); dl.id = listId; form.appendChild(dl);
+    other.setAttribute('list', listId);
+    var timer = null;
+    other.addEventListener('input', function () {
+      clearTimeout(timer);
+      var q = other.value.trim();
+      timer = setTimeout(function () {
+        if (!q) return;
+        fetch('/api/req-graph/search?q=' + encodeURIComponent(q)).then(function (r) { return r.ok ? r.json() : { results: [] }; }).then(function (j) {
+          dl.textContent = '';
+          (j.results || []).forEach(function (r) { var op = document.createElement('option'); op.value = r.id; op.label = (r.type || '') + (r.name ? ' — ' + r.name : ''); dl.appendChild(op); });
+        }).catch(function () {});
+      }, 200);
+    });
+    var adr = field(form, 'Breakdown ADR (derivedFrom)', textInput('', 'ADR-… (optional)'));
+    var syncAdr = function () { adr.parentNode.hidden = rel.value.split(':')[1] !== 'derivedFrom'; };
+    rel.addEventListener('change', syncAdr); syncAdr();
+    actions(form, '/api/req-graph/link', 'Link', function (dryRun) {
+      return linkRequest(n.id, rel.value, other.value, adr.parentNode.hidden ? '' : adr.value, dryRun) || 'Name the other element.';
+    }, function () { afterWrite(n); });
+    box.appendChild(form);
+    return box;
+  }
+
+  function loadEditor(n, host) {
+    fetch('/api/req-graph/edit-options?for=' + encodeURIComponent(n.id))
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (opts) {
+        if (!opts || state.selected !== n.id) return;
+        host.textContent = '';
+        var any = false;
+        if (opts.child) { host.appendChild(createForm(n, 'requirement', opts)); any = true; }
+        if (opts.testCase) { host.appendChild(createForm(n, 'testCase', opts)); any = true; }
+        var lf = linkForm(n, opts);
+        if (lf) { host.appendChild(lf); any = true; }
+        host.hidden = !any;
+      })
+      .catch(function () { host.hidden = true; });
+  }
+
   function select(n) {
     state.selected = n.id;
     Array.prototype.forEach.call(svg.querySelectorAll('.rg-node'), function (g) {
@@ -541,6 +751,11 @@
       bar.appendChild(a);
     });
     detailEl.appendChild(bar);
+    var editHost = document.createElement('div');
+    editHost.className = 'req-edit';
+    editHost.hidden = true;
+    detailEl.appendChild(editHost);
+    loadEditor(n, editHost);
     var holder = document.createElement('div');
     detailEl.appendChild(holder);
     fetch('/ui/element-card/' + qnamePath(n.qname)).then(function (r) { return r.ok ? r.text() : Promise.reject(r.status); })
@@ -568,6 +783,7 @@
     if (state.config) p.set('config', state.config);
     var kinds = currentKinds();
     if (kinds) p.set('edges', kinds.join(','));
+    if (state.limit) p.set('limit', String(state.limit));
     return p;
   }
 
@@ -707,6 +923,7 @@
 
   function focusOn(id, push) {
     resetDetail();
+    state.limit = null; // a new root starts at the default cap
     state.focus = id;
     document.getElementById('req-root').value = id;
     if (push) pushUrl();
@@ -804,6 +1021,7 @@
       state.focus = document.getElementById('req-root').value.trim();
       state.depth = parseInt(document.getElementById('req-depth').value, 10) || 1;
       state.config = document.getElementById('req-config').value.trim();
+      state.limit = null;
       pushUrl();
       load();
     });
@@ -850,7 +1068,7 @@
   }
 
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { parseViewState: parseViewState, viewStateQuery: viewStateQuery, vmodelColumn: vmodelColumn, matrixModel: matrixModel, tableRows: tableRows, csvCell: csvCell, toCsv: toCsv, exportName: exportName, CATEGORIES: CATEGORIES, layoutGraph: layoutGraph, tracePath: tracePath, categoryOf: categoryOf, jumpLinks: jumpLinks, effectiveAsil: effectiveAsil, filterGraph: filterGraph, EDGE_KINDS: EDGE_KINDS };
+    module.exports = { parseViewState: parseViewState, viewStateQuery: viewStateQuery, vmodelColumn: vmodelColumn, matrixModel: matrixModel, tableRows: tableRows, csvCell: csvCell, toCsv: toCsv, exportName: exportName, CATEGORIES: CATEGORIES, layoutGraph: layoutGraph, tracePath: tracePath, categoryOf: categoryOf, jumpLinks: jumpLinks, effectiveAsil: effectiveAsil, filterGraph: filterGraph, EDGE_KINDS: EDGE_KINDS, linkRequest: linkRequest, writeSummary: writeSummary };
   } else if (typeof document !== 'undefined') {
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
   }

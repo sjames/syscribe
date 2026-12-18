@@ -36,7 +36,11 @@
 
   function handleReload() {
     document.dispatchEvent(new CustomEvent('syscribe:reload'));
-    if (window.htmx) {
+    // Only the index page has the tree; elsewhere (the explorer, the feature model) htmx would
+    // report a target error and reject its promise on every reload.
+    if (!document.getElementById('tree-root')) {
+      // nothing to refresh
+    } else if (window.htmx) {
       htmx.ajax('GET', '/ui/tree', { target: '#tree-root', swap: 'innerHTML' });
     } else {
       console.error('[live-reload] htmx not available, cannot refresh tree');

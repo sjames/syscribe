@@ -66,7 +66,7 @@ use syscribe_model::mutate::{
 use syscribe_model::resolver::Resolver;
 use syscribe_model::walker::walk_model;
 
-use crate::state::SharedState;
+use crate::state::{ModelStore, SharedState};
 
 // ---------------------------------------------------------------------------
 // Response shape: mirrors MCP's write-tool JSON, flattened (no
@@ -134,7 +134,7 @@ pub(crate) fn to_response(outcome: &GuardedWriteOutcome) -> WriteResponse {
 
 /// A refusal computed before any candidate work was staged (invalid qname,
 /// unresolved reference, …) — empty delta/diff, mirrors MCP's `write::refuse`.
-fn refused(reason: impl Into<String>) -> WriteResponse {
+pub(crate) fn refused(reason: impl Into<String>) -> WriteResponse {
     WriteResponse {
         written: false,
         new_errors: vec![],
@@ -828,42 +828,55 @@ pub async fn update_element(
 ) -> Json<WriteResponse> {
     let mut store = state.write().await;
     let qname_norm = qname.replace('/', "::");
+    let fields = merge_extra_yaml(req.fields.clone(), req.extra_yaml.as_deref())
+        .and_then(|f| with_removed_keys(f, req.extra_yaml.as_deref(), req.extra_yaml_original.as_deref()));
+    Json(guarded_update(&mut store, &qname_norm, fields, req.doc.clone(), req.dry_run))
+}
 
+/// The body of `update_element` against a locked store, shared with the Requirements Explorer's link
+/// route (`routes::req_edit`, GH #362): the element is looked up by exact qualified name and every
+/// refusal (unknown, peer, fileless, synthesized, imported source-owned field) applies before the
+/// guarded write. `fields` is checked only after the element is: an unknown element is reported first.
+pub(crate) fn guarded_update(
+    store: &mut ModelStore,
+    qname_norm: &str,
+    fields: Result<Option<serde_json::Value>, String>,
+    doc: Option<String>,
+    dry_run: bool,
+) -> WriteResponse {
+    let qname_norm = qname_norm.to_string();
     let target = match store.elements.iter().find(|e| e.qualified_name == qname_norm) {
         Some(e) => e.clone(),
         None => {
             // A peer element of a `[repos]` composition is read-only (REQ-TRS-REPO-008).
             let why = syscribe_model::peer_view::read_only_refusal(&store.elements, &store.resolver, &store.config, &qname_norm)
                 .unwrap_or_else(|| format!("unresolved reference: {qname_norm}"));
-            return Json(refused(why));
+            return refused(why);
         }
     };
     // GH #578: an element without a file of its own is authored elsewhere; say where.
     if let Some(m) = syscribe_model::fileless::write_refusal(&store.elements, &target, &store.model_root, syscribe_model::fileless::WriteAction::Edit) {
-        return Json(refused(m));
+        return refused(m);
     }
     if is_synthesized(&target, &store.model_root) {
-        return Json(refused(format!(
+        return refused(format!(
             "'{qname_norm}' is synthesized from a shared sheet file ({}) — a field update here would patch the sheet's own top-level frontmatter, not this entry; edit the sheet directly instead",
             target.file_path
-        )));
+        ));
     }
     let rel = rel_to_root(&target.file_path, &store.model_root);
 
-    let fields = match merge_extra_yaml(req.fields.clone(), req.extra_yaml.as_deref())
-        .and_then(|f| with_removed_keys(f, req.extra_yaml.as_deref(), req.extra_yaml_original.as_deref()))
-    {
+    let fields = match fields {
         Ok(f) => f,
-        Err(e) => return Json(refused(e)),
+        Err(e) => return refused(e),
     };
-    let doc = req.doc.clone();
     // ADR-SYS-OVERLAY-001 point 6: an imported element's local fields go to its overlay (created with
     // `baseHash` when missing); a change to a source-owned field or to its body is refused.
     if target.imported.is_some() {
         if let Err(m) = syscribe_model::overlay::local_update_fields(&target, fields.as_ref(), doc.as_deref())
             .and_then(|_| syscribe_model::overlay::write_view(&target, &store.model_root).map(|_| ()))
         {
-            return Json(refused(m));
+            return refused(m);
         }
         let qname = target.qualified_name.clone();
         let apply = move |root: &Path| -> Result<(), String> {
@@ -871,8 +884,8 @@ pub async fn update_element(
             let e = elems.iter().find(|e| e.qualified_name == qname).ok_or_else(|| format!("unresolved reference: {qname}"))?;
             syscribe_model::overlay::apply_update_to(e, root, fields.as_ref(), doc.as_deref()).map(|_| ())
         };
-        let outcome = store.commit(req.dry_run, true, false, apply);
-        return Json(to_response(&outcome));
+        let outcome = store.commit(dry_run, true, false, apply);
+        return to_response(&outcome);
     }
     let apply = move |root: &Path| -> Result<(), String> {
         let file = root.join(&rel);
@@ -883,8 +896,8 @@ pub async fn update_element(
     };
 
     // gate: an updated field can point a reference at something unresolved
-    let outcome = store.commit(req.dry_run, true, false, apply);
-    Json(to_response(&outcome))
+    let outcome = store.commit(dry_run, true, false, apply);
+    to_response(&outcome)
 }
 
 /// `PATCH /api/diagrams/layout/{*qname}` — persist pins for one or more

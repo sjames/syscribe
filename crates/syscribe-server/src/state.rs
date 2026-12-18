@@ -46,6 +46,11 @@ pub struct ModelStore {
     /// Elements at or above which a guarded write drops the live model while it builds the
     /// candidate; [`RELEASE_ABOVE`] unless a test lowers it.
     pub release_above: usize,
+    /// Bumped by every [`ModelStore::reload`]: the model version the explorer cache belongs to.
+    pub version: u64,
+    /// The Requirements Explorer's answers for this model version (GH #362,
+    /// `REQ-TRS-REQGRAPH-002`); replaced, so emptied, by every reload.
+    pub req_graph_cache: std::sync::Mutex<crate::routes::req_graph::ReqGraphCache>,
 }
 
 /// A model of at least this many elements is dropped from memory while a guarded
@@ -134,6 +139,8 @@ pub fn new_state(
         baseline: None,
         fingerprint: fingerprint(&model_root_for_fp),
         release_above: RELEASE_ABOVE,
+        version: 0,
+        req_graph_cache: Default::default(),
     }));
     (store, tx)
 }
@@ -165,6 +172,8 @@ impl ModelStore {
         self.config = config;
         self.baseline = None;
         self.fingerprint = fingerprint(&self.model_root);
+        self.version += 1;
+        self.req_graph_cache = Default::default();
         Ok(())
     }
 
@@ -214,6 +223,7 @@ impl ModelStore {
         let released = self.elements.len() >= self.release_above;
         if released {
             self.elements = Vec::new();
+            self.req_graph_cache = Default::default();
             let (graph, node_idx) = build_graph(&self.elements);
             self.graph = graph;
             self.node_idx = node_idx;
