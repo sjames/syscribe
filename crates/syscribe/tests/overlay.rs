@@ -1602,7 +1602,8 @@ fn tc014_every_code_is_explained_and_catalogued() {
         let body = e.lines().skip(1).collect::<Vec<_>>().join("\n");
         assert!(body.trim().len() > 20, "explain {code} is empty: {e}");
         assert!(catalogue.contains(&format!("| `{code}` |")), "{code} has no row in prompts/spec/validation.md");
-        assert!(rules.contains(&format!("| {code} |")), "{code} has no row in docs/validation/rules.md");
+        let row = format!("| <a id=\"{}\"></a>{code} |", code.to_lowercase());
+        assert!(rules.contains(&row) || rules.contains(&format!("| {code} |")), "{code} has no row in docs/validation/rules.md");
     }
 }
 

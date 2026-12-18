@@ -81,9 +81,9 @@ Advertised in `initialize`:
   (below) the state and verdicts are those of its projection (`coverage tree --config`) and inactive
   satisfiers and tests are left out. Computed over the saved model once per reload and configuration.
 - **Self-explaining diagnostics** (GH #386) — every diagnostic with a code carries
-  `codeDescription.href`, the code's section of the rule reference (`docs/validation/rules.md` as
-  published, e.g. `https://sjames.github.io/syscribe/validation/rules/#coverage-warnings-w002w005`), so
-  the code is a link. The initialization option `docsBaseUrl` (top level or under `syscribe`) points it at
+  `codeDescription.href`, the code's own row of the rule reference (`docs/validation/rules.md` as
+  published), through its stable per-code anchor, the code lower-cased (e.g.
+  `https://sjames.github.io/syscribe/validation/rules/#w005`), so the code is a link. The initialization option `docsBaseUrl` (top level or under `syscribe`) points it at
   other documentation, for offline or self-hosted docs: `https://docs.example.org/syscribe/` gives
   `…/validation/rules/#…`, a `file:` base gives `…/validation/rules/index.html#…` (the output of
   `mkdocs build`), and `""` turns the link off. Read once, at startup.
@@ -95,24 +95,30 @@ Advertised in `initialize`:
     at it: the other element with the same id (`E101`) or qualified name (`E108`), the parents a derived
     requirement without `breakdownAdr:` comes from (`E310`), the still-proposed breakdown ADR (`W303`),
     the elements whose `satisfies:` lists a parent requirement (`E312`), and the inactive target of a
-    reference escaping the selected configuration (`E226`/`W019`). The locations come from the model the
-    diagnostics were computed over, unsaved buffers included.
+    reference escaping the selected configuration (`E226`/`W019`). Each location is the other
+    element's `id:` line (its `name:` line for a name-identified element, the top of its file when it has
+    neither), from the model the diagnostics were computed over, unsaved buffers included.
   - *Severity and tags*: `E` codes are errors, `W` codes warnings and `I` codes information. A finding
     about deprecated keys (`W075`, the transition keys `from:`/`to:`/`trigger:`; the set is read from the
     catalogue) is tagged `Deprecated` on the first such key, so the editor strikes it out.
-  - A test fails the build if a code the tool can emit has no explanation or no rule reference section.
+  - A test fails the build if a code the tool can emit has no explanation, or if a code of the rule
+    reference has no anchor or more than one.
 - **Workspace symbol search** (`workspace/symbol`) — find elements by name,
   id, or qualified name across the whole model. Each symbol carries its package as `containerName`
   (the qualified name without its last segment) and a kind per element type, so an editor groups the
   results (GH #385). An id-identified element is named `<id> <label>` (`REQ-X-001 Braking distance`),
   so an editor that filters the results by name keeps a match on the id.
 - **Trace navigation: type hierarchy** (`textDocument/prepareTypeHierarchy`, `typeHierarchy/supertypes`,
-  `typeHierarchy/subtypes`, GH #385) — the requirement breakdown in the editor's built-in Type Hierarchy
-  view. The item is the element whose id or qualified name is under the cursor, else the document's own
+  `typeHierarchy/subtypes`, GH #385) — the requirement breakdown and the `supertype:` specialization
+  between definitions in the editor's built-in Type Hierarchy view. The item is the element whose id or qualified name is under the cursor, else the document's own
   element. Supertypes are the parents its `derivedFrom:` names, in the order written; subtypes are its
   derived children, sorted by id. Expanding a parent again walks up the parent chain. A user-defined
   link type that `extends: derivedFrom` (with `coverage` on) counts as `derivedFrom:`, as in the
-  `derivedChildren` reverse index, and its item's `detail` says `via <type>`.
+  `derivedChildren` reverse index, and its item's `detail` says `via <type>`. For an element with
+  `supertype:` (a `PartDef`, `PortDef`, `ItemDef`, …), supertypes are its `supertype:` targets (a string
+  or a list, in the order written, resolved from its own namespace as `E110` resolves them) and
+  subtypes the elements whose `supertype:` names it; a library type that resolves to no element is not
+  listed. Requirements keep `derivedFrom:`.
 - **Trace navigation: call hierarchy** (`textDocument/prepareCallHierarchy`, `callHierarchy/incomingCalls`,
   `callHierarchy/outgoingCalls`, GH #385) — `satisfies:` and `verifies:` in the built-in Call Hierarchy
   view. Incoming calls of a requirement are its satisfiers, then its verifying tests; outgoing calls of
@@ -193,7 +199,9 @@ Advertised in `initialize`:
   authors meet most (`ADR-SYS-LSP-005`). Each is a `WorkspaceEdit` the editor applies; the server
   never writes. Each is first applied in memory and offered only if its finding goes away and no new
   finding appears. A file the fix creates may still have the gaps every new element has until it is
-  linked (`W005`, `W104`, `W007`). Two actions are exempt: "Create draft TestCase" may leave its
+  linked (`W005`, `W104`, `W007`). An Information-level finding (`I…`, such as `I010` for a planned
+  test whose source is not written yet) is never new: it withholds no fix and no title names it. Two
+  actions are exempt: "Create draft TestCase" may leave its
   `W002`/`W305` until the test is activated, and "Create child requirement" is always offered and
   names in its title what it raises. Each title states the result ("Create draft TestCase
   TC-ABC-004 (L1) verifying REQ-ABC-004: new file …; activate it when written"). The fix most likely

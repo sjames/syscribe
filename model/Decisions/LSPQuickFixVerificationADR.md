@@ -8,6 +8,11 @@ tags:
   - editor
   - codeaction
   - quickfix
+amendments:
+  - date: 2026-12-18
+    by: sjames
+    reason: 'Information-level (I) findings a fix would add do not withhold it (owner decision, GH #384)'
+    kind: clarification
 ---
 
 ## Context
@@ -38,7 +43,8 @@ diagnostics get a v3 quick-fix") and leaves every other part of it as decided.
 `WorkspaceEdit`. The server applies it to an in-memory copy of the model as diagnostics see it: the
 saved files, the unsaved buffers laid over them (GH #382), and, with a configuration selected, its
 projection (GH #383). It then validates the copy. The fix is offered only if the finding it answers
-has gone from the document and no finding is new anywhere. A file the fix creates may carry the
+has gone from the document and no finding is new anywhere; an Information-level (`I…`) finding does
+not count as new, so it never withholds a fix and no title names it. A file the fix creates may carry the
 gaps every new element has until it is linked (`W005`, `W104`, `W007`) and nothing else. When no
 candidate passes, no fix is offered. A guideline with no mechanical fix (`W001` on more than one
 sentence) is shown as a disabled action with its reason, only to a client that shows disabled

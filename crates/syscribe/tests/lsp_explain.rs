@@ -13,8 +13,8 @@ use std::time::Duration;
 
 const WAIT: Duration = Duration::from_secs(20);
 const SITE: &str = "https://sjames.github.io/syscribe/";
-/// The rule reference section that lists `W005` (`docs/validation/rules.md`).
-const W005_ANCHOR: &str = "coverage-warnings-w002w005";
+/// The stable anchor of `W005`'s row in the rule reference (`docs/validation/rules.md`, GH #386).
+const W005_ANCHOR: &str = "w005";
 
 fn start(model: &Path, options: Value) -> Lsp {
     let mut lsp = Lsp::start(model);
@@ -61,7 +61,7 @@ fn write(model: &Path, rel: &str, text: &str) -> PathBuf {
 // ---- TC-TRS-LSP-048: codeDescription.href --------------------------------------------------------
 
 #[test]
-fn a_diagnostic_links_its_code_to_the_rule_reference_section() {
+fn a_diagnostic_links_its_code_to_its_rule_reference_anchor() {
     let model = fixture_copy();
     let mut lsp = start(&model, json!({}));
     let p = open(&mut lsp, &model.join("Requirements/REQ-FX-001.md"), has("W005"));
@@ -97,6 +97,20 @@ fn related_uris(d: &Value) -> Vec<String> {
     d["relatedInformation"].as_array().map(|a| a.iter().map(|r| r["location"]["uri"].as_str().unwrap_or_default().to_string()).collect()).unwrap_or_default()
 }
 
+/// The 0-based line of `path`'s top-level `key:` line and the column of its value.
+fn key_line(path: &Path, key: &str) -> (u64, u64) {
+    let text = std::fs::read_to_string(path).unwrap();
+    let (i, l) = text.lines().enumerate().find(|(_, l)| l.starts_with(&format!("{key}:"))).unwrap_or_else(|| panic!("no {key}: in {}", path.display()));
+    let value = l[key.len() + 1..].trim_start();
+    (i as u64, (l.len() - value.len()) as u64)
+}
+
+/// The start of the `k`th related location of `d`: (line, character).
+fn related_start(d: &Value, k: usize) -> (u64, u64) {
+    let s = &d["relatedInformation"][k]["location"]["range"]["start"];
+    (s["line"].as_u64().unwrap(), s["character"].as_u64().unwrap())
+}
+
 #[test]
 fn a_duplicate_id_points_at_the_other_element() {
     let model = fixture_copy();
@@ -118,6 +132,10 @@ fn a_duplicate_id_points_at_the_other_element() {
     assert_eq!(uris.len(), 1, "{d}");
     assert!(uris[0].ends_with(other), "{d}");
     assert!(d["relatedInformation"][0]["message"].as_str().unwrap().contains("REQ-FX-003"), "{d}");
+    // The location is the other element's id line (its value), not the top of the file.
+    let (line, col) = key_line(&model.join(other), "id");
+    assert!(line > 0, "the fixture's id is not on line 0");
+    assert_eq!(related_start(&d, 0), (line, col), "{d}");
     lsp.shutdown();
 }
 
@@ -134,6 +152,8 @@ fn a_missing_breakdown_adr_points_at_the_parent_and_a_parent_in_satisfies_at_the
     let d = with_code(&p, "E312").unwrap();
     let uris = related_uris(&d);
     assert!(uris.len() == 1 && uris[0].ends_with("Parts/Base.md"), "{d}");
+    // A name-identified element: its name line.
+    assert_eq!(related_start(&d, 0), key_line(&base, "name"), "{d}");
 
     // The child loses its breakdownAdr in the unsaved buffer: E310 points at its parent.
     let child = model.join("Requirements/REQ-FXCHILD-001.md");
@@ -144,6 +164,17 @@ fn a_missing_breakdown_adr_points_at_the_parent_and_a_parent_in_satisfies_at_the
     let d = with_code(&p, "E310").unwrap();
     let uris = related_uris(&d);
     assert!(uris.len() == 1 && uris[0].ends_with("Requirements/REQ-FXPARENT-001.md"), "{d}");
+    assert_eq!(related_start(&d, 0), key_line(&parent, "id"), "{d}");
+
+    // The parent's id line moves in its unsaved buffer: the location follows the buffer.
+    let ptext = std::fs::read_to_string(&parent).unwrap();
+    let moved = ptext.replacen("---\n", "---\n# a comment line\n# and another\n", 1);
+    lsp.did_change(&parent, 2, &moved);
+    let (line, col) = key_line(&parent, "id");
+    let p = lsp
+        .wait_for_diagnostics(&child, WAIT, |p| with_code(p, "E310").is_some_and(|d| d.get("relatedInformation").is_some() && related_start(&d, 0) == (line + 2, col)))
+        .expect("E310 related at the unsaved id line");
+    assert_eq!(related_start(&with_code(&p, "E310").unwrap(), 0), (line + 2, col));
     lsp.shutdown();
 }
 

@@ -30,3 +30,8 @@ to it.
    files with the unsaved buffers laid over them, GH #382) through the resolver, from the reference
    fields of the element the finding is on; the finding's message only tells apart two candidates of
    the same element. A finding with no such element carries none.
+6. {#line} Each location is the other element's `id:` line, its range the id value; for a
+   name-identified element (no `id:`) its `name:` line; a feature of a `featureTree:` sheet, its entry's
+   line; an element with neither, the top of its file. The line is read from the same model as the
+   diagnostics, so an unsaved buffer of the other element's file gives the line in that buffer (GH #386
+   owner decision).

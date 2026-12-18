@@ -14,12 +14,14 @@ tags:
 
 The server shall send the edit of a quick fix for a finding only after applying the edit in memory
 over the saved model with unsaved buffers overlaid, re-validating, and finding that the finding it
-answers is gone and that no other finding is new.
+answers is gone and that no other Error- or Warning-level finding is new.
 
 ## Behavior
 
 - A file the fix creates may still carry the gaps every new element has until it is linked
   (`W005`, `W104`, `W007`); any other finding new to any file withdraws the fix.
+- An Information-level (`I…`) finding the fix would add is not new: it withdraws no fix, and the
+  "Create draft TestCase" check and the child refactor's title ignore it too (GH #384).
 - Two actions are exempt from the strict check (`ADR-SYS-LSP-005`): "Create draft TestCase" may
   leave the `W002`/`W305` it answers (`REQ-TRS-LSP-032`), and "Create child requirement" is
   offered whatever it raises and names that in its title (`REQ-TRS-LSP-039`).

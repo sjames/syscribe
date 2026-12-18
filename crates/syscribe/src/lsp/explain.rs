@@ -1,18 +1,19 @@
 //! Self-explaining diagnostics (GH #386, `REQ-TRS-LSP-048`..`050`, `052`).
 //!
-//! * `codeDescription.href`: the section of the rule reference (`docs/validation/rules.md`, embedded)
-//!   whose table lists the code, with the anchor the documentation build gives that heading. The site
+//! * `codeDescription.href`: the code's own row of the rule reference (`docs/validation/rules.md`,
+//!   embedded), through the stable per-code anchor it carries (`#e101`, GH #386). The site
 //!   is the published one (`site_url` in `mkdocs.yml`) unless the initialization option `docsBaseUrl`
 //!   names another (or `""`, none).
 //! * `relatedInformation`: for the findings that involve another element, that element, found through
-//!   the resolver from the reference fields of the element the finding is on ([`Related`]).
+//!   the resolver from the reference fields of the element the finding is on ([`Related`]), located at
+//!   its `id:` line (its `name:` line for a name-identified element).
 //! * The explanation on hover: the text `syscribe explain` prints (the embedded catalogue
 //!   `prompts/spec/validation.md`, through [`crate::explain::describe`]), with the quick fixes the server
 //!   offers for the code, which the caller takes from the code actions themselves.
 //! * Severity by code class, and `DiagnosticTag.Deprecated` for a finding whose catalogue row calls the
 //!   keys it reports deprecated, on the first of those keys.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
 use tower_lsp::lsp_types::*;
@@ -32,82 +33,30 @@ const RULES_MD: &str = include_str!("../../../../docs/validation/rules.md");
 
 // ── codeDescription ──────────────────────────────────────────────────────────
 
-/// The anchor Python-Markdown's `toc` extension gives a heading (its default `slugify`): the text
-/// reduced to ASCII (a non-ASCII character is dropped, as NFKD-then-ASCII drops `–`, `§`, `↔`),
-/// characters other than word characters, spaces and hyphens removed, trimmed, lower-cased, and each
-/// run of spaces and hyphens made one `-`.
-pub(super) fn slugify(heading: &str) -> String {
-    let kept: String = heading.chars().filter(|c| c.is_ascii() && (c.is_ascii_alphanumeric() || *c == '_' || *c == '-' || c.is_ascii_whitespace())).collect();
-    let mut out = String::new();
-    let mut sep = false;
-    for c in kept.trim().to_ascii_lowercase().chars() {
-        if c == '-' || c.is_ascii_whitespace() {
-            sep = true;
-            continue;
-        }
-        if sep && !out.is_empty() {
-            out.push('-');
-        }
-        sep = false;
-        out.push(c);
-    }
-    if sep && !out.is_empty() {
-        // A trailing hyphen run collapses to one hyphen, as the regex keeps it.
-        out.push('-');
-    }
-    out
-}
-
 /// A `E###`/`W###`/`I###` code.
 fn is_code(s: &str) -> bool {
     let b = s.as_bytes();
     b.len() == 4 && matches!(b[0], b'E' | b'W' | b'I') && b[1..].iter().all(u8::is_ascii_digit)
 }
 
-/// Code → anchor of the first section of the rule reference whose table has a row for it.
-fn anchors_in(md: &str) -> HashMap<String, String> {
-    let mut out = HashMap::new();
-    let mut used: HashMap<String, usize> = HashMap::new();
-    let mut current = String::new();
-    let mut in_fence = false;
-    for line in md.lines() {
-        if line.trim_start().starts_with("```") {
-            in_fence = !in_fence;
-            continue;
-        }
-        if in_fence {
-            continue;
-        }
-        if let Some(h) = line.strip_prefix('#') {
-            let text = h.trim_start_matches('#');
-            if text.starts_with(' ') {
-                let base = slugify(text);
-                // `toc` makes a repeated id unique with `_1`, `_2`, …
-                let n = used.entry(base.clone()).or_insert(0);
-                current = if *n == 0 { base.clone() } else { format!("{base}_{n}") };
-                *n += 1;
-                continue;
-            }
-        }
-        let t = line.trim();
-        if let Some(rest) = t.strip_prefix('|') {
-            let first = rest.split('|').next().unwrap_or("").trim().trim_matches('`').trim();
-            if is_code(first) && !current.is_empty() {
-                out.entry(first.to_string()).or_insert_with(|| current.clone());
-            }
-        }
-    }
-    out
+/// The codes the rule reference gives a stable anchor: `<a id="e101"></a>` in the code cell of its
+/// first row (GH #386; `rules_md_has_one_stable_anchor_per_code` keeps one per catalogued code).
+fn anchors_in(md: &str) -> HashSet<String> {
+    md.split("<a id=\"")
+        .skip(1)
+        .filter_map(|rest| rest.split_once("\"></a>").map(|(id, _)| id.to_ascii_uppercase()))
+        .filter(|c| is_code(c))
+        .collect()
 }
 
-fn anchors() -> &'static HashMap<String, String> {
-    static A: OnceLock<HashMap<String, String>> = OnceLock::new();
+fn anchors() -> &'static HashSet<String> {
+    static A: OnceLock<HashSet<String>> = OnceLock::new();
     A.get_or_init(|| anchors_in(RULES_MD))
 }
 
-/// The anchor of `code` in the rule reference.
-pub(super) fn anchor(code: &str) -> Option<&'static str> {
-    anchors().get(code).map(String::as_str)
+/// The anchor of `code` in the rule reference: the code, lower-cased (`e101`).
+pub(super) fn anchor(code: &str) -> Option<String> {
+    anchors().contains(code).then(|| code.to_ascii_lowercase())
 }
 
 /// The `docsBaseUrl` initialization option (top level or under `syscribe`): the rule reference page
@@ -132,7 +81,7 @@ pub(super) fn rules_page(base: &str) -> Option<String> {
     Some(format!("{base}{page}"))
 }
 
-/// The link of `code` on the rule reference `page`: the code's section, else the page.
+/// The link of `code` on the rule reference `page`: the code's row, else the page.
 pub(super) fn href(page: &str, code: &str) -> Option<Url> {
     match anchor(code) {
         Some(a) => Url::parse(&format!("{page}#{a}")).ok(),
@@ -220,11 +169,14 @@ pub(super) struct Related<'a> {
     resolver: OnceLock<Resolver>,
     /// The selected configuration's label, for the escaping references.
     label: Option<String>,
+    /// The unsaved text of the files that have one (file path → text), so a location points at the
+    /// line of the model the diagnostics were computed over.
+    texts: HashMap<String, String>,
 }
 
 impl<'a> Related<'a> {
-    pub(super) fn new(store: &'a LspStore, elements: &'a [RawElement], label: Option<String>) -> Related<'a> {
-        Related { store, elements, resolver: OnceLock::new(), label }
+    pub(super) fn new(store: &'a LspStore, elements: &'a [RawElement], label: Option<String>, texts: HashMap<String, String>) -> Related<'a> {
+        Related { store, elements, resolver: OnceLock::new(), label, texts }
     }
 
     fn resolve(&self, r: &str) -> Option<&'a RawElement> {
@@ -234,7 +186,9 @@ impl<'a> Related<'a> {
 
     fn info(&self, e: &RawElement, message: String) -> Option<DiagnosticRelatedInformation> {
         let uri = super::path_to_uri(&e.file_path)?;
-        Some(DiagnosticRelatedInformation { location: Location { uri, range: super::definition_range(self.store, e) }, message })
+        // The other element's `id:` line (its `name:` line when name-identified), not line 0 (GH #386).
+        let range = super::trace::identity_range(self.store, e, self.texts.get(&e.file_path).map(String::as_str));
+        Some(DiagnosticRelatedInformation { location: Location { uri, range }, message })
     }
 
     /// The other elements `f` involves, each with what it is.
@@ -369,27 +323,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn slugs_follow_python_markdown_toc() {
-        assert_eq!(slugify(" Parse-time errors (E000–E027)"), "parse-time-errors-e000e027");
-        assert_eq!(slugify(" §12 Traceability errors (E310–E316, E319)"), "12-traceability-errors-e310e316-e319");
-        assert_eq!(slugify(" Safety / ASPICE warnings (W701–W703, W807, W029)"), "safety-aspice-warnings-w701w703-w807-w029");
-        assert_eq!(slugify(" Safety↔security co-engineering (E844, W030)"), "safetysecurity-co-engineering-e844-w030");
-        assert_eq!(slugify(" Feature-model check (`feature-check` command)"), "feature-model-check-feature-check-command");
-        assert_eq!(slugify(" Deep analysis (`feature-check --deep`)"), "deep-analysis-feature-check-deep");
-    }
-
-    #[test]
-    fn repeated_headings_get_a_suffix_and_codes_take_their_first_section() {
-        let md = "# T\n\n## A (W1)\n\n| Code | C |\n|---|---|\n| W001 | x |\n\n## A (W1)\n\n| Code | C |\n|---|---|\n| `W002` | y |\n| W001 | again |\n";
+    fn anchors_are_read_from_the_code_cells() {
+        let md = "## A (W1)\n\n| Code | C |\n|---|---|\n| <a id=\"w001\"></a>W001 | x |\n| W001 | again |\n| <a id=\"note\"></a>x | y |\n";
         let a = anchors_in(md);
-        assert_eq!(a.get("W001").map(String::as_str), Some("a-w1"));
-        assert_eq!(a.get("W002").map(String::as_str), Some("a-w1_1"));
+        assert_eq!(a.into_iter().collect::<Vec<_>>(), ["W001"]);
     }
 
-    /// Every code the catalogue explains has a section in the rule reference, so every diagnostic links
+    /// Every code the catalogue explains has an anchor in the rule reference, so every diagnostic links
     /// to its rule (REQ-TRS-LSP-050 #complete; `catalogue_tests` covers the explanations themselves).
     #[test]
-    fn every_catalogued_code_has_a_rule_reference_section() {
+    fn every_catalogued_code_has_a_rule_reference_anchor() {
         let (_, catalogue) = crate::spec::SECTIONS.iter().find(|(n, _)| *n == "validation").unwrap();
         let mut missing = Vec::new();
         for line in catalogue.lines() {
@@ -398,9 +341,10 @@ mod tests {
                 missing.push(first.to_string());
             }
         }
-        assert!(missing.is_empty(), "no rule reference section for {missing:?}");
-        assert_eq!(anchor("W005"), Some("coverage-warnings-w002w005"));
-        assert_eq!(anchor("E101"), Some("cross-reference-errors-e101e106-e110e128"));
+        assert!(missing.is_empty(), "no rule reference anchor for {missing:?}");
+        assert_eq!(anchor("W005").as_deref(), Some("w005"));
+        assert_eq!(anchor("E101").as_deref(), Some("e101"));
+        assert_eq!(anchor("X999"), None);
     }
 
     #[test]
@@ -410,7 +354,7 @@ mod tests {
         assert_eq!(docs_setting(Some(&serde_json::json!({"docsBaseUrl": "http://h/x/"}))).as_deref(), Some("http://h/x/validation/rules/"));
         assert_eq!(docs_setting(Some(&serde_json::json!({"docsBaseUrl": ""}))), None);
         let h = href("https://sjames.github.io/syscribe/validation/rules/", "W005").unwrap();
-        assert_eq!(h.as_str(), "https://sjames.github.io/syscribe/validation/rules/#coverage-warnings-w002w005");
+        assert_eq!(h.as_str(), "https://sjames.github.io/syscribe/validation/rules/#w005");
     }
 
     /// The deprecated-key codes are read from the catalogue: W075 today, and nothing that merely

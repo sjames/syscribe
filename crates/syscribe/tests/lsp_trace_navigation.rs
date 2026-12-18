@@ -68,6 +68,20 @@ fn model() -> PathBuf {
         "Verification/TC-TR-002.md",
         "---\ntype: TestCase\nid: TC-TR-002\nname: \"Satellite test\"\nstatus: active\ntestLevel: L2\nappliesWhen: Features::Link::Sat\nverifies:\n  - REQ-TR-003\n  - REQ-TR-002\n---\n\n```gherkin\nFeature: Satellite\n  Scenario: only\n    Then ok\n```\n",
     );
+    // A `supertype:` chain between definitions (GH #385 owner decision): Vehicle <- Car <- SportsCar,
+    // a second subtype Truck, a relative supertype (Engine, resolved from its own package), a list
+    // supertype, a PortDef, and a subtype gated off by CONF-FX-001.
+    write("Types/Vehicle.md", "---\ntype: PartDef\nname: Vehicle\n---\n\nA vehicle.\n");
+    write("Types/Car.md", "---\ntype: PartDef\nname: Car\nsupertype: Types::Vehicle\n---\n\nA car.\n");
+    write("Types/Truck.md", "---\ntype: PartDef\nname: Truck\nsupertype: Types::Vehicle\n---\n\nA truck.\n");
+    write("Types/SportsCar.md", "---\ntype: PartDef\nname: SportsCar\nsupertype: [Car, Types::Racer]\n---\n\nA sports car.\n");
+    write("Types/Racer.md", "---\ntype: PartDef\nname: Racer\n---\n\nSomething that races.\n");
+    write(
+        "Types/SatCar.md",
+        "---\ntype: PartDef\nname: SatCar\nsupertype: Types::Car\nappliesWhen: Features::Link::Sat\n---\n\nA car with a satellite link.\n",
+    );
+    write("Types/DataPort.md", "---\ntype: PortDef\nname: DataPort\n---\n\nA port.\n");
+    write("Types/FastDataPort.md", "---\ntype: PortDef\nname: FastDataPort\nsupertype: Types::DataPort\n---\n\nA faster port.\n");
     write(
         "Behavior/Machine.md",
         "---\ntype: StateDef\nname: Machine\nsubStates:\n  - name: Idle\n    isInitial: true\n    transitions:\n      - target: Active\n  - name: Active\n    subStates:\n      - name: Running\n        isInitial: true\n    transitions:\n      - target: Idle\n---\n\nA machine.\n",
@@ -214,6 +228,52 @@ fn a_selected_configuration_hides_inactive_elements_from_the_type_hierarchy() {
     let mut lsp = start_with_configuration(&m);
     let item = prepare_type(&mut lsp, &top, 0, 0);
     assert_eq!(names(&subtypes(&mut lsp, &item)), ["REQ-TR-002", "REQ-TR-004"], "REQ-TR-005 is gated off in {CONF}");
+    lsp.shutdown();
+}
+
+// ---- TC-TRS-LSP-042: the type hierarchy follows supertype between definitions (GH #385) ------------
+
+#[test]
+fn the_type_hierarchy_of_a_definition_follows_its_supertype_chain() {
+    let m = model();
+    let sports = m.join("Types/SportsCar.md");
+    let mut lsp = start(&m);
+    let item = prepare_type(&mut lsp, &sports, 0, 0);
+    assert_eq!(item["name"], "SportsCar", "{item}");
+    assert_eq!(item["kind"], CLASS, "{item}");
+    // A list supertype, as written; `Car` is relative, resolved from the element's own package.
+    let up = supertypes(&mut lsp, &item);
+    assert_eq!(names(&up), ["Car", "Racer"], "{up}");
+    let grand = supertypes(&mut lsp, &up[0]);
+    assert_eq!(names(&grand), ["Vehicle"], "{grand}");
+    assert_eq!(names(&supertypes(&mut lsp, &grand[0])), Vec::<String>::new(), "the chain ends at the root");
+    // Subtypes are the definitions whose supertype names it, by name.
+    let vehicle = prepare_type(&mut lsp, &m.join("Types/Vehicle.md"), 0, 0);
+    assert_eq!(names(&subtypes(&mut lsp, &vehicle)), ["Car", "Truck"]);
+    let car = prepare_type(&mut lsp, &m.join("Types/Car.md"), 0, 0);
+    assert_eq!(names(&subtypes(&mut lsp, &car)), ["SatCar", "SportsCar"]);
+    // Every definition kind whose supertype the resolver handles: a PortDef too, and the shared
+    // fixture's Derived -> Base.
+    let port = prepare_type(&mut lsp, &m.join("Types/FastDataPort.md"), 0, 0);
+    assert_eq!(names(&supertypes(&mut lsp, &port)), ["DataPort"]);
+    let base = prepare_type(&mut lsp, &m.join("Parts/Base.md"), 0, 0);
+    assert_eq!(names(&subtypes(&mut lsp, &base)), ["Derived"]);
+    // Prepared on a supertype reference, the item is the referenced definition.
+    let car_file = m.join("Types/Car.md");
+    let (line, ch) = pos(&car_file, "Types::Vehicle");
+    assert_eq!(prepare_type(&mut lsp, &car_file, line, ch + 8)["name"], "Vehicle");
+    // Requirements keep derivedFrom.
+    let leaf = prepare_type(&mut lsp, &m.join("Requirements/REQ-TR-003.md"), 0, 0);
+    assert_eq!(names(&supertypes(&mut lsp, &leaf)), ["REQ-TR-002"]);
+    lsp.shutdown();
+}
+
+#[test]
+fn a_selected_configuration_hides_inactive_subtypes_of_a_definition() {
+    let m = model();
+    let mut lsp = start_with_configuration(&m);
+    let car = prepare_type(&mut lsp, &m.join("Types/Car.md"), 0, 0);
+    assert_eq!(names(&subtypes(&mut lsp, &car)), ["SportsCar"], "SatCar is gated off in {CONF}");
     lsp.shutdown();
 }
 

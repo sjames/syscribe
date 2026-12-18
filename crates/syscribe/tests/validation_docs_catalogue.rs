@@ -182,9 +182,22 @@ fn table_rows(md: &str) -> Vec<Row> {
     rows
 }
 
-/// The code a first cell names, if it is exactly one code (`E101`, `` `E101` ``, `**E101**`).
+/// The `xNNN` of a cell that starts with the per-code anchor `<a id="xNNN"></a>`, and the rest of the
+/// cell.
+fn split_anchor(cell: &str) -> (Option<&str>, &str) {
+    let t = cell.trim_start();
+    if let Some(rest) = t.strip_prefix("<a id=\"") {
+        if let Some((id, after)) = rest.split_once("\"></a>") {
+            return (Some(id), after);
+        }
+    }
+    (None, cell)
+}
+
+/// The code a first cell names, if it is exactly one code (`E101`, `` `E101` ``, `**E101**`), after
+/// its per-code anchor (`<a id="e101"></a>E101`).
 fn single_code(cell: &str) -> Option<String> {
-    let c = cell.trim_matches(|ch: char| ch == '`' || ch == '*' || ch.is_whitespace());
+    let c = split_anchor(cell).1.trim_matches(|ch: char| ch == '`' || ch == '*' || ch.is_whitespace());
     let b = c.as_bytes();
     (b.len() == 4 && matches!(b[0], b'E' | b'W' | b'I') && b[1..].iter().all(u8::is_ascii_digit)).then(|| c.to_string())
 }
@@ -297,6 +310,49 @@ fn spec_11_12(spec: &str) -> &str {
 }
 
 // ── tests ─────────────────────────────────────────────────────────────────
+
+/// Every code of `rules.md` has exactly one stable anchor, `<a id="e101"></a>` at the start of the code
+/// cell of its first row, so a link (`codeDescription.href` of `syscribe lsp`, GH #386) can target the
+/// code itself. No other element of the page carries an id of that shape. To add one for a new code,
+/// write `| <a id="w123"></a>W123 | … |` on its first row.
+#[test]
+fn rules_md_has_one_stable_anchor_per_code() {
+    let md = read("docs/validation/rules.md");
+    let rows = code_rows(&md);
+    let mut problems = Vec::new();
+    let mut anchored: BTreeSet<String> = BTreeSet::new();
+    for (code, row) in &rows {
+        match split_anchor(row.first()).0 {
+            None => {}
+            Some(id) if id == code.to_lowercase() => {
+                if !anchored.insert(code.clone()) {
+                    problems.push(format!("line {}: a second anchor for {code}", row.line));
+                }
+            }
+            Some(id) => problems.push(format!("line {}: anchor {id:?} on the row of {code}", row.line)),
+        }
+    }
+    let first_rows: Vec<_> = {
+        let mut seen = BTreeSet::new();
+        rows.iter().filter(|(c, _)| seen.insert(c.clone())).collect()
+    };
+    for (code, row) in first_rows {
+        if split_anchor(row.first()).0.is_none() {
+            problems.push(format!("line {}: the first row of {code} has no anchor `<a id=\"{}\"></a>`", row.line, code.to_lowercase()));
+        }
+    }
+    // Every `<a id="…">` of the page is one of those anchors (none in prose, a heading or another cell).
+    let ids = md.matches("<a id=\"").count();
+    if ids != anchored.len() {
+        problems.push(format!("{ids} `<a id>` anchors on the page, {} of them on the first row of their code", anchored.len()));
+    }
+    let catalogue = codes_in(&read("prompts/spec/validation.md"));
+    let missing: Vec<_> = catalogue.difference(&anchored).collect();
+    if !missing.is_empty() {
+        problems.push(format!("catalogued codes with no anchor: {missing:?}"));
+    }
+    assert!(problems.is_empty(), "{problems:#?}");
+}
 
 #[test]
 fn parser_is_layout_tolerant() {

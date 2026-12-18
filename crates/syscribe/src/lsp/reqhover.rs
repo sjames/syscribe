@@ -130,8 +130,9 @@ pub(super) fn section(store: &LspStore, cov: &Coverage, ix: &TraceIndex, view: O
     let ticked = |v: &[String]| v.iter().map(|k| format!("`{k}`")).collect::<Vec<_>>().join(", ");
     let (parents, children, satisfiers, verifiers) = match i {
         Some(i) => (
-            names(ix.parents_of(i), None),
-            names(ix.children_of(i), None).len(),
+            // `derivedFrom:` only: the type hierarchy also carries `supertype:` edges (GH #385).
+            names(ix.parents_of(i), Some(Rel::DerivedFrom)),
+            names(ix.children_of(i), Some(Rel::DerivedFrom)).len(),
             names(ix.incoming_of(i), Some(Rel::Satisfies)),
             ix.incoming_of(i).iter().filter(|e| e.rel == Rel::Verifies && visible(store, view, e.other)).map(|e| e.other).fold(Vec::new(), |mut v, o| {
                 if !v.contains(&o) {

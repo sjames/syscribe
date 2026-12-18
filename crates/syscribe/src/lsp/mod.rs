@@ -580,6 +580,7 @@ impl Live {
         };
         let pass = tokio::task::spawn_blocking(move || {
             let elements = overlay::elements(&store, &dirty);
+            let unsaved: std::collections::HashMap<String, String> = dirty.iter().map(|(p, t)| (p.to_string_lossy().to_string(), t.clone())).collect();
             let pass = match selected {
                 None => variant::Pass::Whole { findings: validate_with_config(&elements, &store.config).findings },
                 Some(arg) => variant::pass(&store, &elements, &arg, &keys),
@@ -589,7 +590,7 @@ impl Live {
                 variant::Pass::Projected { label, .. } => Some(label.clone()),
                 variant::Pass::Whole { .. } => None,
             };
-            let related = explain::Related::new(&store, &elements, label);
+            let related = explain::Related::new(&store, &elements, label, unsaved);
             let annotate = |fs: Vec<Finding>| -> Vec<(Finding, Vec<DiagnosticRelatedInformation>)> {
                 fs.into_iter().map(|f| {
                     let r = related.of(&f);

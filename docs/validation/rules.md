@@ -10,85 +10,85 @@ This page groups every finding code by feature area, with context. The same code
 
 | Code | Element | Condition |
 |---|---|---|
-| E000 | — | Internal fallback code: a finding raised by a walker post-processing pass (derive, SysML v2 ingestion, `featureTree:` explosion, stdio plugins, annotated source, overlays) whose code the validator's mapping does not recognise. Every code those passes currently emit (`E504`–`E506`, `W540`–`W542`, `E231`–`E233`, `W048`, `E550`/`E551`, `W550`–`W553`, `E560`/`E561`, `W560`–`W563`, `E570`–`E574`, `W570`–`W572`) is mapped, so `E000` indicates an internal defect and should not appear in a healthy model |
-| E001 | Any | File does not begin with `---` (missing frontmatter delimiter) |
-| E002 | Any | Frontmatter is not valid YAML 1.2 (parse error) |
-| E003 | — | **RETIRED.** Never emitted — there is no strict mode. An unrecognised top-level frontmatter key is the warning `W047`. |
-| E004 | TestCase | `id`, `name`, `status`, or `testLevel` absent |
-| E005 | Any | `type:` value is present but is not in the element type inventory (unrecognised type) |
+| <a id="e000"></a>E000 | — | Internal fallback code: a finding raised by a walker post-processing pass (derive, SysML v2 ingestion, `featureTree:` explosion, stdio plugins, annotated source, overlays) whose code the validator's mapping does not recognise. Every code those passes currently emit (`E504`–`E506`, `W540`–`W542`, `E231`–`E233`, `W048`, `E550`/`E551`, `W550`–`W553`, `E560`/`E561`, `W560`–`W563`, `E570`–`E574`, `W570`–`W572`) is mapped, so `E000` indicates an internal defect and should not appear in a healthy model |
+| <a id="e001"></a>E001 | Any | File does not begin with `---` (missing frontmatter delimiter) |
+| <a id="e002"></a>E002 | Any | Frontmatter is not valid YAML 1.2 (parse error) |
+| <a id="e003"></a>E003 | — | **RETIRED.** Never emitted — there is no strict mode. An unrecognised top-level frontmatter key is the warning `W047`. |
+| <a id="e004"></a>E004 | TestCase | `id`, `name`, `status`, or `testLevel` absent |
+| <a id="e005"></a>E005 | Any | `type:` value is present but is not in the element type inventory (unrecognised type) |
 | E004 | Requirement | `name` or `status` absent on native Requirement |
-| E006 | Requirement | `id` present but matches neither the built-in `REQ-*` pattern nor any prefix configured for `Requirement` in `[ids.prefixes]` (see W046) |
+| <a id="e006"></a>E006 | Requirement | `id` present but matches neither the built-in `REQ-*` pattern nor any prefix configured for `Requirement` in `[ids.prefixes]` (see W046) |
 | E006 | TestCase | `id` present but matches neither the built-in `TC-*` pattern nor any prefix configured for `TestCase` in `[ids.prefixes]` |
-| E007 | Requirement | `status` is not one of `draft · review · approved · implemented · verified` |
+| <a id="e007"></a>E007 | Requirement | `status` is not one of `draft · review · approved · implemented · verified` |
 | E007 | TestCase | `status` is not one of `draft · review · approved · active · retired` |
-| E008 | TestCase | `testLevel` is not one of `L1 · L2 · L3 · L4 · L5` |
-| E009 | Any | `silLevel` is not in range 1–4 |
-| E010 | Any | `asilLevel` is not one of `QM · A · B · C · D` (or notation `B(D)`); the message lists the valid values |
-| E011 | TestCase | Body has no ` ```gherkin ` fenced block |
-| E012 | Requirement | Normative text (before first `##`) is empty |
-| E013 | TestCase | both `verifies:` and `verifiesElement:` are absent or empty |
-| E014 | TestCase | `Scenario Outline:` block has no `Examples:` table |
-| E015 | TestCase | First ` ```gherkin ` block has no `Feature:` line |
-| E019 | Any | `dalLevel` is not one of `A · B · C · D · E` (DO-178C) |
-| E020 | Any | `verificationMethod` is not one of `test · inspection · analysis · demonstration` |
-| E021 | Any | `coverageTarget` is not one of `statement · branch · MCDC` |
-| E022 | Any | `requirementKind` is not one of `stakeholder · system · software · hardware · process · regulatory · deliverable` |
-| E023 | Any (stable id) | The numeric suffix is longer than the configured maximum (`[ids] max_digits` in `.syscribe.toml`, default 8; minimum 3 enforced by E006). Applies identically to ids under a configured additional prefix (see W046) |
-| E024 | — | **RETIRED.** Formerly flagged a `name:` field on an id-identified type. `name` is now the single, required label on every element, so this code is **no longer emitted** — a `Requirement` carrying `id` + `name` validates clean. |
-| E025 | Any element | The removed `title:` field is declared on an element (id-identified or name-identified alike) — the `title` field is removed; rename it to `name`. (A `FeatureDef` carries `name` as its label and a mandatory `FEAT-*` `id` — see `E201` — the `id` and label axes are independent.) |
-| E026 | Locale variant | A §3.10 locale documentation variant (a file with `locale:` and `qualifiedName:`) names a `qualifiedName:` that resolves to no element — its documentation cannot be attached, so the file is kept as its own element (§3.10) |
-| E027 | `about:` comment | A §3.10 `about:` comment names an entry that resolves to no element (by qualified name or stable id) — the comment cannot be attached to it; the other entries still attach, and when none resolves the file is kept as its own element (§3.10) |
+| <a id="e008"></a>E008 | TestCase | `testLevel` is not one of `L1 · L2 · L3 · L4 · L5` |
+| <a id="e009"></a>E009 | Any | `silLevel` is not in range 1–4 |
+| <a id="e010"></a>E010 | Any | `asilLevel` is not one of `QM · A · B · C · D` (or notation `B(D)`); the message lists the valid values |
+| <a id="e011"></a>E011 | TestCase | Body has no ` ```gherkin ` fenced block |
+| <a id="e012"></a>E012 | Requirement | Normative text (before first `##`) is empty |
+| <a id="e013"></a>E013 | TestCase | both `verifies:` and `verifiesElement:` are absent or empty |
+| <a id="e014"></a>E014 | TestCase | `Scenario Outline:` block has no `Examples:` table |
+| <a id="e015"></a>E015 | TestCase | First ` ```gherkin ` block has no `Feature:` line |
+| <a id="e019"></a>E019 | Any | `dalLevel` is not one of `A · B · C · D · E` (DO-178C) |
+| <a id="e020"></a>E020 | Any | `verificationMethod` is not one of `test · inspection · analysis · demonstration` |
+| <a id="e021"></a>E021 | Any | `coverageTarget` is not one of `statement · branch · MCDC` |
+| <a id="e022"></a>E022 | Any | `requirementKind` is not one of `stakeholder · system · software · hardware · process · regulatory · deliverable` |
+| <a id="e023"></a>E023 | Any (stable id) | The numeric suffix is longer than the configured maximum (`[ids] max_digits` in `.syscribe.toml`, default 8; minimum 3 enforced by E006). Applies identically to ids under a configured additional prefix (see W046) |
+| <a id="e024"></a>E024 | — | **RETIRED.** Formerly flagged a `name:` field on an id-identified type. `name` is now the single, required label on every element, so this code is **no longer emitted** — a `Requirement` carrying `id` + `name` validates clean. |
+| <a id="e025"></a>E025 | Any element | The removed `title:` field is declared on an element (id-identified or name-identified alike) — the `title` field is removed; rename it to `name`. (A `FeatureDef` carries `name` as its label and a mandatory `FEAT-*` `id` — see `E201` — the `id` and label axes are independent.) |
+| <a id="e026"></a>E026 | Locale variant | A §3.10 locale documentation variant (a file with `locale:` and `qualifiedName:`) names a `qualifiedName:` that resolves to no element — its documentation cannot be attached, so the file is kept as its own element (§3.10) |
+| <a id="e027"></a>E027 | `about:` comment | A §3.10 `about:` comment names an entry that resolves to no element (by qualified name or stable id) — the comment cannot be attached to it; the other entries still attach, and when none resolves the file is kept as its own element (§3.10) |
 
 ## Parse-time and source-drift warnings (W001–W010, I010, I012)
 
 | Code | Condition |
 |---|---|
-| W001 | Requirement normative text contains no `shall` |
-| W004 | A local `sourceFile:` path does not exist on disk. For a `TestCase`, emitted only when `status: active` (a planned TestCase reports `I010`; a `retired` one is silent); remote URIs are not checked unless `validate --fetch-remote` runs a configured download hook |
-| W006 | Both `silLevel` (IEC 61508) and `asilLevel` (ISO 26262) are set on the same element — incompatible standards; use only one |
-| W007 | Type definition (e.g. `PartDef`) is never referenced as a supertype or type (an operation's parameter type, `returnType` or `errors` entry counts as a reference) |
-| W008 | Element has no `type:` field — will be ignored by most commands |
-| W009 | A TestCase `testFunctions[].function` is not found in its `sourceFile` (live source-drift; a planned/draft TestCase reports the informational `I010` instead) |
-| W010 | An `active` TestCase's `testFunctions[].function` last failed, was ignored/skipped, was flaky (passed only after a retry), or was absent in the ingested test results (`ingest-results` sidecar or `validate --results`). Inert unless results have been ingested; gate with `--deny W010`. (The product-line unbound-required-parameter warning is `W017`.) |
-| I010 | Informational: a **planned** `TestCase` (`status: draft`/`review`/`approved`) has a `sourceFile:` or `testFunctions[].function` that is not present yet — the planned-verification counterpart of `W004`/`W009`. Never affects the exit status unless selected with `--deny I010` |
-| I750 | Informational (`validate --config`): an element is variant-retained — the staged Configuration's projection keeps it because its `appliesWhen:` depends on a feature still open at that stage; also listed by `residual` (§9.8). Never affects the exit status |
-| I012 | Info | a reservation made by `next-id --reserve` (GH #432) is older than `[ids] reservation_ttl` (default 24 h) and no element has its id; the next `next-id` frees it, or `next-id --release <id>`. Reported on the reservation store file |
-| I011 | Info | plant fields (`fmu:`, `plants:`, `plantStep:`, `plantConnections:`) are present but this build has no FMI support, so they are not checked (rebuild with `cargo build --features fmi`) |
-| I910 | Info | (`validate --hints` only) a `PlanningItem` has `claimedBy` without `claimedAt` — `claim` always writes both, so the claim was hand-edited; use `claim <id> --by <agent>` / `release <id>` |
-| I911 | Info | (`validate --hints` only) the same `evidence:` entry (same `ref:` or `path:`) is listed more than once |
-| I912 | Info | (`validate --hints` only) `status` is outside the type's vocabulary; names the nearest valid value and the `set <id> status=<value>` command that applies it |
-| I913 | Info | (`validate --hints` only) a `PlanningItem` body has a *Questions* heading while `questions:` is empty — record each with `set <id> question.add text=…`. |
+| <a id="w001"></a>W001 | Requirement normative text contains no `shall` |
+| <a id="w004"></a>W004 | A local `sourceFile:` path does not exist on disk. For a `TestCase`, emitted only when `status: active` (a planned TestCase reports `I010`; a `retired` one is silent); remote URIs are not checked unless `validate --fetch-remote` runs a configured download hook |
+| <a id="w006"></a>W006 | Both `silLevel` (IEC 61508) and `asilLevel` (ISO 26262) are set on the same element — incompatible standards; use only one |
+| <a id="w007"></a>W007 | Type definition (e.g. `PartDef`) is never referenced as a supertype or type (an operation's parameter type, `returnType` or `errors` entry counts as a reference) |
+| <a id="w008"></a>W008 | Element has no `type:` field — will be ignored by most commands |
+| <a id="w009"></a>W009 | A TestCase `testFunctions[].function` is not found in its `sourceFile` (live source-drift; a planned/draft TestCase reports the informational `I010` instead) |
+| <a id="w010"></a>W010 | An `active` TestCase's `testFunctions[].function` last failed, was ignored/skipped, was flaky (passed only after a retry), or was absent in the ingested test results (`ingest-results` sidecar or `validate --results`). Inert unless results have been ingested; gate with `--deny W010`. (The product-line unbound-required-parameter warning is `W017`.) |
+| <a id="i010"></a>I010 | Informational: a **planned** `TestCase` (`status: draft`/`review`/`approved`) has a `sourceFile:` or `testFunctions[].function` that is not present yet — the planned-verification counterpart of `W004`/`W009`. Never affects the exit status unless selected with `--deny I010` |
+| <a id="i750"></a>I750 | Informational (`validate --config`): an element is variant-retained — the staged Configuration's projection keeps it because its `appliesWhen:` depends on a feature still open at that stage; also listed by `residual` (§9.8). Never affects the exit status |
+| <a id="i012"></a>I012 | Info | a reservation made by `next-id --reserve` (GH #432) is older than `[ids] reservation_ttl` (default 24 h) and no element has its id; the next `next-id` frees it, or `next-id --release <id>`. Reported on the reservation store file |
+| <a id="i011"></a>I011 | Info | plant fields (`fmu:`, `plants:`, `plantStep:`, `plantConnections:`) are present but this build has no FMI support, so they are not checked (rebuild with `cargo build --features fmi`) |
+| <a id="i910"></a>I910 | Info | (`validate --hints` only) a `PlanningItem` has `claimedBy` without `claimedAt` — `claim` always writes both, so the claim was hand-edited; use `claim <id> --by <agent>` / `release <id>` |
+| <a id="i911"></a>I911 | Info | (`validate --hints` only) the same `evidence:` entry (same `ref:` or `path:`) is listed more than once |
+| <a id="i912"></a>I912 | Info | (`validate --hints` only) `status` is outside the type's vocabulary; names the nearest valid value and the `set <id> status=<value>` command that applies it |
+| <a id="i913"></a>I913 | Info | (`validate --hints` only) a `PlanningItem` body has a *Questions* heading while `questions:` is empty — record each with `set <id> question.add text=…`. |
 
 ## Cross-reference errors (E101–E106, E110–E128)
 
 | Code | Condition |
 |---|---|
-| E101 | Duplicate `id` across two elements |
-| E102 | `verifies:` entry does not resolve |
-| E103 | `derivedFrom:` entry does not resolve |
-| E104 | `verifies:` resolves to an element that is not a native Requirement. Widened (`Resolver::is_verify_target`) to also accept an element of a fixed requirement/architecture-shaped kind — `PartDef`/`Part`, `AttributeDef`/`Attribute`, `PortDef`/`Port`, `ConnectionDef`/`Connection`, `InterfaceDef`/`Interface`, `ItemDef`/`Item`, `Allocation`, `RequirementDef`/`Requirement` — **only** when it was actually synthesized by native SysML v2 submodel ingestion, a stdio foreign-format plugin, or annotated-source ingestion, never a hand-authored element of the same kind. A user link type that `extends = "verifies"` may list `E104` in `relax` to waive it for its own entries |
-| E105 | `derivedFrom:` target is not a native Requirement |
-| E106 | `testFunctions[].scenario` name not found in Gherkin blocks |
-| E110 | `supertype:` entry does not resolve |
-| E111 | `typedBy:` entry does not resolve — on the element, or on an inline `features:` entry (the message names the feature) |
-| E112 | `subsets:`, `references:` or `crosses:` entry does not resolve |
-| E113 | `redefines:` entry does not resolve |
-| E114 | `satisfies:` entry does not resolve |
-| E115 | A behavior-field reference does not resolve: sub-action or parameter `typedBy`, `payload`, `includes`, `extends[].target`, `subject`, `result`, `returnType` |
-| E116 | A succession, binding or flow endpoint (`after`/`before`/`left`/`right`/`from`/`to`) names no sub-action, control node or parameter of the element (first segment of a feature chain is checked; `start`, `done` and a child element of the action or case are valid endpoints) |
-| E117 | A behavior field is outside its closed vocabulary: sub-action or control-node `kind`, `loopKind` (`while`/`until`/`for`/`loop`), parameter `direction`; or a `loopKind: loop` sub-action carries a `condition:` (GH #580) |
-| E118 | `multiplicity:` is malformed (not `N`, `N..M`, `N..*`, `*` or names) or its lower bound exceeds its upper bound — on an element or an inline `features:` entry |
-| E119 | `visibility:` is not `public`, `protected` or `private` |
-| E120 | `supertype:` is declared on a usage (`Part`, `Port`, `Attribute`, …) — type it with `typedBy:` and specialize with `subsets:` |
-| E121 | `isVariant: true` on an element that is neither a member of an `isVariation: true` element nor names one in `variantOf:` |
-| E122 | An `EnumerationDef` has no `values:`, or specializes another `EnumerationDef` |
-| E123 | A usage is typed by a definition of the wrong kind (`Part` by a `PortDef`, `Port` by a `PartDef`, an `Attribute` by an `ItemDef`, …; an `Attribute` with `isReference: true`, a kindless `ref`, may be typed by any definition; the message names the fix, see §8.3.0a), or `conjugates:` is not a `PortDef` naming a `PortDef` |
-| E124 | A value `Enum::literal` names a literal the `EnumerationDef` does not declare |
-| E125 | An `InterfaceDef` or `ConnectionDef` declares `ends:` with fewer than two entries |
-| E126 | An `imports:` target, `aliases:` `for:` target or `dependsOn:` entry does not resolve (a library package or a name in a loaded peer repo is accepted) |
-| E127 | A `connections:` endpoint feature chain whose first segment is not a member of the element it is looked up in (the chain is followed through `typedBy:`/`supertype:`, into a `[repos]` peer element's members when the type resolves only in a peer — REQ-TRS-REPO-002; an untyped, library or unresolved type ends the walk). Never `E512`, even with `[repos]` configured |
-| E128 | A send/accept `via:`/`to:` chain (a `SendAction`/`AcceptAction` sub-action, or a state transition's `accept: {via:}`) whose first segment names no port, part, element or inline feature anywhere in the model; `flowConnections:` `from`/`to` and `successionConnections:` `after`/`before` endpoints on a structural element are walked like `connections:` endpoints (`E127`/`W056`) |
-| E129 | A `TestCase`'s `verifiesElement:` entry resolves to something other than a `PartDef`, `InterfaceDef`, `ActionDef` or `StateDef` (an unresolved entry is `E102`; REQ-TRS-TCELEM-001) |
+| <a id="e101"></a>E101 | Duplicate `id` across two elements |
+| <a id="e102"></a>E102 | `verifies:` entry does not resolve |
+| <a id="e103"></a>E103 | `derivedFrom:` entry does not resolve |
+| <a id="e104"></a>E104 | `verifies:` resolves to an element that is not a native Requirement. Widened (`Resolver::is_verify_target`) to also accept an element of a fixed requirement/architecture-shaped kind — `PartDef`/`Part`, `AttributeDef`/`Attribute`, `PortDef`/`Port`, `ConnectionDef`/`Connection`, `InterfaceDef`/`Interface`, `ItemDef`/`Item`, `Allocation`, `RequirementDef`/`Requirement` — **only** when it was actually synthesized by native SysML v2 submodel ingestion, a stdio foreign-format plugin, or annotated-source ingestion, never a hand-authored element of the same kind. A user link type that `extends = "verifies"` may list `E104` in `relax` to waive it for its own entries |
+| <a id="e105"></a>E105 | `derivedFrom:` target is not a native Requirement |
+| <a id="e106"></a>E106 | `testFunctions[].scenario` name not found in Gherkin blocks |
+| <a id="e110"></a>E110 | `supertype:` entry does not resolve |
+| <a id="e111"></a>E111 | `typedBy:` entry does not resolve — on the element, or on an inline `features:` entry (the message names the feature) |
+| <a id="e112"></a>E112 | `subsets:`, `references:` or `crosses:` entry does not resolve |
+| <a id="e113"></a>E113 | `redefines:` entry does not resolve |
+| <a id="e114"></a>E114 | `satisfies:` entry does not resolve |
+| <a id="e115"></a>E115 | A behavior-field reference does not resolve: sub-action or parameter `typedBy`, `payload`, `includes`, `extends[].target`, `subject`, `result`, `returnType` |
+| <a id="e116"></a>E116 | A succession, binding or flow endpoint (`after`/`before`/`left`/`right`/`from`/`to`) names no sub-action, control node or parameter of the element (first segment of a feature chain is checked; `start`, `done` and a child element of the action or case are valid endpoints) |
+| <a id="e117"></a>E117 | A behavior field is outside its closed vocabulary: sub-action or control-node `kind`, `loopKind` (`while`/`until`/`for`/`loop`), parameter `direction`; or a `loopKind: loop` sub-action carries a `condition:` (GH #580) |
+| <a id="e118"></a>E118 | `multiplicity:` is malformed (not `N`, `N..M`, `N..*`, `*` or names) or its lower bound exceeds its upper bound — on an element or an inline `features:` entry |
+| <a id="e119"></a>E119 | `visibility:` is not `public`, `protected` or `private` |
+| <a id="e120"></a>E120 | `supertype:` is declared on a usage (`Part`, `Port`, `Attribute`, …) — type it with `typedBy:` and specialize with `subsets:` |
+| <a id="e121"></a>E121 | `isVariant: true` on an element that is neither a member of an `isVariation: true` element nor names one in `variantOf:` |
+| <a id="e122"></a>E122 | An `EnumerationDef` has no `values:`, or specializes another `EnumerationDef` |
+| <a id="e123"></a>E123 | A usage is typed by a definition of the wrong kind (`Part` by a `PortDef`, `Port` by a `PartDef`, an `Attribute` by an `ItemDef`, …; an `Attribute` with `isReference: true`, a kindless `ref`, may be typed by any definition; the message names the fix, see §8.3.0a), or `conjugates:` is not a `PortDef` naming a `PortDef` |
+| <a id="e124"></a>E124 | A value `Enum::literal` names a literal the `EnumerationDef` does not declare |
+| <a id="e125"></a>E125 | An `InterfaceDef` or `ConnectionDef` declares `ends:` with fewer than two entries |
+| <a id="e126"></a>E126 | An `imports:` target, `aliases:` `for:` target or `dependsOn:` entry does not resolve (a library package or a name in a loaded peer repo is accepted) |
+| <a id="e127"></a>E127 | A `connections:` endpoint feature chain whose first segment is not a member of the element it is looked up in (the chain is followed through `typedBy:`/`supertype:`, into a `[repos]` peer element's members when the type resolves only in a peer — REQ-TRS-REPO-002; an untyped, library or unresolved type ends the walk). Never `E512`, even with `[repos]` configured |
+| <a id="e128"></a>E128 | A send/accept `via:`/`to:` chain (a `SendAction`/`AcceptAction` sub-action, or a state transition's `accept: {via:}`) whose first segment names no port, part, element or inline feature anywhere in the model; `flowConnections:` `from`/`to` and `successionConnections:` `after`/`before` endpoints on a structural element are walked like `connections:` endpoints (`E127`/`W056`) |
+| <a id="e129"></a>E129 | A `TestCase`'s `verifiesElement:` entry resolves to something other than a `PartDef`, `InterfaceDef`, `ActionDef` or `StateDef` (an unresolved entry is `E102`; REQ-TRS-TCELEM-001) |
 
 `E110`–`E114` (REQ-TRS-XREF-007) use the §11.5 resolution order: id / qualified name / name,
 then the referencing element's enclosing-package scope chain, a `./` sibling, `imports:` and
@@ -107,18 +107,18 @@ other — including an ingested SysML v2 `allocation` usage's `typedBy:`, now th
 
 | Code | Condition |
 |---|---|
-| W002 | **Leaf** Requirement (no `derivedChildren`) at `approved` or `implemented` has no active TestCase in `verifiedBy`. A parent is verified by decomposition and is exempt (its integration-level check is `W305`) |
-| W003 | Requirement at `verified` has no active TestCase covering it |
-| W005 | Requirement has no upstream link (`derivedFrom`, `derivedFromSafetyGoal` or `derivedFromCybersecurityGoal`) and no `derivedChildren` — possible orphan |
+| <a id="w002"></a>W002 | **Leaf** Requirement (no `derivedChildren`) at `approved` or `implemented` has no active TestCase in `verifiedBy`. A parent is verified by decomposition and is exempt (its integration-level check is `W305`) |
+| <a id="w003"></a>W003 | Requirement at `verified` has no active TestCase covering it |
+| <a id="w005"></a>W005 | Requirement has no upstream link (`derivedFrom`, `derivedFromSafetyGoal` or `derivedFromCybersecurityGoal`) and no `derivedChildren` — possible orphan |
 
 ## Cycle detection errors (E016–E018, E107)
 
 | Code | Condition |
 |---|---|
-| E016 | Cycle detected in `supertype:` graph |
-| E017 | Cycle detected in `derivedFrom:` graph (a `Configuration`'s inheritance cycle is `E236` instead) |
-| E018 | Cycle detected in `subsets:` graph |
-| E107 | Cycle detected in `typedBy:` graph — **including a self-reference** (a usage typed by itself). Structural cycle error, not a name-resolution error, so it is **not** suppressed under `--config`. |
+| <a id="e016"></a>E016 | Cycle detected in `supertype:` graph |
+| <a id="e017"></a>E017 | Cycle detected in `derivedFrom:` graph (a `Configuration`'s inheritance cycle is `E236` instead) |
+| <a id="e018"></a>E018 | Cycle detected in `subsets:` graph |
+| <a id="e107"></a>E107 | Cycle detected in `typedBy:` graph — **including a self-reference** (a usage typed by itself). Structural cycle error, not a name-resolution error, so it is **not** suppressed under `--config`. |
 
 ## PLE errors (E200–E209)
 
@@ -126,33 +126,33 @@ other — including an ingested SysML v2 `allocation` usage's `typedBy:`, now th
 
 | Code | Condition |
 |---|---|
-| E200 | Configuration `id` does not match `CONF-*` pattern |
-| E201 | Configuration missing `id`, `name`, `status`, or `featureModel`; **or** a `FeatureDef` missing its mandatory `FEAT-*` `id` |
-| E203 | `parameterBindings` binds a parameter of a feature that is not selected |
-| E204 | `parameterBindings` binds a fixed parameter (`isFixed`/`value`/`derivedFrom`) |
-| E205 | A bound parameter value is outside the parameter's `range:` |
-| E206 | A bound parameter value is not in the parameter's `enumValues:` |
-| E215 | A `Configuration`'s `derivedFrom:` base (§9.8 inheritance) is not `approved` or `released` |
-| E209 | `appliesWhen:` is malformed, or an operand does not resolve to a FeatureDef. `appliesWhen:` accepts a bare QName, a list (AND), or a boolean expression (`and`/`or`/`not`/parentheses); every operand is checked. The message names the form the field accepts and, when one is close, the feature it most likely meant (GH #325). |
-| E222 | A `parameterBindings` key does not resolve to a declared `FeatureDef` parameter (bad path — including the legacy all-`::` member form `Features::Feature::param`, which must be the dotted `Features::Feature.param` — unknown feature, or undeclared parameter). The message names the form the field accepts and, when one is close, the feature it most likely meant (GH #325). |
-| E230 | A `FeatureDef` or parameter declares a `bindingTime:`/`latestBindingTime:` value that is not a stage of the effective vocabulary — `compile`/`load`/`runtime` plus any declared in `[bindingTimes]` (§9.7) |
-| E231 | (single-file feature model, REQ-TRS-FM-005) A `type: FeatureModel` sheet's `featureTree:` entry is not a mapping, has no `name:`, or its dot-separated path has an empty segment (leading, trailing, or doubled `.`) — the entry is dropped |
-| E232 | (single-file feature model) Two `featureTree:` entries — within one sheet or across sheets in the same model — resolve to the same qualified name |
-| E233 | (single-file feature model) A `crossTreeConstraints:` entry is malformed (not a mapping, no `feature:`, or a reference with an empty path segment), or its `feature:` does not resolve to a `FeatureDef` synthesized from that same sheet's own `featureTree:` |
-| E240 | A `{{Feature.param}}` placeholder is used but the model has no `FeatureDef` or no `Configuration` |
-| E241 | A placeholder names no `FeatureDef`, the feature declares no such parameter, or a feature-shaped `{{…}}` does not parse as `{{<feature>.<param>}}` (e.g. `{{Features::Mppt.GlobalScan.scanPeriodS}}`). The message names the form the field accepts and, when one is close, the feature it most likely meant (GH #325). |
-| E242 | A placeholder's element is active in a `Configuration` that does not select the parameter's feature (gate it with `appliesWhen`) |
-| E243 | A placeholder has no binding, fixed value or default in a configuration where the element is active, and the element is approved/implemented/verified |
-| E247 | A placeholder in a typed field (`failureRate`, `diagnosticCoverage`, `latentDiagnosticCoverage`, `silLevel`, `asilLevel`, `calLevel`) resolves, in a configuration where the element is active, to a value the field does not accept |
-| E248 | A `derivedFrom: <expression>` parameter whose expression does not parse, or fails (a circular reference across features, a dimension or domain error, a derived `buildVar` that cannot be computed) for a `Configuration` that selects its feature and gives every input a value (§9.7; `validate`, `feature-check`, `build-config`) |
-| E249 | A derived parameter value outside its `range:`, or not a whole number for an `Integer` parameter, in a `Configuration` that selects its feature (§9.7; `validate`, `feature-check`) |
-| E250 | A `parameterConstraints` expression has no truth value although every parameter it reads has one (an unsupported construct, a type or domain error) — a gate that cannot pass or fail is an error, never silent (`validate`, `feature-check`) |
-| E234 | (Configuration inheritance, §9.8) A `Configuration`'s `derivedFrom:` base does not resolve to any element of the model (the base must be local) |
-| E235 | (Configuration inheritance) A `Configuration`'s `derivedFrom:` base is not a `Configuration` |
-| E236 | (Configuration inheritance) A `Configuration` is on a `derivedFrom:` cycle — reported on each member; none inherits |
-| E237 | (Configuration inheritance) A `Configuration`'s `derivedFrom:` names more than one base |
-| E238 | (`validate`) a `Configuration` names an **abstract** feature in `features:`, selected or not. An abstract feature is not a choice: it follows from the concrete features, so remove the entry (the configurator's Save omits abstract features) |
-| E239 | A `Configuration`'s `features:` key does not resolve to a `FeatureDef` (it would select nothing). The message names the form the field accepts and, when one is close, the feature it most likely meant (GH #325). |
+| <a id="e200"></a>E200 | Configuration `id` does not match `CONF-*` pattern |
+| <a id="e201"></a>E201 | Configuration missing `id`, `name`, `status`, or `featureModel`; **or** a `FeatureDef` missing its mandatory `FEAT-*` `id` |
+| <a id="e203"></a>E203 | `parameterBindings` binds a parameter of a feature that is not selected |
+| <a id="e204"></a>E204 | `parameterBindings` binds a fixed parameter (`isFixed`/`value`/`derivedFrom`) |
+| <a id="e205"></a>E205 | A bound parameter value is outside the parameter's `range:` |
+| <a id="e206"></a>E206 | A bound parameter value is not in the parameter's `enumValues:` |
+| <a id="e215"></a>E215 | A `Configuration`'s `derivedFrom:` base (§9.8 inheritance) is not `approved` or `released` |
+| <a id="e209"></a>E209 | `appliesWhen:` is malformed, or an operand does not resolve to a FeatureDef. `appliesWhen:` accepts a bare QName, a list (AND), or a boolean expression (`and`/`or`/`not`/parentheses); every operand is checked. The message names the form the field accepts and, when one is close, the feature it most likely meant (GH #325). |
+| <a id="e222"></a>E222 | A `parameterBindings` key does not resolve to a declared `FeatureDef` parameter (bad path — including the legacy all-`::` member form `Features::Feature::param`, which must be the dotted `Features::Feature.param` — unknown feature, or undeclared parameter). The message names the form the field accepts and, when one is close, the feature it most likely meant (GH #325). |
+| <a id="e230"></a>E230 | A `FeatureDef` or parameter declares a `bindingTime:`/`latestBindingTime:` value that is not a stage of the effective vocabulary — `compile`/`load`/`runtime` plus any declared in `[bindingTimes]` (§9.7) |
+| <a id="e231"></a>E231 | (single-file feature model, REQ-TRS-FM-005) A `type: FeatureModel` sheet's `featureTree:` entry is not a mapping, has no `name:`, or its dot-separated path has an empty segment (leading, trailing, or doubled `.`) — the entry is dropped |
+| <a id="e232"></a>E232 | (single-file feature model) Two `featureTree:` entries — within one sheet or across sheets in the same model — resolve to the same qualified name |
+| <a id="e233"></a>E233 | (single-file feature model) A `crossTreeConstraints:` entry is malformed (not a mapping, no `feature:`, or a reference with an empty path segment), or its `feature:` does not resolve to a `FeatureDef` synthesized from that same sheet's own `featureTree:` |
+| <a id="e240"></a>E240 | A `{{Feature.param}}` placeholder is used but the model has no `FeatureDef` or no `Configuration` |
+| <a id="e241"></a>E241 | A placeholder names no `FeatureDef`, the feature declares no such parameter, or a feature-shaped `{{…}}` does not parse as `{{<feature>.<param>}}` (e.g. `{{Features::Mppt.GlobalScan.scanPeriodS}}`). The message names the form the field accepts and, when one is close, the feature it most likely meant (GH #325). |
+| <a id="e242"></a>E242 | A placeholder's element is active in a `Configuration` that does not select the parameter's feature (gate it with `appliesWhen`) |
+| <a id="e243"></a>E243 | A placeholder has no binding, fixed value or default in a configuration where the element is active, and the element is approved/implemented/verified |
+| <a id="e247"></a>E247 | A placeholder in a typed field (`failureRate`, `diagnosticCoverage`, `latentDiagnosticCoverage`, `silLevel`, `asilLevel`, `calLevel`) resolves, in a configuration where the element is active, to a value the field does not accept |
+| <a id="e248"></a>E248 | A `derivedFrom: <expression>` parameter whose expression does not parse, or fails (a circular reference across features, a dimension or domain error, a derived `buildVar` that cannot be computed) for a `Configuration` that selects its feature and gives every input a value (§9.7; `validate`, `feature-check`, `build-config`) |
+| <a id="e249"></a>E249 | A derived parameter value outside its `range:`, or not a whole number for an `Integer` parameter, in a `Configuration` that selects its feature (§9.7; `validate`, `feature-check`) |
+| <a id="e250"></a>E250 | A `parameterConstraints` expression has no truth value although every parameter it reads has one (an unsupported construct, a type or domain error) — a gate that cannot pass or fail is an error, never silent (`validate`, `feature-check`) |
+| <a id="e234"></a>E234 | (Configuration inheritance, §9.8) A `Configuration`'s `derivedFrom:` base does not resolve to any element of the model (the base must be local) |
+| <a id="e235"></a>E235 | (Configuration inheritance) A `Configuration`'s `derivedFrom:` base is not a `Configuration` |
+| <a id="e236"></a>E236 | (Configuration inheritance) A `Configuration` is on a `derivedFrom:` cycle — reported on each member; none inherits |
+| <a id="e237"></a>E237 | (Configuration inheritance) A `Configuration`'s `derivedFrom:` names more than one base |
+| <a id="e238"></a>E238 | (`validate`) a `Configuration` names an **abstract** feature in `features:`, selected or not. An abstract feature is not a choice: it follows from the concrete features, so remove the entry (the configurator's Save omits abstract features) |
+| <a id="e239"></a>E239 | A `Configuration`'s `features:` key does not resolve to a `FeatureDef` (it would select nothing). The message names the form the field accepts and, when one is close, the feature it most likely meant (GH #325). |
 
 ## PLE warnings (W015–W017)
 
@@ -160,13 +160,13 @@ The variability dimension is **opt-in**: it is dormant — and these checks do n
 
 | Code | Condition |
 |---|---|
-| W015 | A requirement is **active** in a `Configuration` (its `appliesWhen:` holds for that configuration's selections) but no non-draft `TestCase` that runs in that `Configuration` verifies it. Draft requirements and draft tests are suppressed. Gate it in CI with `--deny W015`. Reported **once per requirement**, listing every configuration where it is uncovered. For a parent requirement the message adds whether its leaves below are all verified there (it is then covered through its children only and still needs a direct test), not (some live leaf has no covering test there), or whether no live leaf is active there at all.  |
-| W016 | A `Configuration` parsed **zero** feature selections while a feature model exists — e.g. it used a legacy/unrecognized `selections:` key instead of the `features:` map (§9.8). Without this warning the block is silently ignored and every cell in `matrix` comes back N/A. Not emitted when no `FeatureDef` is present. |
-| W017 | A selected feature declares a required parameter (`isRequired: true`, not fixed, no `default:`) that the `Configuration` does not bind. (`W010` is test-result ingestion.) **Suppressed** for a parameter whose `bindingTime: runtime` — the running system supplies its value. |
-| W245 | As `E243`, for a draft or review element |
-| W246 | A placeholder references a `bindingTime: runtime` parameter (no value at projection time) |
-| W248 | A feature parameter used in a state-machine expression has no `value:` or `default:`, so `validate` checks those expressions in the base model with a stand-in of the parameter's type; one finding per parameter, on its FeatureDef, naming the machines (not for a `runtime` or derived/`bindTo:` parameter, nor in the `--config` lens, where `W017` covers it). `validate --config` checks them at the bound value |
-| W027 | A `Configuration` binds a parameter whose `bindingTime: runtime` (resolved by the running system, not at configuration time). Gate with `--deny W027`. |
+| <a id="w015"></a>W015 | A requirement is **active** in a `Configuration` (its `appliesWhen:` holds for that configuration's selections) but no non-draft `TestCase` that runs in that `Configuration` verifies it. Draft requirements and draft tests are suppressed. Gate it in CI with `--deny W015`. Reported **once per requirement**, listing every configuration where it is uncovered. For a parent requirement the message adds whether its leaves below are all verified there (it is then covered through its children only and still needs a direct test), not (some live leaf has no covering test there), or whether no live leaf is active there at all.  |
+| <a id="w016"></a>W016 | A `Configuration` parsed **zero** feature selections while a feature model exists — e.g. it used a legacy/unrecognized `selections:` key instead of the `features:` map (§9.8). Without this warning the block is silently ignored and every cell in `matrix` comes back N/A. Not emitted when no `FeatureDef` is present. |
+| <a id="w017"></a>W017 | A selected feature declares a required parameter (`isRequired: true`, not fixed, no `default:`) that the `Configuration` does not bind. (`W010` is test-result ingestion.) **Suppressed** for a parameter whose `bindingTime: runtime` — the running system supplies its value. |
+| <a id="w245"></a>W245 | As `E243`, for a draft or review element |
+| <a id="w246"></a>W246 | A placeholder references a `bindingTime: runtime` parameter (no value at projection time) |
+| <a id="w248"></a>W248 | A feature parameter used in a state-machine expression has no `value:` or `default:`, so `validate` checks those expressions in the base model with a stand-in of the parameter's type; one finding per parameter, on its FeatureDef, naming the machines (not for a `runtime` or derived/`bindTo:` parameter, nor in the `--config` lens, where `W017` covers it). `validate --config` checks them at the bound value |
+| <a id="w027"></a>W027 | A `Configuration` binds a parameter whose `bindingTime: runtime` (resolved by the running system, not at configuration time). Gate with `--deny W027`. |
 
 A `TestCase` *runs in* a `Configuration` iff its `appliesWhen:` is satisfied by that configuration's `features:` selections; a `TestCase` with no `appliesWhen:` runs in every configuration. The same relationship powers `syscribe matrix`.
 
@@ -176,22 +176,22 @@ These holistic feature-model rules are **not** run by `validate` — they are em
 
 | Code | Condition |
 |---|---|
-| E212 | A `FeatureDef.requires:`/`excludes:` entry does not resolve to a `FeatureDef`. On a `featureTree:` entry a dotted tree path (`Group.Leaf`) is accepted, as in `crossTreeConstraints:`. The message names the form the field accepts and, when one is close, the feature it most likely meant (GH #325). |
-| E219 | In some `Configuration`, a selected feature's `requires:` target is not selected |
-| E220 | In some `Configuration`, a selected feature's `excludes:` target is also selected |
-| E207 | Circular `derivedFrom:` dependency among parameters of the same `FeatureDef` |
-| E202 | A value propagated via `bindTo:` falls outside the component parameter's narrowing `range:` |
-| E229 | A dependent's `bindingTime:` window closes **before** the window of a value it depends on opens — a parameter against the sibling in its `derivedFrom:` expression or its `bindTo:` target, a feature against a feature it `requires:` (§9.7). Checked only when both ends declare a window. Emitted by `validate` and `feature-check` (once per command). |
-| E213 | A `parameterConstraints` expression references an unresolved parameter path, **or** uses the legacy `::`-member form (`Features::F::param`) instead of the canonical dotted `Features::F.param` — the constraint is flagged, never silently dropped |
-| E221 | A `parameterConstraints` expression evaluates to **false** for a `Configuration` whose `appliesWhen:` holds (numeric comparison/arithmetic over dotted parameter references; default severity). Reported by `validate` as well as `feature-check`, so `bind` refuses a value that introduces it; still-open parameters are not a violation |
-| W011 | An `optional` `FeatureDef` is selected in zero `Configuration` files (possible dead feature) |
-| W012 | An `optional` `FeatureDef` (not `mandatory: true`) is selected in every `Configuration` (consider `mandatory: true`) |
-| W014 | A `parameterConstraints` `appliesWhen:` references a feature selected in no `Configuration` |
-| W238 | **Retired** (0.50.0) — no longer emitted: an abstract feature's value in a configuration is derived from the concrete selection, so an `appliesWhen:` that names one is meaningful |
-| W239 | (`feature-check`) an **abstract** feature with no children: it groups nothing. Drop `isAbstract:` or add the features it groups |
-| W240 | (`feature-check`) the model has more features than the deep-analysis limit (5000), so the **abstract** features' derived values are not computed and an `appliesWhen:` on one reads false |
-| W024 | An **orphan** `FeatureDef` — referenced by no element's `appliesWhen:` and selected `true` by no `Configuration` (it gates nothing and ships in nothing). Gate with `feature-check --deny W024` |
-| W025 | A `parameterConstraints` violation (as `E221`) where the constraint declares `severity: warning`. Reported by `validate` and `feature-check`; gate with `--deny W025` |
+| <a id="e212"></a>E212 | A `FeatureDef.requires:`/`excludes:` entry does not resolve to a `FeatureDef`. On a `featureTree:` entry a dotted tree path (`Group.Leaf`) is accepted, as in `crossTreeConstraints:`. The message names the form the field accepts and, when one is close, the feature it most likely meant (GH #325). |
+| <a id="e219"></a>E219 | In some `Configuration`, a selected feature's `requires:` target is not selected |
+| <a id="e220"></a>E220 | In some `Configuration`, a selected feature's `excludes:` target is also selected |
+| <a id="e207"></a>E207 | Circular `derivedFrom:` dependency among parameters of the same `FeatureDef` |
+| <a id="e202"></a>E202 | A value propagated via `bindTo:` falls outside the component parameter's narrowing `range:` |
+| <a id="e229"></a>E229 | A dependent's `bindingTime:` window closes **before** the window of a value it depends on opens — a parameter against the sibling in its `derivedFrom:` expression or its `bindTo:` target, a feature against a feature it `requires:` (§9.7). Checked only when both ends declare a window. Emitted by `validate` and `feature-check` (once per command). |
+| <a id="e213"></a>E213 | A `parameterConstraints` expression references an unresolved parameter path, **or** uses the legacy `::`-member form (`Features::F::param`) instead of the canonical dotted `Features::F.param` — the constraint is flagged, never silently dropped |
+| <a id="e221"></a>E221 | A `parameterConstraints` expression evaluates to **false** for a `Configuration` whose `appliesWhen:` holds (numeric comparison/arithmetic over dotted parameter references; default severity). Reported by `validate` as well as `feature-check`, so `bind` refuses a value that introduces it; still-open parameters are not a violation |
+| <a id="w011"></a>W011 | An `optional` `FeatureDef` is selected in zero `Configuration` files (possible dead feature) |
+| <a id="w012"></a>W012 | An `optional` `FeatureDef` (not `mandatory: true`) is selected in every `Configuration` (consider `mandatory: true`) |
+| <a id="w014"></a>W014 | A `parameterConstraints` `appliesWhen:` references a feature selected in no `Configuration` |
+| <a id="w238"></a>W238 | **Retired** (0.50.0) — no longer emitted: an abstract feature's value in a configuration is derived from the concrete selection, so an `appliesWhen:` that names one is meaningful |
+| <a id="w239"></a>W239 | (`feature-check`) an **abstract** feature with no children: it groups nothing. Drop `isAbstract:` or add the features it groups |
+| <a id="w240"></a>W240 | (`feature-check`) the model has more features than the deep-analysis limit (5000), so the **abstract** features' derived values are not computed and an `appliesWhen:` on one reads false |
+| <a id="w024"></a>W024 | An **orphan** `FeatureDef` — referenced by no element's `appliesWhen:` and selected `true` by no `Configuration` (it gates nothing and ships in nothing). Gate with `feature-check --deny W024` |
+| <a id="w025"></a>W025 | A `parameterConstraints` violation (as `E221`) where the constraint declares `severity: warning`. Reported by `validate` and `feature-check`; gate with `--deny W025` |
 
 ### Deep analysis (`feature-check --deep`)
 
@@ -199,10 +199,10 @@ These holistic feature-model rules are **not** run by `validate` — they are em
 
 | Code | Condition |
 |---|---|
-| E223 | The feature model is **void** — no valid configuration exists. Reported once with a sound conflict-set explanation; void dominates (no per-feature dead spam) |
-| E224 | A **dead feature** — selectable in no valid configuration — with an explanation of the cause |
-| E225 | An authored `Configuration` is **not a valid model** of the feature model (mandatory/group/cardinality/parent-selection violation); `requires`/`excludes` violations remain `E219`/`E220` and are not duplicated |
-| W018 | A **false-optional** feature — declared `optional` but forced selected whenever its parent is |
+| <a id="e223"></a>E223 | The feature model is **void** — no valid configuration exists. Reported once with a sound conflict-set explanation; void dominates (no per-feature dead spam) |
+| <a id="e224"></a>E224 | A **dead feature** — selectable in no valid configuration — with an explanation of the cause |
+| <a id="e225"></a>E225 | An authored `Configuration` is **not a valid model** of the feature model (mandatory/group/cardinality/parent-selection violation); `requires`/`excludes` violations remain `E219`/`E220` and are not duplicated |
+| <a id="w018"></a>W018 | A **false-optional** feature — declared `optional` but forced selected whenever its parent is |
 
 Core features (present in every valid configuration) are reported informationally in the `--json` `coreFeatures` list and the text summary. Not implemented: configuration counting and numeric/parameter (SMT) reasoning.
 
@@ -212,12 +212,12 @@ Core features (present in every valid configuration) are reported informationall
 
 | Code | Condition |
 |---|---|
-| E226 | (`--config`) an **active** element's **structural** reference (typedBy/supertype/subsets/redefines/allocation) escapes the variant — the target is inactive in this configuration |
-| W019 | (`--config`) an **active** element's **traceability** reference (verifies/derivedFrom/breakdownAdr/…) escapes the variant; a `satisfies:` of a requirement the variant does not have is not an escape |
-| E227 | (`feature-check --deep`) a **structural** edge is provably violable: a valid configuration activates the source without its target (`appliesWhen(X) ⇒ appliesWhen(Y)` fails); includes a witness |
-| W020 | (`feature-check --deep`) a **traceability** edge is provably violable across some valid configuration |
-| W021 | (`feature-check --deep`) a **dead element** — its `appliesWhen` is unsatisfiable under the feature model (active in no valid configuration) |
-| W022 | (`feature-check --deep`) a requirement **active in some configuration but covered in none** (family-wide coverage gap) |
+| <a id="e226"></a>E226 | (`--config`) an **active** element's **structural** reference (typedBy/supertype/subsets/redefines/allocation) escapes the variant — the target is inactive in this configuration |
+| <a id="w019"></a>W019 | (`--config`) an **active** element's **traceability** reference (verifies/derivedFrom/breakdownAdr/…) escapes the variant; a `satisfies:` of a requirement the variant does not have is not an escape |
+| <a id="e227"></a>E227 | (`feature-check --deep`) a **structural** edge is provably violable: a valid configuration activates the source without its target (`appliesWhen(X) ⇒ appliesWhen(Y)` fails); includes a witness |
+| <a id="w020"></a>W020 | (`feature-check --deep`) a **traceability** edge is provably violable across some valid configuration |
+| <a id="w021"></a>W021 | (`feature-check --deep`) a **dead element** — its `appliesWhen` is unsatisfiable under the feature model (active in no valid configuration) |
+| <a id="w022"></a>W022 | (`feature-check --deep`) a requirement **active in some configuration but covered in none** (family-wide coverage gap) |
 
 On a model that declares no `FeatureDef`, `--config` must name a stored `Configuration` (e.g. a MagicGrid parametric variant — the lens is then the identity); anything else is a usage error rather than a silent whole-model fallback. Cross-reference-resolution codes (`E102`–`E106`, `E110`–`E114`) are suppressed under `--config` because escaping refs (`E226`/`W019`) are authoritative there.
 
@@ -227,60 +227,60 @@ A `Package` may declare `appliesWhen:` to gate its whole subtree; an element's *
 
 | Code | Condition |
 |---|---|
-| E228 | Invalid `appliesWhen:` placement: nested under a package that already declares one; or on a `FeatureDef`/`Configuration`, a package whose subtree contains one, or the model-root package |
-| W026 | A `Package` declares `appliesWhen:` but gates no projectable element (empty subtree); gate with `--deny W026` |
+| <a id="e228"></a>E228 | Invalid `appliesWhen:` placement: nested under a package that already declares one; or on a `FeatureDef`/`Configuration`, a package whose subtree contains one, or the model-root package |
+| <a id="w026"></a>W026 | A `Package` declares `appliesWhen:` but gates no projectable element (empty subtree); gate with `--deny W026` |
 
 ## ADR errors (E300–E304)
 
 | Code | Condition |
 |---|---|
-| E300 | ADR `id` does not match `ADR-*` pattern |
-| E301 | ADR missing `id`, `name`, or `status` |
-| E302 | `reqDomain` value is not `system · hardware · software` |
-| E303 | `domain` value is not `system · hardware · software` |
-| E304 | ADR `status` is not `proposed · accepted · deprecated · superseded` |
-| E320 | `ADR.supersedes:` names an element that does not resolve or is not an `ADR` |
-| E321 | An `ADR` is on a `supersedes:` cycle (a self-reference included) |
-| E330 | `amendments:` on an `ADR` or `Requirement` is malformed — not a list of mappings, an entry missing `date`/`by`/`reason`/`kind`, an unknown key, a `date` that is not an ISO date (`YYYY-MM-DD`), a `kind` other than `clarification`/`scope-change` — or an entry's `ref` resolves to nothing (not a question `PI-X#Qn` that exists, an element id or qualified name, or a commit of the model's repository). Fix: correct the entry, or add it with `syscribe set <id> amendment.add kind=clarification\|scope-change reason="…" [ref=…] --by <you>`, which checks it first (GH #454) |
-| E332 | `linkProvenance:` (or an anchor's `elementLinkProvenance:`, GH #575) is malformed (§3.20, `ADR-SYS-LINKPROV-001`): not a map from a link target to a mapping, an entry with no `method:`, a `method`/`verdict` outside its vocabulary, an unknown key, a date that is not ISO (`YYYY-MM-DD`), a `confidence` outside 0..1, or `reviewedAt:` without `reviewedBy:`. A malformed entry is ignored, so its link is unattributed |
+| <a id="e300"></a>E300 | ADR `id` does not match `ADR-*` pattern |
+| <a id="e301"></a>E301 | ADR missing `id`, `name`, or `status` |
+| <a id="e302"></a>E302 | `reqDomain` value is not `system · hardware · software` |
+| <a id="e303"></a>E303 | `domain` value is not `system · hardware · software` |
+| <a id="e304"></a>E304 | ADR `status` is not `proposed · accepted · deprecated · superseded` |
+| <a id="e320"></a>E320 | `ADR.supersedes:` names an element that does not resolve or is not an `ADR` |
+| <a id="e321"></a>E321 | An `ADR` is on a `supersedes:` cycle (a self-reference included) |
+| <a id="e330"></a>E330 | `amendments:` on an `ADR` or `Requirement` is malformed — not a list of mappings, an entry missing `date`/`by`/`reason`/`kind`, an unknown key, a `date` that is not an ISO date (`YYYY-MM-DD`), a `kind` other than `clarification`/`scope-change` — or an entry's `ref` resolves to nothing (not a question `PI-X#Qn` that exists, an element id or qualified name, or a commit of the model's repository). Fix: correct the entry, or add it with `syscribe set <id> amendment.add kind=clarification\|scope-change reason="…" [ref=…] --by <you>`, which checks it first (GH #454) |
+| <a id="e332"></a>E332 | `linkProvenance:` (or an anchor's `elementLinkProvenance:`, GH #575) is malformed (§3.20, `ADR-SYS-LINKPROV-001`): not a map from a link target to a mapping, an entry with no `method:`, a `method`/`verdict` outside its vocabulary, an unknown key, a date that is not ISO (`YYYY-MM-DD`), a `confidence` outside 0..1, or `reviewedAt:` without `reviewedBy:`. A malformed entry is ignored, so its link is unattributed |
 
 ## Traceability warnings (W300–W307)
 
 | Code | Condition |
 |---|---|
-| W300 | Leaf Requirement at `approved` or `implemented` has no satisfying element (not raised for `requirementKind` `process`/`regulatory`/`deliverable`) |
-| W301 | **Retired** (GH #121) — no longer emitted; a leaf may be jointly satisfied by several elements |
-| W302 | Leaf Requirement at `implemented` or `verified` still has `reqDomain: system` (not raised for non-allocatable kinds) |
-| W303 | `breakdownAdr:` references a `proposed` ADR but Requirement is `approved` or higher |
-| W304 | `isDeploymentPackage: true` combined with `domain: hardware` |
-| W305 | Parent Requirement (has `derivedFrom` children) at `approved`, `implemented`, or `verified` has no active TestCase at `testLevel: L3`, `L4`, or `L5` — leaf-level tests on derived requirements are not sufficient to verify emergent composed behaviour |
-| W313 | An `accepted` `ADR` supersedes an ADR whose status is not `superseded` |
-| W314 | A non-draft element's `breakdownAdr:` resolves to a `superseded` ADR (cite its successor) |
-| W324 | Opt-in, `[traceability] require_amendments = true` (GH #454): an `accepted` `ADR`, or a `Requirement` at `approved`/`implemented`/`verified`, whose normative content (body plus normative frontmatter — the suspect projection, without `status`, `amendments` or editorial fields) changed since the commit that set that status, with no `amendments:` entry dated on or after the latest change. The status commit is the oldest of the newest unbroken run of commits of the file at such a status (`git log --follow`, at most `[agents] audit_limit`, default 200); an uncommitted edit counts, dated today (all dates are UTC: a commit by its author timestamp). No git, or the status set only in the working tree: nothing is reported. Fix: `syscribe set <id> amendment.add kind=clarification\|scope-change reason="…" [ref=…] --by <you>`; to replace a decision instead, write a new ADR with `supersedes:` |
-| W325 | A `kind: scope-change` amendment has no owner reference: no `ref`, or its `ref` is not an answered question (`PI-X#Qn` with `status: answered`), a `ReviewRecord`, or a commit made by a person (one with a `Syscribe-As: human` trailer, or with no `Syscribe-Actor` trailer and an author matching none of `[agents] actors`). Fix: get the owner's decision recorded — answer the question, or file the ReviewRecord — and set `ref:` to it (GH #454) |
-| W326 | Opt-in, `[traceCode] validate = true` (GH #451): a code unit under the `[traceCode]` roots (a cargo crate, a build directory or a file, per the `units` rules) that no `implementedBy:` or `sourceFile:` names — not the unit itself, a file inside it, or a directory containing it — and that is not in the trace-code baseline: code added without a design element or TestCase. Fix: add the design element (`implementedBy:`) or TestCase (`sourceFile:`) that names it; or, for accepted backlog, run `syscribe trace-code --write-baseline` and replace its `TODO` with the reason. Gate with `--deny W326`; `syscribe trace-code` lists the same set (exit 2) |
-| W327 | Opt-in, `[traceCode] validate = true` (GH #451): a trace-code baseline entry that no longer describes untraced code — the unit is now traced, its path no longer exists, or it is no longer a code unit under the `[traceCode]` rules. The baseline only shrinks, so a fixed entry must be removed. Fix: `syscribe trace-code --write-baseline` drops every stale entry and keeps the other reasons. Gate with `--deny W327` |
-| W328 | A malformed `[traceCode]` entry in `.syscribe.toml` (GH #451): the value is not a table, an unknown key (known: `roots`, `units`, `exclude`, `build_files`, `baseline`, `validate`, snake_case or camelCase), `roots` missing/empty or naming no directory, a `units` entry with an unknown `kind` (known: `cargo-crate`, `build-dir`, `file`) or key, a non-boolean `validate`, or an unreadable baseline file. The entry is ignored (`validate` keeps going; `syscribe trace-code` refuses to run, exit 1). Fix the entry; `syscribe help trace-code` shows the shape |
-| W329 | A model uses a feature newer than the `[syscribe] minVersion` its `.syscribe.toml` declares (GH #496): a parameter with a `derivedFrom:` expression or a `buildVar:` on a `CalculationDef` (0.61.0), `linkProvenance:` or `elementLinkProvenance:` (0.67.0), `amendments:` (0.59.0). Raise `minVersion` to the version named. Nothing when no `minVersion` is declared; gate with `--deny W329`. An older syscribe refuses a model whose minimum it does not meet |
-| W330 | A `linkProvenance:` entry (or an anchor's `elementLinkProvenance:` entry for one of its elements) names a target the element does not link to: the link was removed, or the key is not written as on the link. Remove or correct the entry; gate with `--deny W330` |
-| W331 | A recorded review of a trace link does not count: `reviewedBy:` matches `[agents] actors`, or names the actor that asserted the link, or it is recorded in the own source of an element without a file of its own (a comment block, plugin output), whose reviews live on its anchor's `elementLinkProvenance:` (GH #575). A person reviews it with `link-review accept <src> <tgt> --by <name> --as-human`; gate with `--deny W331` |
-| W332 | An external check rejected a trace link (`linkProvenance.<target>.check.verdict: rejected`) and no person has reviewed it. Correct or remove the link, or review it with `link-review accept`; gate with `--deny W332` |
-| W312 | Results-gated: `approved`/`implemented` Requirement has an active verifying TestCase that FAILED in the ingested results |
-| W306 | **Unsatisfied safety mechanism** — a high-integrity Requirement (`silLevel >= 4` or `asilLevel: D`) that is **not** a fully integrated safety mechanism: `status: draft`, **or** (for a **leaf**) no element satisfies it, **or** (with a feature model) active in no `Configuration`. The "unsatisfied" sub-condition applies to leaves only — a **parent** (has `derivedChildren`) is satisfied transitively and can't be satisfied directly (`E312`), so it is never flagged unsatisfied. Message names the triggering sub-condition(s). Gate with `--deny W306`. (Threshold/sub-condition tuning rides with severity profiles, #18.) |
-| W307 | A non-`draft` `UseCaseDef` carries no `refines:` link to a requirement (absent or empty). Advisory and draft-suppressed; gate with `--deny W307` and promote it to a gate failure via the `[profiles.magicgrid]` profile. See the [MagicGrid](#magicgrid-overlay-e316-w307-mg010mg070) section. |
+| <a id="w300"></a>W300 | Leaf Requirement at `approved` or `implemented` has no satisfying element (not raised for `requirementKind` `process`/`regulatory`/`deliverable`) |
+| <a id="w301"></a>W301 | **Retired** (GH #121) — no longer emitted; a leaf may be jointly satisfied by several elements |
+| <a id="w302"></a>W302 | Leaf Requirement at `implemented` or `verified` still has `reqDomain: system` (not raised for non-allocatable kinds) |
+| <a id="w303"></a>W303 | `breakdownAdr:` references a `proposed` ADR but Requirement is `approved` or higher |
+| <a id="w304"></a>W304 | `isDeploymentPackage: true` combined with `domain: hardware` |
+| <a id="w305"></a>W305 | Parent Requirement (has `derivedFrom` children) at `approved`, `implemented`, or `verified` has no active TestCase at `testLevel: L3`, `L4`, or `L5` — leaf-level tests on derived requirements are not sufficient to verify emergent composed behaviour |
+| <a id="w313"></a>W313 | An `accepted` `ADR` supersedes an ADR whose status is not `superseded` |
+| <a id="w314"></a>W314 | A non-draft element's `breakdownAdr:` resolves to a `superseded` ADR (cite its successor) |
+| <a id="w324"></a>W324 | Opt-in, `[traceability] require_amendments = true` (GH #454): an `accepted` `ADR`, or a `Requirement` at `approved`/`implemented`/`verified`, whose normative content (body plus normative frontmatter — the suspect projection, without `status`, `amendments` or editorial fields) changed since the commit that set that status, with no `amendments:` entry dated on or after the latest change. The status commit is the oldest of the newest unbroken run of commits of the file at such a status (`git log --follow`, at most `[agents] audit_limit`, default 200); an uncommitted edit counts, dated today (all dates are UTC: a commit by its author timestamp). No git, or the status set only in the working tree: nothing is reported. Fix: `syscribe set <id> amendment.add kind=clarification\|scope-change reason="…" [ref=…] --by <you>`; to replace a decision instead, write a new ADR with `supersedes:` |
+| <a id="w325"></a>W325 | A `kind: scope-change` amendment has no owner reference: no `ref`, or its `ref` is not an answered question (`PI-X#Qn` with `status: answered`), a `ReviewRecord`, or a commit made by a person (one with a `Syscribe-As: human` trailer, or with no `Syscribe-Actor` trailer and an author matching none of `[agents] actors`). Fix: get the owner's decision recorded — answer the question, or file the ReviewRecord — and set `ref:` to it (GH #454) |
+| <a id="w326"></a>W326 | Opt-in, `[traceCode] validate = true` (GH #451): a code unit under the `[traceCode]` roots (a cargo crate, a build directory or a file, per the `units` rules) that no `implementedBy:` or `sourceFile:` names — not the unit itself, a file inside it, or a directory containing it — and that is not in the trace-code baseline: code added without a design element or TestCase. Fix: add the design element (`implementedBy:`) or TestCase (`sourceFile:`) that names it; or, for accepted backlog, run `syscribe trace-code --write-baseline` and replace its `TODO` with the reason. Gate with `--deny W326`; `syscribe trace-code` lists the same set (exit 2) |
+| <a id="w327"></a>W327 | Opt-in, `[traceCode] validate = true` (GH #451): a trace-code baseline entry that no longer describes untraced code — the unit is now traced, its path no longer exists, or it is no longer a code unit under the `[traceCode]` rules. The baseline only shrinks, so a fixed entry must be removed. Fix: `syscribe trace-code --write-baseline` drops every stale entry and keeps the other reasons. Gate with `--deny W327` |
+| <a id="w328"></a>W328 | A malformed `[traceCode]` entry in `.syscribe.toml` (GH #451): the value is not a table, an unknown key (known: `roots`, `units`, `exclude`, `build_files`, `baseline`, `validate`, snake_case or camelCase), `roots` missing/empty or naming no directory, a `units` entry with an unknown `kind` (known: `cargo-crate`, `build-dir`, `file`) or key, a non-boolean `validate`, or an unreadable baseline file. The entry is ignored (`validate` keeps going; `syscribe trace-code` refuses to run, exit 1). Fix the entry; `syscribe help trace-code` shows the shape |
+| <a id="w329"></a>W329 | A model uses a feature newer than the `[syscribe] minVersion` its `.syscribe.toml` declares (GH #496): a parameter with a `derivedFrom:` expression or a `buildVar:` on a `CalculationDef` (0.61.0), `linkProvenance:` or `elementLinkProvenance:` (0.67.0), `amendments:` (0.59.0). Raise `minVersion` to the version named. Nothing when no `minVersion` is declared; gate with `--deny W329`. An older syscribe refuses a model whose minimum it does not meet |
+| <a id="w330"></a>W330 | A `linkProvenance:` entry (or an anchor's `elementLinkProvenance:` entry for one of its elements) names a target the element does not link to: the link was removed, or the key is not written as on the link. Remove or correct the entry; gate with `--deny W330` |
+| <a id="w331"></a>W331 | A recorded review of a trace link does not count: `reviewedBy:` matches `[agents] actors`, or names the actor that asserted the link, or it is recorded in the own source of an element without a file of its own (a comment block, plugin output), whose reviews live on its anchor's `elementLinkProvenance:` (GH #575). A person reviews it with `link-review accept <src> <tgt> --by <name> --as-human`; gate with `--deny W331` |
+| <a id="w332"></a>W332 | An external check rejected a trace link (`linkProvenance.<target>.check.verdict: rejected`) and no person has reviewed it. Correct or remove the link, or review it with `link-review accept`; gate with `--deny W332` |
+| <a id="w312"></a>W312 | Results-gated: `approved`/`implemented` Requirement has an active verifying TestCase that FAILED in the ingested results |
+| <a id="w306"></a>W306 | **Unsatisfied safety mechanism** — a high-integrity Requirement (`silLevel >= 4` or `asilLevel: D`) that is **not** a fully integrated safety mechanism: `status: draft`, **or** (for a **leaf**) no element satisfies it, **or** (with a feature model) active in no `Configuration`. The "unsatisfied" sub-condition applies to leaves only — a **parent** (has `derivedChildren`) is satisfied transitively and can't be satisfied directly (`E312`), so it is never flagged unsatisfied. Message names the triggering sub-condition(s). Gate with `--deny W306`. (Threshold/sub-condition tuning rides with severity profiles, #18.) |
+| <a id="w307"></a>W307 | A non-`draft` `UseCaseDef` carries no `refines:` link to a requirement (absent or empty). Advisory and draft-suppressed; gate with `--deny W307` and promote it to a gate failure via the `[profiles.magicgrid]` profile. See the [MagicGrid](#magicgrid-overlay-e316-w307-mg010mg070) section. |
 
 ## §12 Traceability errors (E310–E316, E319)
 
 | Code | Condition |
 |---|---|
-| E310 | Requirement has `derivedFrom:` but no `breakdownAdr:` |
-| E311 | `breakdownAdr:` does not resolve, or does not resolve to an ADR |
-| E312 | Parent requirement (has `derivedChildren`) appears in a `satisfies:` list |
-| E313 | `satisfies` domain mismatch: element domain ≠ requirement `reqDomain` |
-| E314 | `isDeploymentPackage: true` element has no allocation to a hardware element — any §12.9 form counts: an `Allocation` element (top-level or per `features:` entry), `allocatedTo:` on the element, or a legacy authored `allocatedFrom:` on the hardware target |
-| E315 | Cross-domain `supertype:` or `typedBy:` reference — use Allocation instead |
-| E316 | A `refines:` operand on a `UseCaseDef`/`UseCase` — or on a behavioral definition `ActionDef`/`Action`/`StateDef`/`State` — does not resolve, or resolves to an element that is not a `Requirement`/`RequirementDef`. **Base-format check** — runs regardless of the MagicGrid profile. The `refinedBy` reverse index includes refining behavioral elements alongside refining use cases. |
-| E319 | Results-gated: `verified` Requirement has an active verifying TestCase that FAILED in the ingested results |
+| <a id="e310"></a>E310 | Requirement has `derivedFrom:` but no `breakdownAdr:` |
+| <a id="e311"></a>E311 | `breakdownAdr:` does not resolve, or does not resolve to an ADR |
+| <a id="e312"></a>E312 | Parent requirement (has `derivedChildren`) appears in a `satisfies:` list |
+| <a id="e313"></a>E313 | `satisfies` domain mismatch: element domain ≠ requirement `reqDomain` |
+| <a id="e314"></a>E314 | `isDeploymentPackage: true` element has no allocation to a hardware element — any §12.9 form counts: an `Allocation` element (top-level or per `features:` entry), `allocatedTo:` on the element, or a legacy authored `allocatedFrom:` on the hardware target |
+| <a id="e315"></a>E315 | Cross-domain `supertype:` or `typedBy:` reference — use Allocation instead |
+| <a id="e316"></a>E316 | A `refines:` operand on a `UseCaseDef`/`UseCase` — or on a behavioral definition `ActionDef`/`Action`/`StateDef`/`State` — does not resolve, or resolves to an element that is not a `Requirement`/`RequirementDef`. **Base-format check** — runs regardless of the MagicGrid profile. The `refinedBy` reverse index includes refining behavioral elements alongside refining use cases. |
+| <a id="e319"></a>E319 | Results-gated: `verified` Requirement has an active verifying TestCase that FAILED in the ingested results |
 
 ## §12.8 Implementation trace (W023, W089)
 
@@ -288,8 +288,8 @@ The optional `implementedBy:` field on a `Part`, `PartDef`, `Interface`, or `Int
 
 | Code | Condition |
 |---|---|
-| W023 | A non-`draft` `Part`/`PartDef`/`Interface`/`InterfaceDef` has an `implementedBy:` path that does not exist on disk (for `path#symbol`, the path part) |
-| W089 | A non-`draft` `Part`/`PartDef`/`Interface`/`InterfaceDef` has an `implementedBy:` entry `path#symbol` whose file exists but does not define the symbol, by the `[matchers]` patterns `W009` uses (GH #564) |
+| <a id="w023"></a>W023 | A non-`draft` `Part`/`PartDef`/`Interface`/`InterfaceDef` has an `implementedBy:` path that does not exist on disk (for `path#symbol`, the path part) |
+| <a id="w089"></a>W089 | A non-`draft` `Part`/`PartDef`/`Interface`/`InterfaceDef` has an `implementedBy:` entry `path#symbol` whose file exists but does not define the symbol, by the `[matchers]` patterns `W009` uses (GH #564) |
 
 - **Opt-in** — the check runs only when `implementedBy:` is present; elements without it are never flagged.
 - **Draft-suppressed** — elements with `status: draft` are skipped (the implementation may not exist yet).
@@ -303,7 +303,7 @@ The optional common field `extRef:` (string or list) marks an element as the rep
 
 | Code | Condition |
 |---|---|
-| W028 | The same `extRef` value is declared by two or more elements (one finding per duplicated value) |
+| <a id="w028"></a>W028 | The same `extRef` value is declared by two or more elements (one finding per duplicated value) |
 
 - **Opt-in** — the check runs only when some element declares `extRef:`.
 - **Allowed but flagged** — duplicates are permitted (`extref` returns all matches), but usually signal a stray copy or bad merge.
@@ -314,41 +314,41 @@ The optional common field `extRef:` (string or list) marks an element as the rep
 
 | Code | Condition |
 |---|---|
-| E400 | `diagramKind: Mermaid` but body has no ` ```mermaid ` block |
-| E401 | `diagramKind: PlantUML` but body has no ` ```plantuml ` block |
-| E402 | `svgFile:`/companion SVG path does not exist on disk (`svgMode: companion`, or `svgFile:` set without `svgMode`) |
-| E403 | `pumlMode:` declares an unrecognised value (only `companion` is supported) |
-| E404 | `pumlMode: companion` is set but the element has no `diagramKind:` to derive the PlantUML companion from |
-| E405 | `shapes:`, `edges:` or `layout:` is present but malformed — not a map, an entry missing `ref`/`source`/`target`, an unknown `kind:`, a `parent:` naming no shape, or a `layout:` entry without numeric `x`/`y`; the entry is skipped instead of the diagram rendering empty. Only diagram kinds with an IR are checked — a `Mermaid`/`PlantUML` body has none (REQ-TRS-VIS-002) |
+| <a id="e400"></a>E400 | `diagramKind: Mermaid` but body has no ` ```mermaid ` block |
+| <a id="e401"></a>E401 | `diagramKind: PlantUML` but body has no ` ```plantuml ` block |
+| <a id="e402"></a>E402 | `svgFile:`/companion SVG path does not exist on disk (`svgMode: companion`, or `svgFile:` set without `svgMode`) |
+| <a id="e403"></a>E403 | `pumlMode:` declares an unrecognised value (only `companion` is supported) |
+| <a id="e404"></a>E404 | `pumlMode: companion` is set but the element has no `diagramKind:` to derive the PlantUML companion from |
+| <a id="e405"></a>E405 | `shapes:`, `edges:` or `layout:` is present but malformed — not a map, an entry missing `ref`/`source`/`target`, an unknown `kind:`, a `parent:` naming no shape, or a `layout:` entry without numeric `x`/`y`; the entry is skipped instead of the diagram rendering empty. Only diagram kinds with an IR are checked — a `Mermaid`/`PlantUML` body has none (REQ-TRS-VIS-002) |
 
 ## Diagram warnings (W400–W421, W080)
 
 | Code | Condition |
 |---|---|
-| W400 | Diagram has no `diagramKind` — rendering mode ambiguous |
-| W401 | `subject:` does not resolve to a known element |
-| W402 | Shape `ref:` does not resolve (and is not a sub-feature of a known element) |
-| W403 | Edge `source` or `target` is not a defined shape id in this diagram |
-| W404 | An operation parameter's `typedBy` or an operation's `returnType` does not resolve to a known element. Built-in and curated library types (`ScalarValues::*`, `Base::*`, `ISQ::*`, `SI::*`) are recognised and never flagged |
-| W405 | The body is inconsistent with `svgMode`: `svgMode: companion` but the body has no `<img` tag pointing at the SVG, or `svgMode: inline` but the body has no fenced ` ```svg ` block |
-| W406 | Frontmatter `shapes`/`edges` id has no matching `id="..."` attribute in the inline SVG block — checked only when the diagram's SVG is inline (not for `pumlMode: companion`, `svgMode: companion`/`svgFile:`, a manifest diagram (any `shapes:`, list or mapping form) that has no inline SVG block, Mermaid/PlantUML kinds, or a `layout:` diagram with no ` ```svg ` block) |
-| W407 | Inline SVG element `id` has no matching entry in frontmatter `shapes`/`edges` (SVG-internal ids used via `url(#...)` are excluded; same inline-SVG scope as W406) |
-| W408 | Mermaid `%% ref:` annotation does not resolve to a known element |
-| W409 | Mermaid diagram has no `%% ref:` annotations — add at least one to link nodes to model elements |
-| W410 | Mermaid `%% link:` annotation does not resolve to a known element |
-| W411 | Shape `link:` value does not resolve to a known element |
-| W412 | SVG `href="..."` attribute does not resolve to any model element file |
-| W413 | `pumlMode: companion` element's body contains no image reference at all (no `![…](…)` and no `<img`) — so its rendered PlantUML companion is never shown (REQ-TRS-PUML-030) |
-| W414 | `pumlMode: companion` element's `.puml` companion file has not been generated yet — run `plantuml` (REQ-TRS-PUML-031) |
-| W415 | The `[plantuml] style_file` path configured in `.syscribe.toml` does not exist on disk (REQ-TRS-PUML-042) |
-| W416 | A `layout:` key names no shape or edge of the diagram (stale pin) — the entry is ignored; delete it or rename it to the shape it was meant to pin (REQ-TRS-VIS-002) |
-| W417 | `include:`/`exclude:` on a manifest diagram (ignored), or an entry that names no member of the subject — entries name a member by qualified name or by name relative to the subject; a derived diagram is one with a `subject:` and no `shapes:` (REQ-TRS-VIS-003) |
-| W418 | A derived diagram's `subject:` type is not valid for its `diagramKind:` (§8.16.8 valid subject types — a BDD needs a `Package`/`PartDef`/`ItemDef`, an IBD a `PartDef`/`Part`, a StateMachine a `StateDef`/`State`, an Action an `ActionDef`/`Action`, a Sequence an `ActionDef`/`Action`/`UseCaseDef`, a Requirement a `Package`/`RequirementDef`/`Requirement`, an Allocation a `Package`/`AllocationDef`/`Allocation`, a FaultTree a `FaultTree`/`SafetyGoal` that a fault tree names as `topEvent`, an AttackTree an `AttackTree`/`ThreatScenario` that an attack tree names as `threatRef`, a SafetyCase a `SafetyGoal`/`Argument`/`Package` covering at least one goal, a Traceability a `SafetyGoal`/`HazardousEvent`/`Requirement`/`Package` reaching a goal or hazard, a ZoneConduit a `Package`/`Zone`/`Conduit` reaching a zone, a ThreatGraph a `Package`/`TARASheet`/`ThreatScenario`/`DamageScenario`/`Asset`/`CybersecurityGoal`/`SecurityControl` reaching a chain, a Deployment a `Package` covering a deployment node or a `PartDef`/`Part` with a `deploymentKind`, a Component a `PartDef`/`Part` or a `Package` with a `PartDef` that has a port typed by a `PortDef`/`InterfaceDef`, a Class a `Package` or a `PartDef`/`ItemDef`/`AttributeDef`/`EnumerationDef`/`PortDef`/`InterfaceDef`); the diagram is drawn empty (REQ-TRS-VIS-003) |
-| W419 | A `flowKind:` or `side:` names no flow kind (`power`, `signal`, `command`, `data`, `protection`, `mechanical`) or side, or a `[diagram]` entry in `.syscribe.toml` is malformed; the value is ignored (REQ-TRS-VIS-028) |
-| W420 | `groupBy:` on a derived diagram names no grouping (the groupings are `domain` and `stereotype`; on a `Component` diagram `domain` and `package`), or is set on a diagram kind other than `IBD` or `Component`, on a manifest diagram or on an element that is not a `Diagram`; the field is ignored (REQ-TRS-VIS-029) |
-| W421 | the mapping form of `include:` is malformed or not on a derived IBD (an unknown key, a `kinds` entry that is no flow kind, a `domains` entry that is no domain, a `features` entry that is no feature), a `style:` names no `[diagram.style.<name>]` or is set on an element that is not a `Diagram`, or a `layout:` hint is malformed (`flow` other than left-to-right/top-to-bottom, `layers` not a list or an entry matching no part); ignored (REQ-TRS-VIS-031) |
-| W422 | A derived `Component` diagram has a socket (a port that requires an interface: conjugated by `isConjugated`, a `~` type or a conjugate `PortDef`, or unconjugated with `direction: in`) that no connection reaches and whose interface no lollipop on the diagram provides; the message names the port and the interface (REQ-TRS-VIS-033, GH #367). Connect the socket to a provider, add the providing part to the diagram's subject, or check the port's conjugation |
-| W080 | A manifest `Sequence` diagram's subject `ActionDef` has a `SendAction`/`AcceptAction` in its sub-action tree not referenced by any `edges:` entry (draft-suppressed; `--deny W080`; never raised on a derived Sequence diagram — `subject:` and neither `shapes:` nor `edges:` — which generates every message itself, REQ-TRS-VIS-021) |
+| <a id="w400"></a>W400 | Diagram has no `diagramKind` — rendering mode ambiguous |
+| <a id="w401"></a>W401 | `subject:` does not resolve to a known element |
+| <a id="w402"></a>W402 | Shape `ref:` does not resolve (and is not a sub-feature of a known element) |
+| <a id="w403"></a>W403 | Edge `source` or `target` is not a defined shape id in this diagram |
+| <a id="w404"></a>W404 | An operation parameter's `typedBy` or an operation's `returnType` does not resolve to a known element. Built-in and curated library types (`ScalarValues::*`, `Base::*`, `ISQ::*`, `SI::*`) are recognised and never flagged |
+| <a id="w405"></a>W405 | The body is inconsistent with `svgMode`: `svgMode: companion` but the body has no `<img` tag pointing at the SVG, or `svgMode: inline` but the body has no fenced ` ```svg ` block |
+| <a id="w406"></a>W406 | Frontmatter `shapes`/`edges` id has no matching `id="..."` attribute in the inline SVG block — checked only when the diagram's SVG is inline (not for `pumlMode: companion`, `svgMode: companion`/`svgFile:`, a manifest diagram (any `shapes:`, list or mapping form) that has no inline SVG block, Mermaid/PlantUML kinds, or a `layout:` diagram with no ` ```svg ` block) |
+| <a id="w407"></a>W407 | Inline SVG element `id` has no matching entry in frontmatter `shapes`/`edges` (SVG-internal ids used via `url(#...)` are excluded; same inline-SVG scope as W406) |
+| <a id="w408"></a>W408 | Mermaid `%% ref:` annotation does not resolve to a known element |
+| <a id="w409"></a>W409 | Mermaid diagram has no `%% ref:` annotations — add at least one to link nodes to model elements |
+| <a id="w410"></a>W410 | Mermaid `%% link:` annotation does not resolve to a known element |
+| <a id="w411"></a>W411 | Shape `link:` value does not resolve to a known element |
+| <a id="w412"></a>W412 | SVG `href="..."` attribute does not resolve to any model element file |
+| <a id="w413"></a>W413 | `pumlMode: companion` element's body contains no image reference at all (no `![…](…)` and no `<img`) — so its rendered PlantUML companion is never shown (REQ-TRS-PUML-030) |
+| <a id="w414"></a>W414 | `pumlMode: companion` element's `.puml` companion file has not been generated yet — run `plantuml` (REQ-TRS-PUML-031) |
+| <a id="w415"></a>W415 | The `[plantuml] style_file` path configured in `.syscribe.toml` does not exist on disk (REQ-TRS-PUML-042) |
+| <a id="w416"></a>W416 | A `layout:` key names no shape or edge of the diagram (stale pin) — the entry is ignored; delete it or rename it to the shape it was meant to pin (REQ-TRS-VIS-002) |
+| <a id="w417"></a>W417 | `include:`/`exclude:` on a manifest diagram (ignored), or an entry that names no member of the subject — entries name a member by qualified name or by name relative to the subject; a derived diagram is one with a `subject:` and no `shapes:` (REQ-TRS-VIS-003) |
+| <a id="w418"></a>W418 | A derived diagram's `subject:` type is not valid for its `diagramKind:` (§8.16.8 valid subject types — a BDD needs a `Package`/`PartDef`/`ItemDef`, an IBD a `PartDef`/`Part`, a StateMachine a `StateDef`/`State`, an Action an `ActionDef`/`Action`, a Sequence an `ActionDef`/`Action`/`UseCaseDef`, a Requirement a `Package`/`RequirementDef`/`Requirement`, an Allocation a `Package`/`AllocationDef`/`Allocation`, a FaultTree a `FaultTree`/`SafetyGoal` that a fault tree names as `topEvent`, an AttackTree an `AttackTree`/`ThreatScenario` that an attack tree names as `threatRef`, a SafetyCase a `SafetyGoal`/`Argument`/`Package` covering at least one goal, a Traceability a `SafetyGoal`/`HazardousEvent`/`Requirement`/`Package` reaching a goal or hazard, a ZoneConduit a `Package`/`Zone`/`Conduit` reaching a zone, a ThreatGraph a `Package`/`TARASheet`/`ThreatScenario`/`DamageScenario`/`Asset`/`CybersecurityGoal`/`SecurityControl` reaching a chain, a Deployment a `Package` covering a deployment node or a `PartDef`/`Part` with a `deploymentKind`, a Component a `PartDef`/`Part` or a `Package` with a `PartDef` that has a port typed by a `PortDef`/`InterfaceDef`, a Class a `Package` or a `PartDef`/`ItemDef`/`AttributeDef`/`EnumerationDef`/`PortDef`/`InterfaceDef`); the diagram is drawn empty (REQ-TRS-VIS-003) |
+| <a id="w419"></a>W419 | A `flowKind:` or `side:` names no flow kind (`power`, `signal`, `command`, `data`, `protection`, `mechanical`) or side, or a `[diagram]` entry in `.syscribe.toml` is malformed; the value is ignored (REQ-TRS-VIS-028) |
+| <a id="w420"></a>W420 | `groupBy:` on a derived diagram names no grouping (the groupings are `domain` and `stereotype`; on a `Component` diagram `domain` and `package`), or is set on a diagram kind other than `IBD` or `Component`, on a manifest diagram or on an element that is not a `Diagram`; the field is ignored (REQ-TRS-VIS-029) |
+| <a id="w421"></a>W421 | the mapping form of `include:` is malformed or not on a derived IBD (an unknown key, a `kinds` entry that is no flow kind, a `domains` entry that is no domain, a `features` entry that is no feature), a `style:` names no `[diagram.style.<name>]` or is set on an element that is not a `Diagram`, or a `layout:` hint is malformed (`flow` other than left-to-right/top-to-bottom, `layers` not a list or an entry matching no part); ignored (REQ-TRS-VIS-031) |
+| <a id="w422"></a>W422 | A derived `Component` diagram has a socket (a port that requires an interface: conjugated by `isConjugated`, a `~` type or a conjugate `PortDef`, or unconjugated with `direction: in`) that no connection reaches and whose interface no lollipop on the diagram provides; the message names the port and the interface (REQ-TRS-VIS-033, GH #367). Connect the socket to a provider, add the providing part to the diagram's subject, or check the port's conjugation |
+| <a id="w080"></a>W080 | A manifest `Sequence` diagram's subject `ActionDef` has a `SendAction`/`AcceptAction` in its sub-action tree not referenced by any `edges:` entry (draft-suppressed; `--deny W080`; never raised on a derived Sequence diagram — `subject:` and neither `shapes:` nor `edges:` — which generates every message itself, REQ-TRS-VIS-021) |
 
 ## State machine warnings (W070–W079, W929, §22.1)
 
@@ -356,17 +356,17 @@ SysMLv2-faithful state-machine checks on `StateDef`/`State`. All draft-suppresse
 
 | Code | Condition |
 |---|---|
-| W070 | Dead state — a substate has no incoming transition and is not `isInitial: true` (single-region machines). |
-| W071 | Trap state — a substate has no outgoing transition and is not `isFinal: true`. |
-| W072 | Non-determinism — two+ transitions from one source with the same `accept` payload, none guarded. |
-| W073 | Missing initial — a single-region `StateDef` with substates has no `isInitial: true` substate. |
-| W074 | Multiple initial — more than one substate is `isInitial: true`. |
-| W075 | A transition uses the deprecated keys `from:`/`to:`/`trigger:` instead of the canonical `source:`/`target:`/`accept:` (§8.8.3). Legacy keys are still accepted as aliases. |
-| W076 | Unresolved endpoint — a transition `source`/`target` names no state anywhere in the machine and resolves to no model element. |
-| W077 | Cross-region transition — a transition connects substates in two different regions of an `isParallel` state (illegal in SysMLv2). |
-| W078 | Parallel arity — an `isParallel: true` state declares fewer than two regions. |
-| W079 | Unresolved behavior — a state `entryAction`/`doAction`/`exitAction` or a transition `effect` references an action that resolves to no model element. |
-| W929 | Incomplete transition — a top-level transition (the machine's own `transitions:`) has no `source:` (nor `from:`), or any transition has no `target:` (nor `to:`), §8.8.3. Such a transition yields no edge, so it was previously ignored silently by every check above (GH #136). A nested transition's `source` is implicit and never reported. |
+| <a id="w070"></a>W070 | Dead state — a substate has no incoming transition and is not `isInitial: true` (single-region machines). |
+| <a id="w071"></a>W071 | Trap state — a substate has no outgoing transition and is not `isFinal: true`. |
+| <a id="w072"></a>W072 | Non-determinism — two+ transitions from one source with the same `accept` payload, none guarded. |
+| <a id="w073"></a>W073 | Missing initial — a single-region `StateDef` with substates has no `isInitial: true` substate. |
+| <a id="w074"></a>W074 | Multiple initial — more than one substate is `isInitial: true`. |
+| <a id="w075"></a>W075 | A transition uses the deprecated keys `from:`/`to:`/`trigger:` instead of the canonical `source:`/`target:`/`accept:` (§8.8.3). Legacy keys are still accepted as aliases. |
+| <a id="w076"></a>W076 | Unresolved endpoint — a transition `source`/`target` names no state anywhere in the machine and resolves to no model element. |
+| <a id="w077"></a>W077 | Cross-region transition — a transition connects substates in two different regions of an `isParallel` state (illegal in SysMLv2). |
+| <a id="w078"></a>W078 | Parallel arity — an `isParallel: true` state declares fewer than two regions. |
+| <a id="w079"></a>W079 | Unresolved behavior — a state `entryAction`/`doAction`/`exitAction` or a transition `effect` references an action that resolves to no model element. |
+| <a id="w929"></a>W929 | Incomplete transition — a top-level transition (the machine's own `transitions:`) has no `source:` (nor `from:`), or any transition has no `target:` (nor `to:`), §8.8.3. Such a transition yields no edge, so it was previously ignored silently by every check above (GH #136). A nested transition's `source` is implicit and never reported. |
 
 The checks apply **recursively** over the state hierarchy: each level's substates are checked by `W070`–`W074` (composite substates as nodes), inline-`subStates:` substates are recursed into, and parallel (`isParallel`) levels are checked per region plus `W077`/`W078`. `W076` covers transition endpoints that resolve to no state.
 
@@ -376,10 +376,10 @@ For a `CalculationDef` with `bodyLanguage: budget`, the `body:` is a restricted 
 
 | Code | Condition |
 |---|---|
-| E866 | `evaluate:` does not resolve to a `ConstraintDef`. |
-| E867 | The budget `body:` expression has a syntax error. |
-| E868 | A `feature_ref` operand resolves to no numeric attribute in scope. |
-| W060 | The budget value violates the `evaluate:` constraint (best-effort, for `<lhs> <op> <number>` bounds; draft-suppressed; `--deny W060`). |
+| <a id="e866"></a>E866 | `evaluate:` does not resolve to a `ConstraintDef`. |
+| <a id="e867"></a>E867 | The budget `body:` expression has a syntax error. |
+| <a id="e868"></a>E868 | A `feature_ref` operand resolves to no numeric attribute in scope. |
+| <a id="w060"></a>W060 | The budget value violates the `evaluate:` constraint (best-effort, for `<lhs> <op> <number>` bounds; draft-suppressed; `--deny W060`). |
 
 ## Trade studies (E869–E877, W061–W064, §15)
 
@@ -387,19 +387,19 @@ A `TradeStudy` (`TRD-*`) is a weighted-criteria evaluation; the tool computes no
 
 | Code | Condition |
 |---|---|
-| E869 | Missing `id`, `name`, `status`, `criteria`, `alternatives`, or `scores`. |
-| E870 | `id` does not match the `TRD-*` pattern (`^TRD(-[A-Z0-9]{2,12})+-[0-9]{3,}$` — at least one category segment is required, so `TRD-001` is invalid). |
-| E871 | A `criteria:` entry is missing `name`, `weight`, or `direction`. |
-| E872 | A `criteria[].weight` is not in [0.0, 1.0], or all weights are zero. |
-| E873 | A `criteria[].direction` is not `maximize` or `minimize`. |
-| E874 | `alternatives:` is empty. |
-| E875 | An `alternatives:` entry is missing `name`. |
-| E876 | A `scores:` entry references an unknown alternative or criterion. |
-| E877 | A `scores[].score` is not a number. |
-| W061 | A `status: complete` study has no `decision:` ADR. |
-| W062 | `objective:` is present but unresolved (draft-suppressed). |
-| W063 | The score matrix is incomplete (draft-suppressed). |
-| W064 | An `alternatives[].element` is present but unresolved (draft-suppressed). |
+| <a id="e869"></a>E869 | Missing `id`, `name`, `status`, `criteria`, `alternatives`, or `scores`. |
+| <a id="e870"></a>E870 | `id` does not match the `TRD-*` pattern (`^TRD(-[A-Z0-9]{2,12})+-[0-9]{3,}$` — at least one category segment is required, so `TRD-001` is invalid). |
+| <a id="e871"></a>E871 | A `criteria:` entry is missing `name`, `weight`, or `direction`. |
+| <a id="e872"></a>E872 | A `criteria[].weight` is not in [0.0, 1.0], or all weights are zero. |
+| <a id="e873"></a>E873 | A `criteria[].direction` is not `maximize` or `minimize`. |
+| <a id="e874"></a>E874 | `alternatives:` is empty. |
+| <a id="e875"></a>E875 | An `alternatives:` entry is missing `name`. |
+| <a id="e876"></a>E876 | A `scores:` entry references an unknown alternative or criterion. |
+| <a id="e877"></a>E877 | A `scores[].score` is not a number. |
+| <a id="w061"></a>W061 | A `status: complete` study has no `decision:` ADR. |
+| <a id="w062"></a>W062 | `objective:` is present but unresolved (draft-suppressed). |
+| <a id="w063"></a>W063 | The score matrix is incomplete (draft-suppressed). |
+| <a id="w064"></a>W064 | An `alternatives[].element` is present but unresolved (draft-suppressed). |
 
 ## Behavioural model trace (E990–E992, W990–W993, §12.11)
 
@@ -407,13 +407,13 @@ Dormant unless some part declares `models:`, except `E992`, which checks every `
 
 | Code | Severity | Condition |
 |---|---|---|
-| E990 | Error | a `models:` target does not resolve, or is not an architecture element (a `PartDef`/`Part` with a `domain:`); or a part usage carries `models:` without a part type (GH #330, §12.11) |
-| E991 | Error | a `portMap:` key is not a port of the executable part, an executable port corresponds to no port of the elements it models, or the counterpart has an incompatible direction or a different `PortDef` type or conjugation (GH #330, #331, §12.11) |
-| W990 | Warning | a port of an element named by `models:` has no counterpart in any part that models it and is not named in `abstracts:` (GH #330, §12.11) |
-| W991 | Warning | an executable composite's connection has no counterpart architecture connection, or an architecture connection between two elements the composite models has no executable counterpart; HW/SW boundary connections and environment parts are skipped, and an architecture element used directly is its own counterpart (GH #330, #332, §12.11) |
-| W992 | Warning | a TestCase verifies a requirement whose architecture satisfiers no part of its `subject:` models (or every such part names the requirement in `abstracts:`): its scenarios cannot be evidence for it; a part that is not the product (`role: environment` or `role: external`) is never evidence (GH #330, #332, §12.11) |
-| E992 | Error | a `role:` on a composite's `features:` entry that is not a known role (`environment`, `external`), or that is on a port or on an entry not typed by a `PartDef`/`Part` (GH #332, §12.11) |
-| W993 | Warning | a part usage marked `role: environment` carries its own `models:` or `portMap:`; it is ignored, since an environment part is not the product (GH #332, §12.11) |
+| <a id="e990"></a>E990 | Error | a `models:` target does not resolve, or is not an architecture element (a `PartDef`/`Part` with a `domain:`); or a part usage carries `models:` without a part type (GH #330, §12.11) |
+| <a id="e991"></a>E991 | Error | a `portMap:` key is not a port of the executable part, an executable port corresponds to no port of the elements it models, or the counterpart has an incompatible direction or a different `PortDef` type or conjugation (GH #330, #331, §12.11) |
+| <a id="w990"></a>W990 | Warning | a port of an element named by `models:` has no counterpart in any part that models it and is not named in `abstracts:` (GH #330, §12.11) |
+| <a id="w991"></a>W991 | Warning | an executable composite's connection has no counterpart architecture connection, or an architecture connection between two elements the composite models has no executable counterpart; HW/SW boundary connections and environment parts are skipped, and an architecture element used directly is its own counterpart (GH #330, #332, §12.11) |
+| <a id="w992"></a>W992 | Warning | a TestCase verifies a requirement whose architecture satisfiers no part of its `subject:` models (or every such part names the requirement in `abstracts:`): its scenarios cannot be evidence for it; a part that is not the product (`role: environment` or `role: external`) is never evidence (GH #330, #332, §12.11) |
+| <a id="e992"></a>E992 | Error | a `role:` on a composite's `features:` entry that is not a known role (`environment`, `external`), or that is on a port or on an entry not typed by a `PartDef`/`Part` (GH #332, §12.11) |
+| <a id="w993"></a>W993 | Warning | a part usage marked `role: environment` carries its own `models:` or `portMap:`; it is ignored, since an environment part is not the product (GH #332, §12.11) |
 
 ## Executable evidence (W994–W995, §12.12)
 
@@ -421,8 +421,8 @@ Scenario-level `@verifies` claims, checked against the TestCase's `verifies:`. `
 
 | Code | Severity | Condition |
 |---|---|---|
-| W994 | Warning | a scenario's `@verifies` tag or `# verifies:` step comment names a reference that is not a requirement in its TestCase's `verifies:`; the claim is ignored (GH #344, §12.12) |
-| W995 | Warning | every scenario of a TestCase is tagged `@verifies` and none claims one of its `verifies:` requirements: no scenario is evidence for it (GH #344, §12.12) |
+| <a id="w994"></a>W994 | Warning | a scenario's `@verifies` tag or `# verifies:` step comment names a reference that is not a requirement in its TestCase's `verifies:`; the claim is ignored (GH #344, §12.12) |
+| <a id="w995"></a>W995 | Warning | every scenario of a TestCase is tagged `@verifies` and none claims one of its `verifies:` requirements: no scenario is evidence for it (GH #344, §12.12) |
 
 
 ## Fault-injection campaigns and residual risk (E942–E944, W940–W946, §12.14)
@@ -431,16 +431,16 @@ Decisions on the defeats of recorded `inject` campaigns (GH #341). See [Safety a
 
 | Code | Severity | Condition |
 |---|---|---|
-| E942 | Error | a malformed `ResidualRisk`: `id` (RISK-*), `name`, `status` or a non-empty `faultSet` missing; `status` not proposed, accepted, mitigated or rejected; `accepted` without `approvedBy`, `mitigated` without `mitigatedBy`; `reviewDate`/`expires` not a YYYY-MM-DD date; `approvedBy` not a username or not in the `[users]` roster; `campaignHash` not at least 12 hex digits (GH #341, §12.14) |
-| E943 | Error | a `ResidualRisk` `faultSet`, `goal` or `mitigatedBy` entry that resolves to no element (GH #341, §12.14) |
-| E944 | Error | a `ResidualRisk` reference of the wrong kind: a `faultSet` entry that is not an FMEA row or fault-tree event, a `goal` that is not a SafetyGoal, a `mitigatedBy` that is not a Requirement or SafetyMechanism (GH #341, §12.14) |
-| W940 | Warning | a fault set defeats an invariant in the latest campaign recorded with `inject --record` and no `ResidualRisk` (proposed, accepted or mitigated) names exactly that set; sets whose faults are all in environment parts are skipped; reported on the composite (GH #341, §12.14) |
-| W941 | Warning | a `ResidualRisk` the latest recorded campaign contradicts: proposed or accepted, but the design now survives its fault set; or mitigated, but the set still defeats an invariant (GH #341, §12.14) |
-| W942 | Warning | a `ResidualRisk`'s `campaignHash` matches the current hash of no composite whose recorded campaign ran its fault set: the decision was taken on a different design (GH #341, §12.14) |
-| W943 | Warning | a proposed or accepted `ResidualRisk` whose `expires` date has passed (GH #341, §12.14) |
-| W944 | Warning | the latest recorded campaign of a subject ran on a composite hash the composite (as projected for the record's configuration) no longer has, or the composite can no longer be built to check: its verdicts may not hold; run the recorded `inject … --record` command again (GH #341, §12.14) |
-| W945 | Warning | the campaign record file `.syscribe/campaigns.json` exists but cannot be read or parsed: no campaign is judged, and `inject --record` refuses to overwrite it (GH #341, §12.14) |
-| W946 | Warning | a proposed, accepted or mitigated decision names a fault set the latest record for its configuration did not run (a narrower re-record dropped it): the decision is no longer checked; re-run the recorded command (GH #341, §12.14) |
+| <a id="e942"></a>E942 | Error | a malformed `ResidualRisk`: `id` (RISK-*), `name`, `status` or a non-empty `faultSet` missing; `status` not proposed, accepted, mitigated or rejected; `accepted` without `approvedBy`, `mitigated` without `mitigatedBy`; `reviewDate`/`expires` not a YYYY-MM-DD date; `approvedBy` not a username or not in the `[users]` roster; `campaignHash` not at least 12 hex digits (GH #341, §12.14) |
+| <a id="e943"></a>E943 | Error | a `ResidualRisk` `faultSet`, `goal` or `mitigatedBy` entry that resolves to no element (GH #341, §12.14) |
+| <a id="e944"></a>E944 | Error | a `ResidualRisk` reference of the wrong kind: a `faultSet` entry that is not an FMEA row or fault-tree event, a `goal` that is not a SafetyGoal, a `mitigatedBy` that is not a Requirement or SafetyMechanism (GH #341, §12.14) |
+| <a id="w940"></a>W940 | Warning | a fault set defeats an invariant in the latest campaign recorded with `inject --record` and no `ResidualRisk` (proposed, accepted or mitigated) names exactly that set; sets whose faults are all in environment parts are skipped; reported on the composite (GH #341, §12.14) |
+| <a id="w941"></a>W941 | Warning | a `ResidualRisk` the latest recorded campaign contradicts: proposed or accepted, but the design now survives its fault set; or mitigated, but the set still defeats an invariant (GH #341, §12.14) |
+| <a id="w942"></a>W942 | Warning | a `ResidualRisk`'s `campaignHash` matches the current hash of no composite whose recorded campaign ran its fault set: the decision was taken on a different design (GH #341, §12.14) |
+| <a id="w943"></a>W943 | Warning | a proposed or accepted `ResidualRisk` whose `expires` date has passed (GH #341, §12.14) |
+| <a id="w944"></a>W944 | Warning | the latest recorded campaign of a subject ran on a composite hash the composite (as projected for the record's configuration) no longer has, or the composite can no longer be built to check: its verdicts may not hold; run the recorded `inject … --record` command again (GH #341, §12.14) |
+| <a id="w945"></a>W945 | Warning | the campaign record file `.syscribe/campaigns.json` exists but cannot be read or parsed: no campaign is judged, and `inject --record` refuses to overwrite it (GH #341, §12.14) |
+| <a id="w946"></a>W946 | Warning | a proposed, accepted or mitigated decision names a fault set the latest record for its configuration did not run (a narrower re-record dropped it): the decision is no longer checked; re-run the recorded command (GH #341, §12.14) |
 
 ## System context (W996, §12.13)
 
@@ -448,25 +448,25 @@ Opt-in: only a part that holds a `role: external` usage is checked.
 
 | Code | Severity | Condition |
 |---|---|---|
-| W996 | Warning | in a context composite (a part holding a `role: external` usage), a port of a product part (inline or a child `Part` file; ports along its `typedBy:`/`supertype:` chain, child `Port` files included) that no connection, flow or binding of the composite reaches (GH #337, §12.13) |
+| <a id="w996"></a>W996 | Warning | in a context composite (a part holding a `role: external` usage), a port of a product part (inline or a child `Part` file; ports along its `typedBy:`/`supertype:` chain, child `Port` files included) that no connection, flow or binding of the composite reaches (GH #337, §12.13) |
 
 ## IEC 62443 Zone/Conduit (E950–E956, E925, E926, W950–W953, §13)
 
 | Code | Condition |
 |---|---|
-| E950 | `Zone` missing `id`/`name`/`status`/`targetSL`. |
-| E951 | `Zone.id` not a `ZN-*` id. |
-| E952 | `Conduit` missing `id`/`name`/`status`/`fromZone`/`toZone`. |
-| E953 | `Conduit.id` not a `CD-*` id. |
-| E954 | `Conduit.fromZone`/`toZone` unresolved or not a `Zone`. |
-| E955 | `Zone.members:` entry unresolved or not a `PartDef`/`Part`. |
-| E956 | `PartDef`/`Part.inZone:` unresolved or not a `Zone`. |
-| E925 | `targetSL:`/`achievedSL:` on a `Zone`, `Conduit`, `PartDef` or `Part` is outside the Security Level range `1`–`4` (GH #136 — e.g. `achievedSL: 7` was accepted). |
-| E926 | `Zone`/`Conduit` `status:` is not one of `draft · review · approved · deprecated`. |
-| W950 | `Zone.achievedSL < targetSL` (SL gap). |
-| W951 | `Conduit.achievedSL` below a connected zone's `targetSL` (opt-in). |
-| W952 | A part declares `targetSL` but belongs to no zone (opt-in). |
-| W953 | An `approved` `Zone` (`targetSL >= 2`) referenced by no `Conduit`. |
+| <a id="e950"></a>E950 | `Zone` missing `id`/`name`/`status`/`targetSL`. |
+| <a id="e951"></a>E951 | `Zone.id` not a `ZN-*` id. |
+| <a id="e952"></a>E952 | `Conduit` missing `id`/`name`/`status`/`fromZone`/`toZone`. |
+| <a id="e953"></a>E953 | `Conduit.id` not a `CD-*` id. |
+| <a id="e954"></a>E954 | `Conduit.fromZone`/`toZone` unresolved or not a `Zone`. |
+| <a id="e955"></a>E955 | `Zone.members:` entry unresolved or not a `PartDef`/`Part`. |
+| <a id="e956"></a>E956 | `PartDef`/`Part.inZone:` unresolved or not a `Zone`. |
+| <a id="e925"></a>E925 | `targetSL:`/`achievedSL:` on a `Zone`, `Conduit`, `PartDef` or `Part` is outside the Security Level range `1`–`4` (GH #136 — e.g. `achievedSL: 7` was accepted). |
+| <a id="e926"></a>E926 | `Zone`/`Conduit` `status:` is not one of `draft · review · approved · deprecated`. |
+| <a id="w950"></a>W950 | `Zone.achievedSL < targetSL` (SL gap). |
+| <a id="w951"></a>W951 | `Conduit.achievedSL` below a connected zone's `targetSL` (opt-in). |
+| <a id="w952"></a>W952 | A part declares `targetSL` but belongs to no zone (opt-in). |
+| <a id="w953"></a>W953 | An `approved` `Zone` (`targetSL >= 2`) referenced by no `Conduit`. |
 
 ## Documentation linting (W099–W103, `lint-docs`)
 
@@ -474,12 +474,12 @@ The `lint-docs` command scans external `.md` and `.svg` docs for references to m
 
 | Code | Condition |
 |---|---|
-| W099 | An unresolvable stable-ID token (`REQ-*`/`TC-*`/…) in prose. |
-| W100 | A qualified name (`A::B::C`) inside a ` ```mermaid ` block that does not resolve (prose qnames are not checked). |
-| W101 | An SVG `sysml:ref="…"` that does not resolve — neither itself nor any `::`-ancestor, the same feature rule as W402 (so a port/sub-state/action-step ref of a resolvable element is valid; SVGs with no `sysml:ref` are opaque). |
-| W102 | A local image/diagram embed path (`![](…)`, `<img src>`) that does not exist (remote URIs accepted). |
-| W103 | Advisory: a package `_index.md` body enumerates three or more of the package's own direct members by stable id. Membership is generated (`show <package>`); describe purpose instead. Does not affect the exit status unless `--deny W103`. |
-| W104 | An active, non-abstract `PartDef`/`InterfaceDef`/`ActionDef`/`StateDef` has no active `TestCase` naming it in `verifiesElement:` and satisfies no requirement with an active verifying `TestCase`; suppress with a non-empty `testExempt:` rationale (REQ-TRS-TCELEM-001) |
+| <a id="w099"></a>W099 | An unresolvable stable-ID token (`REQ-*`/`TC-*`/…) in prose. |
+| <a id="w100"></a>W100 | A qualified name (`A::B::C`) inside a ` ```mermaid ` block that does not resolve (prose qnames are not checked). |
+| <a id="w101"></a>W101 | An SVG `sysml:ref="…"` that does not resolve — neither itself nor any `::`-ancestor, the same feature rule as W402 (so a port/sub-state/action-step ref of a resolvable element is valid; SVGs with no `sysml:ref` are opaque). |
+| <a id="w102"></a>W102 | A local image/diagram embed path (`![](…)`, `<img src>`) that does not exist (remote URIs accepted). |
+| <a id="w103"></a>W103 | Advisory: a package `_index.md` body enumerates three or more of the package's own direct members by stable id. Membership is generated (`show <package>`); describe purpose instead. Does not affect the exit status unless `--deny W103`. |
+| <a id="w104"></a>W104 | An active, non-abstract `PartDef`/`InterfaceDef`/`ActionDef`/`StateDef` has no active `TestCase` naming it in `verifiesElement:` and satisfies no requirement with an active verifying `TestCase`; suppress with a non-empty `testExempt:` rationale (REQ-TRS-TCELEM-001) |
 
 ## Review records (E700–E705, W700, W704, §19)
 
@@ -487,22 +487,22 @@ A `ReviewRecord` (`RR-*`) is a baselined, thin traceability anchor for a formal 
 
 | Code | Condition |
 |---|---|
-| E700 | Missing `id`, `name`, `status`, `reviewType`, or `reviews` (≥1). |
-| E701 | `id` does not match the `RR-*` pattern (`^RR(-[A-Z0-9]{2,12})+-[0-9]{3,}$` — at least one category segment is required, so `RR-001` is invalid). |
-| E702 | `status` not in `open \| closed \| waived`. |
-| E703 | `reviewType` not in the allowed enum. |
-| E704 | A `reviews:` entry does not resolve. |
-| E705 | An `items[].disposition` is not `open \| closed \| not_applicable`. |
-| W700 | A `status: closed` review has an `items[]` with `disposition: open`. |
-| W704 | A non-`draft` native Requirement appears in no `ReviewRecord.reviews:` list (dormant unless ReviewRecords exist; `--deny W704`). |
+| <a id="e700"></a>E700 | Missing `id`, `name`, `status`, `reviewType`, or `reviews` (≥1). |
+| <a id="e701"></a>E701 | `id` does not match the `RR-*` pattern (`^RR(-[A-Z0-9]{2,12})+-[0-9]{3,}$` — at least one category segment is required, so `RR-001` is invalid). |
+| <a id="e702"></a>E702 | `status` not in `open \| closed \| waived`. |
+| <a id="e703"></a>E703 | `reviewType` not in the allowed enum. |
+| <a id="e704"></a>E704 | A `reviews:` entry does not resolve. |
+| <a id="e705"></a>E705 | An `items[].disposition` is not `open \| closed \| not_applicable`. |
+| <a id="w700"></a>W700 | A `status: closed` review has an `items[]` with `disposition: open`. |
+| <a id="w704"></a>W704 | A non-`draft` native Requirement appears in no `ReviewRecord.reviews:` list (dormant unless ReviewRecords exist; `--deny W704`). |
 
 ## Agent policy (W760–W762, ADR-SYS-AGENTPOLICY-001)
 
 | Code | Meaning |
 |---|---|
-| W760 | An agent-made commit changed a protected path (`[agents] protected_paths`). Found by `validate` from recent git history; the writers refuse the same change up front. With `[agents] sidecar_writers` set, a file under `.syscribe/` other than `scripts/` is treated as `sidecar_audit` says: `exempt` (default) never reports it, because git cannot tell a listed command's write from a hand edit; `command` reports it unless the commit's `Syscribe-Command` names a listed writer (`--commit` writes that trailer). |
-| W761 | An agent-made commit set a status listed in `[agents] human_only_status` for its type. |
-| W762 | A malformed `[agents]` entry in `.syscribe.toml` (unknown key, wrong type — e.g. a non-boolean `human_only_answers`, a `sidecar_audit` that is not `exempt`/`command`, or a `claim_ttl` that is not a duration such as `24h`); ignored (`sidecar_audit` falls back to `exempt`, `claim_ttl` to `24h`), the rest of the policy still applies. |
+| <a id="w760"></a>W760 | An agent-made commit changed a protected path (`[agents] protected_paths`). Found by `validate` from recent git history; the writers refuse the same change up front. With `[agents] sidecar_writers` set, a file under `.syscribe/` other than `scripts/` is treated as `sidecar_audit` says: `exempt` (default) never reports it, because git cannot tell a listed command's write from a hand edit; `command` reports it unless the commit's `Syscribe-Command` names a listed writer (`--commit` writes that trailer). |
+| <a id="w761"></a>W761 | An agent-made commit set a status listed in `[agents] human_only_status` for its type. |
+| <a id="w762"></a>W762 | A malformed `[agents]` entry in `.syscribe.toml` (unknown key, wrong type — e.g. a non-boolean `human_only_answers`, a `sidecar_audit` that is not `exempt`/`command`, or a `claim_ttl` that is not a duration such as `24h`); ignored (`sidecar_audit` falls back to `exempt`, `claim_ttl` to `24h`), the rest of the policy still applies. |
 
 ## Native PlanningItem (E706–E717, E719–E728, W308–W311, W315, W317–W323, §23, ADR-SYS-PLANITEM-001)
 
@@ -510,40 +510,40 @@ A `PlanningItem` (`PI-*`) is the model's native representation of planning/track
 
 | Code | Condition |
 |---|---|
-| E706 | `id` does not match the `PI-*` pattern. |
-| E707 | Missing `id`, `name`, or `status`. |
-| E708 | `status` not in `todo \| in_progress \| blocked \| done`. |
-| E709 | `itemType` (if present) not in `bug \| task \| feature`. |
-| E710 | `parent:` reference does not resolve. (under `--config` a target that exists but is gated out of the Configuration is not dangling) |
-| E711 | `parent:` resolves to something that is not a `PlanningItem`. |
-| E712 | A `parent:` chain forms a cycle. |
-| E713 | A top-level item (no `parent:`) has no `achieves:` entry. |
-| E714 | An `achieves:` entry does not resolve. (under `--config` a target that exists but is gated out of the Configuration is not dangling) |
-| E715 | An `achieves:` entry does not resolve to a native `Requirement`, `SafetyGoal`, `CybersecurityGoal`, `ADR`, `Argument`, `TestPlan` or `Baseline`. |
-| E716 | An `evidence[].ref` does not resolve (and is not waived by that entry's own `rationale:`). |
-| E717 | An `evidence[].path` does not exist on disk (and is not waived). |
-| E719 | A leaf item (empty computed `children`) at `status: done` has no non-waived, resolving `evidence:` entry — graded harder than the analogous `W300` (a warning), since claiming done with no proof is a correctness defect. |
-| E720 | A `blockedBy:` entry does not resolve to any model element. (under `--config` a target that exists but is gated out of the Configuration is not dangling) |
-| E721 | A `blockedBy:` chain forms a cycle (directly or through other `PlanningItem`s). |
-| W308 | A non-empty `blockedBy:` while `status` is not `blocked` — likely stale (the blocker was resolved and `status:` was never updated). |
-| E722 | `assignedTo:` names a username not present in the declared `[users]` roster (checked only when that roster is non-empty). |
-| E723 | `assignedTo:` is not a valid Unix-style username (`^[a-z_][a-z0-9_-]{0,31}$`) — checked unconditionally, regardless of `[users]`. |
-| W309 | A `[users]` key in `.syscribe.toml` is not a valid username — the entry is ignored (excluded from the roster `E722` checks against). |
-| W310 | A `done` `PlanningItem`'s `achieves:` Requirement hasn't met the verification bar `validate` already applies to it directly on its own file — an active `TestCase` for a leaf Requirement, an active integration-level (`L3`/`L4`/`L5`) `TestCase` for a parent one (mirrors `W002`/`W305` exactly, just scoped to the specific `PlanningItem` about to claim `done` — a distinct finding, not a duplicate, since it lands on the `PlanningItem`'s own file). Never fires for `todo`/`in_progress`/`blocked`, and never re-flags an `E714`/`E715` target. |
-| W311 | Two `PlanningItem`s that are both "active" (`status: in_progress`, or explicitly claimed via `claimedBy:` and the claim not older than `[agents] claim_ttl`, default 24h) share an `achieves:` Requirement, or an `evidence[].path` resolving to the same repo-relative path — very likely two agents about to (or already) step on the same work. Fires once per overlapping pair, per overlap kind, attached to the lexically-first item's file (by stable id). |
-| E724 | `questions:` is not a list of mappings, or an entry lacks `id`/`text` or has an `id` that is not `Q<n>`, or its `answerBy` is not `human · any` (an unrecognised value counts as `human` until fixed). |
-| E725 | Two `questions:` entries on one item share an `id`. |
-| E726 | A question's `status` is absent or outside `open · answered · deferred`. |
-| E727 | A question is `answered` but has no non-empty `answer`. |
-| W317 | An item at `status: done` has an `open` question — answer or defer it. |
-| W318 | A `questions:` field on an element that is not a `PlanningItem` — ignored there; move it to the PlanningItem that owns the decision. |
-| W323 | A question reserved to a person (`answerBy: human`, or the `[agents] human_only_answers` default) carries an answer an agent wrote — `answeredBy` matches `[agents] actors`, or the commit that last changed the answer is agent-made. Unattributable answers (uncommitted, no git) raise nothing. Fix: a person confirms the answer with `set <PI> question.answer <Qn> text=… --as-human`, or the question says `answerBy: any`. |
-| W319 | Opt-in, `[planning] require_testcase_evidence = true` (GH #456): a `status: active` TestCase that no `PlanningItem`'s `evidence: - ref:` names, by id or qualified name. Record it with `syscribe set <PI-id> evidence.add ref=<TC-id>`, or accept the existing gap with a finding baseline (`validate --write-baseline` / `--baseline-file`). `coverage --json` reports the same set as `testCasesWithoutPlanningEvidence`. |
-| E728 | A non-waived `evidence: - commit:` entry is malformed (not 7–40 hexadecimal characters, or unquoted so YAML read it as a number — quote it), or — resolved against the git repository containing the model — unknown, an ambiguous abbreviation, or not a commit (GH #455). The message says which. Skipped when git is unavailable or the model is in no repository (a malformed hash is still reported). |
-| W320 | Opt-in, `[planning] check_commit_paths = true` (GH #455): a resolving commit evidence entry touches none of the paths its item names (`evidence: - path:` entries; for each `evidence: - ref:` that element's file, `implementedBy:` and `sourceFile:`). An item naming no local path is not judged. |
-| W321 | Opt-in, `[planning] require_commit_evidence = true` (GH #455): a leaf item at `status: done` names no resolving, non-waived commit as evidence. Add it with `syscribe set <PI-id> evidence.add commit=<sha>`. |
-| W322 | A malformed `[planning]` entry in `.syscribe.toml` (not a table, an unknown key, or a value that is not `true`/`false`); the entry is ignored and that gate stays off. |
-| W315 | A `done` `PlanningItem` achieves a non-Requirement work product (`SafetyGoal`, `CybersecurityGoal`, `ADR`, `Argument`, `TestPlan`, `Baseline`) whose status is still `draft`/`review`/`proposed` |
+| <a id="e706"></a>E706 | `id` does not match the `PI-*` pattern. |
+| <a id="e707"></a>E707 | Missing `id`, `name`, or `status`. |
+| <a id="e708"></a>E708 | `status` not in `todo \| in_progress \| blocked \| done`. |
+| <a id="e709"></a>E709 | `itemType` (if present) not in `bug \| task \| feature`. |
+| <a id="e710"></a>E710 | `parent:` reference does not resolve. (under `--config` a target that exists but is gated out of the Configuration is not dangling) |
+| <a id="e711"></a>E711 | `parent:` resolves to something that is not a `PlanningItem`. |
+| <a id="e712"></a>E712 | A `parent:` chain forms a cycle. |
+| <a id="e713"></a>E713 | A top-level item (no `parent:`) has no `achieves:` entry. |
+| <a id="e714"></a>E714 | An `achieves:` entry does not resolve. (under `--config` a target that exists but is gated out of the Configuration is not dangling) |
+| <a id="e715"></a>E715 | An `achieves:` entry does not resolve to a native `Requirement`, `SafetyGoal`, `CybersecurityGoal`, `ADR`, `Argument`, `TestPlan` or `Baseline`. |
+| <a id="e716"></a>E716 | An `evidence[].ref` does not resolve (and is not waived by that entry's own `rationale:`). |
+| <a id="e717"></a>E717 | An `evidence[].path` does not exist on disk (and is not waived). |
+| <a id="e719"></a>E719 | A leaf item (empty computed `children`) at `status: done` has no non-waived, resolving `evidence:` entry — graded harder than the analogous `W300` (a warning), since claiming done with no proof is a correctness defect. |
+| <a id="e720"></a>E720 | A `blockedBy:` entry does not resolve to any model element. (under `--config` a target that exists but is gated out of the Configuration is not dangling) |
+| <a id="e721"></a>E721 | A `blockedBy:` chain forms a cycle (directly or through other `PlanningItem`s). |
+| <a id="w308"></a>W308 | A non-empty `blockedBy:` while `status` is not `blocked` — likely stale (the blocker was resolved and `status:` was never updated). |
+| <a id="e722"></a>E722 | `assignedTo:` names a username not present in the declared `[users]` roster (checked only when that roster is non-empty). |
+| <a id="e723"></a>E723 | `assignedTo:` is not a valid Unix-style username (`^[a-z_][a-z0-9_-]{0,31}$`) — checked unconditionally, regardless of `[users]`. |
+| <a id="w309"></a>W309 | A `[users]` key in `.syscribe.toml` is not a valid username — the entry is ignored (excluded from the roster `E722` checks against). |
+| <a id="w310"></a>W310 | A `done` `PlanningItem`'s `achieves:` Requirement hasn't met the verification bar `validate` already applies to it directly on its own file — an active `TestCase` for a leaf Requirement, an active integration-level (`L3`/`L4`/`L5`) `TestCase` for a parent one (mirrors `W002`/`W305` exactly, just scoped to the specific `PlanningItem` about to claim `done` — a distinct finding, not a duplicate, since it lands on the `PlanningItem`'s own file). Never fires for `todo`/`in_progress`/`blocked`, and never re-flags an `E714`/`E715` target. |
+| <a id="w311"></a>W311 | Two `PlanningItem`s that are both "active" (`status: in_progress`, or explicitly claimed via `claimedBy:` and the claim not older than `[agents] claim_ttl`, default 24h) share an `achieves:` Requirement, or an `evidence[].path` resolving to the same repo-relative path — very likely two agents about to (or already) step on the same work. Fires once per overlapping pair, per overlap kind, attached to the lexically-first item's file (by stable id). |
+| <a id="e724"></a>E724 | `questions:` is not a list of mappings, or an entry lacks `id`/`text` or has an `id` that is not `Q<n>`, or its `answerBy` is not `human · any` (an unrecognised value counts as `human` until fixed). |
+| <a id="e725"></a>E725 | Two `questions:` entries on one item share an `id`. |
+| <a id="e726"></a>E726 | A question's `status` is absent or outside `open · answered · deferred`. |
+| <a id="e727"></a>E727 | A question is `answered` but has no non-empty `answer`. |
+| <a id="w317"></a>W317 | An item at `status: done` has an `open` question — answer or defer it. |
+| <a id="w318"></a>W318 | A `questions:` field on an element that is not a `PlanningItem` — ignored there; move it to the PlanningItem that owns the decision. |
+| <a id="w323"></a>W323 | A question reserved to a person (`answerBy: human`, or the `[agents] human_only_answers` default) carries an answer an agent wrote — `answeredBy` matches `[agents] actors`, or the commit that last changed the answer is agent-made. Unattributable answers (uncommitted, no git) raise nothing. Fix: a person confirms the answer with `set <PI> question.answer <Qn> text=… --as-human`, or the question says `answerBy: any`. |
+| <a id="w319"></a>W319 | Opt-in, `[planning] require_testcase_evidence = true` (GH #456): a `status: active` TestCase that no `PlanningItem`'s `evidence: - ref:` names, by id or qualified name. Record it with `syscribe set <PI-id> evidence.add ref=<TC-id>`, or accept the existing gap with a finding baseline (`validate --write-baseline` / `--baseline-file`). `coverage --json` reports the same set as `testCasesWithoutPlanningEvidence`. |
+| <a id="e728"></a>E728 | A non-waived `evidence: - commit:` entry is malformed (not 7–40 hexadecimal characters, or unquoted so YAML read it as a number — quote it), or — resolved against the git repository containing the model — unknown, an ambiguous abbreviation, or not a commit (GH #455). The message says which. Skipped when git is unavailable or the model is in no repository (a malformed hash is still reported). |
+| <a id="w320"></a>W320 | Opt-in, `[planning] check_commit_paths = true` (GH #455): a resolving commit evidence entry touches none of the paths its item names (`evidence: - path:` entries; for each `evidence: - ref:` that element's file, `implementedBy:` and `sourceFile:`). An item naming no local path is not judged. |
+| <a id="w321"></a>W321 | Opt-in, `[planning] require_commit_evidence = true` (GH #455): a leaf item at `status: done` names no resolving, non-waived commit as evidence. Add it with `syscribe set <PI-id> evidence.add commit=<sha>`. |
+| <a id="w322"></a>W322 | A malformed `[planning]` entry in `.syscribe.toml` (not a table, an unknown key, or a value that is not `true`/`false`); the entry is ignored and that gate stays off. |
+| <a id="w315"></a>W315 | A `done` `PlanningItem` achieves a non-Requirement work product (`SafetyGoal`, `CybersecurityGoal`, `ADR`, `Argument`, `TestPlan`, `Baseline`) whose status is still `draft`/`review`/`proposed` |
 
 `blockedBy:` is resolved permissively, like `evidence.ref:` — any model element, not restricted to `PlanningItem` — since an undecided `ADR` or any other unmet dependency is an equally legitimate blocker. It is graded the opposite way from `evidence:`: `status: blocked` with an **empty** `blockedBy:` raises nothing (being blocked needs no proof), while `status: done` on a leaf with no evidence does (`E719`).
 
@@ -564,16 +564,16 @@ A project declares its own relationship types in `[linkTypes.<name>]` tables of 
 
 | Code | Condition |
 |---|---|
-| E630 | A `links:` key is not a declared (valid) link type. The message lists the declared types (or says none are declared and how to declare one) — run `syscribe -m <root> link-types`. |
-| E631 | `links:` is not a mapping, or a key's value is neither a string nor a list of strings. |
-| E632 | A `links:` reference does not resolve to any element (by stable id or qualified name). |
-| E633 | The link type declares `sourceTypes` and the element holding the link is not one of them. |
-| E634 | The link type declares `targetTypes` and a resolved target is not one of them (the target is named). |
-| E635 | More targets than the link type's `cardinality` upper bound. |
-| E636 | A cycle (including a self-link) formed solely by links of an `acyclic = true` type — once per cycle, naming its members. |
-| W630 | A `[linkTypes.<name>]` entry is malformed — bad or colliding name/`inverse`, unparseable `cardinality`, non-zero lower bound without `sourceTypes`, unknown element type in `sourceTypes`/`targetTypes`, unsupported `extends`, `relax`/`coverage` without `extends`, or a `relax` code not relaxable for the base. The whole entry is ignored (its uses then raise `E630`). An unknown key inside an entry is also `W630` (the key is ignored). |
-| W631 | A non-`draft` element whose `type:` is in the link type's `sourceTypes` holds fewer targets than the `cardinality` lower bound (opt-in; `--deny W631`). |
-| W632 | A malformed `[traceability]` entry in `.syscribe.toml` (unknown key; `require_breakdown_adr`/`require_amendments`/`require_reviewed_links` that is not `true`/`false`; `unattributed_links` that is not `"counted"`/`"uncounted"`, or `"uncounted"` without `require_reviewed_links`); the entry is ignored and the default kept (`E310` stays in force, `W324` stays off) |
+| <a id="e630"></a>E630 | A `links:` key is not a declared (valid) link type. The message lists the declared types (or says none are declared and how to declare one) — run `syscribe -m <root> link-types`. |
+| <a id="e631"></a>E631 | `links:` is not a mapping, or a key's value is neither a string nor a list of strings. |
+| <a id="e632"></a>E632 | A `links:` reference does not resolve to any element (by stable id or qualified name). |
+| <a id="e633"></a>E633 | The link type declares `sourceTypes` and the element holding the link is not one of them. |
+| <a id="e634"></a>E634 | The link type declares `targetTypes` and a resolved target is not one of them (the target is named). |
+| <a id="e635"></a>E635 | More targets than the link type's `cardinality` upper bound. |
+| <a id="e636"></a>E636 | A cycle (including a self-link) formed solely by links of an `acyclic = true` type — once per cycle, naming its members. |
+| <a id="w630"></a>W630 | A `[linkTypes.<name>]` entry is malformed — bad or colliding name/`inverse`, unparseable `cardinality`, non-zero lower bound without `sourceTypes`, unknown element type in `sourceTypes`/`targetTypes`, unsupported `extends`, `relax`/`coverage` without `extends`, or a `relax` code not relaxable for the base. The whole entry is ignored (its uses then raise `E630`). An unknown key inside an entry is also `W630` (the key is ignored). |
+| <a id="w631"></a>W631 | A non-`draft` element whose `type:` is in the link type's `sourceTypes` holds fewer targets than the `cardinality` lower bound (opt-in; `--deny W631`). |
+| <a id="w632"></a>W632 | A malformed `[traceability]` entry in `.syscribe.toml` (unknown key; `require_breakdown_adr`/`require_amendments`/`require_reviewed_links` that is not `true`/`false`; `unattributed_links` that is not `"counted"`/`"uncounted"`, or `"uncounted"` without `require_reviewed_links`); the entry is ignored and the default kept (`E310` stays in force, `W324` stays off) |
 
 A type with `extends = "satisfies" | "verifies" | "derivedFrom" | "refines"` is also checked by every rule of its base link, minus the codes it lists in `relax` — `satisfies` → `E312`, `E313`; `verifies` → `E104`; `derivedFrom` → `E105`, `E310`, `W303`; `refines` → `E316`. Relaxation never applies to the built-in field itself. Custom links participate in suspect-link detection (`W090`) unless the type sets `suspect = false`.
 
@@ -583,16 +583,16 @@ A model composes peer repositories declared in the `[repos]` table of the model-
 
 | Code | Condition |
 |---|---|
-| E510 | Circular repo import — a repo transitively imports back into this model. |
-| E511 | `repos.<alias>.path` is absent on disk and no `ref:` is configured. |
-| E512 | A cross-repo `verifies`/`derivedFrom`/`satisfies`/`allocatedTo`/`supertype`/`typedBy`/`subsets`/`references`/`crosses`/`redefines` reference resolves in neither the local model nor any loaded repo (reported instead of the field's own unresolved-reference code). |
-| E513 | `repoImports[].repo` names an alias not present in `[repos]`. |
-| E514 | `repoImports[].qname` does not resolve to any element in the named repo. |
-| E515 | Two repos export the same stable ID — the local model and a peer, or two different peer repos (the id namespace is global across the composition). |
-| W510 | A repo in `[repos]` has no `ref:` — composition is not pinned to a reproducible snapshot (opt-in; `--deny W510`). |
-| W511 | A peer repo's git `HEAD` has drifted from its configured `ref:` — checkout is not at the pinned snapshot. Never raised when drift cannot be determined (no git, not a work tree, ref unresolved). Opt-in; `--deny W511` for a CI reproducibility gate. |
-| W512 | A peer repo's `path` is a **git submodule** of the composing model's repo, and its `ref:` resolves to a different commit than the gitlink the parent repo records — `.syscribe.toml` disagrees with `.gitmodules`. Independent of `W511` (gitlink pin vs ref, not checkout vs ref). Never raised when `path` is not a submodule. Opt-in; `--deny W512`. |
-| W514 | A cross-repo reference given by trailing `::` segments ends the qualified name of more than one peer element (lists the candidates as `<alias>:<peer qname>`). It still counts as resolved (no `E512`) but is checked against none of them; write a mount path, the peer-native qualified name or a stable id (GH #541, REQ-TRS-REPO-006). |
+| <a id="e510"></a>E510 | Circular repo import — a repo transitively imports back into this model. |
+| <a id="e511"></a>E511 | `repos.<alias>.path` is absent on disk and no `ref:` is configured. |
+| <a id="e512"></a>E512 | A cross-repo `verifies`/`derivedFrom`/`satisfies`/`allocatedTo`/`supertype`/`typedBy`/`subsets`/`references`/`crosses`/`redefines` reference resolves in neither the local model nor any loaded repo (reported instead of the field's own unresolved-reference code). |
+| <a id="e513"></a>E513 | `repoImports[].repo` names an alias not present in `[repos]`. |
+| <a id="e514"></a>E514 | `repoImports[].qname` does not resolve to any element in the named repo. |
+| <a id="e515"></a>E515 | Two repos export the same stable ID — the local model and a peer, or two different peer repos (the id namespace is global across the composition). |
+| <a id="w510"></a>W510 | A repo in `[repos]` has no `ref:` — composition is not pinned to a reproducible snapshot (opt-in; `--deny W510`). |
+| <a id="w511"></a>W511 | A peer repo's git `HEAD` has drifted from its configured `ref:` — checkout is not at the pinned snapshot. Never raised when drift cannot be determined (no git, not a work tree, ref unresolved). Opt-in; `--deny W511` for a CI reproducibility gate. |
+| <a id="w512"></a>W512 | A peer repo's `path` is a **git submodule** of the composing model's repo, and its `ref:` resolves to a different commit than the gitlink the parent repo records — `.syscribe.toml` disagrees with `.gitmodules`. Independent of `W511` (gitlink pin vs ref, not checkout vs ref). Never raised when `path` is not a submodule. Opt-in; `--deny W512`. |
+| <a id="w514"></a>W514 | A cross-repo reference given by trailing `::` segments ends the qualified name of more than one peer element (lists the candidates as `<alias>:<peer qname>`). It still counts as resolved (no `E512`) but is checked against none of them; write a mount path, the peer-native qualified name or a stable id (GH #541, REQ-TRS-REPO-006). |
 
 ## Foreign-format ingestion via stdio-subprocess plugins, and generators (E550–E554, W550–W554, E108, ADR-SYS-PLUGIN-002, ADR-SYS-GEN-001)
 
@@ -606,17 +606,17 @@ package declares `foreignFormat:`** — a model with none is unaffected.
 
 | Code | Condition |
 |---|---|
-| E108 | Two elements — any origin (hand-authored, FMEA/TARA row explosion, SysML v2 ingestion, stdio plugin, or annotated source) — share a qualified name; the message names both files. |
-| E550 | `[plugins.<alias>].command` cannot be resolved — not found on `PATH`, or (given as a path) does not exist / is not executable. |
-| E551 | A package declares `foreignFormat: <alias>` with no matching `[plugins.<alias>]` entry in `.syscribe.toml`. |
-| E552 | A plugin's `kind` does not match its use: a `foreignFormat:` package names a `[plugins.<alias>]` entry whose `kind` is not `foreign` (the default), `ingest-results --format plugin:<alias>` / `plugins run` names an entry that is not a results plugin (`kind = "results"`), `generate <alias>` names an entry that is not a generator (`kind = "generator"`), or the `kind` is unknown (REQ-TRS-RESPLUG-001, REQ-TRS-PLUGIN-002) |
-| E553 | A results plugin could not be used by `ingest-results --format plugin:<alias>`: no `[plugins.<alias>]` entry, the report cannot be read, the command was not found, failed to start, timed out (`timeout_ms`), exited non-zero, wrote an invalid envelope or no records, or returned records the record validator rejects. Nothing is written (REQ-TRS-RESPLUG-001) |
-| E554 | A generator could not be used by `generate <alias>`: no `[plugins.<alias>]` entry, the command was not found, failed to start, timed out (`timeout_ms`), exited non-zero or wrote an invalid response; a returned path is absolute, has a `.`/`..`/empty segment or a backslash, is repeated, is the manifest, or leads through a symbolic link; a `sources` entry names no element that was sent; the output directory contains the model; a write is refused (`[agents] protected_paths`); or the manifest cannot be read. Nothing is written (REQ-TRS-PLUGIN-002) |
-| W550 | Plugin process execution failed — spawn error, non-zero exit, I/O error, or killed after exceeding `timeout_ms`. That package contributes zero elements this run. |
-| W551 | The plugin's stdout was not a well-formed envelope JSON object, or the plugin self-reported its own parse diagnostics (folded into this one finding). |
-| W552 | One element's frontmatter did not deserialize cleanly — that element dropped, siblings kept. |
-| W553 | One element's `type:` is not a recognised element type — that element dropped. |
-| W554 | Opt-in (`validate = true` on a `kind = "generator"` entry): a generated file named in `<out>/.syscribe-generated.json` was edited by hand or is missing, a source element changed (suspect projection hash) or no longer exists since generation, or the manifest is missing or unreadable. Read from the manifest alone — the generator is not run; `generate <alias> --check` also compares fresh output. Not reported by `validate --config` (REQ-TRS-PLUGIN-003) |
+| <a id="e108"></a>E108 | Two elements — any origin (hand-authored, FMEA/TARA row explosion, SysML v2 ingestion, stdio plugin, or annotated source) — share a qualified name; the message names both files. |
+| <a id="e550"></a>E550 | `[plugins.<alias>].command` cannot be resolved — not found on `PATH`, or (given as a path) does not exist / is not executable. |
+| <a id="e551"></a>E551 | A package declares `foreignFormat: <alias>` with no matching `[plugins.<alias>]` entry in `.syscribe.toml`. |
+| <a id="e552"></a>E552 | A plugin's `kind` does not match its use: a `foreignFormat:` package names a `[plugins.<alias>]` entry whose `kind` is not `foreign` (the default), `ingest-results --format plugin:<alias>` / `plugins run` names an entry that is not a results plugin (`kind = "results"`), `generate <alias>` names an entry that is not a generator (`kind = "generator"`), or the `kind` is unknown (REQ-TRS-RESPLUG-001, REQ-TRS-PLUGIN-002) |
+| <a id="e553"></a>E553 | A results plugin could not be used by `ingest-results --format plugin:<alias>`: no `[plugins.<alias>]` entry, the report cannot be read, the command was not found, failed to start, timed out (`timeout_ms`), exited non-zero, wrote an invalid envelope or no records, or returned records the record validator rejects. Nothing is written (REQ-TRS-RESPLUG-001) |
+| <a id="e554"></a>E554 | A generator could not be used by `generate <alias>`: no `[plugins.<alias>]` entry, the command was not found, failed to start, timed out (`timeout_ms`), exited non-zero or wrote an invalid response; a returned path is absolute, has a `.`/`..`/empty segment or a backslash, is repeated, is the manifest, or leads through a symbolic link; a `sources` entry names no element that was sent; the output directory contains the model; a write is refused (`[agents] protected_paths`); or the manifest cannot be read. Nothing is written (REQ-TRS-PLUGIN-002) |
+| <a id="w550"></a>W550 | Plugin process execution failed — spawn error, non-zero exit, I/O error, or killed after exceeding `timeout_ms`. That package contributes zero elements this run. |
+| <a id="w551"></a>W551 | The plugin's stdout was not a well-formed envelope JSON object, or the plugin self-reported its own parse diagnostics (folded into this one finding). |
+| <a id="w552"></a>W552 | One element's frontmatter did not deserialize cleanly — that element dropped, siblings kept. |
+| <a id="w553"></a>W553 | One element's `type:` is not a recognised element type — that element dropped. |
+| <a id="w554"></a>W554 | Opt-in (`validate = true` on a `kind = "generator"` entry): a generated file named in `<out>/.syscribe-generated.json` was edited by hand or is missing, a source element changed (suspect projection hash) or no longer exists since generation, or the manifest is missing or unreadable. Read from the manifest alone — the generator is not run; `generate <alias> --check` also compares fresh output. Not reported by `validate --config` (REQ-TRS-PLUGIN-003) |
 
 A plugin failure never aborts the rest of `validate` — it downgrades only that package's
 contribution, the same graceful-degradation posture multi-repo composition's `RefState::Unknown`
@@ -646,12 +646,12 @@ only when a package declares `annotationFormat:`**. See the
 
 | Code | Condition |
 |---|---|
-| E560 | A package declares `annotationFormat:` without a non-empty `marker:` regex and a non-empty `include:` glob list, or the `marker:` regex does not compile; no scanning happens |
-| E561 | A marker comment block is not valid YAML |
-| W560 | A marker block is valid YAML but not a legal element (it does not deserialize into the frontmatter schema); the block is skipped |
-| W561 | A marker block has no content, no `type:` (or an unrecognised one), or no identity (`id:` or `name:`); the block is skipped |
-| W562 | `annotationFormat:` is set alongside `foreignFormat:`/`sysmlSubmodel:` on the same package; annotation scanning is skipped for that package |
-| W563 | An annotated element's `implementedBy:` was auto-filled from the marker's own source location (advisory; set `implementedBy:` explicitly to silence) |
+| <a id="e560"></a>E560 | A package declares `annotationFormat:` without a non-empty `marker:` regex and a non-empty `include:` glob list, or the `marker:` regex does not compile; no scanning happens |
+| <a id="e561"></a>E561 | A marker comment block is not valid YAML |
+| <a id="w560"></a>W560 | A marker block is valid YAML but not a legal element (it does not deserialize into the frontmatter schema); the block is skipped |
+| <a id="w561"></a>W561 | A marker block has no content, no `type:` (or an unrecognised one), or no identity (`id:` or `name:`); the block is skipped |
+| <a id="w562"></a>W562 | `annotationFormat:` is set alongside `foreignFormat:`/`sysmlSubmodel:` on the same package; annotation scanning is skipped for that package |
+| <a id="w563"></a>W563 | An annotated element's `implementedBy:` was auto-filled from the marker's own source location (advisory; set `implementedBy:` explicitly to silence) |
 
 Annotation-synthesized elements take part in `E108` and in the `E104` widening above, exactly
 like plugin-synthesized ones.
@@ -670,14 +670,14 @@ element are reported on its overlay, except source-content codes (`E001`, `E002`
 
 | Code | Condition |
 |---|---|
-| E570 | A `type: Overlay` file has no `overlays:` field, or its target matches nothing (matched exactly by stable id, or by qualified name for a package; no trailing-segment matching) — including a requirement pruned from the source. The overlay is not merged |
-| E571 | An overlay's target is not a `Requirement` or `Package` base file in an `importedFrom:` package: a native element (edit it directly), another element type, or a `[repos]` peer element (not supported in phase 1). The overlay is not merged |
-| E572 | An overlay sets a source-owned field (`type`, `id`, `name`, `extRef`, `origin`, `sourceStatus`) or `importedFrom`; that field is ignored and the rest of the overlay is merged |
-| E573 | Two or more overlays name the same target; each names the others and neither is merged |
-| E574 | A base file (an element file in an `importedFrom:` package subtree) carries a local field, judged on the keys written in the file — move it into the element's overlay, or run `import-reqif --adopt <package>` |
-| W570 | Stale overlay: the base (`type`, `id`, `name`, `extRef`, body) changed since the overlay's `baseHash` was recorded; review the local fields, then `overlay accept`. Draft-suppressed on the merged status; an overlay with no `baseHash` is silent; gate with `--deny W570` |
-| W571 | An overlay sits inside an `importedFrom:` subtree, where a re-import could overwrite or delete it |
-| W572 | A malformed `importedFrom:` value (empty or not a string — the field is ignored and the subtree is not imported) or `origin:` block (not a map, an unknown key, a non-string value — the block is ignored) |
+| <a id="e570"></a>E570 | A `type: Overlay` file has no `overlays:` field, or its target matches nothing (matched exactly by stable id, or by qualified name for a package; no trailing-segment matching) — including a requirement pruned from the source. The overlay is not merged |
+| <a id="e571"></a>E571 | An overlay's target is not a `Requirement` or `Package` base file in an `importedFrom:` package: a native element (edit it directly), another element type, or a `[repos]` peer element (not supported in phase 1). The overlay is not merged |
+| <a id="e572"></a>E572 | An overlay sets a source-owned field (`type`, `id`, `name`, `extRef`, `origin`, `sourceStatus`) or `importedFrom`; that field is ignored and the rest of the overlay is merged |
+| <a id="e573"></a>E573 | Two or more overlays name the same target; each names the others and neither is merged |
+| <a id="e574"></a>E574 | A base file (an element file in an `importedFrom:` package subtree) carries a local field, judged on the keys written in the file — move it into the element's overlay, or run `import-reqif --adopt <package>` |
+| <a id="w570"></a>W570 | Stale overlay: the base (`type`, `id`, `name`, `extRef`, body) changed since the overlay's `baseHash` was recorded; review the local fields, then `overlay accept`. Draft-suppressed on the merged status; an overlay with no `baseHash` is silent; gate with `--deny W570` |
+| <a id="w571"></a>W571 | An overlay sits inside an `importedFrom:` subtree, where a re-import could overwrite or delete it |
+| <a id="w572"></a>W572 | A malformed `importedFrom:` value (empty or not a string — the field is ignored and the subtree is not imported) or `origin:` block (not a map, an unknown key, a non-string value — the block is ignored) |
 
 ## Native SysML v2 submodel ingestion (W540–W544, ADR-SYS-SYSMLV2-001)
 
@@ -686,11 +686,11 @@ subtree. See the [SysML v2 submodel guide](../model-guide/sysmlv2-submodel.md).
 
 | Code | Condition |
 |---|---|
-| W540 | A nested `_index.md` (or other stray `.md`) inside a `sysmlSubmodel:` subtree is ignored — nested files carry no namespace meaning there |
-| W541 | A `.sysml`/`.kerml` file in a `sysmlSubmodel:` subtree could not be read, or failed to parse as SysML v2/KerML; its content is skipped |
-| W542 | An ingested `allocation` usage's `allocate` endpoint chain was truncated to its deepest resolved prefix because a segment is neither declared on nor inherited (via `typedBy:`/`supertype:`) by the element reached so far (REQ-TRS-SYSMLV2-029) |
-| W543 | Advisory: a `.sysml`/`.kerml` file in a `sysmlSubmodel:` subtree contains parsed constructs with no Syscribe mapping (`actor`, package-level `filter`, a KerML declaration, a `metadata` application whose `about` target does not resolve, a package declared with a qualified name, an `other package member` such as a package-level `connect`/`ref`/`succession`, an unresolved package-level `satisfy`/`include`, a body member with no target such as a `sub-state member`, `case action member`, `constraint body member`, `reference subsetting`, `allocation end name`, a `require constraint` or `frame` in a requirement body, a `calc action member`, or a `bind` or `action body metadata` in an action body, …); raised once per file with per-kind counts, and the constructs are not ingested (REQ-TRS-SYSMLV2-030/-097/-098/-100/-110/-112) |
-| W544 | Advisory: an ingested usage's multiplicity has integer bounds with lower greater than upper, a negative bound, or a non-integer numeric literal bound (REQ-TRS-SYSMLV2-066); name or expression bounds are not evaluated |
+| <a id="w540"></a>W540 | A nested `_index.md` (or other stray `.md`) inside a `sysmlSubmodel:` subtree is ignored — nested files carry no namespace meaning there |
+| <a id="w541"></a>W541 | A `.sysml`/`.kerml` file in a `sysmlSubmodel:` subtree could not be read, or failed to parse as SysML v2/KerML; its content is skipped |
+| <a id="w542"></a>W542 | An ingested `allocation` usage's `allocate` endpoint chain was truncated to its deepest resolved prefix because a segment is neither declared on nor inherited (via `typedBy:`/`supertype:`) by the element reached so far (REQ-TRS-SYSMLV2-029) |
+| <a id="w543"></a>W543 | Advisory: a `.sysml`/`.kerml` file in a `sysmlSubmodel:` subtree contains parsed constructs with no Syscribe mapping (`actor`, package-level `filter`, a KerML declaration, a `metadata` application whose `about` target does not resolve, a package declared with a qualified name, an `other package member` such as a package-level `connect`/`ref`/`succession`, an unresolved package-level `satisfy`/`include`, a body member with no target such as a `sub-state member`, `case action member`, `constraint body member`, `reference subsetting`, `allocation end name`, a `require constraint` or `frame` in a requirement body, a `calc action member`, or a `bind` or `action body metadata` in an action body, …); raised once per file with per-kind counts, and the constructs are not ingested (REQ-TRS-SYSMLV2-030/-097/-098/-100/-110/-112) |
+| <a id="w544"></a>W544 | Advisory: an ingested usage's multiplicity has integer bounds with lower greater than upper, a negative bound, or a non-integer numeric literal bound (REQ-TRS-SYSMLV2-066); name or expression bounds are not evaluated |
 
 ## Binding times (E750–E762, W750–W754, I750, ADR-SYS-BT-001)
 
@@ -698,24 +698,24 @@ The stage vocabulary behind `bindingTime:` is the built-in `compile < load < run
 
 | Code | Condition |
 |---|---|
-| E750 | `latestBindingTime:` is earlier than `bindingTime:` on a `FeatureDef` or one of its parameters — the binding window closes before it opens (§9.7) |
-| E751 | A `Configuration`'s `bindingStage:` is not a stage of the effective binding-time vocabulary — `compile`/`load`/`runtime` plus any declared in `[bindingTimes]`; the Configuration is then checked as unstaged (§9.8) |
-| E752 | A staged `Configuration` selects a feature (a `features:` entry of its own) or binds a parameter (a `parameterBindings:` entry) whose binding window does not contain its `bindingStage:` (§9.8) |
-| E753 | A staged `Configuration` is `derivedFrom:` a staged base whose `bindingStage:` is **later** than its own (§9.8) |
-| E754 | A staged `Configuration` sets a `<feature>.<param>` binding to a different value, or flips a feature selection, that a staged `derivedFrom:` ancestor already decided — a value bound at an earlier stage is closed (§9.8) |
-| E755 | A `parameterNarrowing:` entry is malformed, names no declared `FeatureDef` parameter, mismatches the parameter's kind (range vs `enumValues`), or **widens** the parameter's declared `range:`/`enumValues:` or an ancestor Configuration's narrowing (§9.8) |
-| E756 | A `parameterBindings:` value lies outside what the parameter was narrowed to along the `derivedFrom:` chain (§9.8); `E205`/`E206` judge a value against the declaration, this against the narrowing |
-| E757 | A required parameter (no default, not fixed) of a selected feature is unbound in a staged `Configuration`'s chain and its binding window closed **before** that Configuration's `bindingStage:` — no later stage can bind it; reported in place of `W017` (§9.8) |
-| E758 | A staged `Configuration` closes the last valid completion: the choices made up to its `bindingStage:` (its effective selection restricted to features whose window opens no later) leave no valid configuration. Reported by `feature-check --deep` on the earliest Configuration of a `derivedFrom:` chain to do so; a partial Configuration is judged by this instead of `E225` (§9.8) |
-| E759 | A parameter's `fallback:` — the safe value for a missing or invalid late binding — lies outside the parameter's own `range:` or `enumValues:` (§9.7). Reported once each by `validate` and `feature-check` |
-| E760 | `params check`: the values file has a key the contract does not — an unknown top-level key, feature toggle, feature or parameter (§9.8) |
-| E761 | `params check`: the values file is not valid YAML, is not a mapping where one is expected, or a value has the wrong type for the parameter (§9.8) |
-| E762 | `params check`: a required parameter of the contract is missing from the values file or is still an open `null` placeholder (§9.8) |
-| W752 | `validate --config` / `residual`: an element references a variant-retained one yet applies only where it does not (their `appliesWhen:` conditions can never hold together), so it relies on the absence of an element the staged projection keeps because its condition is still open (§9.8) |
-| W753 | A non-draft requirement with a SIL/ASIL/CAL level is influenced — through its `appliesWhen:` or a `{{Feature.param}}` placeholder — by a feature or parameter bound at `load` or later, and no non-draft verifying `TestCase` lists it in `coversVariability:`. Opt-in (draft-suppressed, silent without binding windows); gate with `--deny W753` (§9.8) |
-| W754 | A `TestCase`'s `coversVariability:` entry names no feature or parameter of the feature model (§9.8) |
-| W750 | A `[bindingTimes.<name>]` entry is malformed — a name that is not a basic name or that redeclares a built-in stage, an unknown key, a non-string value, neither `after:` nor `before:`, a neighbour that is not a declared stage (or is itself ignored), a cyclic order, `after:` not earlier than `before:`, or the same position as another stage (see below). The entry is ignored whole; the rest of the vocabulary stays in force. |
-| W751 | `params check`: the values file was generated from a different model state (its `projection-hash` header differs from the contract's), or carries none — regenerate it with `params export`; gate with `--deny W751` (§9.8) |
+| <a id="e750"></a>E750 | `latestBindingTime:` is earlier than `bindingTime:` on a `FeatureDef` or one of its parameters — the binding window closes before it opens (§9.7) |
+| <a id="e751"></a>E751 | A `Configuration`'s `bindingStage:` is not a stage of the effective binding-time vocabulary — `compile`/`load`/`runtime` plus any declared in `[bindingTimes]`; the Configuration is then checked as unstaged (§9.8) |
+| <a id="e752"></a>E752 | A staged `Configuration` selects a feature (a `features:` entry of its own) or binds a parameter (a `parameterBindings:` entry) whose binding window does not contain its `bindingStage:` (§9.8) |
+| <a id="e753"></a>E753 | A staged `Configuration` is `derivedFrom:` a staged base whose `bindingStage:` is **later** than its own (§9.8) |
+| <a id="e754"></a>E754 | A staged `Configuration` sets a `<feature>.<param>` binding to a different value, or flips a feature selection, that a staged `derivedFrom:` ancestor already decided — a value bound at an earlier stage is closed (§9.8) |
+| <a id="e755"></a>E755 | A `parameterNarrowing:` entry is malformed, names no declared `FeatureDef` parameter, mismatches the parameter's kind (range vs `enumValues`), or **widens** the parameter's declared `range:`/`enumValues:` or an ancestor Configuration's narrowing (§9.8) |
+| <a id="e756"></a>E756 | A `parameterBindings:` value lies outside what the parameter was narrowed to along the `derivedFrom:` chain (§9.8); `E205`/`E206` judge a value against the declaration, this against the narrowing |
+| <a id="e757"></a>E757 | A required parameter (no default, not fixed) of a selected feature is unbound in a staged `Configuration`'s chain and its binding window closed **before** that Configuration's `bindingStage:` — no later stage can bind it; reported in place of `W017` (§9.8) |
+| <a id="e758"></a>E758 | A staged `Configuration` closes the last valid completion: the choices made up to its `bindingStage:` (its effective selection restricted to features whose window opens no later) leave no valid configuration. Reported by `feature-check --deep` on the earliest Configuration of a `derivedFrom:` chain to do so; a partial Configuration is judged by this instead of `E225` (§9.8) |
+| <a id="e759"></a>E759 | A parameter's `fallback:` — the safe value for a missing or invalid late binding — lies outside the parameter's own `range:` or `enumValues:` (§9.7). Reported once each by `validate` and `feature-check` |
+| <a id="e760"></a>E760 | `params check`: the values file has a key the contract does not — an unknown top-level key, feature toggle, feature or parameter (§9.8) |
+| <a id="e761"></a>E761 | `params check`: the values file is not valid YAML, is not a mapping where one is expected, or a value has the wrong type for the parameter (§9.8) |
+| <a id="e762"></a>E762 | `params check`: a required parameter of the contract is missing from the values file or is still an open `null` placeholder (§9.8) |
+| <a id="w752"></a>W752 | `validate --config` / `residual`: an element references a variant-retained one yet applies only where it does not (their `appliesWhen:` conditions can never hold together), so it relies on the absence of an element the staged projection keeps because its condition is still open (§9.8) |
+| <a id="w753"></a>W753 | A non-draft requirement with a SIL/ASIL/CAL level is influenced — through its `appliesWhen:` or a `{{Feature.param}}` placeholder — by a feature or parameter bound at `load` or later, and no non-draft verifying `TestCase` lists it in `coversVariability:`. Opt-in (draft-suppressed, silent without binding windows); gate with `--deny W753` (§9.8) |
+| <a id="w754"></a>W754 | A `TestCase`'s `coversVariability:` entry names no feature or parameter of the feature model (§9.8) |
+| <a id="w750"></a>W750 | A `[bindingTimes.<name>]` entry is malformed — a name that is not a basic name or that redeclares a built-in stage, an unknown key, a non-string value, neither `after:` nor `before:`, a neighbour that is not a declared stage (or is itself ignored), a cyclic order, `after:` not earlier than `before:`, or the same position as another stage (see below). The entry is ignored whole; the rest of the vocabulary stays in force. |
+| <a id="w751"></a>W751 | `params check`: the values file was generated from a different model state (its `projection-hash` header differs from the contract's), or carries none — regenerate it with `params export`; gate with `--deny W751` (§9.8) |
 
 ## Suspect links (W090, ADR-SYS-SUSLINK-001)
 
@@ -729,8 +729,8 @@ with no `.md` of its own (a `foreignFormat:` plugin's, an `annotationFormat:` pa
 
 | Code | Condition |
 |---|---|
-| W090 | Suspect link: a trace-link target's normative content changed since the source's `traceBaselines:` entry for it was captured (for an element with no file of its own, its anchor's `elementBaselines:` entry) — or the source text of a baselined `implementedBy: path#symbol` code symbol changed (GH #564). Review, then re-baseline with `suspect accept <src> <tgt>`. Gate with `--deny W090` |
-| W097 | An anchor's `elementBaselines:` or `elementLinkProvenance:` entry is keyed by a qualified name that is not an element without a file of its own under that anchor — the element was renamed or removed, so the entry is never read (GH #573, #575). Remove the entry and baseline the element's links again with `suspect accept` (record their provenance again with `link-review`) under its current name. Gate with `--deny W097` |
+| <a id="w090"></a>W090 | Suspect link: a trace-link target's normative content changed since the source's `traceBaselines:` entry for it was captured (for an element with no file of its own, its anchor's `elementBaselines:` entry) — or the source text of a baselined `implementedBy: path#symbol` code symbol changed (GH #564). Review, then re-baseline with `suspect accept <src> <tgt>`. Gate with `--deny W090` |
+| <a id="w097"></a>W097 | An anchor's `elementBaselines:` or `elementLinkProvenance:` entry is keyed by a qualified name that is not an element without a file of its own under that anchor — the element was renamed or removed, so the entry is never read (GH #573, #575). Remove the entry and baseline the element's links again with `suspect accept` (record their provenance again with `link-review`) under its current name. Gate with `--deny W097` |
 
 ## Item and question references (W092–W094, GH #453)
 
@@ -743,9 +743,9 @@ A Requirement body's top-level numbered items are citable: by position (`REQ-X#5
 
 | Code | Condition |
 |---|---|
-| `W092` | Dangling item or question reference (missing anchor, item number out of range, missing question), or a duplicate / malformed `{#slug}` anchor in one Requirement. Fix the reference (`check-ref REQ-X#slug`) or the anchor A citation of a `[repos]` peer element's item or question is checked against the peer element, the finding on the local file (GH #546). |
-| `W093` | An element past draft cites a question that is still `open`. Answer the question, or move the element back to `draft` |
-| `W094` | An `answered` question is cited with "to confirm"-style wording in the same sentence (phrases configurable via `[references] open_markers`); also a malformed `[references]` table (including `copied_values` not `true`/`false`). Rewrite the sentence to state the answer. Advisory in `lint-docs` |
+| <a id="w092"></a>`W092` | Dangling item or question reference (missing anchor, item number out of range, missing question), or a duplicate / malformed `{#slug}` anchor in one Requirement. Fix the reference (`check-ref REQ-X#slug`) or the anchor A citation of a `[repos]` peer element's item or question is checked against the peer element, the finding on the local file (GH #546). |
+| <a id="w093"></a>`W093` | An element past draft cites a question that is still `open`. Answer the question, or move the element back to `draft` |
+| <a id="w094"></a>`W094` | An `answered` question is cited with "to confirm"-style wording in the same sentence (phrases configurable via `[references] open_markers`); also a malformed `[references]` table (including `copied_values` not `true`/`false`). Rewrite the sentence to state the answer. Advisory in `lint-docs` |
 
 ## Value references (E331, W095, W096, W098, GH #452)
 
@@ -755,10 +755,10 @@ number; `show` and `export-html` render the value and its unit. See
 
 | Code | Condition |
 |---|---|
-| `E331` | A value reference does not resolve: unknown element, a basic name several elements share (lists their qualified names), unknown attribute (the message lists the attributes with a value), or an attribute with no single scalar value. Fix the element (id or full qualified name) or the attribute name |
-| `W095` | Opt-in (`[references] copied_values = true`): a numeric literal in prose or a scenario equals the current value of an attribute of an element the holder links to. Whole tokens only; values below 10 and years ignored. Replace it with the suggested `{{Elem.attr}}`. Advisory in `lint-docs` |
-| `W096` | A non-draft element states a previous value (from the git history of the attribute's file, capped by `[agents] audit_limit`) of an attribute of an element it links to: a stale copy. Update it or replace it with `{{Elem.attr}}` |
-| `W098` | `lint-docs`: a value reference in an external document (`.tex`, `.typ`, `.adoc`, `.html`, `.txt`, read by `lint-docs` with the delimiters `[documents.delimiters]` gives the file type) does not resolve: unknown element, unknown attribute or feature parameter, or an attribute with no single value. A feature parameter that only lacks a value outside a Configuration is not reported. `render <file>` refuses the same reference as `E331` (GH #530, REQ-TRS-DOCREF-002) |
+| <a id="e331"></a>`E331` | A value reference does not resolve: unknown element, a basic name several elements share (lists their qualified names), unknown attribute (the message lists the attributes with a value), or an attribute with no single scalar value. Fix the element (id or full qualified name) or the attribute name |
+| <a id="w095"></a>`W095` | Opt-in (`[references] copied_values = true`): a numeric literal in prose or a scenario equals the current value of an attribute of an element the holder links to. Whole tokens only; values below 10 and years ignored. Replace it with the suggested `{{Elem.attr}}`. Advisory in `lint-docs` |
+| <a id="w096"></a>`W096` | A non-draft element states a previous value (from the git history of the attribute's file, capped by `[agents] audit_limit`) of an attribute of an element it links to: a stale copy. Update it or replace it with `{{Elem.attr}}` |
+| <a id="w098"></a>`W098` | `lint-docs`: a value reference in an external document (`.tex`, `.typ`, `.adoc`, `.html`, `.txt`, read by `lint-docs` with the delimiters `[documents.delimiters]` gives the file type) does not resolve: unknown element, unknown attribute or feature parameter, or an attribute with no single value. A feature parameter that only lacks a value outside a Configuration is not reported. `render <file>` refuses the same reference as `E331` (GH #530, REQ-TRS-DOCREF-002) |
 
 ## Stale results (W091, REQ-TRS-RESJOIN-001)
 
@@ -768,7 +768,7 @@ TestCase and of each requirement it verifies, taken with the suspect-link projec
 
 | Code | Condition |
 |---|---|
-| `W091` | Stale result: results recorded (`ingest-results --format records`) for a non-draft `TestCase` predate a change to the TestCase or to a requirement it `verifies:` (normative projection hash, as for `W090`; editorial fields and ordinary status changes do not count), or the requirement no longer exists. The verdict is unchanged and `trace` marks it `[stale]`. Re-run the test and re-ingest. Records ingested without hashes are silent. Gate with `--deny W091` |
+| <a id="w091"></a>`W091` | Stale result: results recorded (`ingest-results --format records`) for a non-draft `TestCase` predate a change to the TestCase or to a requirement it `verifies:` (normative projection hash, as for `W090`; editorial fields and ordinary status changes do not count), or the requirement no longer exists. The verdict is unchanged and `trace` marks it `[stale]`. Re-run the test and re-ingest. Records ingested without hashes are silent. Gate with `--deny W091` |
 
 ## Release baselines (E520–E522, W520, ADR-SYS-BASELINE-001)
 
@@ -779,10 +779,10 @@ a warning, `draft` silent, `superseded` not checked.
 
 | Code | Condition |
 |---|---|
-| E520 | A `status: released` `Baseline`'s frozen scope has drifted — the recomputed aggregate content hash no longer matches its `seal` |
-| W520 | A `status: approved` `Baseline`'s frozen scope has drifted (the `approved` grade of `E520`) |
-| E521 | A `Baseline`'s `seal.aggregateHash` disagrees with its JSON manifest — the seal was tampered with or the manifest is stale |
-| E522 | A `Baseline`'s `supersedes:` names a baseline that resolves to no element |
+| <a id="e520"></a>E520 | A `status: released` `Baseline`'s frozen scope has drifted — the recomputed aggregate content hash no longer matches its `seal` |
+| <a id="w520"></a>W520 | A `status: approved` `Baseline`'s frozen scope has drifted (the `approved` grade of `E520`) |
+| <a id="e521"></a>E521 | A `Baseline`'s `seal.aggregateHash` disagrees with its JSON manifest — the seal was tampered with or the manifest is stale |
+| <a id="e522"></a>E522 | A `Baseline`'s `supersedes:` names a baseline that resolves to no element |
 
 ## Hierarchical product-line composition (E516–E518, REQ-TRS-HPLE-001, ADR-SYS-HPLE-001)
 
@@ -790,9 +790,9 @@ A `Configuration` may declare `subConfigurations:` naming one or more other `Con
 
 | Code | Condition |
 |---|---|
-| E516 | A `subConfigurations:` entry does not resolve to any element, locally or in a loaded peer repo (dangling). |
-| E517 | A `subConfigurations:` entry resolves to a real element that is not a `Configuration`. |
-| E518 | A `subConfigurations:` entry resolves to a `Configuration` that is not itself internally valid — a validation error already on it (local target) or found by validating it independently (peer target), the feature model it belongs to is void, or it is not a valid model of that feature model (`feature-check --deep`'s `E225`). Also raised, naming the exceeded bound, if a consolidation chain recurses past a fixed depth (`HPLE_MAX_DEPTH`) — a defense against a circular `subConfigurations` chain across repos (a genuine cycle here almost always also trips `E510`, since it requires the underlying `[repos]` tables to point at each other too). |
+| <a id="e516"></a>E516 | A `subConfigurations:` entry does not resolve to any element, locally or in a loaded peer repo (dangling). |
+| <a id="e517"></a>E517 | A `subConfigurations:` entry resolves to a real element that is not a `Configuration`. |
+| <a id="e518"></a>E518 | A `subConfigurations:` entry resolves to a `Configuration` that is not itself internally valid — a validation error already on it (local target) or found by validating it independently (peer target), the feature model it belongs to is void, or it is not a valid model of that feature model (`feature-check --deep`'s `E225`). Also raised, naming the exceeded bound, if a consolidation chain recurses past a fixed depth (`HPLE_MAX_DEPTH`) — a defense against a circular `subConfigurations` chain across repos (a genuine cycle here almost always also trips `E510`, since it requires the underlying `[repos]` tables to point at each other too). |
 
 For a peer entry, `E518` genuinely walks and parses that repo's model (not just the existence-only qname/id index `[repos]` otherwise uses) and validates it independently, so "internally valid" means what it says — a peer `Configuration` with its own validation errors, or that fails its own SAT check, is caught, not just confirmed to exist by name.
 
@@ -802,8 +802,8 @@ A `Configuration.parameterBindings:` dotted key resolves through `subConfigurati
 
 | Code | Condition |
 |---|---|
-| E519 | A transitively-resolved `parameterBindings:` entry targets a `FeatureDef` that the peer `Configuration` owning it does not itself select — the cross-tier extension of `E203`. |
-| E523 | A transitively-resolved `parameterBindings:` entry double-binds a parameter some nearer tier on the path down to it — local or peer, the owning tier itself or an intermediate consolidator — already supplies via its own `parameterBindings:`. A parameter may legally be closed by exactly one tier along the chain from where it's declared open up to wherever it's finally supplied; only supplying it twice is illegal. |
+| <a id="e519"></a>E519 | A transitively-resolved `parameterBindings:` entry targets a `FeatureDef` that the peer `Configuration` owning it does not itself select — the cross-tier extension of `E203`. |
+| <a id="e523"></a>E523 | A transitively-resolved `parameterBindings:` entry double-binds a parameter some nearer tier on the path down to it — local or peer, the owning tier itself or an intermediate consolidator — already supplies via its own `parameterBindings:`. A parameter may legally be closed by exactly one tier along the chain from where it's declared open up to wherever it's finally supplied; only supplying it twice is illegal. |
 
 Dormant under the same condition as `E516`–`E518` (some `Configuration` declares `subConfigurations:`), and further gated to bindings that actually resolve transitively — a purely local hierarchy never triggers `E519`/`E523` (its `FeatureDef`s stay governed by ordinary `E203`).
 
@@ -813,7 +813,7 @@ For a `Configuration` with `subConfigurations:`, the transitive closure of every
 
 | Code | Condition |
 |---|---|
-| W513 | A parameter is selected, required, has no default, is not `bindingTime: runtime` (REQ-TRS-PARAM-004's carve-out, mirroring `W017`), and no tier along the path — this `Configuration` itself, an intermediate consolidator, or the owning tier — supplies it. |
+| <a id="w513"></a>W513 | A parameter is selected, required, has no default, is not `bindingTime: runtime` (REQ-TRS-PARAM-004's carve-out, mirroring `W017`), and no tier along the path — this `Configuration` itself, an intermediate consolidator, or the owning tier — supplies it. |
 
 **Opt-in and `--deny`-gateable, never a hard error** — following the same posture as `W510`/`W511`/`W512`/`W023`/`W090`. An open required parameter at an intermediate tier is not a defect on its own; it is the mechanism by which staged, multi-party configuration across independently-developed product lines works. Only the repo actually positioned as the point of final assembly can correctly decide, via its own CI's `--deny W513`, that "still open" now means "genuinely incomplete." Dormant for a purely local `subConfigurations:` chain (one shared feature model per repo has no "some tier's job to eventually decide" concept — an unbound required local parameter there is already `W017`, unconditionally).
 
@@ -823,18 +823,18 @@ A `FeatureDef` or `Configuration` may declare `buildExports:` mapping selected f
 
 | Code | Condition |
 |---|---|
-| E050 | Two selected features export the same `buildExports` variable name and the conflict is not resolved by `buildOverrides:` |
-| E251 | A `CalculationDef` with `buildVar:` cannot be evaluated for the Configuration `build-config` was asked for (unresolved input, cycle, domain error, a fractional result for an `integral: true` calculation, a missing parameter value) |
-| W050 | A selected feature contributes no build variable (no `buildExports:` and no parameter with `buildVar:`). Catalogued but **not currently emitted**: the resolver computes it, but no command surfaces it, so `--deny W050` cannot gate it |
+| <a id="e050"></a>E050 | Two selected features export the same `buildExports` variable name and the conflict is not resolved by `buildOverrides:` |
+| <a id="e251"></a>E251 | A `CalculationDef` with `buildVar:` cannot be evaluated for the Configuration `build-config` was asked for (unresolved input, cycle, domain error, a fractional result for an `integral: true` calculation, a missing parameter value) |
+| <a id="w050"></a>W050 | A selected feature contributes no build variable (no `buildExports:` and no parameter with `buildVar:`). Catalogued but **not currently emitted**: the resolver computes it, but no command surfaces it, so `--deny W050` cannot gate it |
 
 ## Allocation errors (E500–E503)
 
 | Code | Condition |
 |---|---|
-| E500 | Feature with `type: Allocation` has `allocatedFrom:` that does not resolve |
-| E501 | Feature with `type: Allocation` has `allocatedTo:` that does not resolve |
-| E502 | `allocatedFrom:` entry (on any element) does not resolve to a known element |
-| E503 | `allocatedTo:` entry (on any element) does not resolve to a known element |
+| <a id="e500"></a>E500 | Feature with `type: Allocation` has `allocatedFrom:` that does not resolve |
+| <a id="e501"></a>E501 | Feature with `type: Allocation` has `allocatedTo:` that does not resolve |
+| <a id="e502"></a>E502 | `allocatedFrom:` entry (on any element) does not resolve to a known element |
+| <a id="e503"></a>E503 | `allocatedTo:` entry (on any element) does not resolve to a known element |
 
 ## Declarative derive errors (E504–E506) table views (E507) and documents (E508)
 
@@ -842,11 +842,11 @@ Emitted by the `derive:` evaluator (`crates/syscribe-model/src/derive.rs`, REQ-T
 
 | Code | Condition |
 |---|---|
-| E504 | Cyclic dependency between `derive:` fields — a field reads itself directly (`a: self.a + 1`), through other entries of its block, or through other elements (`elements["Q"].f`, `children`/`parent` aggregates). Reported once on every participating element, naming the cycle ("derive: cyclic dependency X.a → Y.b → X.a"); the cyclic fields are not evaluated. Previously reserved and unimplemented (GH #141) |
-| E505 | A `derive:` formula does not parse ("derive formula parse error for field '…'"), the `derive:` value is not a mapping, or a formula value is not a string; the field is left unevaluated |
-| E506 | A `derive:` formula's `elements["QName"]` names no element ("derive: element '…' not found in model"); the field evaluates to null. The model-root-name hint applies |
-| E507 | A `View`/`ViewDef` table declaration is malformed (GH #531, REQ-TRS-VIEWTAB-003): `columns:` is missing, empty or not a list; a column is neither a field name nor a map with exactly one of `field:`/`tagPrefix:`, or has an unknown key or `align`; `rows:`, `where:`, `caption:`, `label:` or `nest:` is not a non-empty string; `sort:` is not a field name or a list of them; a `marks:` entry lacks `when:`/`symbol:`; a `where:`/`when:` clause is not `<field> == <value>`, `<field> != <value>` or `<field>`; or `nest:` is combined with `rows:`. `view render` refuses the view |
-| E508 | A `Document` declaration is malformed (GH #532, REQ-TRS-DOCGEN-002): `template:` is missing; `template:`, `rendered:`, `version:`, `audience:` or `config:` is not a non-empty string; `artefacts:` is not a path or a list of paths; or `config:` does not resolve to a `Configuration`. `doc build` refuses the document |
+| <a id="e504"></a>E504 | Cyclic dependency between `derive:` fields — a field reads itself directly (`a: self.a + 1`), through other entries of its block, or through other elements (`elements["Q"].f`, `children`/`parent` aggregates). Reported once on every participating element, naming the cycle ("derive: cyclic dependency X.a → Y.b → X.a"); the cyclic fields are not evaluated. Previously reserved and unimplemented (GH #141) |
+| <a id="e505"></a>E505 | A `derive:` formula does not parse ("derive formula parse error for field '…'"), the `derive:` value is not a mapping, or a formula value is not a string; the field is left unevaluated |
+| <a id="e506"></a>E506 | A `derive:` formula's `elements["QName"]` names no element ("derive: element '…' not found in model"); the field evaluates to null. The model-root-name hint applies |
+| <a id="e507"></a>E507 | A `View`/`ViewDef` table declaration is malformed (GH #531, REQ-TRS-VIEWTAB-003): `columns:` is missing, empty or not a list; a column is neither a field name nor a map with exactly one of `field:`/`tagPrefix:`, or has an unknown key or `align`; `rows:`, `where:`, `caption:`, `label:` or `nest:` is not a non-empty string; `sort:` is not a field name or a list of them; a `marks:` entry lacks `when:`/`symbol:`; a `where:`/`when:` clause is not `<field> == <value>`, `<field> != <value>` or `<field>`; or `nest:` is combined with `rows:`. `view render` refuses the view |
+| <a id="e508"></a>E508 | A `Document` declaration is malformed (GH #532, REQ-TRS-DOCGEN-002): `template:` is missing; `template:`, `rendered:`, `version:`, `audience:` or `config:` is not a non-empty string; `artefacts:` is not a path or a list of paths; or `config:` does not resolve to a `Configuration`. `doc build` refuses the document |
 
 Derived fields evaluate in dependency order, so a field always sees the computed value of every derived field it reads. `derive:` is a recognised frontmatter field and never raises `W047` (GH #141).
 
@@ -856,20 +856,20 @@ The derive pass previously emitted `E501`/`E502` and reserved `E500`, colliding 
 
 | Code | Condition |
 |---|---|
-| W500 | `viewpoint:` on View does not resolve to a ViewpointDef |
-| W501 | `exhibitsStates:` entry does not resolve to any known element |
-| W502 | `expose:` entry on View does not resolve to any known element, or is a wildcard (`X::*`) over a view, which has no members — a leading `::` names a target from the model root (GH #534) |
-| W504 | A `View`/`ViewDef` table declaration names a field no row can have (GH #531, REQ-TRS-VIEWTAB-003): a column, a `sort:` key, `nest:`, or a field of a `where:`/`marks:` condition that is not a frontmatter field, `custom.<key>`, a computed field (`ref`, `qname`, `summary`, `body`, `verifiedBy`, `satisfiedBy`, `derivedChildren`, `openQuestions`) or, with `rows:`, a key of the list's entries; also a `rows:` list that none of the exposed elements carries |
-| W505 | A non-draft `Document` names a `template:` that does not exist on disk (GH #532, REQ-TRS-DOCGEN-002); paths resolve like a TestCase's `sourceFile` (`repo:`, `model:`, bare = model root) |
-| W930 | A `features:` entry on a **non-`Allocation`** element declares an allocation (a feature-level `type: Allocation`, or an `allocatedFrom:`/`allocatedTo:` key). §12.9 recognises the features form only on a standalone `type: Allocation` element, so the entry contributes **no** allocation edge (not in `matrix --allocations`, `E314`, `W034`, the derived `allocatedFrom`); use `allocatedTo:` on the source or move it to an `Allocation` element (GH #142). Its endpoints are still resolution-checked (`E500`/`E501`) |
-| W503 | The **same** allocation edge `source → target` is declared by **more than one** form — an `allocatedTo:` on the source, a standalone `Allocation` element, or a legacy authored `allocatedFrom:` on the target — redundant; use one form (§12.9, `REQ-TRS-ALLOC-001`) |
+| <a id="w500"></a>W500 | `viewpoint:` on View does not resolve to a ViewpointDef |
+| <a id="w501"></a>W501 | `exhibitsStates:` entry does not resolve to any known element |
+| <a id="w502"></a>W502 | `expose:` entry on View does not resolve to any known element, or is a wildcard (`X::*`) over a view, which has no members — a leading `::` names a target from the model root (GH #534) |
+| <a id="w504"></a>W504 | A `View`/`ViewDef` table declaration names a field no row can have (GH #531, REQ-TRS-VIEWTAB-003): a column, a `sort:` key, `nest:`, or a field of a `where:`/`marks:` condition that is not a frontmatter field, `custom.<key>`, a computed field (`ref`, `qname`, `summary`, `body`, `verifiedBy`, `satisfiedBy`, `derivedChildren`, `openQuestions`) or, with `rows:`, a key of the list's entries; also a `rows:` list that none of the exposed elements carries |
+| <a id="w505"></a>W505 | A non-draft `Document` names a `template:` that does not exist on disk (GH #532, REQ-TRS-DOCGEN-002); paths resolve like a TestCase's `sourceFile` (`repo:`, `model:`, bare = model root) |
+| <a id="w930"></a>W930 | A `features:` entry on a **non-`Allocation`** element declares an allocation (a feature-level `type: Allocation`, or an `allocatedFrom:`/`allocatedTo:` key). §12.9 recognises the features form only on a standalone `type: Allocation` element, so the entry contributes **no** allocation edge (not in `matrix --allocations`, `E314`, `W034`, the derived `allocatedFrom`); use `allocatedTo:` on the source or move it to an `Allocation` element (GH #142). Its endpoints are still resolution-checked (`E500`/`E501`) |
+| <a id="w503"></a>W503 | The **same** allocation edge `source → target` is declared by **more than one** form — an `allocatedTo:` on the source, a standalone `Allocation` element, or a legacy authored `allocatedFrom:` on the target — redundant; use one form (§12.9, `REQ-TRS-ALLOC-001`) |
 
 ## Documentation warnings (W600–W601)
 
 | Code | Condition |
 |---|---|
-| W600 | PartDef or Part has an empty documentation body |
-| W601 | ActionDef or Action has an empty documentation body |
+| <a id="w600"></a>W600 | PartDef or Part has an empty documentation body |
+| <a id="w601"></a>W601 | ActionDef or Action has an empty documentation body |
 
 ## Safety / ASPICE warnings (W701–W703, W807, W029)
 
@@ -877,11 +877,11 @@ These warnings apply to requirements carrying safety integrity level fields (`as
 
 | Code | Condition |
 |---|---|
-| W701 | Requirement with `asilLevel: B`, `C`, or `D` has no `verificationMethod` — add `test`, `inspection`, `analysis`, or `demonstration` |
-| W702 | Requirement with `asilLevel: D` has no active TestCase at `testLevel: L5` (HIL) — ISO 26262-6 §9 requires hardware-in-the-loop testing for ASIL D |
-| W703 | Both `asilLevel` (ISO 26262) and `dalLevel` (DO-178C) are set on the same element — these are different standards; pick one or document the mapping |
-| W807 | `Requirement` with `derivedFromCybersecurityGoal` has no `verificationMethod` — security-derived requirements must specify how they will be tested or inspected |
-| W029 | Non-draft requirement with an integrity level (`silLevel`/`asilLevel`) declares a `wcet:` claim but no **active measuring** TestCase verifies it (testLevel `L5`, or tagged `timing`/`wcet`). The timing-evidence analog of `W702`. Gate with `--deny W029`. Query timing claims with `list --has-wcet`. |
+| <a id="w701"></a>W701 | Requirement with `asilLevel: B`, `C`, or `D` has no `verificationMethod` — add `test`, `inspection`, `analysis`, or `demonstration` |
+| <a id="w702"></a>W702 | Requirement with `asilLevel: D` has no active TestCase at `testLevel: L5` (HIL) — ISO 26262-6 §9 requires hardware-in-the-loop testing for ASIL D |
+| <a id="w703"></a>W703 | Both `asilLevel` (ISO 26262) and `dalLevel` (DO-178C) are set on the same element — these are different standards; pick one or document the mapping |
+| <a id="w807"></a>W807 | `Requirement` with `derivedFromCybersecurityGoal` has no `verificationMethod` — security-derived requirements must specify how they will be tested or inspected |
+| <a id="w029"></a>W029 | Non-draft requirement with an integrity level (`silLevel`/`asilLevel`) declares a `wcet:` claim but no **active measuring** TestCase verifies it (testLevel `L5`, or tagged `timing`/`wcet`). The timing-evidence analog of `W702`. Gate with `--deny W029`. Query timing claims with `list --has-wcet`. |
 
 ## Tier 2 safety element errors (E800–E830)
 
@@ -891,94 +891,94 @@ Tier 2 element types support ISO 26262 HARA and ISO/SAE 21434 TARA workflows. Ea
 
 | Code | Condition |
 |---|---|
-| E800 | `id`, `name`, or `status` is absent |
-| E801 | `severity` is not one of `S0 · S1 · S2 · S3` (ISO 26262 HARA) |
-| E802 | `exposure` is not one of `E0 · E1 · E2 · E3 · E4` (ISO 26262 HARA) |
-| E803 | `controllability` is not one of `C0 · C1 · C2 · C3` (ISO 26262 HARA) |
-| E804 | `id` does not match `HE-*` pattern (`^HE(-[A-Z0-9]{2,12})+-[0-9]{3,}$` — at least one category segment is required, so `HE-001` is invalid) |
-| E833 | `consequence` is not one of `Ca · Cb · Cc · Cd` (IEC 61508 risk graph) |
-| E834 | `freqExposure` is not one of `Fa · Fb` (IEC 61508 risk graph) |
-| E835 | `avoidance` is not one of `Pa · Pb` (IEC 61508 risk graph) |
-| E836 | `demandRate` is not one of `W1 · W2 · W3` (IEC 61508 risk graph) |
+| <a id="e800"></a>E800 | `id`, `name`, or `status` is absent |
+| <a id="e801"></a>E801 | `severity` is not one of `S0 · S1 · S2 · S3` (ISO 26262 HARA) |
+| <a id="e802"></a>E802 | `exposure` is not one of `E0 · E1 · E2 · E3 · E4` (ISO 26262 HARA) |
+| <a id="e803"></a>E803 | `controllability` is not one of `C0 · C1 · C2 · C3` (ISO 26262 HARA) |
+| <a id="e804"></a>E804 | `id` does not match `HE-*` pattern (`^HE(-[A-Z0-9]{2,12})+-[0-9]{3,}$` — at least one category segment is required, so `HE-001` is invalid) |
+| <a id="e833"></a>E833 | `consequence` is not one of `Ca · Cb · Cc · Cd` (IEC 61508 risk graph) |
+| <a id="e834"></a>E834 | `freqExposure` is not one of `Fa · Fb` (IEC 61508 risk graph) |
+| <a id="e835"></a>E835 | `avoidance` is not one of `Pa · Pb` (IEC 61508 risk graph) |
+| <a id="e836"></a>E836 | `demandRate` is not one of `W1 · W2 · W3` (IEC 61508 risk graph) |
 
 ### SafetyGoal (E805–E806, E837, W801, W806)
 
 | Code | Condition |
 |---|---|
-| E805 | `id`, `name`, or `status` is absent |
-| E806 | `id` does not match `SG-*` pattern (`^SG(-[A-Z0-9]{2,12})+-[0-9]{3,}$` — at least one category segment is required, so `SG-001` is invalid) |
-| E837 | `plLevel` is not one of `a · b · c · d · e` (ISO 13849-1) |
-| W801 | SafetyGoal has no integrity level — set `asilLevel` (ISO 26262), `silLevel` (IEC 61508), or `plLevel` (ISO 13849-1) |
-| W806 | SafetyGoal has no `hazardousEvents` — it is not grounded in any hazard analysis |
+| <a id="e805"></a>E805 | `id`, `name`, or `status` is absent |
+| <a id="e806"></a>E806 | `id` does not match `SG-*` pattern (`^SG(-[A-Z0-9]{2,12})+-[0-9]{3,}$` — at least one category segment is required, so `SG-001` is invalid) |
+| <a id="e837"></a>E837 | `plLevel` is not one of `a · b · c · d · e` (ISO 13849-1) |
+| <a id="w801"></a>W801 | SafetyGoal has no integrity level — set `asilLevel` (ISO 26262), `silLevel` (IEC 61508), or `plLevel` (ISO 13849-1) |
+| <a id="w806"></a>W806 | SafetyGoal has no `hazardousEvents` — it is not grounded in any hazard analysis |
 
 ### DamageScenario (E807–E810)
 
 | Code | Condition |
 |---|---|
-| E807 | `id`, `name`, or `status` is absent |
-| E808 | `id` does not match `DS-*` pattern (`^DS(-[A-Z0-9]{2,12})+-[0-9]{3,}$` — at least one category segment is required, so `DS-001` is invalid) |
-| E809 | `damageSeverity` is not one of `severe · major · moderate · negligible` |
-| E810 | `impactCategories` entry is not one of `safety · financial · operational · privacy` |
-| E844 | `hazardRef` does not resolve, or resolves to an element that is not a `HazardousEvent`/`SafetyGoal` (safety↔security co-engineering) |
+| <a id="e807"></a>E807 | `id`, `name`, or `status` is absent |
+| <a id="e808"></a>E808 | `id` does not match `DS-*` pattern (`^DS(-[A-Z0-9]{2,12})+-[0-9]{3,}$` — at least one category segment is required, so `DS-001` is invalid) |
+| <a id="e809"></a>E809 | `damageSeverity` is not one of `severe · major · moderate · negligible` |
+| <a id="e810"></a>E810 | `impactCategories` entry is not one of `safety · financial · operational · privacy` |
+| <a id="e844"></a>E844 | `hazardRef` does not resolve, or resolves to an element that is not a `HazardousEvent`/`SafetyGoal` (safety↔security co-engineering) |
 
 ### ThreatScenario (E811–E814, E845)
 
 | Code | Condition |
 |---|---|
-| E811 | `id`, `name`, or `status` is absent |
-| E812 | `id` does not match `TS-*` pattern (`^TS(-[A-Z0-9]{2,12})+-[0-9]{3,}$` — at least one category segment is required, so `TS-001` is invalid) |
-| E813 | `attackFeasibility` is not one of `high · medium · low · very_low` |
-| E814 | `attackVector` is not one of `network · adjacent · local · physical` |
-| E845 | `riskTreatment` is not one of `avoid · reduce · share · retain` |
+| <a id="e811"></a>E811 | `id`, `name`, or `status` is absent |
+| <a id="e812"></a>E812 | `id` does not match `TS-*` pattern (`^TS(-[A-Z0-9]{2,12})+-[0-9]{3,}$` — at least one category segment is required, so `TS-001` is invalid) |
+| <a id="e813"></a>E813 | `attackFeasibility` is not one of `high · medium · low · very_low` |
+| <a id="e814"></a>E814 | `attackVector` is not one of `network · adjacent · local · physical` |
+| <a id="e845"></a>E845 | `riskTreatment` is not one of `avoid · reduce · share · retain` |
 | E844 | `hazardRef` does not resolve, or resolves to an element that is not a `HazardousEvent`/`SafetyGoal` (safety↔security co-engineering) |
 
 ### CybersecurityGoal (E815–E818)
 
 | Code | Condition |
 |---|---|
-| E815 | `id`, `name`, or `status` is absent |
-| E816 | `id` does not match `CSG-*` pattern (`^CSG(-[A-Z0-9]{2,12})+-[0-9]{3,}$` — at least one category segment is required, so `CSG-001` is invalid) |
-| E817 | `securityProperty` is not one of `confidentiality · integrity · availability · authenticity` |
-| E818 | `calLevel` is not one of `CAL1 · CAL2 · CAL3 · CAL4` |
+| <a id="e815"></a>E815 | `id`, `name`, or `status` is absent |
+| <a id="e816"></a>E816 | `id` does not match `CSG-*` pattern (`^CSG(-[A-Z0-9]{2,12})+-[0-9]{3,}$` — at least one category segment is required, so `CSG-001` is invalid) |
+| <a id="e817"></a>E817 | `securityProperty` is not one of `confidentiality · integrity · availability · authenticity` |
+| <a id="e818"></a>E818 | `calLevel` is not one of `CAL1 · CAL2 · CAL3 · CAL4` |
 
 ### SecurityControl (E819–E821)
 
 | Code | Condition |
 |---|---|
-| E819 | `id`, `name`, or `status` is absent |
-| E820 | `id` does not match `SC-*` pattern (`^SC(-[A-Z0-9]{2,12})+-[0-9]{3,}$` — at least one category segment is required, so `SC-001` is invalid) |
-| E821 | `controlType` is not one of `prevention · detection · response · recovery` |
+| <a id="e819"></a>E819 | `id`, `name`, or `status` is absent |
+| <a id="e820"></a>E820 | `id` does not match `SC-*` pattern (`^SC(-[A-Z0-9]{2,12})+-[0-9]{3,}$` — at least one category segment is required, so `SC-001` is invalid) |
+| <a id="e821"></a>E821 | `controlType` is not one of `prevention · detection · response · recovery` |
 
 ### VulnerabilityReport (E822–E824, W803)
 
 | Code | Condition |
 |---|---|
-| E822 | `id`, `name`, or `status` is absent |
-| E823 | `id` does not match `VR-*` pattern (`^VR(-[A-Z0-9]{2,12})+-[0-9]{3,}$` — at least one category segment is required, so `VR-001` is invalid) |
-| E824 | `cvssScore` is outside range 0.0–10.0 |
+| <a id="e822"></a>E822 | `id`, `name`, or `status` is absent |
+| <a id="e823"></a>E823 | `id` does not match `VR-*` pattern (`^VR(-[A-Z0-9]{2,12})+-[0-9]{3,}$` — at least one category segment is required, so `VR-001` is invalid) |
+| <a id="e824"></a>E824 | `cvssScore` is outside range 0.0–10.0 |
 
 ## Tier 2 cross-reference errors (E825–E832)
 
 | Code | Condition |
 |---|---|
-| E825 | `SafetyGoal.hazardousEvents` entry does not resolve to a HazardousEvent |
-| E826 | `ThreatScenario.damageScenarios` entry does not resolve to a DamageScenario |
-| E827 | `CybersecurityGoal.threatScenarios` entry does not resolve to a ThreatScenario |
-| E828 | `SecurityControl.implementsGoals` entry does not resolve to a CybersecurityGoal |
-| E829 | `VulnerabilityReport.mitigatedBy` entry does not resolve to a SecurityControl |
-| E830 | `VulnerabilityReport.affectedElements` entry does not resolve to any known element |
-| E831 | `derivedFromCybersecurityGoal` does not resolve, or does not resolve to a `CybersecurityGoal` |
-| E832 | `derivedFromSafetyGoal` does not resolve, or does not resolve to a `SafetyGoal` |
+| <a id="e825"></a>E825 | `SafetyGoal.hazardousEvents` entry does not resolve to a HazardousEvent |
+| <a id="e826"></a>E826 | `ThreatScenario.damageScenarios` entry does not resolve to a DamageScenario |
+| <a id="e827"></a>E827 | `CybersecurityGoal.threatScenarios` entry does not resolve to a ThreatScenario |
+| <a id="e828"></a>E828 | `SecurityControl.implementsGoals` entry does not resolve to a CybersecurityGoal |
+| <a id="e829"></a>E829 | `VulnerabilityReport.mitigatedBy` entry does not resolve to a SecurityControl |
+| <a id="e830"></a>E830 | `VulnerabilityReport.affectedElements` entry does not resolve to any known element |
+| <a id="e831"></a>E831 | `derivedFromCybersecurityGoal` does not resolve, or does not resolve to a `CybersecurityGoal` |
+| <a id="e832"></a>E832 | `derivedFromSafetyGoal` does not resolve, or does not resolve to a `SafetyGoal` |
 
 ## Tier 2 coverage and traceability warnings (W800–W808)
 
 | Code | Condition |
 |---|---|
-| W800 | HazardousEvent is not referenced by any `SafetyGoal.hazardousEvents` (skipped when S/E/C derive QM) |
-| W802 | CybersecurityGoal is not implemented by any `SecurityControl.implementsGoals` |
-| W803 | VulnerabilityReport has `status: open` — ensure it is being tracked and mitigated |
-| W804 | CybersecurityGoal has no `Requirement` with `derivedFromCybersecurityGoal` pointing to it |
-| W805 | SafetyGoal has no `Requirement` with `derivedFromSafetyGoal` pointing to it |
+| <a id="w800"></a>W800 | HazardousEvent is not referenced by any `SafetyGoal.hazardousEvents` (skipped when S/E/C derive QM) |
+| <a id="w802"></a>W802 | CybersecurityGoal is not implemented by any `SecurityControl.implementsGoals` |
+| <a id="w803"></a>W803 | VulnerabilityReport has `status: open` — ensure it is being tracked and mitigated |
+| <a id="w804"></a>W804 | CybersecurityGoal has no `Requirement` with `derivedFromCybersecurityGoal` pointing to it |
+| <a id="w805"></a>W805 | SafetyGoal has no `Requirement` with `derivedFromSafetyGoal` pointing to it |
 | W806 | SafetyGoal has no `hazardousEvents` — not grounded in any hazard analysis |
 | W807 | `Requirement` with `derivedFromCybersecurityGoal` has no `verificationMethod` |
 
@@ -988,17 +988,17 @@ An `Asset` (`ASSET-*`) is a model element worth protecting; `DamageScenario.asse
 
 | Code | Severity | Condition |
 |---|---|---|
-| E861 | Error | `Asset` is missing `id`, `name`, or `status` |
-| E862 | Error | `Asset.id` does not match the `ASSET-*` pattern (`^ASSET(-[A-Z0-9]{2,12})+-[0-9]{3,}$`) |
-| E863 | Error | `Asset.cybersecurityProperties` entry is not one of `confidentiality · integrity · availability · authenticity` |
-| E864 | Error | a `DamageScenario.assets` entry does not resolve to an `Asset` element (REQ-TRS-TYPE-017) |
-| W810 | Warning | An `Asset` is not referenced by any `DamageScenario.assets` (asset-identification gap; REQ-TRS-TYPE-017) |
+| <a id="e861"></a>E861 | Error | `Asset` is missing `id`, `name`, or `status` |
+| <a id="e862"></a>E862 | Error | `Asset.id` does not match the `ASSET-*` pattern (`^ASSET(-[A-Z0-9]{2,12})+-[0-9]{3,}$`) |
+| <a id="e863"></a>E863 | Error | `Asset.cybersecurityProperties` entry is not one of `confidentiality · integrity · availability · authenticity` |
+| <a id="e864"></a>E864 | Error | a `DamageScenario.assets` entry does not resolve to an `Asset` element (REQ-TRS-TYPE-017) |
+| <a id="w810"></a>W810 | Warning | An `Asset` is not referenced by any `DamageScenario.assets` (asset-identification gap; REQ-TRS-TYPE-017) |
 
 ## Security test methods — ISO/SAE 21434 §13 (W809)
 
 | Code | Severity | Condition |
 |---|---|---|
-| W809 | Warning | A `TestCase.securityTestMethod` is not a recognised ISO/SAE 21434 §13 test method (REQ-TRS-SEC-008) |
+| <a id="w809"></a>W809 | Warning | A `TestCase.securityTestMethod` is not a recognised ISO/SAE 21434 §13 test method (REQ-TRS-SEC-008) |
 
 ## Safety↔security co-engineering (E844, W030)
 
@@ -1007,7 +1007,7 @@ ISO 26262 ⇄ ISO/SAE 21434 cross-domain checks. A `DamageScenario`/`ThreatScena
 | Code | Severity | Condition |
 |---|---|---|
 | E844 | Error | A `hazardRef` value on a `DamageScenario`/`ThreatScenario` does not resolve, or resolves to an element that is not a `HazardousEvent`/`SafetyGoal` |
-| W030 | Warning | A `DamageScenario` whose `impactCategories` includes `safety` has no `hazardRef` (the cross-domain gap). Opt-in (safety-tagged only); gate with `--deny W030` |
+| <a id="w030"></a>W030 | Warning | A `DamageScenario` whose `impactCategories` includes `safety` has no `hazardRef` (the cross-domain gap). Opt-in (safety-tagged only); gate with `--deny W030` |
 
 ## Cybersecurity risk determination (E845, W031, W032)
 
@@ -1023,8 +1023,8 @@ ISO/SAE 21434 §15.8 / §15.9 risk determination and treatment. Per `ThreatScena
 | Code | Severity | Condition |
 |---|---|---|
 | E845 | Error | `ThreatScenario.riskTreatment` is not one of `avoid · reduce · share · retain` |
-| W031 | Warning | A `ThreatScenario` whose computed risk is `high`/`critical` has no `riskTreatment` and is not addressed by any `CybersecurityGoal` (no `CybersecurityGoal.threatScenarios` lists it). Gate with `--deny W031`; promotable via `[profiles]` |
-| W032 | Warning | A `CybersecurityGoal`'s `calLevel` rank is below the expected minimum CAL for the max risk over its listed threats (low→CAL1, medium→CAL2, high→CAL3, critical→CAL4). Fires only when at least one linked threat has a computable risk. Gate with `--deny W032` |
+| <a id="w031"></a>W031 | Warning | A `ThreatScenario` whose computed risk is `high`/`critical` has no `riskTreatment` and is not addressed by any `CybersecurityGoal` (no `CybersecurityGoal.threatScenarios` lists it). Gate with `--deny W031`; promotable via `[profiles]` |
+| <a id="w032"></a>W032 | Warning | A `CybersecurityGoal`'s `calLevel` rank is below the expected minimum CAL for the max risk over its listed threats (low→CAL1, medium→CAL2, high→CAL3, critical→CAL4). Fires only when at least one linked threat has a computable risk. Gate with `--deny W032` |
 
 ## Quantitative HW safety metrics and safety targets (E846, W033, E985, E986, W988, W989)
 
@@ -1063,14 +1063,14 @@ when the goal declares its own `target:` or `.syscribe.toml` sets the limit.
 
 | Code | Severity | Condition |
 |---|---|---|
-| E846 | Error | `diagnosticCoverage` or `latentDiagnosticCoverage` is outside `0.0`–`1.0` |
-| W033 | Warning | A `SafetyGoal` with diagnosticCoverage data has a computed SPFM, LFM, or PMHF below/above its ASIL/SIL target (one finding naming the metric(s) and actual vs target), or a goal whose project opted in (its own `target:` or a `.syscribe.toml` limit) has a credible rate-only or demand-mode figure (PFH, PFDavg) at or above it (GH #343). Gate with `--deny W033`; promotable via `[profiles]` |
-| W985 | Warning | A fault-tree event contributing to the goal's metrics declares no `diagnosticCoverage` (or, once any event declares it, no `latentDiagnosticCoverage`); treated as 0 — the conservative choice. One finding per event and field (GH #213) |
-| W986 | Warning | The goal's fault tree has dual-point (order-2) cut sets but no `missionTime`; PMHF uses a default exposure of 10000 h (GH #213) |
-| E985 | Error | A `SafetyGoal.target:` is malformed: not a mapping, an unknown key, `mode` not `continuous`/`demand`, `value` not a positive number (at most 1 in demand mode), a `unit` that does not fit the mode (`/h` continuous, `probability` demand), or a demand-mode target without a positive `proofTestInterval` duration (GH #343) |
-| E986 | Error | `rateStatus:` on a `FaultTreeEvent` or FMEA row is not one of `verified`, `secondary`, `unverified` (GH #343) |
-| W988 | Warning | A `failureRate` claimed as `rateStatus: verified` or `secondary` fails with a probability above the plausibility bound over the tree's `missionTime` (default 0.1; `[reliability] plausibleProbability`); an unverified rate is labelled in the verdict instead (GH #343) |
-| W989 | Warning | A malformed `[reliability]` entry in `.syscribe.toml` (a key, an unknown ASIL/SIL level or limit, a value out of range); the entry is ignored (GH #343) |
+| <a id="e846"></a>E846 | Error | `diagnosticCoverage` or `latentDiagnosticCoverage` is outside `0.0`–`1.0` |
+| <a id="w033"></a>W033 | Warning | A `SafetyGoal` with diagnosticCoverage data has a computed SPFM, LFM, or PMHF below/above its ASIL/SIL target (one finding naming the metric(s) and actual vs target), or a goal whose project opted in (its own `target:` or a `.syscribe.toml` limit) has a credible rate-only or demand-mode figure (PFH, PFDavg) at or above it (GH #343). Gate with `--deny W033`; promotable via `[profiles]` |
+| <a id="w985"></a>W985 | Warning | A fault-tree event contributing to the goal's metrics declares no `diagnosticCoverage` (or, once any event declares it, no `latentDiagnosticCoverage`); treated as 0 — the conservative choice. One finding per event and field (GH #213) |
+| <a id="w986"></a>W986 | Warning | The goal's fault tree has dual-point (order-2) cut sets but no `missionTime`; PMHF uses a default exposure of 10000 h (GH #213) |
+| <a id="e985"></a>E985 | Error | A `SafetyGoal.target:` is malformed: not a mapping, an unknown key, `mode` not `continuous`/`demand`, `value` not a positive number (at most 1 in demand mode), a `unit` that does not fit the mode (`/h` continuous, `probability` demand), or a demand-mode target without a positive `proofTestInterval` duration (GH #343) |
+| <a id="e986"></a>E986 | Error | `rateStatus:` on a `FaultTreeEvent` or FMEA row is not one of `verified`, `secondary`, `unverified` (GH #343) |
+| <a id="w988"></a>W988 | Warning | A `failureRate` claimed as `rateStatus: verified` or `secondary` fails with a probability above the plausibility bound over the tree's `missionTime` (default 0.1; `[reliability] plausibleProbability`); an unverified rate is labelled in the verdict instead (GH #343) |
+| <a id="w989"></a>W989 | Warning | A malformed `[reliability]` entry in `.syscribe.toml` (a key, an unknown ASIL/SIL level or limit, a value out of range); the entry is ignored (GH #343) |
 
 ## Freedom From Interference / dependent-failure analysis (W034)
 
@@ -1096,7 +1096,7 @@ one** of the two sources declares a non-empty `ffiRationale:` string, OR carries
 
 | Code | Severity | Condition |
 |---|---|---|
-| W034 | Warning | For an allocation target with ≥2 sources, a mixed-criticality source pair has no freedom-from-interference argument. The pair is excused by an `ffiRationale`/`accepted` `breakdownAdr`, or when both sources are in the `analyses` of an `approved` `DependentFailureAnalysis` (it names the pair, not the shared target). One finding per offending `(target, sourceA, sourceB)`, naming both sources and their integrity tags. Gate with `--deny W034`; promotable via `[profiles]` |
+| <a id="w034"></a>W034 | Warning | For an allocation target with ≥2 sources, a mixed-criticality source pair has no freedom-from-interference argument. The pair is excused by an `ffiRationale`/`accepted` `breakdownAdr`, or when both sources are in the `analyses` of an `approved` `DependentFailureAnalysis` (it names the pair, not the shared target). One finding per offending `(target, sourceA, sourceB)`, naming both sources and their integrity tags. Gate with `--deny W034`; promotable via `[profiles]` |
 
 See `docs/model-guide/safety-analysis.md`.
 
@@ -1119,15 +1119,15 @@ levels are not gated.
 
 | Code | Severity | Condition |
 |---|---|---|
-| E847 | Error | `ConfirmationMeasure` is missing `id`, `name`, or `status` |
-| E848 | Error | `ConfirmationMeasure.id` does not match the `CM-*` pattern (`^CM(-[A-Z0-9]{2,12})+-[0-9]{3,}$` — at least one category segment is required, so `CM-001` is invalid) |
-| E849 | Error | `measureType` is not one of `confirmation_review · functional_safety_audit · functional_safety_assessment · cybersecurity_assessment` |
-| E850 | Error | `independenceLevel` is not one of `I1 · I2 · I3` |
-| E851 | Error | a `confirms:` ref does not resolve to any model element |
-| E924 | Error | `ConfirmationMeasure.status` is not one of `planned · in_progress · completed` (GH #136 — previously documented but unchecked) |
-| E860 | Error | a `ConfirmationMeasure.confirms` ref resolves to an element that is not a `SafetyGoal`, `CybersecurityGoal`, `HazardousEvent`, native `Requirement`, `FaultTree`, `FMEASheet`, `TARASheet`, `ADR`, `Argument`, `TestPlan` or `Allocation` (REQ-TRS-SEC-005) |
-| W038 | Warning | A non-draft work product (`Requirement`, `PartDef`, `Part`, `SafetyGoal`, `CybersecurityGoal`) declares no `responsibility:`. **Opt-in:** dormant unless some element declares `responsibility:`. Gate with `--deny W038`; promotable via `[profiles]` |
-| W039 | Warning | A high-integrity item lacks its required independent assessment: an `asilLevel: D` **or `silLevel: 3`/`silLevel: 4`** `SafetyGoal`/native `Requirement` not confirmed by an I3 `functional_safety_assessment` (ISO 26262-2 §6 / IEC 61508-1 §8); a `calLevel: CAL4` `CybersecurityGoal` not confirmed by an I3 `cybersecurity_assessment`; or a `calLevel: CAL3` `CybersecurityGoal` not confirmed by an I2-or-I3 `cybersecurity_assessment` (REQ-TRS-SEC-007). **Opt-in:** dormant unless at least one `ConfirmationMeasure` exists. Gate with `--deny W039`; promotable via `[profiles]` |
+| <a id="e847"></a>E847 | Error | `ConfirmationMeasure` is missing `id`, `name`, or `status` |
+| <a id="e848"></a>E848 | Error | `ConfirmationMeasure.id` does not match the `CM-*` pattern (`^CM(-[A-Z0-9]{2,12})+-[0-9]{3,}$` — at least one category segment is required, so `CM-001` is invalid) |
+| <a id="e849"></a>E849 | Error | `measureType` is not one of `confirmation_review · functional_safety_audit · functional_safety_assessment · cybersecurity_assessment` |
+| <a id="e850"></a>E850 | Error | `independenceLevel` is not one of `I1 · I2 · I3` |
+| <a id="e851"></a>E851 | Error | a `confirms:` ref does not resolve to any model element |
+| <a id="e924"></a>E924 | Error | `ConfirmationMeasure.status` is not one of `planned · in_progress · completed` (GH #136 — previously documented but unchecked) |
+| <a id="e860"></a>E860 | Error | a `ConfirmationMeasure.confirms` ref resolves to an element that is not a `SafetyGoal`, `CybersecurityGoal`, `HazardousEvent`, native `Requirement`, `FaultTree`, `FMEASheet`, `TARASheet`, `ADR`, `Argument`, `TestPlan` or `Allocation` (REQ-TRS-SEC-005) |
+| <a id="w038"></a>W038 | Warning | A non-draft work product (`Requirement`, `PartDef`, `Part`, `SafetyGoal`, `CybersecurityGoal`) declares no `responsibility:`. **Opt-in:** dormant unless some element declares `responsibility:`. Gate with `--deny W038`; promotable via `[profiles]` |
+| <a id="w039"></a>W039 | Warning | A high-integrity item lacks its required independent assessment: an `asilLevel: D` **or `silLevel: 3`/`silLevel: 4`** `SafetyGoal`/native `Requirement` not confirmed by an I3 `functional_safety_assessment` (ISO 26262-2 §6 / IEC 61508-1 §8); a `calLevel: CAL4` `CybersecurityGoal` not confirmed by an I3 `cybersecurity_assessment`; or a `calLevel: CAL3` `CybersecurityGoal` not confirmed by an I2-or-I3 `cybersecurity_assessment` (REQ-TRS-SEC-007). **Opt-in:** dormant unless at least one `ConfirmationMeasure` exists. Gate with `--deny W039`; promotable via `[profiles]` |
 
 See `docs/model-guide/safety-analysis.md`.
 
@@ -1143,23 +1143,23 @@ nodes argue for a `SafetyGoal` or a parent `Argument`, discharged by `evidence`
 
 | Code | Severity | Condition |
 |---|---|---|
-| E852 | Error | `Argument` is missing `id`, `name`, or `status` |
-| E853 | Error | `Argument.id` does not match the `ARG-*` pattern (`^ARG(-[A-Z0-9]{2,12})+-[0-9]{3,}$` — at least one category segment is required, so `ARG-001` is invalid) |
-| E854 | Error | `Argument.argumentType` is not one of `claim · strategy · solution · context · justification · assumption · undeveloped` (absent → treated as `claim`) |
-| E855 | Error | an `Argument.supports` or `Argument.evidence` ref does not resolve to any model element |
-| E718 | Error | an `Argument.evidence` entry is not a scalar reference (a string id/qname is expected — e.g. a `PlanningItem`-style `{ref:, path:}` mapping was used on an `Argument`) |
-| W040 | Warning | a `claim`/`strategy` `Argument` has **both** an empty `supports` and an empty `evidence` (an orphan GSN node arguing nothing) |
-| E881 | Error | an `Argument` is part of a cycle: it (transitively) supports itself through `supports:` / `evidence:` links (circular reasoning) |
-| W861 | Warning | an `Argument` of `argumentType: solution` has no `evidence:` — a GSN solution must cite the Requirement/TestCase that discharges it (draft-suppressed) |
+| <a id="e852"></a>E852 | Error | `Argument` is missing `id`, `name`, or `status` |
+| <a id="e853"></a>E853 | Error | `Argument.id` does not match the `ARG-*` pattern (`^ARG(-[A-Z0-9]{2,12})+-[0-9]{3,}$` — at least one category segment is required, so `ARG-001` is invalid) |
+| <a id="e854"></a>E854 | Error | `Argument.argumentType` is not one of `claim · strategy · solution · context · justification · assumption · undeveloped` (absent → treated as `claim`) |
+| <a id="e855"></a>E855 | Error | an `Argument.supports` or `Argument.evidence` ref does not resolve to any model element |
+| <a id="e718"></a>E718 | Error | an `Argument.evidence` entry is not a scalar reference (a string id/qname is expected — e.g. a `PlanningItem`-style `{ref:, path:}` mapping was used on an `Argument`) |
+| <a id="w040"></a>W040 | Warning | a `claim`/`strategy` `Argument` has **both** an empty `supports` and an empty `evidence` (an orphan GSN node arguing nothing) |
+| <a id="e881"></a>E881 | Error | an `Argument` is part of a cycle: it (transitively) supports itself through `supports:` / `evidence:` links (circular reasoning) |
+| <a id="w861"></a>W861 | Warning | an `Argument` of `argumentType: solution` has no `evidence:` — a GSN solution must cite the Requirement/TestCase that discharges it (draft-suppressed) |
 
 ### AssumptionOfUse (E856–E859)
 
 | Code | Severity | Condition |
 |---|---|---|
-| E856 | Error | `AssumptionOfUse` is missing `id`, `name`, or `status` |
-| E857 | Error | `AssumptionOfUse.id` does not match the `AOU-*` pattern (`^AOU(-[A-Z0-9]{2,12})+-[0-9]{3,}$` — at least one category segment is required, so `AOU-001` is invalid) |
-| E858 | Error | an `AssumptionOfUse.appliesTo` ref does not resolve to any model element |
-| E859 | Error | an `AssumptionOfUse.appliesTo` ref resolves to an element that is not a `SafetyGoal`, `CybersecurityGoal`, `Argument`, or `Requirement` (REQ-TRS-SEC-004) |
+| <a id="e856"></a>E856 | Error | `AssumptionOfUse` is missing `id`, `name`, or `status` |
+| <a id="e857"></a>E857 | Error | `AssumptionOfUse.id` does not match the `AOU-*` pattern (`^AOU(-[A-Z0-9]{2,12})+-[0-9]{3,}$` — at least one category segment is required, so `AOU-001` is invalid) |
+| <a id="e858"></a>E858 | Error | an `AssumptionOfUse.appliesTo` ref does not resolve to any model element |
+| <a id="e859"></a>E859 | Error | an `AssumptionOfUse.appliesTo` ref resolves to an element that is not a `SafetyGoal`, `CybersecurityGoal`, `Argument`, or `Requirement` (REQ-TRS-SEC-004) |
 
 See `docs/model-guide/safety-analysis.md`.
 
@@ -1170,9 +1170,9 @@ time; list them with `syscribe mechanisms`.
 
 | Code | Severity | Condition |
 |---|---|---|
-| E896 | Error | `SafetyMechanism` is missing `id`, `name` or `status`, its `id` is not `SM-*`, its `status` is not `draft`/`review`/`approved`/`retired`, or its `reactionTime` is not a duration (the coverages' 0..1 range is the generic `E846`) |
-| E897 | Error | a `SafetyMechanism.covers` entry does not resolve, or is not an `FMEAEntry`, `FaultTreeEvent`, `Requirement`, `SafetyGoal` or `HazardousEvent` |
-| W894 | Warning | a non-draft `SafetyMechanism`'s `reactionTime` exceeds the `ftti` of a `SafetyGoal` it covers (directly or through a covered requirement's `derivedFromSafetyGoal`) |
+| <a id="e896"></a>E896 | Error | `SafetyMechanism` is missing `id`, `name` or `status`, its `id` is not `SM-*`, its `status` is not `draft`/`review`/`approved`/`retired`, or its `reactionTime` is not a duration (the coverages' 0..1 range is the generic `E846`) |
+| <a id="e897"></a>E897 | Error | a `SafetyMechanism.covers` entry does not resolve, or is not an `FMEAEntry`, `FaultTreeEvent`, `Requirement`, `SafetyGoal` or `HazardousEvent` |
+| <a id="w894"></a>W894 | Warning | a non-draft `SafetyMechanism`'s `reactionTime` exceeds the `ftti` of a `SafetyGoal` it covers (directly or through a covered requirement's `derivedFromSafetyGoal`) |
 
 ### DependentFailureAnalysis (E890–E892, W890)
 
@@ -1181,10 +1181,10 @@ analysis silences `W034` for every pair of its `analyses`.
 
 | Code | Severity | Condition |
 |---|---|---|
-| E890 | Error | `DependentFailureAnalysis` is missing `id`, `name`, `status` or `analyses`, its `id` is not `DFA-*`, its `status` is not `draft`/`review`/`approved`/`retired`, or `analyses` names fewer than two elements |
-| E891 | Error | a `DependentFailureAnalysis.analyses` entry does not resolve to any model element |
-| E892 | Error | a `sharedResources` entry is not a mapping, has no `resource`, has a `kind` outside `power`/`clock`/`memory`/`bus`/`software`/`other`, or a `couplingFactor` outside 0..1 |
-| W890 | Warning | an `approved` `DependentFailureAnalysis` has a shared resource with no `mitigation` |
+| <a id="e890"></a>E890 | Error | `DependentFailureAnalysis` is missing `id`, `name`, `status` or `analyses`, its `id` is not `DFA-*`, its `status` is not `draft`/`review`/`approved`/`retired`, or `analyses` names fewer than two elements |
+| <a id="e891"></a>E891 | Error | a `DependentFailureAnalysis.analyses` entry does not resolve to any model element |
+| <a id="e892"></a>E892 | Error | a `sharedResources` entry is not a mapping, has no `resource`, has a `kind` outside `power`/`clock`/`memory`/`bus`/`software`/`other`, or a `couplingFactor` outside 0..1 |
+| <a id="w890"></a>W890 | Warning | an `approved` `DependentFailureAnalysis` has a shared resource with no `mitigation` |
 
 ## Behaviour / executable models (E882–E889, E930–E939, E966, W933, W935, W936, W938)
 
@@ -1192,29 +1192,29 @@ Executable state machines, actions, composites, in-process plants and fault inje
 
 | Code | Severity | Condition |
 |---|---|---|
-| E882 | Error | a state-machine transition's `accept:` has more than one trigger kind, an unknown trigger key, `via`/`as` without a `payload`, an `after` that is a constant but not a non-negative duration (a variable or expression is typed by `E935` and read when the timer is armed), a `when` that does not parse, or a `done` naming no state of the machine (GH #277) |
-| E883 | Error | a `variables:` entry of a `StateDef` is malformed: not a mapping, no `name`, an invalid or duplicate name, or an initial `value` that does not evaluate (GH #277) |
-| E884 | Error | a transition's or `initialEffect`'s `assign:` has a statement that is not `name := expression`, or assigns a name that is not a declared variable (GH #277) |
-| E885 | Error | `internal:` on a transition is not a boolean, or an internal transition has a `target:` (GH #277) |
-| E886 | Error | a `TestCase` whose `subject:` is an executable state machine has a Gherkin step outside the executable vocabulary (GH #280); for a composite also a malformed `Where`/`Except under` line, an `Except under` with no `Where` before it, a step naming an undeclared property, or a property named twice in one scope; for a state machine or action also any `Where`/`Except under` line (GH #342, §8.12.8) |
-| E887 | Error | an executable `ActionDef` has a wiring error: more than one `else` succession of a decision, an `else` that is not last, a decision with no outgoing succession, a decision guard not in the expression language, a `while`/`until` loop without `condition:`, `loopKind: for`, `loopKind: loop` (it never ends, GH #580), or an `AcceptAction` whose `after:` is not a non-negative duration (GH #276); also, on any `ActionDef`, executable or not, an operation call (`SendAction`/`PerformAction` with `operation:`) whose `timeout:` is not a non-negative duration (PI-SEQ-365#Q2) |
-| E888 | Error | a plant declaration or wiring is malformed (needs the `fmi` feature): an `fmu:` with an unknown key, no `file`, a `kind` other than `cosimulation` or unusable `parameters`; a TestCase `plantStep` that is not a positive duration, `plants` that do not resolve to a Part with `fmu:`, or plants without a state-machine `subject:` (GH #291) |
-| E889 | Error | a `plantConnections` entry is wrong (needs the `fmi` feature): it names an unknown plant variable or machine variable, reads an input or writes an output or a parameter, names two plants alike, has a unit dimension different from the FMU variable's, or uses an unsupported type (GH #291) |
-| E930 | Error | a part of a composite has more than one behaviour (several `exhibitsStates`, or a state machine and an `fmu:`), or its `exhibitsStates` entry does not resolve to a StateDef (needs a composite with an executable machine; GH #297). An `fmu:` and a `plant:` on one part are two behaviours too (GH #340). |
-| E931 | Error | a composite `connections:` entry joins ports wrongly: the part or port does not exist, or a message does not go from an out/inout port to an in/inout port (GH #297) |
-| E932 | Error | an executable machine sends or accepts through a port its part definition does not have, or in the wrong direction (GH #297); or, through a port typed by a `PortDef`, an event the type does not carry, carries the other way (after `isConjugated`), or a payload field its `ItemDef` does not have (GH #331, §8.8.5) |
-| E933 | Error | a composite `bindingConnections:` entry names a variable the part's machine does not have, or joins variables of different type or unit dimension (GH #297). An in-process plant end must be one of its outputs (read) or inputs (written), of the matching dimension, and one end of every plant binding is a machine variable (GH #340). |
-| E934 | Error | a composite is malformed: a part without a name, two parts with one name, or a connection `delay:` that is not a duration (GH #297). A composite with an in-process plant part (`plant:`) and no `plantStep:` is `E934` too (GH #340). |
-| E935 | Error | a type or unit error that the evaluator would raise whenever evaluation reaches it, found statically in an executable state machine: a guard or `when` that is not boolean, a comparison or sum of unequal dimensions, an assignment of the wrong kind or dimension, `and`/`or`/`not` over a number, `min`/`max` over unequal dimensions, `sqrt` of an odd dimension, a non-integer or dimensional `pow` exponent; names that are not variables (event payload fields) are never errors (GH #272), except a field of an event accepted through a port typed by a `PortDef`, which has its `ItemDef` field's type; a `send` payload value of the wrong kind or dimension for that field is reported too (GH #331, §8.8.5). The same errors in the `equations:` of a `PlantDef`, and a derivative or output whose dimension differs from the one declared, are `E935` too (GH #340). A literal `send` payload value (a number with an optional unit, not an expression or `{{…}}` placeholder) outside the `range:` of the `AttributeDef` typing that `ItemDef` field — converted to the type's `unit:` — is `E935` too, as is such a value in a composite scenario's `<part> receives <Event> via <port> with <field> = <value>` step (REQ-TRS-DATA-004, GH #571). |
-| E936 | Error | an `injection:` on an `FMEAEntry` row or a `FaultTreeEvent` is malformed: not a list, an item that is not a mapping, an unknown key or `kind` (stuck, offset, silent, drop, delay, corrupt, parameter), a field missing for its kind, a `value`/`by` that is not an expression, or a `delay` whose `by` is not a non-negative duration; or, when a composite is built for a scenario, a fault that names a variable, port or value that does not fit the part it applies to (GH #306). A `parameter` fault (`parameter`, `value`) changes a parameter of an in-process plant; `stuck`/`offset` may name a plant output and `silent` freezes a plant (GH #340). |
-| E937 | Error | a `fault <id> is injected/cleared` step of a composite TestCase names an id that is not an `FMEAEntry` or `FaultTreeEvent` with a well-formed `injection:` (GH #306), or an `Except under` clause names such an id (GH #342) |
-| E938 | Error | a `PlantDef` is malformed: an entry of `parameters:`/`inputs:`/`outputs:`/`states:` without a name or with an unknown key, a value that does not evaluate, a duplicate name, no output, an equation that is neither `der(state) = expression` nor `output := expression`, a name the plant does not declare, a state without one `der(…)` or an output without one `:=`, an algebraic loop between outputs, a `method:` other than `rk4`/`euler`, a `maxStep:` that is not a positive duration; or a plant key (`outputs:`, `states:`, `equations:`, `method:`, `maxStep:`, `inputs:` as mappings) on an element that is not a `PlantDef` (GH #340) |
-| E939 | Error | a `plant:` declaration is wrong: not on a `PartDef`/`Part`, not a `PlantDef` reference or a `{def | library, unit, parameters}` mapping, a `def:` that does not resolve to a `PlantDef` (or names one with errors), an unknown `library:` plant, a `unit:` on a `def:`, or a parameter override that names no parameter or has the wrong dimension (GH #340) |
-| E966 | Error | the FMU named by `fmu:` cannot be used (needs the `fmi` feature): the file is missing, remote or not an FMU, does not support Co-Simulation, its `fmiVersion` differs from its modelDescription.xml, or its hash differs from `sha256` (GH #291) |
-| W933 | Warning | in an executable state machine, a `guard:` or `when:` that is not in the expression language or uses a bare name that is not a declared variable (GH #277) |
-| W935 | Warning | in an executable `ActionDef`, a succession guard or `condition:` that is not in the expression language, or that uses a bare name which is not a parameter, a variable, an `as` binding or a sub-action (GH #276) |
-| W936 | Warning | traffic along a composite connection that the other end does not handle (a plain `accept: X` handles X from a part's only in port; with several in ports it must name one with `via:`): an event sent via a port that the connected part never accepts, or accepted but never sent (draft-suppressed; GH #297) |
-| W938 | Warning | a sub-action of an `ActionDef` (or of a case, analysis, verification or use case, GH #581) carries a key its kind does not define (it is ignored), or a `SendAction`/`AcceptAction` has a `payload:` that is not a type name; a payload's field values are bound with `parameters: [{name, value}]` (GH #508); `timeout:` on a `SendAction`/`PerformAction` without `operation:` is ignored too (PI-SEQ-365#Q2) |
+| <a id="e882"></a>E882 | Error | a state-machine transition's `accept:` has more than one trigger kind, an unknown trigger key, `via`/`as` without a `payload`, an `after` that is a constant but not a non-negative duration (a variable or expression is typed by `E935` and read when the timer is armed), a `when` that does not parse, or a `done` naming no state of the machine (GH #277) |
+| <a id="e883"></a>E883 | Error | a `variables:` entry of a `StateDef` is malformed: not a mapping, no `name`, an invalid or duplicate name, or an initial `value` that does not evaluate (GH #277) |
+| <a id="e884"></a>E884 | Error | a transition's or `initialEffect`'s `assign:` has a statement that is not `name := expression`, or assigns a name that is not a declared variable (GH #277) |
+| <a id="e885"></a>E885 | Error | `internal:` on a transition is not a boolean, or an internal transition has a `target:` (GH #277) |
+| <a id="e886"></a>E886 | Error | a `TestCase` whose `subject:` is an executable state machine has a Gherkin step outside the executable vocabulary (GH #280); for a composite also a malformed `Where`/`Except under` line, an `Except under` with no `Where` before it, a step naming an undeclared property, or a property named twice in one scope; for a state machine or action also any `Where`/`Except under` line (GH #342, §8.12.8) |
+| <a id="e887"></a>E887 | Error | an executable `ActionDef` has a wiring error: more than one `else` succession of a decision, an `else` that is not last, a decision with no outgoing succession, a decision guard not in the expression language, a `while`/`until` loop without `condition:`, `loopKind: for`, `loopKind: loop` (it never ends, GH #580), or an `AcceptAction` whose `after:` is not a non-negative duration (GH #276); also, on any `ActionDef`, executable or not, an operation call (`SendAction`/`PerformAction` with `operation:`) whose `timeout:` is not a non-negative duration (PI-SEQ-365#Q2) |
+| <a id="e888"></a>E888 | Error | a plant declaration or wiring is malformed (needs the `fmi` feature): an `fmu:` with an unknown key, no `file`, a `kind` other than `cosimulation` or unusable `parameters`; a TestCase `plantStep` that is not a positive duration, `plants` that do not resolve to a Part with `fmu:`, or plants without a state-machine `subject:` (GH #291) |
+| <a id="e889"></a>E889 | Error | a `plantConnections` entry is wrong (needs the `fmi` feature): it names an unknown plant variable or machine variable, reads an input or writes an output or a parameter, names two plants alike, has a unit dimension different from the FMU variable's, or uses an unsupported type (GH #291) |
+| <a id="e930"></a>E930 | Error | a part of a composite has more than one behaviour (several `exhibitsStates`, or a state machine and an `fmu:`), or its `exhibitsStates` entry does not resolve to a StateDef (needs a composite with an executable machine; GH #297). An `fmu:` and a `plant:` on one part are two behaviours too (GH #340). |
+| <a id="e931"></a>E931 | Error | a composite `connections:` entry joins ports wrongly: the part or port does not exist, or a message does not go from an out/inout port to an in/inout port (GH #297) |
+| <a id="e932"></a>E932 | Error | an executable machine sends or accepts through a port its part definition does not have, or in the wrong direction (GH #297); or, through a port typed by a `PortDef`, an event the type does not carry, carries the other way (after `isConjugated`), or a payload field its `ItemDef` does not have (GH #331, §8.8.5) |
+| <a id="e933"></a>E933 | Error | a composite `bindingConnections:` entry names a variable the part's machine does not have, or joins variables of different type or unit dimension (GH #297). An in-process plant end must be one of its outputs (read) or inputs (written), of the matching dimension, and one end of every plant binding is a machine variable (GH #340). |
+| <a id="e934"></a>E934 | Error | a composite is malformed: a part without a name, two parts with one name, or a connection `delay:` that is not a duration (GH #297). A composite with an in-process plant part (`plant:`) and no `plantStep:` is `E934` too (GH #340). |
+| <a id="e935"></a>E935 | Error | a type or unit error that the evaluator would raise whenever evaluation reaches it, found statically in an executable state machine: a guard or `when` that is not boolean, a comparison or sum of unequal dimensions, an assignment of the wrong kind or dimension, `and`/`or`/`not` over a number, `min`/`max` over unequal dimensions, `sqrt` of an odd dimension, a non-integer or dimensional `pow` exponent; names that are not variables (event payload fields) are never errors (GH #272), except a field of an event accepted through a port typed by a `PortDef`, which has its `ItemDef` field's type; a `send` payload value of the wrong kind or dimension for that field is reported too (GH #331, §8.8.5). The same errors in the `equations:` of a `PlantDef`, and a derivative or output whose dimension differs from the one declared, are `E935` too (GH #340). A literal `send` payload value (a number with an optional unit, not an expression or `{{…}}` placeholder) outside the `range:` of the `AttributeDef` typing that `ItemDef` field — converted to the type's `unit:` — is `E935` too, as is such a value in a composite scenario's `<part> receives <Event> via <port> with <field> = <value>` step (REQ-TRS-DATA-004, GH #571). |
+| <a id="e936"></a>E936 | Error | an `injection:` on an `FMEAEntry` row or a `FaultTreeEvent` is malformed: not a list, an item that is not a mapping, an unknown key or `kind` (stuck, offset, silent, drop, delay, corrupt, parameter), a field missing for its kind, a `value`/`by` that is not an expression, or a `delay` whose `by` is not a non-negative duration; or, when a composite is built for a scenario, a fault that names a variable, port or value that does not fit the part it applies to (GH #306). A `parameter` fault (`parameter`, `value`) changes a parameter of an in-process plant; `stuck`/`offset` may name a plant output and `silent` freezes a plant (GH #340). |
+| <a id="e937"></a>E937 | Error | a `fault <id> is injected/cleared` step of a composite TestCase names an id that is not an `FMEAEntry` or `FaultTreeEvent` with a well-formed `injection:` (GH #306), or an `Except under` clause names such an id (GH #342) |
+| <a id="e938"></a>E938 | Error | a `PlantDef` is malformed: an entry of `parameters:`/`inputs:`/`outputs:`/`states:` without a name or with an unknown key, a value that does not evaluate, a duplicate name, no output, an equation that is neither `der(state) = expression` nor `output := expression`, a name the plant does not declare, a state without one `der(…)` or an output without one `:=`, an algebraic loop between outputs, a `method:` other than `rk4`/`euler`, a `maxStep:` that is not a positive duration; or a plant key (`outputs:`, `states:`, `equations:`, `method:`, `maxStep:`, `inputs:` as mappings) on an element that is not a `PlantDef` (GH #340) |
+| <a id="e939"></a>E939 | Error | a `plant:` declaration is wrong: not on a `PartDef`/`Part`, not a `PlantDef` reference or a `{def | library, unit, parameters}` mapping, a `def:` that does not resolve to a `PlantDef` (or names one with errors), an unknown `library:` plant, a `unit:` on a `def:`, or a parameter override that names no parameter or has the wrong dimension (GH #340) |
+| <a id="e966"></a>E966 | Error | the FMU named by `fmu:` cannot be used (needs the `fmi` feature): the file is missing, remote or not an FMU, does not support Co-Simulation, its `fmiVersion` differs from its modelDescription.xml, or its hash differs from `sha256` (GH #291) |
+| <a id="w933"></a>W933 | Warning | in an executable state machine, a `guard:` or `when:` that is not in the expression language or uses a bare name that is not a declared variable (GH #277) |
+| <a id="w935"></a>W935 | Warning | in an executable `ActionDef`, a succession guard or `condition:` that is not in the expression language, or that uses a bare name which is not a parameter, a variable, an `as` binding or a sub-action (GH #276) |
+| <a id="w936"></a>W936 | Warning | traffic along a composite connection that the other end does not handle (a plain `accept: X` handles X from a part's only in port; with several in ports it must name one with `via:`): an event sent via a port that the connected part never accepts, or accepted but never sent (draft-suppressed; GH #297) |
+| <a id="w938"></a>W938 | Warning | a sub-action of an `ActionDef` (or of a case, analysis, verification or use case, GH #581) carries a key its kind does not define (it is ignored), or a `SendAction`/`AcceptAction` has a `payload:` that is not a type name; a payload's field values are bound with `parameters: [{name, value}]` (GH #508); `timeout:` on a `SendAction`/`PerformAction` without `operation:` is ignored too (PI-SEQ-365#Q2) |
 
 ## Integrity level propagation errors and warnings (E841–E843, W808)
 
@@ -1222,19 +1222,19 @@ Once any element in the traceability chain carries `asilLevel` or `silLevel`, al
 
 | Code | Severity | Condition |
 |---|---|---|
-| E841 | Error | Element with `derivedFromSafetyGoal` is missing `asilLevel`/`silLevel` when the referenced SafetyGoal carries one |
-| E842 | Error | Element with `derivedFrom` is missing `asilLevel`/`silLevel` when the parent element carries one Also applies when the target is a `[repos]` peer element (its declared level; nothing propagates, GH #544). |
-| E843 | Error | Element with `satisfies` is missing `asilLevel`/`silLevel` when the satisfied requirement carries one Also applies when the target is a `[repos]` peer element (its declared level; nothing propagates, GH #544). |
-| W808 | Warning | Element's integrity level is strictly lower than its source (`derivedFromSafetyGoal`, `derivedFrom`, or `satisfies`) but no `breakdownAdr` is set Also applies when the target is a `[repos]` peer element (its declared level; nothing propagates, GH #544). |
-| E865 | Error | ASIL/SIL decomposition siblings (uniformly-lower children, or a QM channel / `decomposedFrom:`) at any integrity level share a `satisfies:` target — channels must be architecturally independent (§22.3) |
-| W860 | Warning | An ASIL/SIL requirement (any level) has a single uniformly-lower child — a decomposition needs ≥2 independent channels (§22.3) |
-| E878 | Error | ASIL decomposition children of a parent at ASIL A–D do not form an allowed ISO 26262-9 pair (D = C+A | B+B | D+QM, C = B+A | C+QM, B = A+A | B+QM, A = A+QM); fires when the children claim a decomposition (all lower, a QM channel, or `decomposedFrom:`) (#214) |
-| E879 | Error | `decomposedFrom:` is not an original ASIL A–D, or is lower than the element's own `asilLevel` (#214) |
-| E880 | Error | `ftti:` is not `<number><unit>` with unit `ns`, `us`, `ms`, `s`, `min` or `h` (#215) |
-| W811 | Warning | `SafetyGoal` `asilLevel` is lower than the ASIL derived from the S/E/C of its linked `HazardousEvent`s (ISO 26262-3 Table 4) (#215) |
-| W812 | Warning | `SafetyGoal` at ASIL C/D or SIL 3/4 has no `safeState:` or `ftti:` (draft-suppressed) (#215) |
-| W813 | Warning | `HazardousEvent` has a partial ISO 26262 S/E/C set (some but not all of `severity`/`exposure`/`controllability`; draft-suppressed) (#215) |
-| W814 | Warning | `HazardousEvent` mixes ISO 26262 S/E/C parameters with IEC 61508 risk-graph parameters (#215) |
+| <a id="e841"></a>E841 | Error | Element with `derivedFromSafetyGoal` is missing `asilLevel`/`silLevel` when the referenced SafetyGoal carries one |
+| <a id="e842"></a>E842 | Error | Element with `derivedFrom` is missing `asilLevel`/`silLevel` when the parent element carries one Also applies when the target is a `[repos]` peer element (its declared level; nothing propagates, GH #544). |
+| <a id="e843"></a>E843 | Error | Element with `satisfies` is missing `asilLevel`/`silLevel` when the satisfied requirement carries one Also applies when the target is a `[repos]` peer element (its declared level; nothing propagates, GH #544). |
+| <a id="w808"></a>W808 | Warning | Element's integrity level is strictly lower than its source (`derivedFromSafetyGoal`, `derivedFrom`, or `satisfies`) but no `breakdownAdr` is set Also applies when the target is a `[repos]` peer element (its declared level; nothing propagates, GH #544). |
+| <a id="e865"></a>E865 | Error | ASIL/SIL decomposition siblings (uniformly-lower children, or a QM channel / `decomposedFrom:`) at any integrity level share a `satisfies:` target — channels must be architecturally independent (§22.3) |
+| <a id="w860"></a>W860 | Warning | An ASIL/SIL requirement (any level) has a single uniformly-lower child — a decomposition needs ≥2 independent channels (§22.3) |
+| <a id="e878"></a>E878 | Error | ASIL decomposition children of a parent at ASIL A–D do not form an allowed ISO 26262-9 pair (D = C+A | B+B | D+QM, C = B+A | C+QM, B = A+A | B+QM, A = A+QM); fires when the children claim a decomposition (all lower, a QM channel, or `decomposedFrom:`) (#214) |
+| <a id="e879"></a>E879 | Error | `decomposedFrom:` is not an original ASIL A–D, or is lower than the element's own `asilLevel` (#214) |
+| <a id="e880"></a>E880 | Error | `ftti:` is not `<number><unit>` with unit `ns`, `us`, `ms`, `s`, `min` or `h` (#215) |
+| <a id="w811"></a>W811 | Warning | `SafetyGoal` `asilLevel` is lower than the ASIL derived from the S/E/C of its linked `HazardousEvent`s (ISO 26262-3 Table 4) (#215) |
+| <a id="w812"></a>W812 | Warning | `SafetyGoal` at ASIL C/D or SIL 3/4 has no `safeState:` or `ftti:` (draft-suppressed) (#215) |
+| <a id="w813"></a>W813 | Warning | `HazardousEvent` has a partial ISO 26262 S/E/C set (some but not all of `severity`/`exposure`/`controllability`; draft-suppressed) (#215) |
+| <a id="w814"></a>W814 | Warning | `HazardousEvent` mixes ISO 26262 S/E/C parameters with IEC 61508 risk-graph parameters (#215) |
 
 ## Tier 4 — Fault Tree Analysis (E900–E909, E927, W900–W901)
 
@@ -1242,29 +1242,29 @@ Once any element in the traceability chain carries `asilLevel` or `silLevel`, al
 
 | Code | Condition |
 |---|---|
-| E900 | `id`, `name`, `status`, or `topEvent` is absent |
-| E901 | `id` does not match `FT-*` pattern (`^FT(-[A-Z0-9]{2,12})+-[0-9]{3,}$` — at least one category segment is required, so `FT-001` is invalid) |
-| E902 | `topEvent` does not resolve, or resolves to an element that is not a `SafetyGoal` |
-| W900 | FaultTree has no gates or events — the tree is empty |
+| <a id="e900"></a>E900 | `id`, `name`, `status`, or `topEvent` is absent |
+| <a id="e901"></a>E901 | `id` does not match `FT-*` pattern (`^FT(-[A-Z0-9]{2,12})+-[0-9]{3,}$` — at least one category segment is required, so `FT-001` is invalid) |
+| <a id="e902"></a>E902 | `topEvent` does not resolve, or resolves to an element that is not a `SafetyGoal` |
+| <a id="w900"></a>W900 | FaultTree has no gates or events — the tree is empty |
 
 ### FaultTreeGate (E903–E906, W901)
 
 | Code | Condition |
 |---|---|
-| E903 | `id`, `name`, or `gateType` is absent |
-| E904 | `id` does not match `FTG-*` pattern (`^FTG(-[A-Z0-9]{2,12})+-[0-9]{3,}$` — at least one category segment is required, so `FTG-001` is invalid) |
-| E905 | `gateType` is not one of `AND · OR · XOR · NOT · inhibit` |
-| E906 | An entry in `inputs` does not resolve, or resolves to an element that is not a `FaultTreeGate` or `FaultTreeEvent` |
-| W901 | FaultTreeGate has no `inputs` — it contributes nothing to the fault tree |
+| <a id="e903"></a>E903 | `id`, `name`, or `gateType` is absent |
+| <a id="e904"></a>E904 | `id` does not match `FTG-*` pattern (`^FTG(-[A-Z0-9]{2,12})+-[0-9]{3,}$` — at least one category segment is required, so `FTG-001` is invalid) |
+| <a id="e905"></a>E905 | `gateType` is not one of `AND · OR · XOR · NOT · inhibit` |
+| <a id="e906"></a>E906 | An entry in `inputs` does not resolve, or resolves to an element that is not a `FaultTreeGate` or `FaultTreeEvent` |
+| <a id="w901"></a>W901 | FaultTreeGate has no `inputs` — it contributes nothing to the fault tree |
 
 ### FaultTreeEvent (E907–E909, E927)
 
 | Code | Condition |
 |---|---|
-| E907 | `id`, `name`, or `eventKind` is absent |
-| E908 | `id` does not match `FTE-*` pattern (`^FTE(-[A-Z0-9]{2,12})+-[0-9]{3,}$` — at least one category segment is required, so `FTE-001` is invalid) |
-| E909 | `eventKind` is not one of `basic · undeveloped · house` |
-| E927 | `ref` (the architecture element the event models; qualified name or id) does not resolve to a known element |
+| <a id="e907"></a>E907 | `id`, `name`, or `eventKind` is absent |
+| <a id="e908"></a>E908 | `id` does not match `FTE-*` pattern (`^FTE(-[A-Z0-9]{2,12})+-[0-9]{3,}$` — at least one category segment is required, so `FTE-001` is invalid) |
+| <a id="e909"></a>E909 | `eventKind` is not one of `basic · undeveloped · house` |
+| <a id="e927"></a>E927 | `ref` (the architecture element the event models; qualified name or id) does not resolve to a known element |
 
 ### Fault-tree structure and analysis (E980–E984, W980–W984, W987)
 
@@ -1272,17 +1272,17 @@ Checked once per `FaultTree` with the same graph builder `fault-tree analyze` an
 
 | Code | Condition |
 |---|---|
-| E980 | A gate cycle (`G1 → G2 → G1`) or a gate listing itself in `inputs`; analysis refuses such a tree |
-| E981 | Gate arity: `NOT` with more than one input, `XOR` with more than two, or `inhibit` without a conditioning input (≥ 2 inputs: the event plus its condition) |
-| E982 | `FaultTreeEvent.failureRate` is negative or not finite |
-| E983 | `probability` on a `FaultTree`/`FaultTreeGate`/`FaultTreeEvent` is outside `0.0`–`1.0` |
-| E984 | `FaultTreeEvent.ccfBeta` is outside `0.0`–`1.0` |
-| W980 | A gate/event is not reachable from the tree's top node — it does not affect cut sets or metrics |
-| W981 | A gate/event is outside any `FaultTree` directory — ignored by analysis and metrics (`W900` only fires on an empty tree) |
-| W982 | An `AND`/`OR` gate has a single input |
-| W983 | A `ccfGroup` has a single member in its tree |
-| W984 | A `ccfGroup` declares no `ccfBeta`, or its members disagree on it (largest wins) |
-| W987 | `FaultTree.missionTime` is not a positive duration (e.g. `"8760 h"`) |
+| <a id="e980"></a>E980 | A gate cycle (`G1 → G2 → G1`) or a gate listing itself in `inputs`; analysis refuses such a tree |
+| <a id="e981"></a>E981 | Gate arity: `NOT` with more than one input, `XOR` with more than two, or `inhibit` without a conditioning input (≥ 2 inputs: the event plus its condition) |
+| <a id="e982"></a>E982 | `FaultTreeEvent.failureRate` is negative or not finite |
+| <a id="e983"></a>E983 | `probability` on a `FaultTree`/`FaultTreeGate`/`FaultTreeEvent` is outside `0.0`–`1.0` |
+| <a id="e984"></a>E984 | `FaultTreeEvent.ccfBeta` is outside `0.0`–`1.0` |
+| <a id="w980"></a>W980 | A gate/event is not reachable from the tree's top node — it does not affect cut sets or metrics |
+| <a id="w981"></a>W981 | A gate/event is outside any `FaultTree` directory — ignored by analysis and metrics (`W900` only fires on an empty tree) |
+| <a id="w982"></a>W982 | An `AND`/`OR` gate has a single input |
+| <a id="w983"></a>W983 | A `ccfGroup` has a single member in its tree |
+| <a id="w984"></a>W984 | A `ccfGroup` declares no `ccfBeta`, or its members disagree on it (largest wins) |
+| <a id="w987"></a>W987 | `FaultTree.missionTime` is not a positive duration (e.g. `"8760 h"`) |
 
 ## Tier 4 — FMEA (E911–E914, E922, E923, W902–W904, W928)
 
@@ -1290,11 +1290,11 @@ Checked once per `FaultTree` with the same graph builder `fault-tree analyze` an
 
 | Code | Condition |
 |---|---|
-| E911 | `id`, `name`, or `status` is absent |
-| E912 | `id` does not match `FMEA-*` pattern (`^FMEA(-[A-Z0-9]{2,12})+-[0-9]{3,}$` — at least one category segment is required, so `FMEA-001` is invalid) |
-| W902 | FMEASheet has no `entries` — add at least one failure mode row |
-| E923 | An `FMEASheet` `entries:` row has no string `id:` (or is not a mapping) — it cannot become an `FMEAEntry` and is dropped from validation and `fmea report`; reported on the sheet, naming the row's 1-based position and its `failureMode:`/`name:`. Previously such a row vanished silently (GH #132) |
-| W928 | An `entries:` row declares `fmeaSeverity` (or `severity`), `occurrence`, `detection` **and** an explicit `rpn:` that differs from their product — the computed `S × O × D` is kept; the message names the row, the explicit and the computed value. Silent when `rpn:` equals the product or any factor is absent |
+| <a id="e911"></a>E911 | `id`, `name`, or `status` is absent |
+| <a id="e912"></a>E912 | `id` does not match `FMEA-*` pattern (`^FMEA(-[A-Z0-9]{2,12})+-[0-9]{3,}$` — at least one category segment is required, so `FMEA-001` is invalid) |
+| <a id="w902"></a>W902 | FMEASheet has no `entries` — add at least one failure mode row |
+| <a id="e923"></a>E923 | An `FMEASheet` `entries:` row has no string `id:` (or is not a mapping) — it cannot become an `FMEAEntry` and is dropped from validation and `fmea report`; reported on the sheet, naming the row's 1-based position and its `failureMode:`/`name:`. Previously such a row vanished silently (GH #132) |
+| <a id="w928"></a>W928 | An `entries:` row declares `fmeaSeverity` (or `severity`), `occurrence`, `detection` **and** an explicit `rpn:` that differs from their product — the computed `S × O × D` is kept; the message names the row, the explicit and the computed value. Silent when `rpn:` equals the product or any factor is absent |
 
 ### FMEAEntry (E913–E914, E922, W903–W904)
 
@@ -1302,15 +1302,15 @@ FMEAEntry elements are synthesised at parse time from each row in a `FMEASheet.e
 
 | Code | Condition |
 |---|---|
-| E913 | Entry `id` does not match `FM-*` pattern (`^FM(-[A-Z0-9]{2,12})+-[0-9]{3,}$` — at least one category segment is required, so `FM-001` is invalid) |
-| E914 | `fmeaSeverity`, `occurrence`, or `detection` is outside the range 1–10 |
-| E922 | An `entries:` row contains an unrecognised key — the field is silently ignored, which constitutes silent data loss in a safety analysis (error-level) |
-| W903 | Computed RPN (fmeaSeverity × occurrence × detection) exceeds 100 and no `recommendedAction` is set |
-| W904 | Entry `ref` field does not resolve to a known model element |
-| W926 | A `FaultTreeEvent.fmeaRef` does not resolve to a known `FMEAEntry` (FTA↔FMEA cross-link) |
-| W927 | An `FMEAEntry.ftaRef` does not resolve to a known `FaultTreeEvent` (FMEA↔FTA cross-link) |
-| W931 | Warning | the row declares no `fmeaSeverity`, `occurrence` and/or `detection` — the RPN cannot be computed and the row escapes the RPN/severity rules (draft-suppressed) |
-| W932 | Warning | `fmeaSeverity` ≥ 9 (and `occurrence` ≥ 2 or absent) with no `recommendedAction`, regardless of RPN — the severity-priority rule; skipped when `W903` already fires (draft-suppressed) |
+| <a id="e913"></a>E913 | Entry `id` does not match `FM-*` pattern (`^FM(-[A-Z0-9]{2,12})+-[0-9]{3,}$` — at least one category segment is required, so `FM-001` is invalid) |
+| <a id="e914"></a>E914 | `fmeaSeverity`, `occurrence`, or `detection` is outside the range 1–10 |
+| <a id="e922"></a>E922 | An `entries:` row contains an unrecognised key — the field is silently ignored, which constitutes silent data loss in a safety analysis (error-level) |
+| <a id="w903"></a>W903 | Computed RPN (fmeaSeverity × occurrence × detection) exceeds 100 and no `recommendedAction` is set |
+| <a id="w904"></a>W904 | Entry `ref` field does not resolve to a known model element |
+| <a id="w926"></a>W926 | A `FaultTreeEvent.fmeaRef` does not resolve to a known `FMEAEntry` (FTA↔FMEA cross-link) |
+| <a id="w927"></a>W927 | An `FMEAEntry.ftaRef` does not resolve to a known `FaultTreeEvent` (FMEA↔FTA cross-link) |
+| <a id="w931"></a>W931 | Warning | the row declares no `fmeaSeverity`, `occurrence` and/or `detection` — the RPN cannot be computed and the row escapes the RPN/severity rules (draft-suppressed) |
+| <a id="w932"></a>W932 | Warning | `fmeaSeverity` ≥ 9 (and `occurrence` ≥ 2 or absent) with no `recommendedAction`, regardless of RPN — the severity-priority rule; skipped when `W903` already fires (draft-suppressed) |
 
 The canonical severity key is **`fmeaSeverity:`** (camelCase, integer 1–10). The deprecated alias `severity:` is accepted and silently mapped for backward compatibility. RPN is computed automatically as `fmeaSeverity × occurrence × detection` when `rpn:` is absent; an explicit `rpn:` overrides the computed value.
 
@@ -1320,9 +1320,9 @@ The canonical severity key is **`fmeaSeverity:`** (camelCase, integer 1–10). T
 
 | Code | Condition |
 |---|---|
-| E940 | `id`, `name`, or `status` is absent |
-| E941 | `id` does not match `TARA-*` pattern (`^TARA(-[A-Z0-9]{2,12})+-[0-9]{3,}$` — at least one category segment is required, so `TARA-001` is invalid) |
-| W905 | TARASheet has no rows in any section table |
+| <a id="e940"></a>E940 | `id`, `name`, or `status` is absent |
+| <a id="e941"></a>E941 | `id` does not match `TARA-*` pattern (`^TARA(-[A-Z0-9]{2,12})+-[0-9]{3,}$` — at least one category segment is required, so `TARA-001` is invalid) |
+| <a id="w905"></a>W905 | TARASheet has no rows in any section table |
 
 Once rows are exploded, all existing Tier 2 validation rules (E807–E821, E825–E830, W800–W803) apply to the synthesised elements exactly as they would to hand-authored files.
 
@@ -1344,26 +1344,26 @@ computed) — mapped back to a label.
 
 | Code | Condition |
 |---|---|
-| E915 | `id`, `name`, `status`, or `threatRef` is absent |
-| E916 | `id` does not match `AT-*` pattern (`^AT(-[A-Z0-9]{2,12})+-[0-9]{3,}$` — at least one category segment is required, so `AT-001` is invalid) |
-| E917 | `threatRef` does not resolve, or resolves to an element that is not a `ThreatScenario` |
-| W035 | The tree's computed (weakest-link) feasibility does not match the linked `ThreatScenario.attackFeasibility` — message names computed vs declared. Gateable via `--deny W035`; promotable via `[profiles]` |
-| W036 | AttackTree has no gates or steps — the tree is empty |
+| <a id="e915"></a>E915 | `id`, `name`, `status`, or `threatRef` is absent |
+| <a id="e916"></a>E916 | `id` does not match `AT-*` pattern (`^AT(-[A-Z0-9]{2,12})+-[0-9]{3,}$` — at least one category segment is required, so `AT-001` is invalid) |
+| <a id="e917"></a>E917 | `threatRef` does not resolve, or resolves to an element that is not a `ThreatScenario` |
+| <a id="w035"></a>W035 | The tree's computed (weakest-link) feasibility does not match the linked `ThreatScenario.attackFeasibility` — message names computed vs declared. Gateable via `--deny W035`; promotable via `[profiles]` |
+| <a id="w036"></a>W036 | AttackTree has no gates or steps — the tree is empty |
 
 ### AttackTreeGate (E918–E920, W037)
 
 | Code | Condition |
 |---|---|
-| E918 | `id`, `name`, or `gateType` is absent, or `id` does not match `ATG-*` pattern (`^ATG(-[A-Z0-9]{2,12})+-[0-9]{3,}$` — at least one category segment is required, so `ATG-001` is invalid) |
-| E919 | `gateType` is not one of `AND` (sequential path) · `OR` (alternatives) |
-| E920 | An entry in `inputs` does not resolve, or resolves to an element that is not an `AttackTreeGate` or `AttackStep` |
-| W037 | AttackTreeGate has no `inputs` — it contributes nothing to the attack tree |
+| <a id="e918"></a>E918 | `id`, `name`, or `gateType` is absent, or `id` does not match `ATG-*` pattern (`^ATG(-[A-Z0-9]{2,12})+-[0-9]{3,}$` — at least one category segment is required, so `ATG-001` is invalid) |
+| <a id="e919"></a>E919 | `gateType` is not one of `AND` (sequential path) · `OR` (alternatives) |
+| <a id="e920"></a>E920 | An entry in `inputs` does not resolve, or resolves to an element that is not an `AttackTreeGate` or `AttackStep` |
+| <a id="w037"></a>W037 | AttackTreeGate has no `inputs` — it contributes nothing to the attack tree |
 
 ### AttackStep (E921)
 
 | Code | Condition |
 |---|---|
-| E921 | `id` or `name` is absent; `id` does not match `ATS-*` pattern (`^ATS(-[A-Z0-9]{2,12})+-[0-9]{3,}$` — at least one category segment is required, so `ATS-001` is invalid); or `attackFeasibility` is not one of `high · medium · low · very_low` |
+| <a id="e921"></a>E921 | `id` or `name` is absent; `id` does not match `ATS-*` pattern (`^ATS(-[A-Z0-9]{2,12})+-[0-9]{3,}$` — at least one category segment is required, so `ATS-001` is invalid); or `attackFeasibility` is not one of `high · medium · low · very_low` |
 
 ## Coverage policy (E898)
 
@@ -1373,7 +1373,7 @@ verifying TestCase; `direct` needs the parent's own test). `W305` names the rule
 
 | Code | Severity | Condition |
 |---|---|---|
-| E898 | Error | the `[coverage]` table of `.syscribe.toml` is invalid (unparseable, unknown key, bad rule or selector value), or an integrity-rated (ASIL/CAL/SIL) parent requirement is judged by a rule looser than `both` |
+| <a id="e898"></a>E898 | Error | the `[coverage]` table of `.syscribe.toml` is invalid (unparseable, unknown key, bad rule or selector value), or an integrity-rated (ASIL/CAL/SIL) parent requirement is judged by a rule looser than `both` |
 
 ## Timing quantities and budgets (E895, W893)
 
@@ -1382,8 +1382,8 @@ a `SafetyGoal`'s `ftti:` string counts as an `ftti` quantity.
 
 | Code | Severity | Condition |
 |---|---|---|
-| E895 | Error | a `quantities` entry is not a mapping, has an unknown `kind` (`ftti`/`latency`/`wcet`/`reaction`) or `unit` (`s`/`ms`/`us`/`ns`), a non-positive / non-numeric `value`, or the same `kind` twice on one element |
-| W893 | Warning | a timing budget is exceeded: the sum of a kind over the requirements derived from a `Requirement`/`SafetyGoal` (a serial chain) is larger than its own value, or a derived requirement's `latency` + `reaction` exceeds the goal's FTTI (draft-suppressed) |
+| <a id="e895"></a>E895 | Error | a `quantities` entry is not a mapping, has an unknown `kind` (`ftti`/`latency`/`wcet`/`reaction`) or `unit` (`s`/`ms`/`us`/`ns`), a non-positive / non-numeric `value`, or the same `kind` twice on one element |
+| <a id="w893"></a>W893 | Warning | a timing budget is exceeded: the sum of a kind over the requirements derived from a `Requirement`/`SafetyGoal` (a serial chain) is larger than its own value, or a derived requirement's `latency` + `reaction` exceeds the goal's FTTI (draft-suppressed) |
 
 ## Test environments (E893–E894, W891–W892)
 
@@ -1392,32 +1392,32 @@ a `SafetyGoal`'s `ftti:` string counts as an `ftti` quantity.
 
 | Code | Severity | Condition |
 |---|---|---|
-| E893 | Error | `TestEnvironment` is missing `id`, `name` or `status`, its `id` is not `TE-*`, a `status` / `environmentKind` / `calibrationStatus` is outside its enum, or `calibrationDue` is not a `YYYY-MM-DD` date |
-| E894 | Error | a `runsOn` entry on a `TestCase`/`TestPlan` does not resolve, or resolves to something that is not a `TestEnvironment` |
-| W891 | Warning | a `TestCase`/`TestPlan` lists `requiresCapabilities` that none of its `runsOn` environments offers (case-insensitive) |
-| W892 | Warning | a non-draft `TestCase`/`TestPlan` runs on a `retired` `TestEnvironment` or one whose `calibrationStatus` is `expired` |
+| <a id="e893"></a>E893 | Error | `TestEnvironment` is missing `id`, `name` or `status`, its `id` is not `TE-*`, a `status` / `environmentKind` / `calibrationStatus` is outside its enum, or `calibrationDue` is not a `YYYY-MM-DD` date |
+| <a id="e894"></a>E894 | Error | a `runsOn` entry on a `TestCase`/`TestPlan` does not resolve, or resolves to something that is not a `TestEnvironment` |
+| <a id="w891"></a>W891 | Warning | a `TestCase`/`TestPlan` lists `requiresCapabilities` that none of its `runsOn` environments offers (case-insensitive) |
+| <a id="w892"></a>W892 | Warning | a non-draft `TestCase`/`TestPlan` runs on a `retired` `TestEnvironment` or one whose `calibrationStatus` is `expired` |
 
 ## TestPlan (E600–E608, W610–W617)
 
 | Code | Condition |
 |---|---|
-| E600 | `TestPlan` missing `id`/`name`/`status`, or `id` does not match `TP(-[A-Z0-9]{2,12})+-[0-9]{3,8}` |
-| E601 | a `testCases:` entry does not resolve to a `TestCase` |
-| E602 | a `selection.testLevels` value is not one of `L1`–`L5` |
-| E603 | a `demonstrates:` target does not resolve to a Requirement/SafetyGoal/CybersecurityGoal/Argument |
-| E604 | `status` is not one of `draft · review · approved · active · retired` |
-| E605 | a `selection.domains` value is not one of `system`/`hardware`/`software` |
-| E606 | a `configurations:` entry does not resolve to a `Configuration` |
-| E607 | a required-coverage declaration is malformed: `conditions:` is not a map of axis → non-empty list of uniquely named points, `minUnits:` is below 1 or not an integer, `mode:` is not `each`/`product`, `points:` is not a list of maps, `points:` is given with `mode:`, or `mode:`/`points:` has no axis to apply to (ADR-SYS-COVERAGE-001) |
-| E608 | a `points:` entry names an axis or a point that `conditions:` does not declare |
-| W610 | `scope` is not in the recommended vocabulary (`unit·smoke·integration·hil·certification·security·regression`) |
-| W611 | a member `TestCase` is active in none of the plan's bound configurations (escaping member) |
-| W612 | the effective TestCase set is empty |
-| W613 | a `TestCase` named explicitly in `testCases:` is `draft`/`retired` |
-| W614 | an `approved`/`active` plan demonstrates a `Requirement` that no member verifies (honours goal-closure) |
-| W615 | results-gated: an `approved` plan has members whose ingested verdict is Fail, flaky or Missing — one finding per plan listing them. For a plan with `runsOn:` and recorded results (`ingest-results --format records`), a member without `testFunctions:` is judged on each listed environment: a failure there, or no passing result there, is listed as `<test> @ <environment>` (REQ-TRS-RESENV-001). A plan with `configurations:` is judged on those Configurations' results only, and an entry found in one's own results ends `in <config>` (REQ-TRS-PLANCFG-001) |
-| W616 | two plans share an identical `(configurations, scope)` pair and their effective member sets are redundant (one contains the other, or overlap ≥ 0.5) |
-| W617 | an `approved` plan declares required coverage (`conditions:`/`points:`, `minUnits:`, `runsOn:`; ADR-SYS-COVERAGE-001) and a cell of the grid — member × rig × condition point — has no pass in the ingested results (missing, failed, or on fewer than `minUnits` distinct units); one finding per plan lists the cells as `<test> @ <rig> [axis=point] (missing|FAILED|n of m units)` (results-gated, REQ-TRS-PLANCOV-002); a plan with `configurations:` is judged on those Configurations' results only, and a cell then reads `… in <config> (…)` (REQ-TRS-PLANCFG-001) |
+| <a id="e600"></a>E600 | `TestPlan` missing `id`/`name`/`status`, or `id` does not match `TP(-[A-Z0-9]{2,12})+-[0-9]{3,8}` |
+| <a id="e601"></a>E601 | a `testCases:` entry does not resolve to a `TestCase` |
+| <a id="e602"></a>E602 | a `selection.testLevels` value is not one of `L1`–`L5` |
+| <a id="e603"></a>E603 | a `demonstrates:` target does not resolve to a Requirement/SafetyGoal/CybersecurityGoal/Argument |
+| <a id="e604"></a>E604 | `status` is not one of `draft · review · approved · active · retired` |
+| <a id="e605"></a>E605 | a `selection.domains` value is not one of `system`/`hardware`/`software` |
+| <a id="e606"></a>E606 | a `configurations:` entry does not resolve to a `Configuration` |
+| <a id="e607"></a>E607 | a required-coverage declaration is malformed: `conditions:` is not a map of axis → non-empty list of uniquely named points, `minUnits:` is below 1 or not an integer, `mode:` is not `each`/`product`, `points:` is not a list of maps, `points:` is given with `mode:`, or `mode:`/`points:` has no axis to apply to (ADR-SYS-COVERAGE-001) |
+| <a id="e608"></a>E608 | a `points:` entry names an axis or a point that `conditions:` does not declare |
+| <a id="w610"></a>W610 | `scope` is not in the recommended vocabulary (`unit·smoke·integration·hil·certification·security·regression`) |
+| <a id="w611"></a>W611 | a member `TestCase` is active in none of the plan's bound configurations (escaping member) |
+| <a id="w612"></a>W612 | the effective TestCase set is empty |
+| <a id="w613"></a>W613 | a `TestCase` named explicitly in `testCases:` is `draft`/`retired` |
+| <a id="w614"></a>W614 | an `approved`/`active` plan demonstrates a `Requirement` that no member verifies (honours goal-closure) |
+| <a id="w615"></a>W615 | results-gated: an `approved` plan has members whose ingested verdict is Fail, flaky or Missing — one finding per plan listing them. For a plan with `runsOn:` and recorded results (`ingest-results --format records`), a member without `testFunctions:` is judged on each listed environment: a failure there, or no passing result there, is listed as `<test> @ <environment>` (REQ-TRS-RESENV-001). A plan with `configurations:` is judged on those Configurations' results only, and an entry found in one's own results ends `in <config>` (REQ-TRS-PLANCFG-001) |
+| <a id="w616"></a>W616 | two plans share an identical `(configurations, scope)` pair and their effective member sets are redundant (one contains the other, or overlap ≥ 0.5) |
+| <a id="w617"></a>W617 | an `approved` plan declares required coverage (`conditions:`/`points:`, `minUnits:`, `runsOn:`; ADR-SYS-COVERAGE-001) and a cell of the grid — member × rig × condition point — has no pass in the ingested results (missing, failed, or on fewer than `minUnits` distinct units); one finding per plan lists the cells as `<test> @ <rig> [axis=point] (missing|FAILED|n of m units)` (results-gated, REQ-TRS-PLANCOV-002); a plan with `configurations:` is judged on those Configurations' results only, and a cell then reads `… in <config> (…)` (REQ-TRS-PLANCFG-001) |
 
 A duplicate `TestPlan` `id` is the generic `E101`.
 
@@ -1425,7 +1425,7 @@ A duplicate `TestPlan` `id` is the generic `E101`.
 
 | Code | Condition |
 |---|---|
-| W041 | a `custom_fields` value is not a scalar or a list of scalars (e.g. a nested map); names the offending key |
+| <a id="w041"></a>W041 | a `custom_fields` value is not a scalar or a list of scalars (e.g. a nested map); names the offending key |
 
 ## Unrecognized frontmatter fields, locale variants and about comments (W047, W049, W051, W052)
 
@@ -1437,16 +1437,16 @@ under `custom_fields:` (which is exempt). Advisory; gate with `--deny W047`.
 
 | Code | Condition |
 |---|---|
-| W047 | A top-level frontmatter key is not a recognized schema field and is not `custom_fields`. One finding per key, naming the key and file, pointing to `custom_fields:`. Keys under `custom_fields:` and all recognized fields are exempt. Also raised for a key inside a `features:` entry (nested lists included) that is not an inline-feature field (§3.6.1), naming the entry by its path; a misplaced element field such as `connections` gets a hint to move it to the owner's top level. A `Configuration`'s `features:` map is not checked. |
-| W048 | (single-file feature model, REQ-TRS-FM-005) `featureTree:`/`crossTreeConstraints:` is declared on an element whose `type:` is not `FeatureModel`, or `parameterConstraints:` on anything other than `Package`/`LibraryPackage`/`Namespace`/`FeatureModel` — the field is silently inert there, so this names the mistake |
-| W049 | `qualifiedName:` on a file without `locale:` differs from the element's path-derived qualified name. It is not an identity override (the qualified name is purely path-derived, §4.5/§11.3) and is ignored — move or rename the file instead (§3.1) |
-| W058 | A name-identified element's `name:` differs from the file (or directory) name that forms its qualified name, so references written with the `name:` do not resolve |
-| W059 | A `visibility: private` element is referenced (`supertype:`/`typedBy:`) from outside the namespace that owns it |
-| W051 | A §3.10 locale variant is partly ignored: its target already has documentation for that locale (an earlier variant, or the element's own `locale:` — the first wins), its `type:` differs from the target's, or it declares fields other than `type`/`name`/`locale`/`qualifiedName` (a variant never redefines the element's structure) (§3.10) |
-| W052 | A §3.10 `about:` comment is partly ignored: it declares fields other than `type`/`name`/`about`/`locale` (a comment defines no element), an `about:` entry is not a non-empty string, or `about:` lists nothing; or `about:` is set on a package `_index.md`, which defines its package and is never a comment (§3.10) |
-| W068 | A redefining feature declares a `multiplicity:` not contained in the redefined feature's multiplicity (a redefinition may only narrow, SysML v2 §7.3) — element-level `redefines:` and inline `features:` entries, including an entry that redefines an inherited feature by name (REQ-TRS-FMT-004); the redefined feature is found via `Owner::feat` or inherited through `supertype:`/`typedBy:`/`subsets:`. Skipped when either side declares no multiplicity or uses a named bound. Warning: implicit/default multiplicities are not modelled, so only explicit numeric widening is flagged. |
-| W069 | A redefining `features:` entry states a type that is neither the redefined feature's type nor a specialization of it (REQ-TRS-FMT-004). An entry redefines an inherited feature by having its name (implicit redefinition, SysML `:>>`) or with `redefines:`; the redefined feature is inherited through `supertype:`/`typedBy:`/`subsets:`, transitively. Specialization is judged through the stated definition's `supertype:` chain, the `ScalarValues` tower (`Integer` specializes `Real`) and ISQ dimensions; when the relation cannot be determined nothing is reported. Fix: drop the type to inherit it, or name a specialization. |
-| W066 | A `features:` entry's `type:` names a definition or scalar type (`type: ScalarValues::Real`, `type: ISQ::MassValue`) instead of a usage kind (`Part`, `Port`, `Attribute`, …). `type:` is the usage kind only (REQ-TRS-FMT-005); write `typedBy: <it>`. The entry is still read as typed by it. A `Configuration`'s `features:` map is not checked. |
+| <a id="w047"></a>W047 | A top-level frontmatter key is not a recognized schema field and is not `custom_fields`. One finding per key, naming the key and file, pointing to `custom_fields:`. Keys under `custom_fields:` and all recognized fields are exempt. Also raised for a key inside a `features:` entry (nested lists included) that is not an inline-feature field (§3.6.1), naming the entry by its path; a misplaced element field such as `connections` gets a hint to move it to the owner's top level. A `Configuration`'s `features:` map is not checked. |
+| <a id="w048"></a>W048 | (single-file feature model, REQ-TRS-FM-005) `featureTree:`/`crossTreeConstraints:` is declared on an element whose `type:` is not `FeatureModel`, or `parameterConstraints:` on anything other than `Package`/`LibraryPackage`/`Namespace`/`FeatureModel` — the field is silently inert there, so this names the mistake |
+| <a id="w049"></a>W049 | `qualifiedName:` on a file without `locale:` differs from the element's path-derived qualified name. It is not an identity override (the qualified name is purely path-derived, §4.5/§11.3) and is ignored — move or rename the file instead (§3.1) |
+| <a id="w058"></a>W058 | A name-identified element's `name:` differs from the file (or directory) name that forms its qualified name, so references written with the `name:` do not resolve |
+| <a id="w059"></a>W059 | A `visibility: private` element is referenced (`supertype:`/`typedBy:`) from outside the namespace that owns it |
+| <a id="w051"></a>W051 | A §3.10 locale variant is partly ignored: its target already has documentation for that locale (an earlier variant, or the element's own `locale:` — the first wins), its `type:` differs from the target's, or it declares fields other than `type`/`name`/`locale`/`qualifiedName` (a variant never redefines the element's structure) (§3.10) |
+| <a id="w052"></a>W052 | A §3.10 `about:` comment is partly ignored: it declares fields other than `type`/`name`/`about`/`locale` (a comment defines no element), an `about:` entry is not a non-empty string, or `about:` lists nothing; or `about:` is set on a package `_index.md`, which defines its package and is never a comment (§3.10) |
+| <a id="w068"></a>W068 | A redefining feature declares a `multiplicity:` not contained in the redefined feature's multiplicity (a redefinition may only narrow, SysML v2 §7.3) — element-level `redefines:` and inline `features:` entries, including an entry that redefines an inherited feature by name (REQ-TRS-FMT-004); the redefined feature is found via `Owner::feat` or inherited through `supertype:`/`typedBy:`/`subsets:`. Skipped when either side declares no multiplicity or uses a named bound. Warning: implicit/default multiplicities are not modelled, so only explicit numeric widening is flagged. |
+| <a id="w069"></a>W069 | A redefining `features:` entry states a type that is neither the redefined feature's type nor a specialization of it (REQ-TRS-FMT-004). An entry redefines an inherited feature by having its name (implicit redefinition, SysML `:>>`) or with `redefines:`; the redefined feature is inherited through `supertype:`/`typedBy:`/`subsets:`, transitively. Specialization is judged through the stated definition's `supertype:` chain, the `ScalarValues` tower (`Integer` specializes `Real`) and ISQ dimensions; when the relation cannot be determined nothing is reported. Fix: drop the type to inherit it, or name a specialization. |
+| <a id="w066"></a>W066 | A `features:` entry's `type:` names a definition or scalar type (`type: ScalarValues::Real`, `type: ISQ::MassValue`) instead of a usage kind (`Part`, `Port`, `Attribute`, …). `type:` is the usage kind only (REQ-TRS-FMT-005); write `typedBy: <it>`. The entry is still read as typed by it. A `Configuration`'s `features:` map is not checked. |
 
 ## MagicGrid overlay (E316, W307, MG010–MG070)
 
@@ -1508,8 +1508,8 @@ resolve.
 
 | Code | Condition |
 |---|---|
-| W042 | A qualified-name segment — an element's own name or a package/directory name — is not a SysMLv2 basic name (`[A-Za-z_][A-Za-z0-9_]*`) and is not a stable id; rename using `_` or CamelCase. Hyphenated names cannot be referenced in `appliesWhen`/`parameterConstraints` (`-` is the subtraction operator). `Allocation` (and every other name-identified type) is identified by its file name, so a file named after a project id scheme such as `SC-DC-001-Implementation.md` raises it: name such files with underscores (`SC_DC_001_Implementation.md`) or CamelCase, and keep the human title in `name:`. |
-| W065 | An id-identified element (`Requirement`, `TestCase`, `ADR`, `PlanningItem`, …) is stored in a file whose stem differs from its `id` (convention: `<id>.md`, so the element is findable by id in the file tree). Opt-in (`[ids] check_file_names = true` in `.syscribe.toml`); draft-suppressed; skipped for synthesized/plugin/annotation elements. Gate with `--deny W065`. MCP `create_element` writes `<id>.md` for these types. |
+| <a id="w042"></a>W042 | A qualified-name segment — an element's own name or a package/directory name — is not a SysMLv2 basic name (`[A-Za-z_][A-Za-z0-9_]*`) and is not a stable id; rename using `_` or CamelCase. Hyphenated names cannot be referenced in `appliesWhen`/`parameterConstraints` (`-` is the subtraction operator). `Allocation` (and every other name-identified type) is identified by its file name, so a file named after a project id scheme such as `SC-DC-001-Implementation.md` raises it: name such files with underscores (`SC_DC_001_Implementation.md`) or CamelCase, and keep the human title in `name:`. |
+| <a id="w065"></a>W065 | An id-identified element (`Requirement`, `TestCase`, `ADR`, `PlanningItem`, …) is stored in a file whose stem differs from its `id` (convention: `<id>.md`, so the element is findable by id in the file tree). Opt-in (`[ids] check_file_names = true` in `.syscribe.toml`); draft-suppressed; skipped for synthesized/plugin/annotation elements. Gate with `--deny W065`. MCP `create_element` writes `<id>.md` for these types. |
 
 ## Additional stable-ID prefixes (W046)
 
@@ -1523,16 +1523,16 @@ TestCase    = ["QT"]
 
 | Code | Condition |
 |---|---|
-| W046 | An `[ids.prefixes]` entry is malformed: the key is not an id-identified element type, **or** a prefix string does not match `^[A-Z][A-Z0-9]{1,11}$` (uppercase, 2–12 chars, starting with a letter). The offending entry/prefix is ignored; well-formed siblings still take effect. Also an `[ids] reservation_ttl` that is not a positive whole number and a unit (`24h`, `30m`, `7d`, `90s`); the 24 h default then applies. |
+| <a id="w046"></a>W046 | An `[ids.prefixes]` entry is malformed: the key is not an id-identified element type, **or** a prefix string does not match `^[A-Z][A-Z0-9]{1,11}$` (uppercase, 2–12 chars, starting with a letter). The offending entry/prefix is ignored; well-formed siblings still take effect. Also an `[ids] reservation_ttl` that is not a positive whole number and a unit (`24h`, `30m`, `7d`, `90s`); the 24 h default then applies. |
 
 ## Built-in standard-library types (W043, W044)
 
 | Code | Condition |
 |---|---|
-| W043 | A type reference (`supertype`/`typedBy`/`returnType`/parameter `type`) names a member of a **closed** auto-imported package (`ScalarValues`, `Base`) that the package does not declare — e.g. `ScalarValues::Flota` — a likely typo; the message lists the package's known members. Recognised members (`ScalarValues::{Integer,Real,Natural,Boolean,String}`, `Base::{Anything,DataValue}`) resolve cleanly with no `W404`/`W043`. The **open** packages `ISQ`/`SI` are curated-recognised (clean, no `W404`) but **lenient** — an unrecognised `ISQ`/`SI` member is never flagged `W043`. |
-| W044 | An element/feature declares **both** a recognised `ISQ` quantity type (`typedBy:`/parameter `type`) **and** a recognised `SI` unit (`unit:`) whose **physical dimensions differ** — e.g. `typedBy: ISQ::MassValue` with `unit: SI::metre`. The message names both and their dimensions (over the seven SI base quantities). Lenient when either side is unrecognised (e.g. a domain unit like `USD`). |
-| W057 | An `ISQ::` quantity type or `SI::` unit is not known to this tool's tables (a subset of the SysML v2 library); SI prefixes (`k`, `M`, `m`, `µ`/`u`, `n`, … and `kilo`, `milli`, …) are parsed, so `kN`, `mm`, `MHz` are known — usually a typo; no dimensional check is possible for it. A bare `unit:` (`kg`, `kgg`) that is not known is `W057` only when it is a near miss of a known unit, with a `did you mean` hint; any other domain unit (`USD`, `percent`) stays permissive, and units declared under `[units]` in `.syscribe.toml` are known (REQ-TRS-FMT-002) |
-| W056 | A `connections:` endpoint's later segment (the port after the part) is not found on the part it follows — advisory; models often wire a sibling port loosely |
+| <a id="w043"></a>W043 | A type reference (`supertype`/`typedBy`/`returnType`/parameter `type`) names a member of a **closed** auto-imported package (`ScalarValues`, `Base`) that the package does not declare — e.g. `ScalarValues::Flota` — a likely typo; the message lists the package's known members. Recognised members (`ScalarValues::{Integer,Real,Natural,Boolean,String}`, `Base::{Anything,DataValue}`) resolve cleanly with no `W404`/`W043`. The **open** packages `ISQ`/`SI` are curated-recognised (clean, no `W404`) but **lenient** — an unrecognised `ISQ`/`SI` member is never flagged `W043`. |
+| <a id="w044"></a>W044 | An element/feature declares **both** a recognised `ISQ` quantity type (`typedBy:`/parameter `type`) **and** a recognised `SI` unit (`unit:`) whose **physical dimensions differ** — e.g. `typedBy: ISQ::MassValue` with `unit: SI::metre`. The message names both and their dimensions (over the seven SI base quantities). Lenient when either side is unrecognised (e.g. a domain unit like `USD`). |
+| <a id="w057"></a>W057 | An `ISQ::` quantity type or `SI::` unit is not known to this tool's tables (a subset of the SysML v2 library); SI prefixes (`k`, `M`, `m`, `µ`/`u`, `n`, … and `kilo`, `milli`, …) are parsed, so `kN`, `mm`, `MHz` are known — usually a typo; no dimensional check is possible for it. A bare `unit:` (`kg`, `kgg`) that is not known is `W057` only when it is a near miss of a known unit, with a `did you mean` hint; any other domain unit (`USD`, `percent`) stays permissive, and units declared under `[units]` in `.syscribe.toml` are known (REQ-TRS-FMT-002) |
+| <a id="w056"></a>W056 | A `connections:` endpoint's later segment (the port after the part) is not found on the part it follows — advisory; models often wire a sibling port loosely |
 
 ## Stereotypes — metadata applications (E317, E318, E322–E329, E650, E651, W045, W316, W650)
 
@@ -1540,74 +1540,74 @@ SysMLv2 has no UML stereotypes; a stereotype is a `MetadataDef` applied to an el
 
 | Code | Condition |
 |---|---|
-| E317 | A `metadata:` application does not resolve to a `MetadataDef` (unresolved stereotype). The root-name hint applies. |
-| E318 | A `metadata:` application names a `MetadataDef` whose `annotates:` does not include the annotated element's type (directly or via the abstract `Element`/`Definition`/`Usage` metaclasses) — stereotype not applicable to this element kind. Standard-library metadata (`ModelingMetadata`, `RiskMetadata`) is recognised (no `E317`). |
-| W045 | A tagged-value key in a `metadata:` application is not a declared `features:` attribute of the referenced `MetadataDef` (likely typo / undeclared attribute). |
-| E322 | A tagged value has the wrong type or a unit of a different dimension than its `MetadataDef` feature declares (`typedBy`, `unit`); also raised on the definition when a feature's `default` violates its own typing. |
-| E323 | A tagged value is outside the feature's declared `range` (`lo..hi`). |
-| E324 | A tagged value is not in the feature's declared `enumValues`. |
-| E325 | A tagged value has fewer or more values than the feature's declared `multiplicity` (an omitted required value included; a `default` counts as one value). |
-| E326 | A reference-typed tagged value (`typedBy:` an element-type name such as `PartDef`) does not resolve, or resolves to an element of another type. |
-| E327 | A `constraints:` entry of a `MetadataDef` evaluates false for an application (`A implies B` is accepted), or does not parse (reported on the definition). |
-| E328 | An abstract `MetadataDef` (`isAbstract: true`) is applied directly; apply a specialisation of it. |
-| E329 | A `MetadataDef` `supertype:` is not a valid specialisation: it does not resolve, is not a `MetadataDef`, is on a cycle, or the sub-definition widens a `range`, adds `enumValues`, or `annotates` a kind its supertype does not. |
-| W316 | `[metadata] profiles` in `.syscribe.toml` names an element that is not a package with `profile: true` (or does not exist). |
-| E650 | A `MetadataDef` `checks:` entry fails on an element that carries the stereotype (`severity: error`, the default), or the entry is malformed — no `expr:`, a bad `severity:`, an expression that does not parse, or a call naming a stereotype that does not exist (reported on the definition). |
-| W650 | A `MetadataDef` `checks:` entry with `severity: warning` fails on an element that carries the stereotype. Draft-suppressed; gate with `--deny W650`. |
-| E651 | A stereotype selector is malformed (a mapping needs `stereotype:`, optional `where:`; or the string `Def where <expr>`), its `where` expression does not parse, or it names no `MetadataDef`. Reported on the TestPlan whose `selection.stereotypes` holds it. |
-| E660 | An `ArchitectureRule` of kind `forbid-dependency`, `allow-only` or `layering` (`severity: error`) is violated: a component chosen by `from` depends, directly or through a chain of connections, usages and allocations (and performed actions and operation calls when `via` names `performs`, `operations`), on one chosen by `to`. The message names the rule and the whole path. |
-| W660 | The same violation under `severity: warning`. |
-| E661 | An `ArchitectureRule` of kind `independence` (`severity: error`) is violated: the two chosen sets both depend on a shared component. One finding per shared component, with a path from each set. |
-| W661 | The same violation under `severity: warning`. |
-| E662 | An `ArchitectureRule` is malformed — id not `AR-…`, `name` missing, unknown `kind`, `from`/`to` missing (where the kind needs them), `layers` or `maxDepth` missing or malformed, a malformed waiver or a selector with an unknown key, an empty selector, a bad domain or an unknown stereotype, a bad `via` or `severity` — and is not evaluated. |
-| E663 | An `ArchitectureRule` of kind `max-depth` (`severity: error`) is violated: a dependency chain starting at a chosen component is longer than `maxDepth`. The message names the rule, the start, the depth and the chain; a chain contained in a longer reported one is not reported again (REQ-TRS-ARCH-007). |
-| E670 | An operation's `errors:` is wrong: an entry does not resolve or is not an `ItemDef`, `AttributeDef` or enumeration, or the operation is asynchronous (`isAsync: true`) and so returns nothing (REQ-TRS-OPS-001). |
-| E671 | An operation's `realizedBy:` does not resolve to an `ActionDef` (REQ-TRS-OPS-002). |
-| E672 | An operation's signature differs from that of the `ActionDef` that realises it: a parameter the action lacks, an extra action parameter, a different direction, type or unit, or a return that does not correspond (one finding per difference; REQ-TRS-OPS-003). |
-| E673 | A sub-action's `operation:` is on something other than a `SendAction`/`PerformAction`, or does not name an operation (`<owner>::<name>`: the owner does not resolve or declares no such operation) (REQ-TRS-OPCALL-001). |
-| E674 | A call that names an operation passes an argument that is not one of its input parameters, or omits an `in`/`inout` parameter (REQ-TRS-OPCALL-002). |
-| E675 | An argument value of a call that names an operation has a different kind (number, boolean, string) or unit dimension than its parameter declares, found statically; names and untypable values are not checked (REQ-TRS-OPCALL-003). |
-| E680 | An `AttributeDef`'s `range:` is not an interval (`lo..hi`, `[lo, hi]`, `(lo, hi)`, `[lo, hi)` or `(lo, hi]`, with `lo <= hi`) or not text, or its `pattern:` is not a valid regular expression (REQ-TRS-DATA-001). |
-| E681 | An `AttributeDef`'s `default:` is outside its (inherited) `range:`, not a number under a numeric range, or does not match its `pattern:` (REQ-TRS-DATA-002). |
-| E682 | A `value:` bound to an inline feature or an `Attribute` element typed by a constrained `AttributeDef` is outside the type's (inherited) `range:` — converted to its `unit:` — or does not match its `pattern:` in full (REQ-TRS-DATA-003). |
-| E683 | A specialising `AttributeDef` widens its supertype: a `range:` not contained in the supertype's (an open end of the supertype is not covered by a closed end), or a different `pattern:` (REQ-TRS-DATA-002). |
-| E690 | The static memory of the components allocated to a hardware part (and of everything they contain, each counted once) exceeds `capacity × margin / 100` for a resource it declares a capacity for (`ramCapacity`, `flashCapacity`, `nvmCapacity`); RAM includes `stack`. Names the part, the resource, the use, the limit and the contributors, largest first (REQ-TRS-BUD-002). |
-| E691 | A budget field is malformed: a size (`ram`, `flash`, `nvm`, `stack`, `ramCapacity`, `flashCapacity`, `nvmCapacity`) that is negative, not a number or `<number> <unit>`, or has an unknown or ambiguous unit (`KB`; use `kB` or `KiB`), or a `margin` outside 0–100 (REQ-TRS-BUD-001). Also: a `period` or `deadline` that is not a positive duration, a `priority` that is not an integer, a malformed `cpuMargin`, or a `scheduling` other than `edf`/`rate-monotonic` (REQ-TRS-BUD-004). |
-| E692 | The CPU utilisation of the tasks (software parts with a `period` and a `wcet` duration) allocated to a hardware part that declares `cpuMargin` or `scheduling`, counting contained components once, exceeds its limit: the bound (1 for `edf`, Liu–Layland `n (2^(1/n) − 1)` for `rate-monotonic`) × `cpuMargin` / 100. Names the utilisation, the limit and the tasks, largest first (REQ-TRS-BUD-006). |
-| E693 | A software part's `wcet` (when it is a duration) is greater than its `deadline` (REQ-TRS-BUD-005). |
-| E694 | A `Requirement`'s `budgetChecks:` is malformed (not a list of mappings, an unknown key, a missing `element` or `resource`, a `resource` other than `ram`/`flash`/`nvm`/`cpu`, a `maxUtilisation` outside 0–100), or an entry's `element` does not resolve, is not a `PartDef`/`Part`, or declares no capacity for the resource (no `<resource>Capacity`; no `cpuMargin`/`scheduling` for `cpu`) (REQ-TRS-BUD-007). |
-| W694 | A `budgetChecks:` entry of a `Requirement` fails: the utilisation is above the limit (`maxUtilisation`, else the part's margin, or its CPU bound × `cpuMargin`). Names the requirement, the element, the resource, the utilisation and the limit. A `verificationMethod: analysis` requirement whose checks all pass is verified by the roll-up and raises no `W002`/`W003` (REQ-TRS-BUD-007). |
-| E730 | A part's `deploymentKind` is not one of `soc`, `core`, `partition`, `container`, `process`, `thread` (REQ-TRS-DEPL-001). |
-| E731 | A deployment node contains (through `features:`) a node that is not of a later kind than its own, outermost first: `soc` > `core` > `partition` > `container` > `process` > `thread` (REQ-TRS-DEPL-001). |
-| E732 | A component is allocated to two or more distinct parts that declare a `deploymentKind`, and is not marked `replicated: true` (REQ-TRS-DEPL-002). |
-| E733 | A component is allocated to a deployment node that declares a lower `asilLevel` (QM < A < B < C < D) or `silLevel` than the component; nodes or components that declare none are not checked (REQ-TRS-DEPL-003). |
-| W734 | A software component (`domain: software`, no `deploymentKind`) is deployed on no node: neither it, a part containing it, nor a part it contains is allocated to a part with a `deploymentKind`. Raised only when the model declares a deployment node (REQ-TRS-DEPL-004). |
-| E740 | A part's `level` is not `component` or `unit` (REQ-TRS-UNIT-001). |
-| E741 | A non-`draft` `level: unit` part has no `implementedBy:` code link (REQ-TRS-UNIT-002). |
-| E742 | A non-`draft` `level: unit` part satisfies no requirement (REQ-TRS-UNIT-002). |
-| E743 | A non-`draft` `level: unit` part has no unit-level test: no `testLevel: L1` TestCase verifies it or a requirement it satisfies (REQ-TRS-UNIT-002). |
-| E744 | A non-`draft` `level: unit` part is contained (through `features:`) by no part with `level: component` (REQ-TRS-UNIT-002). |
-| W662 | An `ArchitectureRule` selector (`from` or `to`) chooses no component, so the rule would pass without checking anything. |
-| W663 | The same violation under `severity: warning`. |
-| W664 | An `ArchitectureRule` waiver is expired (`expires` is today or earlier, so it no longer suppresses anything) or suppresses nothing (REQ-TRS-ARCH-008). |
-| W740 | A `level: unit` part has an `implementedBy:` local path that names no symbol (`path#symbol`); remote URIs and package references are not judged (REQ-TRS-UNIT-002). |
+| <a id="e317"></a>E317 | A `metadata:` application does not resolve to a `MetadataDef` (unresolved stereotype). The root-name hint applies. |
+| <a id="e318"></a>E318 | A `metadata:` application names a `MetadataDef` whose `annotates:` does not include the annotated element's type (directly or via the abstract `Element`/`Definition`/`Usage` metaclasses) — stereotype not applicable to this element kind. Standard-library metadata (`ModelingMetadata`, `RiskMetadata`) is recognised (no `E317`). |
+| <a id="w045"></a>W045 | A tagged-value key in a `metadata:` application is not a declared `features:` attribute of the referenced `MetadataDef` (likely typo / undeclared attribute). |
+| <a id="e322"></a>E322 | A tagged value has the wrong type or a unit of a different dimension than its `MetadataDef` feature declares (`typedBy`, `unit`); also raised on the definition when a feature's `default` violates its own typing. |
+| <a id="e323"></a>E323 | A tagged value is outside the feature's declared `range` (`lo..hi`). |
+| <a id="e324"></a>E324 | A tagged value is not in the feature's declared `enumValues`. |
+| <a id="e325"></a>E325 | A tagged value has fewer or more values than the feature's declared `multiplicity` (an omitted required value included; a `default` counts as one value). |
+| <a id="e326"></a>E326 | A reference-typed tagged value (`typedBy:` an element-type name such as `PartDef`) does not resolve, or resolves to an element of another type. |
+| <a id="e327"></a>E327 | A `constraints:` entry of a `MetadataDef` evaluates false for an application (`A implies B` is accepted), or does not parse (reported on the definition). |
+| <a id="e328"></a>E328 | An abstract `MetadataDef` (`isAbstract: true`) is applied directly; apply a specialisation of it. |
+| <a id="e329"></a>E329 | A `MetadataDef` `supertype:` is not a valid specialisation: it does not resolve, is not a `MetadataDef`, is on a cycle, or the sub-definition widens a `range`, adds `enumValues`, or `annotates` a kind its supertype does not. |
+| <a id="w316"></a>W316 | `[metadata] profiles` in `.syscribe.toml` names an element that is not a package with `profile: true` (or does not exist). |
+| <a id="e650"></a>E650 | A `MetadataDef` `checks:` entry fails on an element that carries the stereotype (`severity: error`, the default), or the entry is malformed — no `expr:`, a bad `severity:`, an expression that does not parse, or a call naming a stereotype that does not exist (reported on the definition). |
+| <a id="w650"></a>W650 | A `MetadataDef` `checks:` entry with `severity: warning` fails on an element that carries the stereotype. Draft-suppressed; gate with `--deny W650`. |
+| <a id="e651"></a>E651 | A stereotype selector is malformed (a mapping needs `stereotype:`, optional `where:`; or the string `Def where <expr>`), its `where` expression does not parse, or it names no `MetadataDef`. Reported on the TestPlan whose `selection.stereotypes` holds it. |
+| <a id="e660"></a>E660 | An `ArchitectureRule` of kind `forbid-dependency`, `allow-only` or `layering` (`severity: error`) is violated: a component chosen by `from` depends, directly or through a chain of connections, usages and allocations (and performed actions and operation calls when `via` names `performs`, `operations`), on one chosen by `to`. The message names the rule and the whole path. |
+| <a id="w660"></a>W660 | The same violation under `severity: warning`. |
+| <a id="e661"></a>E661 | An `ArchitectureRule` of kind `independence` (`severity: error`) is violated: the two chosen sets both depend on a shared component. One finding per shared component, with a path from each set. |
+| <a id="w661"></a>W661 | The same violation under `severity: warning`. |
+| <a id="e662"></a>E662 | An `ArchitectureRule` is malformed — id not `AR-…`, `name` missing, unknown `kind`, `from`/`to` missing (where the kind needs them), `layers` or `maxDepth` missing or malformed, a malformed waiver or a selector with an unknown key, an empty selector, a bad domain or an unknown stereotype, a bad `via` or `severity` — and is not evaluated. |
+| <a id="e663"></a>E663 | An `ArchitectureRule` of kind `max-depth` (`severity: error`) is violated: a dependency chain starting at a chosen component is longer than `maxDepth`. The message names the rule, the start, the depth and the chain; a chain contained in a longer reported one is not reported again (REQ-TRS-ARCH-007). |
+| <a id="e670"></a>E670 | An operation's `errors:` is wrong: an entry does not resolve or is not an `ItemDef`, `AttributeDef` or enumeration, or the operation is asynchronous (`isAsync: true`) and so returns nothing (REQ-TRS-OPS-001). |
+| <a id="e671"></a>E671 | An operation's `realizedBy:` does not resolve to an `ActionDef` (REQ-TRS-OPS-002). |
+| <a id="e672"></a>E672 | An operation's signature differs from that of the `ActionDef` that realises it: a parameter the action lacks, an extra action parameter, a different direction, type or unit, or a return that does not correspond (one finding per difference; REQ-TRS-OPS-003). |
+| <a id="e673"></a>E673 | A sub-action's `operation:` is on something other than a `SendAction`/`PerformAction`, or does not name an operation (`<owner>::<name>`: the owner does not resolve or declares no such operation) (REQ-TRS-OPCALL-001). |
+| <a id="e674"></a>E674 | A call that names an operation passes an argument that is not one of its input parameters, or omits an `in`/`inout` parameter (REQ-TRS-OPCALL-002). |
+| <a id="e675"></a>E675 | An argument value of a call that names an operation has a different kind (number, boolean, string) or unit dimension than its parameter declares, found statically; names and untypable values are not checked (REQ-TRS-OPCALL-003). |
+| <a id="e680"></a>E680 | An `AttributeDef`'s `range:` is not an interval (`lo..hi`, `[lo, hi]`, `(lo, hi)`, `[lo, hi)` or `(lo, hi]`, with `lo <= hi`) or not text, or its `pattern:` is not a valid regular expression (REQ-TRS-DATA-001). |
+| <a id="e681"></a>E681 | An `AttributeDef`'s `default:` is outside its (inherited) `range:`, not a number under a numeric range, or does not match its `pattern:` (REQ-TRS-DATA-002). |
+| <a id="e682"></a>E682 | A `value:` bound to an inline feature or an `Attribute` element typed by a constrained `AttributeDef` is outside the type's (inherited) `range:` — converted to its `unit:` — or does not match its `pattern:` in full (REQ-TRS-DATA-003). |
+| <a id="e683"></a>E683 | A specialising `AttributeDef` widens its supertype: a `range:` not contained in the supertype's (an open end of the supertype is not covered by a closed end), or a different `pattern:` (REQ-TRS-DATA-002). |
+| <a id="e690"></a>E690 | The static memory of the components allocated to a hardware part (and of everything they contain, each counted once) exceeds `capacity × margin / 100` for a resource it declares a capacity for (`ramCapacity`, `flashCapacity`, `nvmCapacity`); RAM includes `stack`. Names the part, the resource, the use, the limit and the contributors, largest first (REQ-TRS-BUD-002). |
+| <a id="e691"></a>E691 | A budget field is malformed: a size (`ram`, `flash`, `nvm`, `stack`, `ramCapacity`, `flashCapacity`, `nvmCapacity`) that is negative, not a number or `<number> <unit>`, or has an unknown or ambiguous unit (`KB`; use `kB` or `KiB`), or a `margin` outside 0–100 (REQ-TRS-BUD-001). Also: a `period` or `deadline` that is not a positive duration, a `priority` that is not an integer, a malformed `cpuMargin`, or a `scheduling` other than `edf`/`rate-monotonic` (REQ-TRS-BUD-004). |
+| <a id="e692"></a>E692 | The CPU utilisation of the tasks (software parts with a `period` and a `wcet` duration) allocated to a hardware part that declares `cpuMargin` or `scheduling`, counting contained components once, exceeds its limit: the bound (1 for `edf`, Liu–Layland `n (2^(1/n) − 1)` for `rate-monotonic`) × `cpuMargin` / 100. Names the utilisation, the limit and the tasks, largest first (REQ-TRS-BUD-006). |
+| <a id="e693"></a>E693 | A software part's `wcet` (when it is a duration) is greater than its `deadline` (REQ-TRS-BUD-005). |
+| <a id="e694"></a>E694 | A `Requirement`'s `budgetChecks:` is malformed (not a list of mappings, an unknown key, a missing `element` or `resource`, a `resource` other than `ram`/`flash`/`nvm`/`cpu`, a `maxUtilisation` outside 0–100), or an entry's `element` does not resolve, is not a `PartDef`/`Part`, or declares no capacity for the resource (no `<resource>Capacity`; no `cpuMargin`/`scheduling` for `cpu`) (REQ-TRS-BUD-007). |
+| <a id="w694"></a>W694 | A `budgetChecks:` entry of a `Requirement` fails: the utilisation is above the limit (`maxUtilisation`, else the part's margin, or its CPU bound × `cpuMargin`). Names the requirement, the element, the resource, the utilisation and the limit. A `verificationMethod: analysis` requirement whose checks all pass is verified by the roll-up and raises no `W002`/`W003` (REQ-TRS-BUD-007). |
+| <a id="e730"></a>E730 | A part's `deploymentKind` is not one of `soc`, `core`, `partition`, `container`, `process`, `thread` (REQ-TRS-DEPL-001). |
+| <a id="e731"></a>E731 | A deployment node contains (through `features:`) a node that is not of a later kind than its own, outermost first: `soc` > `core` > `partition` > `container` > `process` > `thread` (REQ-TRS-DEPL-001). |
+| <a id="e732"></a>E732 | A component is allocated to two or more distinct parts that declare a `deploymentKind`, and is not marked `replicated: true` (REQ-TRS-DEPL-002). |
+| <a id="e733"></a>E733 | A component is allocated to a deployment node that declares a lower `asilLevel` (QM < A < B < C < D) or `silLevel` than the component; nodes or components that declare none are not checked (REQ-TRS-DEPL-003). |
+| <a id="w734"></a>W734 | A software component (`domain: software`, no `deploymentKind`) is deployed on no node: neither it, a part containing it, nor a part it contains is allocated to a part with a `deploymentKind`. Raised only when the model declares a deployment node (REQ-TRS-DEPL-004). |
+| <a id="e740"></a>E740 | A part's `level` is not `component` or `unit` (REQ-TRS-UNIT-001). |
+| <a id="e741"></a>E741 | A non-`draft` `level: unit` part has no `implementedBy:` code link (REQ-TRS-UNIT-002). |
+| <a id="e742"></a>E742 | A non-`draft` `level: unit` part satisfies no requirement (REQ-TRS-UNIT-002). |
+| <a id="e743"></a>E743 | A non-`draft` `level: unit` part has no unit-level test: no `testLevel: L1` TestCase verifies it or a requirement it satisfies (REQ-TRS-UNIT-002). |
+| <a id="e744"></a>E744 | A non-`draft` `level: unit` part is contained (through `features:`) by no part with `level: component` (REQ-TRS-UNIT-002). |
+| <a id="w662"></a>W662 | An `ArchitectureRule` selector (`from` or `to`) chooses no component, so the rule would pass without checking anything. |
+| <a id="w663"></a>W663 | The same violation under `severity: warning`. |
+| <a id="w664"></a>W664 | An `ArchitectureRule` waiver is expired (`expires` is today or earlier, so it no longer suppresses anything) or suppresses nothing (REQ-TRS-ARCH-008). |
+| <a id="w740"></a>W740 | A `level: unit` part has an `implementedBy:` local path that names no symbol (`path#symbol`); remote URIs and package references are not judged (REQ-TRS-UNIT-002). |
 
 ## Audit policy configuration (W934)
 
 | Code | Severity | Condition |
 |---|---|---|
-| W934 | Warning | a malformed `[audit]` entry in `.syscribe.toml` (unknown key, a `fail_on` entry that is not a finding code, a `fail_on_asil` level outside A–D); the entry is ignored and the default policy kept |
+| <a id="w934"></a>W934 | Warning | a malformed `[audit]` entry in `.syscribe.toml` (unknown key, a `fail_on` entry that is not a finding code, a `fail_on_asil` level outside A–D); the entry is ignored and the default policy kept |
 ## Cyber risk configuration (E640, E641, W640–W642)
 
 GH #222. The `[cyber]` table of `.syscribe.toml` selects and tunes the ISO/SAE 21434 risk/CAL method (see the [ISO/SAE 21434 guide](../guides/iso-21434.md)). The built-in `annex` tables are *example* tables, not normative.
 
 | Code | Severity | Condition |
 |---|---|---|
-| W640 | Warning | A `[cyber]` entry in `.syscribe.toml` is malformed (unknown key, bad `method`, unknown impact/feasibility/vector key, non-integer points, non-increasing attack-potential thresholds, bad `CALn`/level/value); that entry is ignored and the default applies |
-| W641 | Warning | A `ThreatScenario`/`AttackStep` supplies some but not all five attack-potential factors (`elapsedTime`, `expertise`, `knowledge`, `windowOfOpportunity`, `equipment`); the partial set is ignored |
-| W642 | Warning | A `ThreatScenario`/`AttackStep` declares an `attackFeasibility` that differs from the one its attack-potential factors compute to; the declared value is used |
-| E640 | Error | A per-category impact rating (`safetyImpact`, `financialImpact`, `operationalImpact`, `privacyImpact`) on a `DamageScenario` is not one of `severe · major · moderate · negligible` |
-| E641 | Error | An attack-potential factor value is neither a known label of its (configurable) table nor a non-negative integer |
+| <a id="w640"></a>W640 | Warning | A `[cyber]` entry in `.syscribe.toml` is malformed (unknown key, bad `method`, unknown impact/feasibility/vector key, non-integer points, non-increasing attack-potential thresholds, bad `CALn`/level/value); that entry is ignored and the default applies |
+| <a id="w641"></a>W641 | Warning | A `ThreatScenario`/`AttackStep` supplies some but not all five attack-potential factors (`elapsedTime`, `expertise`, `knowledge`, `windowOfOpportunity`, `equipment`); the partial set is ignored |
+| <a id="w642"></a>W642 | Warning | A `ThreatScenario`/`AttackStep` declares an `attackFeasibility` that differs from the one its attack-potential factors compute to; the declared value is used |
+| <a id="e640"></a>E640 | Error | A per-category impact rating (`safetyImpact`, `financialImpact`, `operationalImpact`, `privacyImpact`) on a `DamageScenario` is not one of `severe · major · moderate · negligible` |
+| <a id="e641"></a>E641 | Error | An attack-potential factor value is neither a known label of its (configurable) table nor a non-negative integer |
 
 ## Security-analysis completeness (E960–E965, E967, W960–W979)
 
@@ -1615,30 +1615,30 @@ Completeness and consistency checks for the ISO/SAE 21434 / IEC 62443 analysis e
 
 | Code | Condition |
 |---|---|
-| E960 | A typed security field has the wrong YAML shape — `securityProperty` / `derivedFromCybersecurityGoal` is neither a string nor a list of strings (a mapping, number, ...); the message names the field (previously a misleading E002 "not valid YAML"). Both fields now accept a string or a list. |
-| E961 | A `TARASheet` section-table row (`assetTable`/`damageTable`/`threatTable`/`goalTable`/`controlTable`) is not a mapping or has no `id:` — it is silently dropped from validation and the risk views (mirrors FMEA `E923`). |
-| E962 | A `TARASheet` row has an unknown key or does not deserialize as an element — the field would be silently ignored (mirrors FMEA `E922`). |
-| E963 | `Asset.assetOwner` does not resolve to a model element. |
-| E964 | `Asset.relatedSafetyGoal` does not resolve, or resolves to something other than a `SafetyGoal`. |
-| E965 | Cycle (including a gate listing itself) in an attack tree's `AttackTreeGate.inputs` — the feasibility roll-up is undefined. |
-| E967 | `VulnerabilityReport.threatScenarios` does not resolve to a `ThreatScenario`. |
-| W960 | Non-draft `ThreatScenario` whose risk cannot be determined (no resolvable `damageScenarios`, no linked `damageSeverity`, or no `attackFeasibility`) — `cyber-risk` reports risk=unknown. |
-| W961 | Non-draft `DamageScenario` listed in no `ThreatScenario.damageScenarios` (orphan; contributes to no risk). |
-| W962 | Non-draft `DamageScenario` with no `assets` (ISO/SAE 21434 §15.3). |
-| W963 | `ThreatScenario` with `riskTreatment: reduce` that no `CybersecurityGoal.threatScenarios` lists — the reduction is realised by no goal/control. |
-| W964 | `ThreatScenario` with `riskTreatment: retain` on a computed high/critical risk and no `residualRisk` rationale. |
-| W965 | `ThreatScenario` declares `residualRisk` but no `riskTreatment`. |
-| W966 | An attack tree has more than one root node (no single top gate/step) — its feasibility is not computed. |
-| W967 | An `AttackStep` has no `attackFeasibility` — the tree cannot be rolled up and `W035` is silently skipped. |
-| W968 | An `AttackTreeGate` lists the same input more than once. |
-| W969 | Non-draft `SecurityControl` with no `implementsGoals`. |
-| W970 | Non-draft `CybersecurityGoal` with no `threatScenarios`. |
-| W971 | A `PartDef`/`Part` belongs to more than one `Zone` (`Zone.members` / `inZone`). |
-| W972 | A `Conduit` has `fromZone` and `toZone` naming the same zone. |
-| W973 | An `approved` `Zone` or `Conduit` declares no `achievedSL`. |
-| W974 | `VulnerabilityReport.cveId` is not of the form `CVE-YYYY-NNNN...`. |
-| W975 | `VulnerabilityReport.status` is not in the documented vocabulary (`draft`, `open`, `triaged`, `investigating`, `in_progress`, `mitigated`, `resolved`, `fixed`, `accepted`, `wont_fix`, `closed`, `not_affected`, `false_positive`, `deprecated`). |
-| W976 | `VulnerabilityReport` is `mitigated`/`resolved`/`fixed`/`closed` but names neither `mitigatedBy` nor `fixedIn`. |
-| W977 | `VulnerabilityReport` is `accepted`/`wont_fix` with no `rationale:` (frontmatter or a Rationale section). |
-| W978 | `VulnerabilityReport.cvssVector` is not a CVSS vector string, `cvssSeverity` is not `none`/`low`/`medium`/`high`/`critical`, or it disagrees with the bucket of `cvssScore` (0 none, <4 low, <7 medium, <9 high, else critical). |
-| W979 | Unresolved `VulnerabilityReport` (open/triaged/investigating/in_progress) with `cvssScore >= 7.0` and no `threatScenarios` link. |
+| <a id="e960"></a>E960 | A typed security field has the wrong YAML shape — `securityProperty` / `derivedFromCybersecurityGoal` is neither a string nor a list of strings (a mapping, number, ...); the message names the field (previously a misleading E002 "not valid YAML"). Both fields now accept a string or a list. |
+| <a id="e961"></a>E961 | A `TARASheet` section-table row (`assetTable`/`damageTable`/`threatTable`/`goalTable`/`controlTable`) is not a mapping or has no `id:` — it is silently dropped from validation and the risk views (mirrors FMEA `E923`). |
+| <a id="e962"></a>E962 | A `TARASheet` row has an unknown key or does not deserialize as an element — the field would be silently ignored (mirrors FMEA `E922`). |
+| <a id="e963"></a>E963 | `Asset.assetOwner` does not resolve to a model element. |
+| <a id="e964"></a>E964 | `Asset.relatedSafetyGoal` does not resolve, or resolves to something other than a `SafetyGoal`. |
+| <a id="e965"></a>E965 | Cycle (including a gate listing itself) in an attack tree's `AttackTreeGate.inputs` — the feasibility roll-up is undefined. |
+| <a id="e967"></a>E967 | `VulnerabilityReport.threatScenarios` does not resolve to a `ThreatScenario`. |
+| <a id="w960"></a>W960 | Non-draft `ThreatScenario` whose risk cannot be determined (no resolvable `damageScenarios`, no linked `damageSeverity`, or no `attackFeasibility`) — `cyber-risk` reports risk=unknown. |
+| <a id="w961"></a>W961 | Non-draft `DamageScenario` listed in no `ThreatScenario.damageScenarios` (orphan; contributes to no risk). |
+| <a id="w962"></a>W962 | Non-draft `DamageScenario` with no `assets` (ISO/SAE 21434 §15.3). |
+| <a id="w963"></a>W963 | `ThreatScenario` with `riskTreatment: reduce` that no `CybersecurityGoal.threatScenarios` lists — the reduction is realised by no goal/control. |
+| <a id="w964"></a>W964 | `ThreatScenario` with `riskTreatment: retain` on a computed high/critical risk and no `residualRisk` rationale. |
+| <a id="w965"></a>W965 | `ThreatScenario` declares `residualRisk` but no `riskTreatment`. |
+| <a id="w966"></a>W966 | An attack tree has more than one root node (no single top gate/step) — its feasibility is not computed. |
+| <a id="w967"></a>W967 | An `AttackStep` has no `attackFeasibility` — the tree cannot be rolled up and `W035` is silently skipped. |
+| <a id="w968"></a>W968 | An `AttackTreeGate` lists the same input more than once. |
+| <a id="w969"></a>W969 | Non-draft `SecurityControl` with no `implementsGoals`. |
+| <a id="w970"></a>W970 | Non-draft `CybersecurityGoal` with no `threatScenarios`. |
+| <a id="w971"></a>W971 | A `PartDef`/`Part` belongs to more than one `Zone` (`Zone.members` / `inZone`). |
+| <a id="w972"></a>W972 | A `Conduit` has `fromZone` and `toZone` naming the same zone. |
+| <a id="w973"></a>W973 | An `approved` `Zone` or `Conduit` declares no `achievedSL`. |
+| <a id="w974"></a>W974 | `VulnerabilityReport.cveId` is not of the form `CVE-YYYY-NNNN...`. |
+| <a id="w975"></a>W975 | `VulnerabilityReport.status` is not in the documented vocabulary (`draft`, `open`, `triaged`, `investigating`, `in_progress`, `mitigated`, `resolved`, `fixed`, `accepted`, `wont_fix`, `closed`, `not_affected`, `false_positive`, `deprecated`). |
+| <a id="w976"></a>W976 | `VulnerabilityReport` is `mitigated`/`resolved`/`fixed`/`closed` but names neither `mitigatedBy` nor `fixedIn`. |
+| <a id="w977"></a>W977 | `VulnerabilityReport` is `accepted`/`wont_fix` with no `rationale:` (frontmatter or a Rationale section). |
+| <a id="w978"></a>W978 | `VulnerabilityReport.cvssVector` is not a CVSS vector string, `cvssSeverity` is not `none`/`low`/`medium`/`high`/`critical`, or it disagrees with the bucket of `cvssScore` (0 none, <4 low, <7 medium, <9 high, else critical). |
+| <a id="w979"></a>W979 | Unresolved `VulnerabilityReport` (open/triaged/investigating/in_progress) with `cvssScore >= 7.0` and no `threatScenarios` link. |

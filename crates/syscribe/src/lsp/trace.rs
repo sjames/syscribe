@@ -1,5 +1,7 @@
 //! Trace navigation through the standard hierarchy requests (GH #385): the type hierarchy walks
-//! `derivedFrom:` (supertypes are the parents, subtypes the derived children) and the call hierarchy
+//! `derivedFrom:` (supertypes are the parents, subtypes the derived children) and `supertype:` between
+//! definitions (supertypes are its `supertype:` targets, subtypes the elements whose `supertype:` names
+//! it; GH #385 owner decision), and the call hierarchy
 //! walks `satisfies:`/`verifies:` (incoming: satisfiers and verifiers; outgoing: what an element
 //! satisfies or verifies). User-defined link types that `extends` one of these bases with `coverage`
 //! on count as the base, exactly as in the `derivedChildren`/`satisfiedBy`/`verifiedBy` reverse
@@ -21,6 +23,8 @@ use super::variant::{State, View};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Rel {
     DerivedFrom,
+    /// `supertype:` (specialization, SysML `:>`), resolved as the validator resolves it.
+    Supertype,
     Satisfies,
     Verifies,
 }
@@ -29,6 +33,7 @@ impl Rel {
     fn word(self) -> &'static str {
         match self {
             Rel::DerivedFrom => "derivedFrom",
+            Rel::Supertype => "supertype",
             Rel::Satisfies => "satisfies",
             Rel::Verifies => "verifies",
         }
@@ -85,6 +90,17 @@ impl TraceIndex {
                     }
                 }
             }
+            // `supertype:` on any element (the resolver does not gate it by type): a string or a
+            // list, each entry resolved outward from the element's own namespace as `E110` resolves
+            // it. A library type or a `[repos]` peer resolves to no local element and is not listed.
+            for r in fm.supertype.iter().flat_map(yaml_strings) {
+                let Some(t) = store.resolver.resolve_scoped_ref(elements, &e.qualified_name, r).and_then(|t| store.resolver.by_qname.get(&t.qualified_name).copied()) else { continue };
+                if t == i || ix.parents[i].iter().any(|x| x.other == t && x.rel == Rel::Supertype) {
+                    continue;
+                }
+                ix.parents[i].push(Edge { other: t, rel: Rel::Supertype, via: None });
+                ix.children[t].push(Edge { other: i, rel: Rel::Supertype, via: None });
+            }
         }
         let key = |i: usize| elements[i].frontmatter.id.clone().unwrap_or_else(|| elements[i].qualified_name.clone());
         for c in ix.children.iter_mut() {
@@ -98,12 +114,12 @@ impl TraceIndex {
         ix
     }
 
-    /// The parents of element `i` (its `derivedFrom:`), in the order written.
+    /// The parents of element `i` (its `derivedFrom:`, then its `supertype:`), in the order written.
     pub(super) fn parents_of(&self, i: usize) -> &[Edge] {
         self.parents.get(i).map(Vec::as_slice).unwrap_or(&[])
     }
 
-    /// The derived children of element `i`.
+    /// The derived children and the subtypes of element `i`.
     pub(super) fn children_of(&self, i: usize) -> &[Edge] {
         self.children.get(i).map(Vec::as_slice).unwrap_or(&[])
     }
@@ -114,7 +130,47 @@ impl TraceIndex {
     }
 }
 
+/// The strings of a `supertype:` value: a string or a list of strings.
+fn yaml_strings(v: &serde_yaml::Value) -> Vec<&str> {
+    match v {
+        serde_yaml::Value::String(s) => vec![s.as_str()],
+        serde_yaml::Value::Sequence(q) => q.iter().filter_map(serde_yaml::Value::as_str).collect(),
+        _ => Vec::new(),
+    }
+}
+
 // ── items ─────────────────────────────────────────────────────────────────────
+
+/// The value of an element's identity line in `text`: its `id:` value, else its `name:` value (a
+/// name-identified element), on the top level of the frontmatter.
+fn identity_value(lines: &[&str], end: usize) -> Option<Range> {
+    let t = ytree(lines, end);
+    ["id", "name"].iter().find_map(|k| t.top(k)).and_then(|n| {
+        let line = lines[n.line];
+        let b = line.find(&n.value).filter(|_| !n.value.is_empty())?;
+        Some(Range::new(Position::new(n.line as u32, utf16_col(line, b)), Position::new(n.line as u32, utf16_col(line, b + n.value.len()))))
+    })
+}
+
+/// Where another element is pointed at from a diagnostic's `relatedInformation` (GH #386): its `id:`
+/// line, else its `name:` line (the value), else the top of its file; a feature of a `featureTree:`
+/// sheet: its entry's line. `text` is the file's unsaved text when it has one, else it is read.
+pub(super) fn identity_range(store: &LspStore, e: &RawElement, text: Option<&str>) -> Range {
+    let def = super::definition_range(store, e);
+    if def.start.line > 0 {
+        return def;
+    }
+    let disk;
+    let text = match text {
+        Some(t) => t,
+        None => {
+            disk = std::fs::read_to_string(&e.file_path).unwrap_or_default();
+            disk.as_str()
+        }
+    };
+    let lines: Vec<&str> = text.lines().collect();
+    frontmatter_end(&lines).and_then(|end| identity_value(&lines, end)).unwrap_or(def)
+}
 
 /// Where an element's item points: its file, the frontmatter as the range and the id/name value as
 /// the selection (a feature of a `featureTree:` sheet: its entry's line).
@@ -131,16 +187,7 @@ fn location(store: &LspStore, e: &RawElement) -> Option<(Url, Range, Range)> {
         return Some((uri, r, r));
     };
     let range = Range::new(Position::new(0, 0), Position::new(end as u32, 3));
-    let t = ytree(&lines, end);
-    let sel = ["id", "name"]
-        .iter()
-        .find_map(|k| t.top(k))
-        .and_then(|n| {
-            let line = lines[n.line];
-            let b = line.find(&n.value).filter(|_| !n.value.is_empty())?;
-            Some(Range::new(Position::new(n.line as u32, utf16_col(line, b)), Position::new(n.line as u32, utf16_col(line, b + n.value.len()))))
-        })
-        .unwrap_or_else(|| Range::new(Position::new(0, 0), Position::new(0, 3)));
+    let sel = identity_value(&lines, end).unwrap_or_else(|| Range::new(Position::new(0, 0), Position::new(0, 3)));
     Some((uri, range, sel))
 }
 

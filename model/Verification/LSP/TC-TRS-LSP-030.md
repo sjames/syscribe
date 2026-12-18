@@ -36,4 +36,10 @@ Feature: Every requirement quick fix is checked in memory before it is offered
     Given a client whose resolveSupport does not list edit
     When it asks for the code actions of a requirement
     Then only candidates that passed the check are listed, each with its edit
+
+  Scenario: an information finding a fix adds does not withhold it
+    Given a TestCase whose status is a typo and whose sourceFile does not exist yet
+    When it asks for the code actions of that TestCase
+    Then "Set status to approved" is offered with its edit
+    And applied, it removes the status finding and adds only the information-level I010
 ```

@@ -19,7 +19,8 @@
 //! the projection of the selected configuration, GH #383) and offered by its [`Check`]
 //! (ADR-SYS-LSP-005): a quick fix only if the finding it answers is gone and no new finding appears; the
 //! draft TestCase if nothing new appears (the `W002`/`W305` stays until it is activated); the child
-//! refactor always, its title naming what it raises. A file the action creates may carry the coverage
+//! refactor always, its title naming what it raises. An Information-level (`I…`) finding is never new:
+//! it withholds no action and no title names it (GH #384). A file the action creates may carry the coverage
 //! gaps every new element has until it is linked ([`GAPS_OF_A_NEW_ELEMENT`]). A client that resolves
 //! `edit` through `codeAction/resolve` gets the candidates at once and each is checked when resolved
 //! ([`resolve`]); any other client gets only the checked ones. Ids come from the `next-id` count (live
@@ -245,8 +246,8 @@ impl<'a> Base<'a> {
     }
 
     /// What `applied` does against [`Base::findings`]: whether the finding `plan` answers remains on
-    /// `file`, and which findings are new (on a created file, the [`GAPS_OF_A_NEW_ELEMENT`] warnings
-    /// excepted).
+    /// `file`, and which findings are new (Information-level findings never count; on a created file,
+    /// the [`GAPS_OF_A_NEW_ELEMENT`] warnings excepted).
     fn outcome(&self, plan: &Plan, applied: &Applied, file: &str) -> Outcome {
         let Applied { after, renamed, created } = applied;
         let file_of = |f: &Finding| renamed.get(&f.file).cloned().unwrap_or_else(|| f.file.clone());
@@ -257,7 +258,10 @@ impl<'a> Base<'a> {
             .iter()
             .filter(|f| {
                 let at = file_of(f);
-                !before.contains(&(f.code, at.as_str()))
+                // An Information-level finding never withholds an action nor is named in a title (GH
+                // #384 owner decision): it surfaces a fact, it fails nothing.
+                !matches!(f.severity, Severity::Info)
+                    && !before.contains(&(f.code, at.as_str()))
                     && !(created.contains(&f.file) && matches!(f.severity, Severity::Warning) && GAPS_OF_A_NEW_ELEMENT.contains(&f.code))
                     && seen.insert((f.code, at))
             })

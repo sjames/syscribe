@@ -29,4 +29,4 @@ diagnostic it published for the document, the explanation of the diagnostic's co
    documentation, an element summary), separated by a rule; alone when there is nothing else. A
    document with no diagnostic at the position hovers as before.
 5. {#complete} A test fails if a code the tool can emit has no explanation in the catalogue or no
-   section in the rule reference.
+   anchor in the rule reference.

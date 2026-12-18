@@ -185,7 +185,7 @@ fn holds_draft(model: &Path, action: &Value, code: &str, file: &str) -> PathBuf 
     check(model, action, Some(code), file, None, true)
 }
 
-/// The findings applying `action` adds: `(code, file)`.
+/// The findings applying `action` adds: `(code, file)`. An Information-level finding is never new (GH #384).
 fn added(model: &Path, action: &Value, config: Option<&str>) -> (PathBuf, BTreeSet<(String, String, String)>, Vec<(String, String)>) {
     let before = findings(model, config);
     let (copy, created) = applied(model, action);
@@ -193,7 +193,7 @@ fn added(model: &Path, action: &Value, config: Option<&str>) -> (PathBuf, BTreeS
     let pairs: BTreeSet<(String, String)> = before.iter().map(|(c, f, _)| (c.clone(), f.clone())).collect();
     let new: Vec<(String, String)> = after
         .iter()
-        .filter(|(c, f, sev)| !pairs.contains(&(c.clone(), f.clone())) && !(created.contains(f) && sev == "warning" && ["W005", "W104", "W007"].contains(&c.as_str())))
+        .filter(|(c, f, sev)| sev != "info" && !pairs.contains(&(c.clone(), f.clone())) && !(created.contains(f) && sev == "warning" && ["W005", "W104", "W007"].contains(&c.as_str())))
         .map(|(c, f, _)| (c.clone(), f.clone()))
         .collect();
     (copy, before, new)
@@ -690,5 +690,31 @@ fn a_client_without_resolve_support_keeps_the_eager_checked_list() {
     assert!(!all.is_empty() && all.iter().all(|a| a["edit"].is_object() && a["data"]["syscribeFix"].is_null()), "{all:#?}");
     let all = actions(&mut lsp, &typo);
     assert!(!titles(&all).iter().any(|t| t.starts_with("Set status to `approved`")), "{:#?}", titles(&all));
+    lsp.shutdown();
+}
+
+// ---- TC-TRS-LSP-030: Information-level findings never withhold a fix (GH #384) --------------------
+
+/// A TestCase whose status is a typo and whose `sourceFile` does not exist yet: "Set status to
+/// `approved`" answers the status finding and makes it a planned TestCase, which raises the
+/// Information-level `I010` (planned, source not present yet). An `I…` finding is never new, so the fix
+/// is offered, and its title names nothing.
+#[test]
+fn an_information_finding_a_fix_adds_does_not_withhold_it() {
+    let model = fixture_copy();
+    let tc = write(
+        &model,
+        "Verification/TC-FX-090.md",
+        "---\ntype: TestCase\nid: TC-FX-090\nname: \"Planned test\"\nstatus: aproved\ntestLevel: L2\nverifies:\n  - REQ-FX-001\nsourceFile: tests/not_written_yet.rs\n---\n\n```gherkin\nFeature: Planned\n  Scenario: planned\n    Given the fixture model\n    Then REQ-FX-001 is checked\n```\n",
+    );
+    let mut lsp = start(&model, caps(), json!({}));
+    let all = actions(&mut lsp, &tc);
+    let a = find(&all, |t| t == "Set status to `approved` (was `aproved`)");
+    assert!(a["disabled"].is_null() && !a["edit"].is_null(), "{a:#}");
+    let code = a["data"]["code"].as_str().unwrap().to_string();
+    let copy = holds(&model, a, Some(&code), "Verification/TC-FX-090.md", None);
+    let i010 = ("I010".to_string(), "Verification/TC-FX-090.md".to_string(), "info".to_string());
+    assert!(!findings(&model, None).contains(&i010), "no I010 before");
+    assert!(findings(&copy, None).contains(&i010), "applied, it raises the I010");
     lsp.shutdown();
 }

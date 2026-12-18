@@ -19,11 +19,12 @@ link.
 ## Behavior
 
 1. {#target} The link is the rule reference page (`docs/validation/rules.md`, served at
-   `validation/rules/` under the documentation site) with the anchor of the section whose table lists
-   the code. The anchor is the one the documentation build gives that heading (Python-Markdown `toc`
-   slugs: ASCII only, punctuation dropped, spaces and hyphens collapsed to `-`, a repeated heading
-   suffixed `_1`, `_2`, …). The page and its headings are read from the copy embedded in the binary,
-   so the anchor matches the documentation of the version that runs.
+   `validation/rules/` under the documentation site) with the code's own stable anchor: the code
+   lower-cased (`#e101`), carried by the code cell of the code's first row (`<a id="e101"></a>`), so
+   the link targets the code, not its section, and survives a heading being renamed (GH #386 owner
+   decision). Every catalogued code has exactly one such anchor (a test fails the build otherwise).
+   The page is read from the copy embedded in the binary, so the link matches the documentation of
+   the version that runs; a code with no anchor links to the page.
 2. {#base} The site defaults to the published documentation (`site_url` in `mkdocs.yml`,
    `https://sjames.github.io/syscribe/`). The initialization option `docsBaseUrl` (top level or under
    `syscribe`) replaces it, for offline or self-hosted documentation; under a `file:` base the page is
