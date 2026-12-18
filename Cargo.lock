@@ -2862,6 +2862,7 @@ dependencies = [
  "tokio",
  "toml",
  "tower-lsp",
+ "tower-service",
  "walkdir",
 ]
 

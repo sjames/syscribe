@@ -23,12 +23,20 @@
 //! and a document not part of the projection gets an informational hint tagged `Unnecessary`
 //! instead of its findings; hover and the activation lens say whether an element is active in it.
 //! With none selected every answer is the one given without the setting.
+//!
+//! Trace navigation (GH #385, `trace`/`links`/`outline`): the type hierarchy walks `derivedFrom:` and
+//! the call hierarchy `satisfies:`/`verifies:`, over the saved store like `definition`/`references`
+//! (a selected configuration hides inactive elements); `documentLink`, `documentSymbol` and
+//! `foldingRange` read the editor's text, so their ranges match what is on screen, and resolve link
+//! targets over the saved store.
 
 mod actions;
 mod completion;
 mod fields;
 mod fixes;
 mod keys;
+mod links;
+mod outline;
 mod overlay;
 mod ple_actions;
 mod ple_completion;
@@ -37,6 +45,7 @@ mod preview;
 mod ple_tokens;
 mod rename;
 mod store;
+mod trace;
 mod variant;
 
 use std::collections::HashSet;
@@ -414,6 +423,18 @@ fn value_contains_any(v: &serde_yaml::Value, needles: &[&str]) -> bool {
             matches!(k, serde_yaml::Value::String(ks) if needles.contains(&ks.as_str())) || value_contains_any(v, needles)
         }),
         _ => false,
+    }
+}
+
+/// A workspace symbol's name (REQ-TRS-LSP-047): `<id> <label>` for an id-identified type whose label
+/// differs from its id, so an editor filtering by name keeps a match on the id; else the name, else
+/// the qualified name, as before.
+fn workspace_symbol_name(elem: &RawElement) -> String {
+    let fm = &elem.frontmatter;
+    let name = fm.name.clone().unwrap_or_else(|| elem.qualified_name.clone());
+    match (&fm.id, fm.element_type.as_ref().is_some_and(|t| t.is_id_identified())) {
+        (Some(id), true) if *id != name => format!("{id} {name}"),
+        _ => name,
     }
 }
 
@@ -845,6 +866,12 @@ impl LanguageServer for Backend {
                     commands: vec!["syscribe.suspectAccept".to_string(), "syscribe.apply".to_string(), "syscribe.validateAllConfigurations".to_string()],
                     work_done_progress_options: Default::default(),
                 }),
+                // Trace navigation (GH #385).
+                // `typeHierarchyProvider` is added by `AdvertiseTypeHierarchy`: lsp-types 0.94 has no field for it.
+                call_hierarchy_provider: Some(CallHierarchyServerCapability::Simple(true)),
+                document_link_provider: Some(DocumentLinkOptions { resolve_provider: Some(false), work_done_progress_options: Default::default() }),
+                document_symbol_provider: Some(OneOf::Left(true)),
+                folding_range_provider: Some(FoldingRangeProviderCapability::Simple(true)),
                 semantic_tokens_provider: Some(SemanticTokensServerCapabilities::SemanticTokensOptions(SemanticTokensOptions {
                     work_done_progress_options: Default::default(),
                     legend: ple_tokens::legend(),
@@ -1065,12 +1092,13 @@ impl LanguageServer for Backend {
             .take(200)
             .filter_map(|elem| {
                 path_to_uri(&elem.file_path).map(|uri| SymbolInformation {
-                    name: elem.frontmatter.name.clone().unwrap_or_else(|| elem.qualified_name.clone()),
-                    kind: SymbolKind::OBJECT,
+                    name: workspace_symbol_name(elem),
+                    kind: outline::kind_for(elem.frontmatter.element_type.as_ref()),
                     tags: None,
                     deprecated: None,
                     location: Location { uri, range: definition_range(&store, elem) },
-                    container_name: None,
+                    // The package (REQ-TRS-LSP-047): the qualified name without its last segment.
+                    container_name: elem.qualified_name.rsplit_once("::").map(|(p, _)| p.to_string()),
                 })
             })
             .collect();
@@ -1105,6 +1133,80 @@ impl LanguageServer for Backend {
         let mut results = results;
         results.extend(peers);
         Ok(Some(results))
+    }
+
+    async fn prepare_type_hierarchy(&self, params: TypeHierarchyPrepareParams) -> LspResult<Option<Vec<TypeHierarchyItem>>> {
+        let uri = params.text_document_position_params.text_document.uri;
+        let position = params.text_document_position_params.position;
+        let Ok(path) = uri.to_file_path() else { return Ok(None) };
+        let text = self.document_text(&uri, &path).await;
+        let store = self.store.read().await;
+        Ok(trace::prepare(&store, &path, text.as_deref(), position).and_then(|e| trace::type_item(&store, e, None)).map(|i| vec![i]))
+    }
+
+    async fn supertypes(&self, params: TypeHierarchySupertypesParams) -> LspResult<Option<Vec<TypeHierarchyItem>>> {
+        let store = self.store.read().await;
+        let Some(of) = trace::item_element(&store, params.item.data.as_ref()) else { return Ok(Some(Vec::new())) };
+        let view = self.view(&store);
+        Ok(Some(trace::type_neighbours(&store, store.trace(), view.as_deref(), of, true)))
+    }
+
+    async fn subtypes(&self, params: TypeHierarchySubtypesParams) -> LspResult<Option<Vec<TypeHierarchyItem>>> {
+        let store = self.store.read().await;
+        let Some(of) = trace::item_element(&store, params.item.data.as_ref()) else { return Ok(Some(Vec::new())) };
+        let view = self.view(&store);
+        Ok(Some(trace::type_neighbours(&store, store.trace(), view.as_deref(), of, false)))
+    }
+
+    async fn prepare_call_hierarchy(&self, params: CallHierarchyPrepareParams) -> LspResult<Option<Vec<CallHierarchyItem>>> {
+        let uri = params.text_document_position_params.text_document.uri;
+        let position = params.text_document_position_params.position;
+        let Ok(path) = uri.to_file_path() else { return Ok(None) };
+        let text = self.document_text(&uri, &path).await;
+        let store = self.store.read().await;
+        Ok(trace::prepare(&store, &path, text.as_deref(), position).and_then(|e| trace::call_item(&store, e, None)).map(|i| vec![i]))
+    }
+
+    async fn incoming_calls(&self, params: CallHierarchyIncomingCallsParams) -> LspResult<Option<Vec<CallHierarchyIncomingCall>>> {
+        let store = self.store.read().await;
+        let Some(of) = trace::item_element(&store, params.item.data.as_ref()) else { return Ok(Some(Vec::new())) };
+        let view = self.view(&store);
+        Ok(Some(trace::incoming_calls(&store, store.trace(), view.as_deref(), of)))
+    }
+
+    async fn outgoing_calls(&self, params: CallHierarchyOutgoingCallsParams) -> LspResult<Option<Vec<CallHierarchyOutgoingCall>>> {
+        let store = self.store.read().await;
+        let Some(of) = trace::item_element(&store, params.item.data.as_ref()) else { return Ok(Some(Vec::new())) };
+        let view = self.view(&store);
+        Ok(Some(trace::outgoing_calls(&store, store.trace(), view.as_deref(), of)))
+    }
+
+    async fn document_link(&self, params: DocumentLinkParams) -> LspResult<Option<Vec<DocumentLink>>> {
+        let uri = params.text_document.uri;
+        let Ok(path) = uri.to_file_path() else { return Ok(None) };
+        let Some(text) = self.document_text(&uri, &path).await else { return Ok(None) };
+        let store = self.store.read().await;
+        Ok(Some(links::document_links(&store, &path, &text)))
+    }
+
+    async fn document_symbol(&self, params: DocumentSymbolParams) -> LspResult<Option<DocumentSymbolResponse>> {
+        let uri = params.text_document.uri;
+        let Ok(path) = uri.to_file_path() else { return Ok(None) };
+        let Some(text) = self.document_text(&uri, &path).await else { return Ok(None) };
+        let qname = {
+            let store = self.store.read().await;
+            let p = path.to_string_lossy();
+            store.elements.iter().find(|e| e.file_path == p).map(|e| e.qualified_name.clone())
+        };
+        let stem = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+        Ok(Some(DocumentSymbolResponse::Nested(outline::document_symbols(&text, qname.as_deref(), &stem))))
+    }
+
+    async fn folding_range(&self, params: FoldingRangeParams) -> LspResult<Option<Vec<FoldingRange>>> {
+        let uri = params.text_document.uri;
+        let Ok(path) = uri.to_file_path() else { return Ok(None) };
+        let Some(text) = self.document_text(&uri, &path).await else { return Ok(None) };
+        Ok(Some(outline::folding_ranges(&text)))
     }
 
     async fn completion(&self, params: CompletionParams) -> LspResult<Option<CompletionResponse>> {
@@ -1270,6 +1372,50 @@ impl LanguageServer for Backend {
     }
 }
 
+/// Adds `capabilities.typeHierarchyProvider: true` to the `initialize` result (GH #385). The type
+/// hierarchy requests are answered by `LanguageServer::prepare_type_hierarchy`/`supertypes`/
+/// `subtypes`, but lsp-types 0.94 (pinned by tower-lsp 0.20) has no `ServerCapabilities` field to
+/// advertise them, so the response is patched on its way out. Every other message passes unchanged.
+struct AdvertiseTypeHierarchy<S>(S);
+
+type BoxFuture<T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send>>;
+
+impl<S> tower_service::Service<tower_lsp::jsonrpc::Request> for AdvertiseTypeHierarchy<S>
+where
+    S: tower_service::Service<tower_lsp::jsonrpc::Request, Response = Option<tower_lsp::jsonrpc::Response>>,
+    S::Future: Send + 'static,
+    S::Error: 'static,
+{
+    type Response = Option<tower_lsp::jsonrpc::Response>;
+    type Error = S::Error;
+    type Future = BoxFuture<Result<Self::Response, Self::Error>>;
+
+    fn poll_ready(&mut self, cx: &mut std::task::Context<'_>) -> std::task::Poll<Result<(), Self::Error>> {
+        self.0.poll_ready(cx)
+    }
+
+    fn call(&mut self, req: tower_lsp::jsonrpc::Request) -> Self::Future {
+        let initialize = req.method() == "initialize";
+        let fut = self.0.call(req);
+        Box::pin(async move {
+            let resp = fut.await?;
+            if !initialize {
+                return Ok(resp);
+            }
+            Ok(resp.map(|r| {
+                let (id, body) = r.into_parts();
+                let body = body.map(|mut v| {
+                    if let Some(caps) = v.get_mut("capabilities").and_then(|c| c.as_object_mut()) {
+                        caps.insert("typeHierarchyProvider".to_string(), serde_json::Value::Bool(true));
+                    }
+                    v
+                });
+                tower_lsp::jsonrpc::Response::from_parts(id, body)
+            }))
+        })
+    }
+}
+
 /// Start the `syscribe lsp` server: load the model once, then serve LSP requests
 /// over stdio until the client sends `exit` and closes stdin.
 pub fn cmd_lsp(model_root: &Path) -> anyhow::Result<()> {
@@ -1322,7 +1468,7 @@ pub fn cmd_lsp(model_root: &Path) -> anyhow::Result<()> {
         .custom_method("syscribe/health", Backend::health)
         .custom_method("syscribe/preview", Backend::preview)
         .finish();
-        Server::new(stdin, stdout, socket).serve(service).await;
+        Server::new(stdin, stdout, socket).serve(AdvertiseTypeHierarchy(service)).await;
         Ok::<(), anyhow::Error>(())
     })
 }

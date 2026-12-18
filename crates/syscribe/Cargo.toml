@@ -34,6 +34,9 @@ notify = { workspace = true }
 anyhow = { workspace = true }
 petgraph = { workspace = true }
 tower-lsp = "0.20.0"
+# The `Service` trait of tower-lsp's `LspService`, to add `typeHierarchyProvider` to the initialize
+# result: lsp-types 0.94 has no field for it (GH #385).
+tower-service = "0.3"
 minijinja = { version = "3.1.0", default-features = false, features = ["serde", "builtins", "macros", "multi_template"] }
 
 [target.'cfg(unix)'.dependencies]

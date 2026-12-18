@@ -507,6 +507,15 @@ mod tests {
     }
 
     #[test]
+    fn lsp_trace_navigation_is_discoverable() {
+        // GH #385: the hierarchy views, document links, outline and folding reach search.
+        for kw in ["type hierarchy", "call hierarchy", "prepareTypeHierarchy", "incomingCalls", "documentLink", "document links", "outline", "documentSymbol", "folding", "containerName"] {
+            let names: Vec<String> = search(kw).into_iter().map(|h| h.name).collect();
+            assert!(names.iter().any(|n| n == "lsp"), "{kw}: {names:?}");
+        }
+    }
+
+    #[test]
     fn an_exact_command_name_ranks_first() {
         assert_eq!(search("claim")[0].name, "claim");
     }

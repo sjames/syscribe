@@ -72,7 +72,45 @@ Advertised in `initialize`:
 - **Hover** (`textDocument/hover`) — a resolved summary (type, id, qname,
   status) for the qualified name or stable id under the cursor.
 - **Workspace symbol search** (`workspace/symbol`) — find elements by name,
-  id, or qualified name across the whole model.
+  id, or qualified name across the whole model. Each symbol carries its package as `containerName`
+  (the qualified name without its last segment) and a kind per element type, so an editor groups the
+  results (GH #385). An id-identified element is named `<id> <label>` (`REQ-X-001 Braking distance`),
+  so an editor that filters the results by name keeps a match on the id.
+- **Trace navigation: type hierarchy** (`textDocument/prepareTypeHierarchy`, `typeHierarchy/supertypes`,
+  `typeHierarchy/subtypes`, GH #385) — the requirement breakdown in the editor's built-in Type Hierarchy
+  view. The item is the element whose id or qualified name is under the cursor, else the document's own
+  element. Supertypes are the parents its `derivedFrom:` names, in the order written; subtypes are its
+  derived children, sorted by id. Expanding a parent again walks up the parent chain. A user-defined
+  link type that `extends: derivedFrom` (with `coverage` on) counts as `derivedFrom:`, as in the
+  `derivedChildren` reverse index, and its item's `detail` says `via <type>`.
+- **Trace navigation: call hierarchy** (`textDocument/prepareCallHierarchy`, `callHierarchy/incomingCalls`,
+  `callHierarchy/outgoingCalls`, GH #385) — `satisfies:` and `verifies:` in the built-in Call Hierarchy
+  view. Incoming calls of a requirement are its satisfiers, then its verifying tests; outgoing calls of
+  a test are the requirements it verifies, and of a design element the requirements it satisfies.
+  `fromRanges` are the frontmatter lines that name the element. A link type that `extends: satisfies`
+  or `extends: verifies` counts as that link (`satisfies (via partSat)` in the `detail`). Each item's
+  `detail` gives the relation, type, status and label; its `kind` follows the element type.
+  - With a configuration selected (`syscribe.configuration`, below), elements not active in it are left
+    out of both hierarchies, as the projected code lens leaves them out. With none selected the
+    setting changes nothing.
+  - In VS Code: "Show Type Hierarchy" and "Show Call Hierarchy" (context menu, or
+    `Shift+Alt+H` for calls) on an id, or anywhere in a requirement's file.
+- **Document links** (`textDocument/documentLink`, GH #385) — every stable id (`REQ-X-004`) and
+  qualified name (`Parts::Brake`) that resolves becomes a link to the element's file, in the Markdown
+  body and in the free-text frontmatter fields (`name`, `description`, `rationale`, `reason`, `note`,
+  `notes`, `text`, `answer`, `recommended`, `summary`, `comment`, `justification`, `doc`). An item
+  citation (`REQ-X#latency`, `REQ-X#5`, `REQ-X item 5`), read as `check-ref` and the `W092` scanner
+  read it, links to the cited item's line (`#L<line>`). A token that resolves to nothing, a missing
+  item and a single-segment name are not linked. Code fences are skipped except `gherkin`, `feature`
+  and `cucumber` fences, as `{{Elem.attr}}` value references are read; inline code is scanned.
+  Reference fields (`derivedFrom:`, `verifies:`, …) are left to go-to-definition. The tooltip names
+  the element's id, type and label.
+- **Outline** (`textDocument/documentSymbol`, GH #385) — the element (named by its id, else its name)
+  with its top-level frontmatter fields, the Markdown headings nested by level, and in the body the
+  Gherkin `Feature:`, `Rule:`, `Background:`, `Scenario:` and `Scenario Outline:` lines, nested and in
+  document order under the heading they are written in, so a TestCase's outline lists its scenarios.
+  A `StateDef`'s `subStates:` are listed as nested states, each with its transitions (`→ target`).
+- **Folding** (`textDocument/foldingRange`, GH #385) — the frontmatter and every fenced block fold.
 - **Completion** (`textDocument/completion`, ADR-SYS-LSP-002) — field-aware
   id/qname candidates inside cross-reference fields (`supertype`/`subsets`/
   `references`/`crosses`/`redefines` → same type, `typedBy` → the matching `*Def`, `satisfies`/
@@ -245,4 +283,6 @@ and `workspace/didChangeWatchedFiles`. The server keeps each open document's
 text: completion and field hover work on what is typed before it is saved, a new
 unsaved file gets its skeleton, and diagnostics validate the unsaved text through
 the overlay (validate on type, above). Definition, references, rename, code lenses,
-code actions and the custom requests read the saved state.
+code actions, the type and call hierarchies and the custom requests read the saved state. Document
+links, the outline and folding read the editor's text, so their ranges match what is on screen, and
+resolve link targets over the saved state.

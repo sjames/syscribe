@@ -35,7 +35,7 @@ fn did_save_triggers_full_reload() {
     // reload happens synchronously with respect to subsequent requests since both
     // go through the same store lock.
     let after = lsp.workspace_symbol("REQ-FXLSP-RELOAD");
-    assert!(symbol_names(&after).contains(&"Added after startup".to_string()), "found after didSave reload: {after:?}");
+    assert!(symbol_names(&after).contains(&"REQ-FXLSP-RELOAD Added after startup".to_string()), "found after didSave reload: {after:?}");
 
     lsp.shutdown();
 }
@@ -55,7 +55,7 @@ fn external_change_triggers_full_reload() {
 
     let after = lsp.workspace_symbol("REQ-FXLSP-RELOAD");
     assert!(
-        symbol_names(&after).contains(&"Added after startup".to_string()),
+        symbol_names(&after).contains(&"REQ-FXLSP-RELOAD Added after startup".to_string()),
         "found after didChangeWatchedFiles reload: {after:?}"
     );
 

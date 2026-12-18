@@ -63,6 +63,12 @@ fn help_page_documents_every_advertised_capability() {
             // The capabilities document (GH #414); documented under "Capabilities handshake".
             "experimental" => &["experimental"],
             "semanticTokensProvider" => &["textDocument/semanticTokens/full"],
+            // Trace navigation (GH #385).
+            "typeHierarchyProvider" => &["textDocument/prepareTypeHierarchy", "typeHierarchy/supertypes", "typeHierarchy/subtypes"],
+            "callHierarchyProvider" => &["textDocument/prepareCallHierarchy", "callHierarchy/incomingCalls", "callHierarchy/outgoingCalls"],
+            "documentLinkProvider" => &["textDocument/documentLink"],
+            "documentSymbolProvider" => &["textDocument/documentSymbol"],
+            "foldingRangeProvider" => &["textDocument/foldingRange"],
             other => panic!("capability `{other}` is advertised but has no documented method mapping; document it in prompts/help/lsp.md and add it here"),
         };
         for m in methods {

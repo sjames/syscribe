@@ -255,6 +255,17 @@ pub fn available(attrs: &[Attr]) -> Vec<String> {
 /// Byte ranges of `text` that are code: fenced blocks (except `gherkin`/`feature` ones, whose fence
 /// lines alone are excluded) and inline code spans.
 pub fn code_ranges(text: &str) -> Vec<(usize, usize)> {
+    code_ranges_with(text, true)
+}
+
+/// [`code_ranges`] without the inline code spans: the fenced blocks only (a `gherkin`/`feature`/
+/// `cucumber` block contributes just its fence lines). The LSP's document links (GH #385) scan inline
+/// code, where ids are commonly cited, but not code blocks.
+pub fn fenced_ranges(text: &str) -> Vec<(usize, usize)> {
+    code_ranges_with(text, false)
+}
+
+fn code_ranges_with(text: &str, inline: bool) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
     let mut pos = 0;
     // (start, fence char, fence length, is a scenario block)
@@ -289,7 +300,8 @@ pub fn code_ranges(text: &str) -> Vec<(usize, usize)> {
                 fence = Some((pos, fc, fnn, scenario));
             }
             (Some((_, _, _, false)), _) => {}
-            _ => inline_spans(line, pos, &mut out),
+            _ if inline => inline_spans(line, pos, &mut out),
+            _ => {}
         }
         pos = end;
     }

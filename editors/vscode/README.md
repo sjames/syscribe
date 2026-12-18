@@ -14,7 +14,21 @@ Open any `.md` file in a workspace containing a [Syscribe] model
 - **Go to definition** / **find references** on a qualified name or stable id.
 - **Hover** — resolved element summary (type, id, qname, status); on a frontmatter key, the
   field's documentation: type, whether it is required, values and the validation codes that govern it.
-- **Workspace symbol search** (`Ctrl+T` / `Cmd+T`) across the whole model.
+- **Workspace symbol search** (`Ctrl+T` / `Cmd+T`) across the whole model, grouped by package
+  (`containerName`) with an icon per element type; an id-identified element is listed as `<id> <name>`.
+- **Trace navigation in the built-in hierarchy views** — no extra UI:
+  - **Show Type Hierarchy** (context menu) on a requirement, or anywhere in its file, is the
+    breakdown: supertypes are the parents its `derivedFrom:` names, subtypes its derived children.
+  - **Show Call Hierarchy** (`Shift+Alt+H`) is `satisfies:`/`verifies:`: incoming calls of a requirement
+    are its satisfiers and its verifying tests; outgoing calls of a test are the requirements it
+    verifies, of a design element those it satisfies.
+  - Custom link types that `extends` these links count too (`via <type>`); with a configuration
+    selected, elements not active in it are left out.
+- **Links in prose** — stable ids and qualified names in the body and in text fields (`name:`,
+  `reason:`, …) are `Ctrl`/`Cmd`+click links; `REQ-X#slug` opens the cited item's line. Code fences are
+  skipped, Gherkin fences are not.
+- **Outline and folding** — the Outline view lists the element, its fields, the headings, a TestCase's
+  Gherkin scenarios in order and a StateDef's states; the frontmatter and fenced blocks fold.
 - **Completion** inside cross-reference fields (`derivedFrom:`, `verifies:`, `supertype:`, ...)
   and enum fields (`status:`, `testLevel:`, `reqDomain:`, ..., each value with its meaning);
   frontmatter field names for the element's `type:` (required first, as snippets); and, in an

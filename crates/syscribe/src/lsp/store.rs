@@ -20,6 +20,8 @@ pub struct LspStore {
     pub resolver: Resolver,
     pub config: ValidateConfig,
     pub model_root: PathBuf,
+    /// The trace edges for the hierarchy requests (GH #385), built on first use per load.
+    pub trace: std::sync::OnceLock<super::trace::TraceIndex>,
 }
 
 impl LspStore {
@@ -36,7 +38,12 @@ impl LspStore {
         // ADR-SYS-REPO-001 / REQ-TRS-REPO-008: the `repoImports:` mounts, so definition and
         // hover resolve a mount-path reference to a peer element. A no-op without `[repos]`.
         syscribe_model::peer_view::install_mounts(&mut config, &elements);
-        Ok(Self { elements, resolver, config, model_root })
+        Ok(Self { elements, resolver, config, model_root, trace: std::sync::OnceLock::new() })
+    }
+
+    /// The trace index of the loaded model (GH #385).
+    pub fn trace(&self) -> &super::trace::TraceIndex {
+        self.trace.get_or_init(|| super::trace::TraceIndex::build(self))
     }
 
     /// Re-read the model from disk, replacing all derived state in place. On error the
