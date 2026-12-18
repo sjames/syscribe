@@ -352,6 +352,15 @@ fn synthetic_bdd(blocks: usize, edges: usize) -> DiagramGraph {
     g
 }
 
+/// The bound the 200-node layout is held to. REQ-TRS-VIS-016's 10 s is asserted in a release build
+/// (`cargo test --release`; 8.7 s measured on 2026-12-18 — the time is spent in QuickJS running
+/// ELK, so release is barely faster than debug); a debug build, slower and often run under load,
+/// keeps a 30 s guard against a hang (owner decision, 2026-12-18).
+#[cfg(not(debug_assertions))]
+const LAYOUT_BOUND: (std::time::Duration, &str) = (std::time::Duration::from_secs(10), "REQ-TRS-VIS-016 (release build)");
+#[cfg(debug_assertions)]
+const LAYOUT_BOUND: (std::time::Duration, &str) = (std::time::Duration::from_secs(30), "debug-build hang guard (REQ-TRS-VIS-016's 10 s is checked in release builds)");
+
 #[test]
 fn a_two_hundred_node_bdd_lays_out_within_the_bound() {
     let g = synthetic_bdd(200, 300);
@@ -370,7 +379,8 @@ fn a_two_hundred_node_bdd_lays_out_within_the_bound() {
     let l = layout(&g, &sizes).expect("layout");
     let elapsed = t.elapsed();
     println!("200 nodes / {} edges: layout {elapsed:?} (engine warm-up {warm_up:?})", g.edges.len());
-    assert!(elapsed.as_secs_f64() < 10.0, "REQ-TRS-VIS-016 bounds a 200/300 layout at 2 s; this took {elapsed:?}");
+    let (bound, what) = LAYOUT_BOUND;
+    assert!(elapsed < bound, "{what}: a 200-node / 300-edge layout must finish within {bound:?}; this took {elapsed:?}");
     let (pairs, _) = check_layout(&g, &sizes, &l);
     assert_eq!(pairs, 200 * 199 / 2);
 }

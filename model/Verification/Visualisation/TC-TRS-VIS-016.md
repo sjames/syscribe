@@ -51,7 +51,9 @@ Feature: ELK embedded in the executable (TC-TRS-VIS-016)
   Scenario: a large diagram
     Given a synthetic BDD of 200 blocks and about 300 edges with labels
     When it is laid out
-    Then the layout completes within the bound, the time is printed, and no siblings overlap
+    Then the time is printed and no siblings overlap
+    And in a release build (cargo test --release) the layout completes within the requirement's 10 s
+    And in a debug build it completes within a 30 s guard against a hang, the 10 s bound being asserted in release only
 
   Scenario: pins
     Given a fully pinned IBD
