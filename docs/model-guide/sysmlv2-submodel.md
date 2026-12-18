@@ -1095,15 +1095,16 @@ entry is re-parsed through the real ingestion converters and emitted only if it 
 | `TerminateAction` | `terminate [target];` |
 | `controlNodes:` | `fork n;` `join n;` `decide n;` `merge n;` |
 | `successionConnections:` | `first a then b;` |
-| `entryAction:`/`doAction:`/`exitAction:` | `entry action n;` `do action n;` `exit action n;` |
+| `entryAction:`/`doAction:`/`exitAction:` | `entry action n;` `do action n;` `exit action n;`; a `{send, via, payload}` map is `entry send new T(k = e) via p;` (§41) |
 | `subStates:` (+ `isInitial`/`isFinal`) | nested `state n [: T] { … }`, `then n;`, `final n;` |
-| `transitions:` | `transition first s accept a [via p] if g do effect then t;` (nested: the `first s` clause is the stored `source`, omitted when absent) |
+| `transitions:` | `transition first s accept a [via p] if g do effect then t;` (nested: the `first s` clause is the stored `source`, omitted when absent); `as:`, `after:`/`when:`, a send `effect:`, `assign:` and `internal:` as in §41 |
 
 **What becomes a comment** (`// subAction not exported (<reason>): <what>`): an unknown `kind:`/`loopKind`;
 extra fields ingestion cannot hold (anything but the documented set, including the `@SyscribeStep` fields
 of §28); a guard/condition/effect that is
 not valid SysML text (e.g. a `<conditional expression>` placeholder); a top-level transition without
-`source:`; a non-string `entryAction:`. Nothing is approximated. A `first a then b;` whose endpoint names a
+`source:`; an `entryAction:` that is neither a name nor a send map; a transition that names a feature
+parameter (§41). Nothing is approximated. A `first a then b;` whose endpoint names a
 step that was itself commented out is commented too (`successionConnection not exported (endpoint 'b' was
 not exported)`), so the exported body never references a step it does not contain.
 
@@ -1194,6 +1195,9 @@ accept awaitArrival : Items::GPSFix { @SyscribeStep { triggerKind = 'change'; tr
 | `operation`, `timeout` (GH #572, §36) | `operation`, `timeout` | `SendAction`, `PerformAction` |
 | `to`, `via` (GH #572, §36) | `'to'`, `'via'` | `PerformAction` with `operation:` |
 | `isParallel: true` (GH #572, §36) | `isParallel = 'true'` | `LoopAction` (on the named-step wrapper) |
+| `internal: true` (GH #579, §41) | `internal = 'true'` | a transition (in its body) |
+| `accept: {after: d}` / `{when: c}` (GH #579, §41) | `'after'` / `'when'` | a transition |
+| `assign:`, and `guard:` when a unit changed its spelling (GH #579, §41) | `'assign'`, `guard` | a transition |
 
 Ingestion reads the annotation back into the same entry fields; a statement that carries one is written
 as the named-step wrapper (§27), which owns the annotation, and so never takes a synthesized name. Other
@@ -1205,8 +1209,8 @@ degrades to a comment.
 **Reporting.** The summary line ends `behaviour entries degraded to comments: N` (stderr and the trailing
 `// ---- export summary ----` block). A repository test (`crates/syscribe-model/tests/sysmlv2_export_ratchet.rs`)
 exports every `.md`-native `ActionDef`/`Action`/`StateDef`/`State` in `model/`, `model_auto/`, `model_mg/`,
-`model_sil/` and the `examples/*/model` roots, plus the `ActionDef`/`Action` elements of `model_gti/` (the
-GH #365 worked example, §36), and compares the total with a recorded budget, failing when
+`model_sil/`, `model_gti/` (the GH #365 worked example, §36, and its state machines, §41) and the
+`examples/*/model` roots, and compares the total with a recorded budget, failing when
 it grows or shrinks (lower the budget to lock in the gain). Over those roots the budget is 0 since
 `REQ-TRS-SYSMLV2-074`: the four guarded `successionConnections:` entries of `model_sil` were the last
 degradations, and the 0.57 parser reads `first a if g then b;`.
@@ -1731,3 +1735,65 @@ Measured on the SysML-v2-Release corpus: still 249 of 252 files without `W541`; 
 before), none lost; `W543` 220 (336): `reference usage` 59 → 1, `case action member` 44 → 8, `require
 constraint` 43 → 19. `constraint member` went from 21 to 23: two anonymous `assert constraint`s sit in
 `ref :>> start { … }` bodies that are now read, and they stay counted.
+
+## 41. Executable transition fields in export — `REQ-TRS-SYSMLV2-114` (GH #579)
+
+`export-sysml` writes the fields of an executable state machine ([State machines](state-machines.md#executing-a-machine))
+that used to degrade a transition to a comment, so the state machines of `model_gti` export and read
+back, and the export ratchet covers the whole of `model_gti` at a budget of 0. Each field is native SysML
+v2 where the language has a form for it; the rest travels in `@SyscribeStep` (§28) inside the
+transition's own body. Every transition is checked by re-parsing, as in §26, on its own, so one that
+would not read back is a comment and its substate is still exported.
+
+| Native field | SysML v2 text | Read back |
+|---|---|---|
+| `accept: {payload: GridSample, via: samples, as: s}` | `accept s : GridSample via samples` | the same map; a payload with a name and a type is always read with `as:` |
+| `accept: {after: "100 ms"}` | `accept after 100 [ms] { @SyscribeStep { 'after' = '100 ms'; } }` | `after: "100 ms"` |
+| `accept: {when: "island > 0"}` | `accept when island > 0 { @SyscribeStep { 'when' = 'island > 0'; } }` | `when: "island > 0"` |
+| `effect: {send: GridSample, via: out, payload: {v: "m.v"}}` | `do send new GridSample(v = m.v) via 'out'` | the same map, from any `send new T(k = e) [via p]` |
+| `assign: "island := 1"` alone | `do assign island := 1 { @SyscribeStep { 'assign' = 'island := 1'; } }` | `assign:` from the annotation |
+| a send `effect:` with `assign: "vSet := m.v; island := 0"` | `do action { send new …; then assign vSet := m.v; then assign island := 0; }` | the send as `effect:`, `assign:` from the annotation |
+| `internal: true` | `then <its own source> { @SyscribeStep { internal = 'true'; } }` | `internal: true`, no `target:` |
+| `entryAction: {send: Shutdown, via: gridCtl}` (also `doAction`, `exitAction`) | `entry send new Shutdown() via gridCtl;` | the same map |
+| `guard: "(v0 - s.v) * (230 SI::V) >= iInj * (0.1 SI::ohm)"` | `if (v0 - s.v) * (230 [SI::V]) >= iInj * (0.1 [SI::ohm])` and `guard = '…'` in the annotation | the authored guard |
+
+The annotation follows the transition's `then <target>`:
+
+```sysml
+state Measure {
+    accept s : Probe via samples if (v0 - s.v) * (230 [SI::V]) >= iInj * (0.1 [SI::ohm]) do assign iInj := 0 [SI::A] then Idle {
+        @SyscribeStep {
+            guard = '(v0 - s.v) * (230 SI::V) >= iInj * (0.1 SI::ohm)';
+            'assign' = 'iInj := 0 SI::A';
+        }
+    }
+}
+```
+
+**Order.** The machine runs a transition's effect and then its assignments, in the order written. The
+`do action` body says the same with `then` successions, so a SysML v2 tool reads the same order.
+
+**Internal transitions.** SysML v2 has no internal transition. The export writes one as a transition
+back to its own source, marked `internal = 'true'`. Syscribe reads it back as internal. Another SysML v2
+tool sees a self-transition, which also runs the state's exit and entry actions and restarts its timers.
+
+**Units.** In the format a unit follows its number (`230 SI::V`); SysML v2 brackets it (`230 [SI::V]`).
+The export brackets every such unit. A guard whose spelling changed this way keeps its authored text in
+the annotation; a send argument is read back with the bracket removed. A guard that needs no change is
+written natively and reads back in the parser's operator spelling (`and` as `&&`), an equal expression
+(§26).
+
+**SysML from elsewhere.** Ingestion reads `accept s : T`, `send new T(k = e) via p` and `entry send …`
+in any `.sysml` file. A machine that sends this way becomes executable, so `validate` also applies the
+executable-machine checks to it. `assign:`, `after:`, `when:` and `internal:` come only from the
+annotation. Without it, a `do assign x := 1` keeps its display-only `effect: {name: "x := 1"}` and a time
+trigger its `accept: {payload: "after 5 [s]"}`. A `.sysml` machine declares no `variables:`, so an
+`assign:` there would raise `E884`.
+
+**What still degrades.** A transition that names a feature parameter (`{{Features::GridProfile.clearingMs}}`)
+stays `// transition not exported (feature-parameter placeholder has no SysML v2 form)`: the placeholder
+is bound per Configuration and SysML v2 has no form for it. Seven transitions of `model_gti`'s
+`GridMonitor` and `Supervisor` are left so, and the ratchet counts them apart from its budget. A send
+with a `to:` or positional arguments, an effect action beside `assign:`, an effect map with its own
+`assign:`, a `done:` trigger, or anything that does not read back identically also stays a comment. A
+machine's `variables:` and `initialEffect:` are not written.

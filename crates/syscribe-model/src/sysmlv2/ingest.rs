@@ -2525,9 +2525,9 @@ fn build_state_body(
                 let entry = state_usage_yaml_entry(&su_name, type_name, body_elements, file_path);
                 children.push((su_name, entry));
             }
-            E::Entry(a) => entry_action = state_action_name(&a.value.action).map(serde_yaml::Value::String),
-            E::Do(a) => do_action = state_action_name(&a.value.action).map(serde_yaml::Value::String),
-            E::Exit(a) => exit_action = state_action_name(&a.value.action).map(serde_yaml::Value::String),
+            E::Entry(a) => entry_action = state_action_value(&a.value.action),
+            E::Do(a) => do_action = state_action_value(&a.value.action),
+            E::Exit(a) => exit_action = state_action_value(&a.value.action),
             E::Then(t) => then_names.push(qr(t.value.state_reference)),
             E::SuccessionUsage(su) if initial_succession_target(&su.value, elements).is_some() => {
                 then_names.extend(initial_succession_target(&su.value, elements));
@@ -2662,6 +2662,121 @@ fn state_action_name(action: &sysml_v2_parser::ast::StateActionUsage) -> Option<
     }
 }
 
+/// The `entryAction:`/`doAction:`/`exitAction:` value of an `entry`/`do`/`exit` member: the action's
+/// name (see [`state_action_name`]) or, GH #579 (`REQ-TRS-SYSMLV2-114`), the executable send map
+/// `{send, via, payload}` of `entry send new T(k = e) via p;`.
+fn state_action_value(action: &sysml_v2_parser::ast::StateActionUsage) -> Option<serde_yaml::Value> {
+    use sysml_v2_parser::ast::{StateActionUsage as U, TransitionEffect as Eff};
+    if let U::Effect { declaration: None, effect } = action {
+        if let Eff::Send { payload, type_name, via, to, body } = effect.as_ref() {
+            return send_mapping(&payload.value, *type_name, via.as_ref(), to.as_ref(), body.as_ref()).map(serde_yaml::Value::Mapping);
+        }
+    }
+    state_action_name(action).map(serde_yaml::Value::String)
+}
+
+/// GH #579 (`REQ-TRS-SYSMLV2-114`): `send new T(k = e, …) [via p]` as the executable state-machine
+/// send `{send: T, via: p, payload: {k: e}}`, a quantity `2 [s]` in `e` read as the format's `2 s`.
+/// `None` for any other send (a typed payload, a `to`, a positional argument, a body), which keeps
+/// its earlier reading.
+fn send_mapping(
+    payload: &sysml_v2_parser::Expression,
+    type_name: Option<sysml_v2_parser::QualifiedReferenceId>,
+    via: Option<&sysml_v2_parser::Node<sysml_v2_parser::Expression>>,
+    to: Option<&sysml_v2_parser::Node<sysml_v2_parser::Expression>>,
+    body: Option<&sysml_v2_parser::ActionDefBody>,
+) -> Option<serde_yaml::Mapping> {
+    if type_name.is_some() || to.is_some() || body.is_some_and(|b| !action_def_body_elements(b).is_empty()) {
+        return None;
+    }
+    let sysml_v2_parser::Expression::Constructor { type_name, args } = payload else { return None };
+    let mut m = serde_yaml::Mapping::new();
+    m.insert(ykey("send"), serde_yaml::Value::String(qr(*type_name)));
+    if let Some(v) = via {
+        m.insert(ykey("via"), serde_yaml::Value::String(expr_text(v)));
+    }
+    if !args.is_empty() {
+        let mut pm = serde_yaml::Mapping::new();
+        for a in args {
+            let value = format_expression(&render_expression(&a.value.value));
+            pm.insert(ykey(&qr(a.parameter?)), serde_yaml::Value::String(value));
+        }
+        m.insert(ykey("payload"), serde_yaml::Value::Mapping(pm));
+    }
+    Some(m)
+}
+
+/// GH #579: an expression as SysML v2 renders it (`230 [SI::V]`) in the format's expression language,
+/// where a unit follows its number (`230 SI::V`). Only a bracket holding a plain unit name right after
+/// a number changes.
+fn format_expression(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(i) = rest.find(" [") {
+        let (head, tail) = rest.split_at(i);
+        let num_at = head.rfind(|c: char| !(c.is_ascii_alphanumeric() || c == '.' || c == '_')).map_or(0, |p| p + 1);
+        let num = &head[num_at..];
+        let numeric = num.starts_with(|c: char| c.is_ascii_digit()) && num.parse::<f64>().is_ok();
+        let close = tail.find(']');
+        let unit = close.map(|c| &tail[2..c]);
+        let plain = unit.is_some_and(|u| {
+            u.starts_with(|c: char| c.is_alphabetic() || c == '_') && u.chars().all(|c| c.is_alphanumeric() || c == '_' || c == ':')
+        });
+        match (numeric && plain, unit, close) {
+            (true, Some(u), Some(c)) => {
+                out.push_str(head);
+                out.push(' ');
+                out.push_str(u);
+                rest = &tail[c + 1..];
+            }
+            _ => {
+                out.push_str(head);
+                out.push_str(" [");
+                rest = &tail[2..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// GH #579 (`REQ-TRS-SYSMLV2-114`): the `@SyscribeStep { … }` annotation in a transition's body,
+/// which carries the executable fields SysML v2 has no syntax for (`internal`), and the authored text
+/// of those it writes in another spelling (`after`, `when`, `guard`, `assign`).
+fn transition_step_annotation(t: &sysml_v2_parser::ast::Transition) -> Option<&sysml_v2_parser::ast::MetadataAnnotation> {
+    action_def_body_elements(&t.body).iter().rev().find_map(|e| match &e.value {
+        sysml_v2_parser::ActionDefBodyElement::Annotating(a) => annotating_meta(a).filter(|m| qr(m.type_reference) == "SyscribeStep"),
+        _ => None,
+    })
+}
+
+/// GH #579: the effect of a transition whose `assign:` the annotation restates: the send of `do send
+/// …` or of a `do action { send …; then assign …; }` body; the assignments themselves are the
+/// annotation's. `Err(())` for an effect that is something else.
+fn effect_beside_assign(e: &sysml_v2_parser::ast::TransitionEffect) -> Result<Option<serde_yaml::Mapping>, ()> {
+    use sysml_v2_parser::ast::TransitionEffect as Eff;
+    match e {
+        Eff::Assign { .. } => Ok(None),
+        Eff::Send { payload, type_name, via, to, body } => send_mapping(&payload.value, *type_name, via.as_ref(), to.as_ref(), body.as_ref()).map(Some).ok_or(()),
+        Eff::Perform { name: None, type_name: None, body: Some(body) } => {
+            let mut send = None;
+            for n in action_def_body_elements(body) {
+                match &n.value {
+                    sysml_v2_parser::ActionDefBodyElement::Assign(_) => {}
+                    sysml_v2_parser::ActionDefBodyElement::ActionUsage(au) if send.is_none() => {
+                        let au = &au.value;
+                        let Some(sysml_v2_parser::ast::SendPayload::Expression(p)) = &au.send else { return Err(()) };
+                        send = Some(send_mapping(&p.value, None, au.via.as_ref(), au.to.as_ref(), None).ok_or(())?);
+                    }
+                    _ => return Err(()),
+                }
+            }
+            Ok(send)
+        }
+        _ => Err(()),
+    }
+}
+
 /// Decoded text of a declaration name where the AST holds a handle (`""` for an absent name), so
 /// converters can keep treating "no name" and "empty name" alike.
 pub(crate) trait NameStr {
@@ -2758,21 +2873,64 @@ fn render_transition(t: &sysml_v2_parser::ast::Transition, require_explicit_sour
     if let Some(s) = source_display {
         m.insert(ykey("source"), serde_yaml::Value::String(s));
     }
-    let target = connection_end_display(&t.target.value).unwrap_or_else(|| render_expression(&t.target.value));
-    m.insert(ykey("target"), serde_yaml::Value::String(target));
-    if let Some(accept) = &t.accept {
-        m.insert(ykey("accept"), render_transition_accept(accept));
+    // GH #579 (`REQ-TRS-SYSMLV2-114`): the annotation's fields replace the native text they restate.
+    let ann = transition_step_annotation(t);
+    let note = |k: &str| ann.and_then(|a| attribute_body_string(&a.body, k));
+    let internal = note("internal").as_deref() == Some("true");
+    if internal {
+        // An internal transition is written as a self-transition; it has no `target:`.
+        m.insert(ykey("internal"), serde_yaml::Value::Bool(true));
+    } else {
+        let target = connection_end_display(&t.target.value).unwrap_or_else(|| render_expression(&t.target.value));
+        m.insert(ykey("target"), serde_yaml::Value::String(target));
     }
-    if let Some(guard) = &t.guard {
+    if let Some(accept) = &t.accept {
+        use sysml_v2_parser::ast::{TransitionAccept as A, TriggerKind as K};
+        let timed = match accept {
+            A::TimeTrigger(K::After, _) => note("after").map(|v| ("after", v)),
+            A::TimeTrigger(K::When, _) => note("when").map(|v| ("when", v)),
+            _ => None,
+        };
+        let value = match timed {
+            Some((k, v)) => {
+                let mut am = serde_yaml::Mapping::new();
+                am.insert(ykey(k), serde_yaml::Value::String(v));
+                serde_yaml::Value::Mapping(am)
+            }
+            None => render_transition_accept(accept),
+        };
+        m.insert(ykey("accept"), value);
+    }
+    if let Some(g) = note("guard") {
+        m.insert(ykey("guard"), serde_yaml::Value::String(g));
+    } else if let Some(guard) = &t.guard {
         let g = render_expression(&guard.value);
         if !g.is_empty() {
             m.insert(ykey("guard"), serde_yaml::Value::String(g));
         }
     }
-    if let Some(effect) = &t.effect {
-        if let Some(e) = render_transition_effect(effect) {
-            m.insert(ykey("effect"), e);
+    let assign = note("assign");
+    match (&t.effect, &assign) {
+        (Some(effect), Some(_)) => match effect_beside_assign(effect) {
+            Ok(Some(send)) => {
+                m.insert(ykey("effect"), serde_yaml::Value::Mapping(send));
+            }
+            Ok(None) => {}
+            Err(()) => {
+                if let Some(e) = render_transition_effect(effect) {
+                    m.insert(ykey("effect"), e);
+                }
+            }
+        },
+        (Some(effect), None) => {
+            if let Some(e) = render_transition_effect(effect) {
+                m.insert(ykey("effect"), e);
+            }
         }
+        (None, _) => {}
+    }
+    if let Some(a) = assign {
+        m.insert(ykey("assign"), serde_yaml::Value::String(a));
     }
     Some(m)
 }
@@ -2787,6 +2945,17 @@ fn render_transition_accept(a: &sysml_v2_parser::ast::TransitionAccept) -> serde
         A::Shorthand(expr, via) => {
             let text = connection_end_display(&expr.value).unwrap_or_else(|| render_expression(&expr.value));
             payload_with_via(text, via.as_ref())
+        }
+        // GH #579 (`REQ-TRS-SYSMLV2-114`): `accept s : T` names the accepted payload `s`, the
+        // executable machine's `as:` binding that the guard and effect read (`s.v`).
+        A::Payload(payload, via) if payload.type_name.is_some() && !dn(payload.name).is_empty() => {
+            let mut m = serde_yaml::Mapping::new();
+            m.insert(ykey("payload"), serde_yaml::Value::String(oqr(payload.type_name).unwrap_or_default()));
+            if let Some(v) = via {
+                m.insert(ykey("via"), serde_yaml::Value::String(connection_end_display(&v.value).unwrap_or_else(|| render_expression(&v.value))));
+            }
+            m.insert(ykey("as"), serde_yaml::Value::String(dn(payload.name)));
+            serde_yaml::Value::Mapping(m)
         }
         A::Payload(payload, via) => {
             let text = oqr(payload.type_name).unwrap_or_else(|| dn(payload.name));
@@ -2841,7 +3010,11 @@ fn render_transition_effect(e: &sysml_v2_parser::ast::TransitionEffect) -> Optio
             let name = connection_end_display(&payload.value).unwrap_or_else(|| render_expression(&payload.value));
             effect_name_typed(Some(&name), oqr(*type_name).as_deref())
         }
-        Eff::Send { payload, type_name, .. } => {
+        // GH #579 (`REQ-TRS-SYSMLV2-114`): `do send new T(k = e) via p` is the executable send.
+        Eff::Send { payload, type_name, via, to, body } => {
+            if let Some(m) = send_mapping(&payload.value, *type_name, via.as_ref(), to.as_ref(), body.as_ref()) {
+                return Some(serde_yaml::Value::Mapping(m));
+            }
             let name = connection_end_display(&payload.value).unwrap_or_else(|| render_expression(&payload.value));
             effect_name_typed(Some(&name), oqr(*type_name).as_deref())
         }

@@ -144,6 +144,10 @@ Syscribe follows SysMLv2's streamlined state-machine model: composite + parallel
 for branching. It deliberately omits UML's pseudostate zoo (choice / junction / fork / join /
 history) — those are not part of SysMLv2.
 
+`syscribe export-sysml` writes a machine as SysML v2 text, including the executable fields below
+(`as`, `after`, `when`, a send effect, `assign`, `internal`); a transition that names a feature parameter
+stays a comment ([SysML v2 submodels §41](sysmlv2-submodel.md)).
+
 ## See also
 
 - [Element Types](../format/elements.md) · [Frontmatter](../format/frontmatter.md#state-machine-transitions-statedefstate)

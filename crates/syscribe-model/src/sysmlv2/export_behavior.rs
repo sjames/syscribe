@@ -859,6 +859,11 @@ fn behaviour_lines(entry: Option<&Value>, doa: Option<&Value>, exit: Option<&Val
     let mut s = String::new();
     for (kw, v) in [("entry", entry), ("do", doa), ("exit", exit)] {
         let Some(v) = v else { continue };
+        // GH #579 (`REQ-TRS-SYSMLV2-114`): an executable send map is `entry send new T(…) via p;`.
+        if let Some(m) = v.as_mapping().filter(|m| get(m, "send").is_some()) {
+            s.push_str(&format!("{pad}{kw} {};\n", send_text(m)?));
+            continue;
+        }
         let n = v.as_str().filter(|n| !n.is_empty()).ok_or_else(|| format!("{kw}Action is not a plain action name"))?;
         // A declaration takes a simple name (`entry action boot;`); a qualified name is written as
         // the reference form (`entry M::Open;`), which the 0.58+ grammar requires and the reader
@@ -872,9 +877,111 @@ fn behaviour_lines(entry: Option<&Value>, doa: Option<&Value>, exit: Option<&Val
     Ok(s)
 }
 
+/// GH #579 (`REQ-TRS-SYSMLV2-114`): the format's expression text in SysML v2 spelling, where a unit
+/// after a number is bracketed (`230 SI::V` is `230 [SI::V]`); everything else is kept as written.
+/// Ingestion's `format_expression` is the inverse.
+fn sysml_expr(src: &str) -> String {
+    const KEYWORDS: &[&str] = &["and", "or", "not", "true", "false", "if", "then", "else"];
+    let cs: Vec<char> = src.chars().collect();
+    let ident_start = |c: char| c.is_alphabetic() || c == '_' || c == 'µ';
+    // The end of the name starting at `i` (`a.b` and `A::B` continue one name, as the format's lexer reads it).
+    let name_end = |mut i: usize| {
+        loop {
+            while i < cs.len() && (cs[i].is_alphanumeric() || cs[i] == '_' || cs[i] == 'µ') {
+                i += 1;
+            }
+            if i + 1 < cs.len() && cs[i] == '.' && ident_start(cs[i + 1]) {
+                i += 1;
+            } else if i + 2 < cs.len() && cs[i] == ':' && cs[i + 1] == ':' && ident_start(cs[i + 2]) {
+                i += 2;
+            } else {
+                return i;
+            }
+        }
+    };
+    let mut out = String::new();
+    let mut i = 0;
+    while i < cs.len() {
+        let c = cs[i];
+        if c == '\'' || c == '"' {
+            let close = (i + 1..cs.len()).find(|&j| cs[j] == c).unwrap_or(cs.len() - 1);
+            out.extend(&cs[i..=close]);
+            i = close + 1;
+        } else if ident_start(c) {
+            let e = name_end(i);
+            out.extend(&cs[i..e]);
+            i = e;
+        } else if c.is_ascii_digit() || (c == '.' && cs.get(i + 1).is_some_and(char::is_ascii_digit)) {
+            let start = i;
+            while i < cs.len() && (cs[i].is_ascii_digit() || cs[i] == '.') {
+                i += 1;
+            }
+            if i < cs.len() && (cs[i] == 'e' || cs[i] == 'E') {
+                let mut j = i + 1;
+                if j < cs.len() && (cs[j] == '+' || cs[j] == '-') {
+                    j += 1;
+                }
+                if j < cs.len() && cs[j].is_ascii_digit() {
+                    while j < cs.len() && cs[j].is_ascii_digit() {
+                        j += 1;
+                    }
+                    i = j;
+                }
+            }
+            out.extend(&cs[start..i]);
+            let mut j = i;
+            while j < cs.len() && cs[j].is_whitespace() {
+                j += 1;
+            }
+            if j < cs.len() && ident_start(cs[j]) {
+                let e = name_end(j);
+                let unit: String = cs[j..e].iter().collect();
+                if !KEYWORDS.contains(&unit.as_str()) {
+                    out.push_str(&format!(" [{unit}]"));
+                    i = e;
+                }
+            }
+        } else {
+            out.push(c);
+            i += 1;
+        }
+    }
+    out
+}
+
+/// GH #579 (`REQ-TRS-SYSMLV2-114`): an executable send `{send: T, via: p, payload: {k: e}}` as
+/// `send new T(k = e) via p`.
+fn send_text(m: &Mapping) -> Result<String, String> {
+    if !only_keys(m, &["send", "via", "payload"]) {
+        return Err("unsupported send fields".into());
+    }
+    let event = text(m, "send").filter(|e| is_plain_ref(e)).ok_or("`send` is not a name")?;
+    let mut args = Vec::new();
+    match get(m, "payload") {
+        None => {}
+        Some(Value::Mapping(pm)) => {
+            for (k, v) in pm {
+                let k = k.as_str().ok_or("payload key is not a name")?;
+                let v = match v {
+                    Value::String(s) => s.clone(),
+                    _ => return Err("payload value is not expression text".into()),
+                };
+                args.push(format!("{} = {}", sysml_ident(k), sysml_expr(&v)));
+            }
+        }
+        Some(_) => return Err("`payload` is not a mapping".into()),
+    }
+    let mut s = format!("send new {event}({})", args.join(", "));
+    if let Some(v) = get(m, "via") {
+        s.push_str(&format!(" via {}", chain(v.as_str().ok_or("`via` is not text")?)));
+    }
+    Ok(s)
+}
+
 fn effect_text(v: &Value, r: Refs) -> Result<String, String> {
     match v {
         Value::String(s) => Ok(s.clone()),
+        Value::Mapping(m) if get(m, "send").is_some() => send_text(m),
         Value::Mapping(m) => {
             if !only_keys(m, &["name", "typedBy"]) {
                 return Err("unsupported effect fields".into());
@@ -889,47 +996,123 @@ fn effect_text(v: &Value, r: Refs) -> Result<String, String> {
     }
 }
 
-fn accept_text(v: &Value, r: Refs) -> Result<String, String> {
+/// The trigger after `accept`. GH #579 (`REQ-TRS-SYSMLV2-114`): `{payload, via, as}` is `as : payload
+/// via p`; `{after: d}`/`{when: c}` are the native time and change triggers, the authored text in `ann`.
+fn accept_text(v: &Value, ann: &mut Vec<(&'static str, String)>) -> Result<String, String> {
     match v {
         Value::String(s) => Ok(s.clone()),
+        Value::Mapping(m) if get(m, "after").is_some() || get(m, "when").is_some() => {
+            let k = if get(m, "after").is_some() { "after" } else { "when" };
+            if m.len() != 1 {
+                return Err(format!("`{k}` beside another trigger field"));
+            }
+            let e = scalar(m, k).ok_or_else(|| format!("`{k}` is not an expression"))?;
+            ann.push((k, e.clone()));
+            Ok(format!("{k} {}", sysml_expr(&e)))
+        }
         Value::Mapping(m) => {
-            if !only_keys(m, &["payload", "via"]) {
+            if !only_keys(m, &["payload", "via", "as"]) {
                 return Err("unsupported accept fields".into());
             }
             let p = text(m, "payload").ok_or("accept has no payload")?;
-            Ok(match text(m, "via") {
-                Some(via) => format!("{p} via {}", r(via)),
+            let mut s = match text(m, "as") {
+                Some(b) => format!("{} : {p}", sysml_ident(b)),
+                None if get(m, "as").is_some() => return Err("`as` is not a name".into()),
                 None => p.to_string(),
-            })
+            };
+            if let Some(via) = get(m, "via") {
+                s.push_str(&format!(" via {}", chain(via.as_str().ok_or("`via` is not text")?)));
+            }
+            Ok(s)
         }
         _ => Err("unsupported accept".into()),
     }
 }
 
-/// One `transitions:` entry as text. `explicit_source`: a top-level transition must name its
-/// source; inside a substate the source is implicit and the shorthand form is used.
-fn transition_text(v: &Value, nested: bool, pad: &str, r: Refs) -> Result<String, String> {
+/// The `do` clause of a transition: its `effect:` and, GH #579 (`REQ-TRS-SYSMLV2-114`), its `assign:`
+/// statements, run after the effect as the executable machine runs them. One assignment alone is
+/// `do assign x := e`; a send with assignments, or several assignments, is `do action { send …; then
+/// assign …; then assign …; }`. The authored `assign:` text goes in `ann`.
+fn do_text(m: &Mapping, pad: &str, r: Refs, ann: &mut Vec<(&'static str, String)>) -> Result<Option<String>, String> {
+    let effect = get(m, "effect").map(|e| effect_text(e, r)).transpose()?;
+    let Some(src) = scalar(m, "assign") else { return Ok(effect) };
+    if get(m, "effect").is_some_and(|e| e.as_mapping().is_none_or(|em| get(em, "send").is_none())) {
+        return Err("an effect action beside `assign:`".into());
+    }
+    let stmts = crate::expr::split_statements(&src).map_err(|e| format!("`assign:` {e}"))?;
+    if stmts.is_empty() {
+        return Err("`assign:` has no statement".into());
+    }
+    ann.push(("assign", src.clone()));
+    let mut lines: Vec<String> = effect.into_iter().collect();
+    lines.extend(stmts.iter().map(|(n, e)| format!("assign {} := {}", chain(n), sysml_expr(e.trim()))));
+    if lines.len() == 1 {
+        return Ok(lines.pop());
+    }
+    let inner = format!("{pad}    ");
+    let mut s = String::from("action {\n");
+    for (i, l) in lines.iter().enumerate() {
+        s.push_str(&format!("{inner}{}{l};\n", if i == 0 { "" } else { "then " }));
+    }
+    s.push_str(&format!("{pad}}}"));
+    Ok(Some(s))
+}
+
+/// One `transitions:` entry as text. `own`: the substate a nested transition belongs to (its source
+/// is implicit and the shorthand form is used); a top-level transition must name its source.
+fn transition_text(v: &Value, own: Option<&str>, pad: &str, r: Refs) -> Result<String, String> {
     let m = v.as_mapping().ok_or("not a mapping")?;
-    if !only_keys(m, &["source", "target", "accept", "guard", "effect"]) {
+    if !only_keys(m, &["source", "target", "accept", "guard", "effect", "assign", "internal"]) {
         return Err("unsupported fields".into());
     }
-    let target = text(m, "target").ok_or("no target")?;
+    // GH #579: a feature-parameter placeholder is template text, bound per Configuration; SysML v2 has
+    // no form for it (an owner question, see REQ-TRS-SYSMLV2-114).
+    if serde_yaml::to_string(v).is_ok_and(|y| y.contains("{{")) {
+        return Err("feature-parameter placeholder has no SysML v2 form".into());
+    }
+    let mut ann: Vec<(&'static str, String)> = Vec::new();
+    // GH #579: SysML v2 has no internal transition; it is written as a transition back to its own
+    // source with `internal = 'true'` in the annotation, and read back with no `target:`.
+    let internal = match get(m, "internal") {
+        None => false,
+        Some(Value::Bool(b)) => *b,
+        Some(_) => return Err("`internal` is not a boolean".into()),
+    };
+    let target = if internal {
+        if get(m, "target").is_some() {
+            return Err("an internal transition with a target".into());
+        }
+        ann.push(("internal", "true".to_string()));
+        text(m, "source").or(own).ok_or("internal transition has no source")?
+    } else {
+        text(m, "target").ok_or("no target")?
+    };
     let mut s = String::new();
-    match (text(m, "source"), nested) {
+    match (text(m, "source"), own) {
         (Some(src), _) => s.push_str(&format!("transition first {} ", chain(src))),
-        (None, true) => {}
-        (None, false) => return Err("top-level transition has no source".into()),
+        (None, Some(_)) => {}
+        (None, None) => return Err("top-level transition has no source".into()),
     }
     if let Some(a) = get(m, "accept") {
-        s.push_str(&format!("accept {} ", accept_text(a, r)?));
+        s.push_str(&format!("accept {} ", accept_text(a, &mut ann)?));
     }
     if let Some(g) = scalar(m, "guard") {
-        s.push_str(&format!("if {g} "));
+        let native = sysml_expr(&g);
+        // A guard written in another spelling (a bracketed unit) keeps its authored text.
+        if native != g {
+            ann.push(("guard", g.clone()));
+        }
+        s.push_str(&format!("if {native} "));
     }
-    if let Some(e) = get(m, "effect") {
-        s.push_str(&format!("do {} ", effect_text(e, r)?));
+    if let Some(d) = do_text(m, pad, r, &mut ann)? {
+        s.push_str(&format!("do {d} "));
     }
-    s.push_str(&format!("then {};", chain(target)));
+    s.push_str(&format!("then {}", chain(target)));
+    if ann.is_empty() {
+        s.push(';');
+    } else {
+        s.push_str(&format!(" {{\n{}{pad}}}", step_annotation(&ann, &format!("{pad}    "))));
+    }
     Ok(format!("{pad}{s}\n"))
 }
 
@@ -970,7 +1153,7 @@ fn substate(v: &Value, pad: &str, r: Refs) -> Result<(String, String, Value), St
     match get(m, "transitions") {
         Some(Value::Sequence(seq)) => {
             for t in seq {
-                match transition_text(t, true, &inner, r) {
+                match verify_nested_transition(t, name, r).and_then(|()| transition_text(t, Some(name), &inner, r)) {
                     Ok(txt) => {
                         body.push_str(&txt);
                         kept_tr.push(t.clone());
@@ -1075,7 +1258,7 @@ pub(super) fn state_body(fm: &RawFrontmatter, pad: &str, r: Refs) -> String {
     }
     out.push_str(&markers);
     for t in fm.transitions.as_deref().unwrap_or(&[]) {
-        let verdict = verify_transition(t, r).and_then(|()| transition_text(t, false, pad, r));
+        let verdict = verify_transition(t, r).and_then(|()| transition_text(t, None, pad, r));
         match verdict {
             Ok(l) => out.push_str(&l),
             Err(reason) => out.push_str(&comment(pad, "transition", &describe_transition(t), &reason)),
@@ -1094,8 +1277,21 @@ fn verify_substate(v: &Value, r: Refs) -> Result<(), String> {
     }
 }
 
+/// GH #579: a nested transition is checked on its own, inside a state of its source's name, so one
+/// that does not read back is a comment and not its whole substate.
+fn verify_nested_transition(t: &Value, state: &str, r: Refs) -> Result<(), String> {
+    let line = transition_text(t, Some(state), "", r)?;
+    let p = probe_state_body(&format!("state {} {{\n{line}}}\n", sysml_ident(state))).ok_or("does not parse")?;
+    let got = p.sub_states.first().and_then(|s| s.get("transitions")).and_then(Value::as_sequence).cloned().unwrap_or_default();
+    if p.sub_states.len() == 1 && canon_list(&got) == canon_list(&[t.clone()]) {
+        Ok(())
+    } else {
+        Err("does not read back identically".to_string())
+    }
+}
+
 fn verify_transition(t: &Value, r: Refs) -> Result<(), String> {
-    let line = transition_text(t, false, "", r)?;
+    let line = transition_text(t, None, "", r)?;
     let p = probe_state_body(&line).ok_or("does not parse")?;
     if canon_list(&p.transitions) == canon_list(&[t.clone()]) && p.sub_states.is_empty() {
         Ok(())

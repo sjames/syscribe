@@ -37,17 +37,22 @@ fn find_model_dirs(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// `(root, actions only)`. GH #572 (`REQ-TRS-SYSMLV2-109`): `model_gti` holds the GH #365 worked
-/// example (`Behavior::ReportFault`: operation calls, `after:`, loops), so its actions are gated too;
-/// its state machines are not yet (their transitions use fields the export does not write).
-fn roots() -> Vec<(PathBuf, bool)> {
+/// Every repository model root. GH #572 (`REQ-TRS-SYSMLV2-109`) added `model_gti`'s actions, which
+/// hold the GH #365 worked example (`Behavior::ReportFault`); GH #579 (`REQ-TRS-SYSMLV2-114`) the
+/// rest of `model_gti`, its state machines included.
+fn roots() -> Vec<PathBuf> {
     let r = repo_root();
-    let mut v: Vec<PathBuf> = ["model", "model_auto", "model_mg", "model_sil"].iter().map(|d| r.join(d)).filter(|p| p.is_dir()).collect();
+    let mut v: Vec<PathBuf> = ["model", "model_auto", "model_mg", "model_sil", "model_gti"].iter().map(|d| r.join(d)).filter(|p| p.is_dir()).collect();
     find_model_dirs(&r.join("examples"), &mut v);
-    let mut v: Vec<(PathBuf, bool)> = v.into_iter().map(|p| (p, false)).collect();
-    v.push((r.join("model_gti"), true));
     v
 }
+
+/// GH #579: `model_gti`'s grid monitor and supervisor name feature parameters (`{{Features::GridProfile
+/// .overVoltagePu}}`) in seven transitions' guards and timers. A placeholder has no SysML v2 form, so
+/// those transitions stay comments with that reason until the owner decides how to export one
+/// (`REQ-TRS-SYSMLV2-114`); they are counted here, apart from the budget, which stays 0.
+const PLACEHOLDER_BUDGET: usize = 7;
+const PLACEHOLDER_REASON: &str = "not exported (feature-parameter placeholder has no SysML v2 form)";
 
 #[test]
 fn behaviour_export_degradations_do_not_exceed_the_budget() {
@@ -55,12 +60,14 @@ fn behaviour_export_degradations_do_not_exceed_the_budget() {
     let mut behavioural = 0usize;
     let mut detail = Vec::new();
     let mut calls = 0usize;
-    for (root, actions_only) in roots() {
+    let mut placeholders = 0usize;
+    let mut machines = 0usize;
+    for root in roots() {
         let mut els = walk_model(&root).unwrap();
         // Only `.md`-native elements: a `.sysml`-ingested one is the export's input form already.
         els.retain(|e| !e.file_path.ends_with(".sysml") && !e.file_path.ends_with(".kerml"));
-        if actions_only {
-            els.retain(|e| matches!(e.frontmatter.element_type, Some(ElementType::ActionDef | ElementType::Action)));
+        if root.ends_with("model_gti") {
+            machines += els.iter().filter(|e| matches!(e.frontmatter.element_type, Some(ElementType::StateDef))).count();
         }
         calls += els
             .iter()
@@ -77,13 +84,22 @@ fn behaviour_export_degradations_do_not_exceed_the_budget() {
             })
             .count();
         let out = export_sysml(&els, None).unwrap();
-        if out.report.degraded_behaviour > 0 {
-            for l in out.text.lines().filter(|l| l.trim_start().starts_with("// ") && l.contains(" not exported (")) {
+        let (mut here, mut held) = (0usize, 0usize);
+        for l in out.text.lines().filter(|l| l.trim_start().starts_with("// ") && l.contains(" not exported (")) {
+            if l.contains(PLACEHOLDER_REASON) {
+                held += 1;
+            } else {
+                here += 1;
                 detail.push(format!("{}: {}", root.display(), l.trim()));
             }
         }
-        total += out.report.degraded_behaviour;
+        // The report counts the same comment lines the text holds.
+        assert_eq!(out.report.degraded_behaviour, here + held, "{}", root.display());
+        placeholders += held;
+        total += here;
     }
+    assert!(machines >= 10, "the ratchet must see model_gti's state machines (saw {machines})");
+    assert_eq!(placeholders, PLACEHOLDER_BUDGET, "feature-parameter placeholders left as comments");
     assert!(behavioural >= 8, "the ratchet must see the repository's behavioural elements (saw {behavioural})");
     assert!(calls >= 4, "the ratchet must see the GH #365 operation calls (saw {calls})");
     assert!(total <= BUDGET, "behaviour export regressed: {total} degraded entries, budget {BUDGET}\n{}", detail.join("\n"));

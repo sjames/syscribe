@@ -458,10 +458,11 @@ fn find_model_dirs(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// Every model the repository ships: the demo models and each `examples/**/model`.
+/// Every model the repository ships: the demo models (GH #579: `model_gti` too) and each
+/// `examples/**/model`.
 fn repo_models() -> Vec<PathBuf> {
     let r = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap();
-    let mut v: Vec<PathBuf> = ["model", "model_auto", "model_mg", "model_sil"].iter().map(|d| r.join(d)).filter(|p| p.is_dir()).collect();
+    let mut v: Vec<PathBuf> = ["model", "model_auto", "model_mg", "model_sil", "model_gti"].iter().map(|d| r.join(d)).filter(|p| p.is_dir()).collect();
     find_model_dirs(&r.join("examples"), &mut v);
     v
 }

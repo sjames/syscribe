@@ -32,6 +32,10 @@ amendments:
     by: claude
     reason: 'Records the GH #581 part 2 owner decisions Q1-Q3: kindless ref as an isReference Attribute, the ActionDef action-flow fields on case types (REQ-TRS-FMT-007), anonymous requires/assume entries (REQ-TRS-SYSMLV2-113); no earlier decision reversed'
     kind: clarification
+  - date: 2026-12-18
+    by: claude
+    reason: 'Records the GH #579 export forms for executable transition fields (REQ-TRS-SYSMLV2-114); @SyscribeStep also in a transition body, no earlier decision reversed'
+    kind: clarification
 ---
 
 ## Context
@@ -1280,3 +1284,29 @@ The owner decided the three open points of the previous addendum in GitHub #581.
   - an anonymous or prefixed `ref`.
 
   These are not pending work.
+
+## Addendum: executable transition fields in export (REQ-TRS-SYSMLV2-114)
+
+GitHub #579: `export-sysml` degraded 55 state-machine entries of `model_gti` to comments: transitions
+with `accept: {…, as:}`, `accept: {after:}`, `effect: {send:, via:, payload:}`, `assign:` or
+`internal: true`, and two `{send, via}` entry actions. Each is now written in the most native form the
+0.62 parser reads back identically, and the rest travels in `@SyscribeStep` inside the transition's own
+body (`TransitionUsage` owns an action body), the channel the GH #572 addendum widened, rather than a
+second annotation type:
+
+- **Native.** `accept s : T via p` (the payload's name is the `as:` binding), `do send new T(k = e) via
+  p` and `entry send new T() via p;` (the executable send), `do assign x := e`, and for a send with
+  assignments or several assignments `do action { send …; then assign …; }`, ordered as the machine runs
+  them. A unit after a number in an expression is bracketed (`230 [SI::V]`).
+- **Annotated.** SysML v2 has no internal transition, so `internal: true` is a transition back to its
+  own source with `internal = 'true'`; another SysML tool reads it as a self-transition, which also
+  runs the state's exit and entry actions. `after`/`when` keep the authored duration or condition
+  beside the native time or change trigger, as the GH #572 addendum does for an accept step. `assign`
+  keeps the authored statements: ingestion reads `assign:` only from the annotation, so a `do assign`
+  in SysML from elsewhere, whose machine declares no `variables:`, keeps its earlier display-only
+  reading instead of raising `E884`. A guard keeps its authored text there only when a unit made the
+  native spelling differ.
+- **Not exported.** A feature-parameter placeholder (`{{Features::GridProfile.overVoltagePu}}`) is
+  template text bound per Configuration and has no SysML v2 form; its transition stays a comment with
+  that reason. Seven transitions of `model_gti` are left so; the ratchet counts them apart from its
+  budget of 0, which now covers the whole of `model_gti`. How to export one is an owner question.
