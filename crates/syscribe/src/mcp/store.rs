@@ -3,12 +3,14 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
 
 use petgraph::graph::NodeIndex;
 use syscribe_model::config::ValidateConfig;
 use syscribe_model::element::RawElement;
 use syscribe_model::graph::{build_graph, ModelGraph};
 use syscribe_model::resolver::Resolver;
+use syscribe_model::validator::{validate_with_config, ValidationResult};
 use syscribe_model::walker::walk_model;
 
 use super::watch::{fingerprint, WatchInputs};
@@ -32,6 +34,9 @@ pub struct McpStore {
     /// that commits already has the new model's (its candidate's). `None` until the
     /// first write, and after any reload from disk.
     pub baseline: Option<syscribe_model::mutate::Baseline>,
+    /// The full validation of this model, computed on first use and kept until the model changes (GH #583):
+    /// the read tools and the first write's baseline share it instead of each validating the whole model.
+    validation: OnceLock<Arc<ValidationResult>>,
 }
 
 /// A model of at least this many elements is dropped from memory while a guarded
@@ -55,6 +60,12 @@ impl McpStore {
     pub fn load_with(model_root: &Path, prev: Option<&WatchInputs>) -> anyhow::Result<Self> {
         let pre = prev.map(|p| (p.clone(), fingerprint(p)));
         let elements = walk_model(model_root)?;
+        Ok(Self::from_elements(model_root, elements, pre))
+    }
+
+    /// The store of `elements`, a walk of `model_root` as it is on disk: everything but the walk of a load.
+    /// `pre` is the inputs and fingerprint taken no later than the walk (see [`Self::load_with`]).
+    fn from_elements(model_root: &Path, elements: Vec<RawElement>, pre: Option<(WatchInputs, u64)>) -> Self {
         // ADR-SYS-OVERLAY-001 point 6: base files of `importedFrom:` packages are read-only (no-op without one).
         syscribe_model::overlay::install_guard(model_root, &elements);
         // Load the config first: it installs the model's `[linkTypes]` vocabulary,
@@ -73,7 +84,7 @@ impl McpStore {
             Some((p, fp)) if p == inputs => fp,
             _ => fingerprint(&inputs),
         };
-        Ok(Self {
+        Self {
             elements,
             graph,
             node_idx,
@@ -83,7 +94,36 @@ impl McpStore {
             inputs,
             fingerprint,
             baseline: None,
-        })
+            validation: OnceLock::new(),
+        }
+    }
+
+    /// Take `elements` (the model a committed guarded write spliced: equal to a walk of the model root as the
+    /// write left it) as the model, without walking it again (GH #583). `fingerprint` is the inputs' fingerprint
+    /// read after the commit. The baseline is dropped, as by a reload: the caller sets the candidate's.
+    pub fn adopt(&mut self, elements: Vec<RawElement>, fingerprint: u64) {
+        let pre = Some((self.inputs.clone(), fingerprint));
+        *self = Self::from_elements(&self.model_root.clone(), elements, pre);
+        super::memory::release_free_memory();
+    }
+
+    /// The full validation of the model (`validate_with_config` over the elements and configuration),
+    /// computed once per model.
+    pub fn validation(&self) -> Arc<ValidationResult> {
+        self.validation.get_or_init(|| Arc::new(validate_with_config(&self.elements, &self.config))).clone()
+    }
+
+    /// The guarded write's baseline: the kept one, else from [`Self::validation`].
+    pub fn take_baseline(&mut self) -> syscribe_model::mutate::Baseline {
+        match self.baseline.take() {
+            Some(b) => b,
+            None => syscribe_model::mutate::baseline_from_findings(&self.model_root, &self.elements, &self.validation().findings),
+        }
+    }
+
+    /// Forget the memoized validation: the elements were taken out (a guarded write holds them).
+    pub fn forget_validation(&mut self) {
+        self.validation = OnceLock::new();
     }
 
     /// Re-read the model from disk, replacing all derived state in place.
@@ -104,6 +144,7 @@ impl McpStore {
     /// and the watch state, and hand the memory back to the operating system.
     pub fn release_model(&mut self) {
         self.elements = Vec::new();
+        self.validation = OnceLock::new();
         let (graph, node_idx) = build_graph(&self.elements);
         self.graph = graph;
         self.node_idx = node_idx;

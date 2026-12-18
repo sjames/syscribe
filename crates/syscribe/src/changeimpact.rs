@@ -130,7 +130,8 @@ pub fn compute(model_root: &Path, elements: &[RawElement], config: &ValidateConf
             .iter()
             .find_map(|e| e.file_path.strip_suffix(&*rel.to_string_lossy()).map(|r| r.trim_end_matches('/').to_string()))
             .unwrap_or_default();
-        if !cand_root.is_empty() {
+        // A candidate spliced into the loaded model (GH #583) already names the real root's files.
+        if !cand_root.is_empty() && Path::new(&cand_root) != model_root && Path::new(&cand_root) != model_abs.as_path() {
             let live = model_abs.to_string_lossy().to_string();
             for v in out.values_mut() {
                 v.errors = v.errors.iter().map(|(c, f, m)| (c.clone(), f.replace(&cand_root, &live), m.replace(&cand_root, &live))).collect();

@@ -6,7 +6,7 @@ use petgraph::graph::NodeIndex;
 use syscribe_model::config::ValidateConfig;
 use syscribe_model::element::RawElement;
 use syscribe_model::graph::{build_graph, ModelGraph};
-use syscribe_model::mutate::{compute_baseline, guarded_write_cached, Baseline, GuardedWriteOutcome};
+use syscribe_model::mutate::{compute_baseline, guarded_write_cached, guarded_write_live, Baseline, GuardedWriteOutcome, LiveModel};
 use syscribe_model::resolver::Resolver;
 use syscribe_model::walker::walk_model;
 
@@ -84,8 +84,15 @@ pub fn load_symbol_defs(model_root: &Path) -> String {
 /// A cheap hash of every file under `root` (relative path, size, modification time), skipping VCS and
 /// build directories. Two equal fingerprints mean nothing the model reads has changed.
 pub fn fingerprint(root: &Path) -> u64 {
-    use std::hash::{Hash, Hasher};
-    fn visit(dir: &Path, root: &Path, h: &mut std::collections::hash_map::DefaultHasher) {
+    fingerprint_hash(&fingerprint_entries(root))
+}
+
+/// One file as [`fingerprint`] sees it: relative path, size, modification time.
+pub type FingerprintEntry = (PathBuf, u64, Option<u128>);
+
+/// The files [`fingerprint`] hashes, in its order.
+pub fn fingerprint_entries(root: &Path) -> Vec<FingerprintEntry> {
+    fn visit(dir: &Path, root: &Path, out: &mut Vec<FingerprintEntry>) {
         let Ok(rd) = std::fs::read_dir(dir) else { return };
         let mut entries: Vec<_> = rd.flatten().collect();
         entries.sort_by_key(|e| e.file_name());
@@ -98,17 +105,37 @@ pub fn fingerprint(root: &Path) -> u64 {
             }
             let Ok(meta) = std::fs::metadata(&p) else { continue };
             if meta.is_dir() {
-                visit(&p, root, h);
+                visit(&p, root, out);
             } else {
-                p.strip_prefix(root).unwrap_or(&p).hash(h);
-                meta.len().hash(h);
-                meta.modified().ok().and_then(|m| m.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_nanos()).hash(h);
+                let mtime = meta.modified().ok().and_then(|m| m.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_nanos());
+                out.push((p.strip_prefix(root).unwrap_or(&p).to_path_buf(), meta.len(), mtime));
             }
         }
     }
+    let mut out = Vec::new();
+    visit(root, root, &mut out);
+    out
+}
+
+/// [`fingerprint`] of entries already read.
+pub fn fingerprint_hash(entries: &[FingerprintEntry]) -> u64 {
+    use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    visit(root, root, &mut h);
+    for (p, len, mtime) in entries {
+        p.hash(&mut h);
+        len.hash(&mut h);
+        mtime.hash(&mut h);
+    }
     h.finish()
+}
+
+/// True when the files differ between `before` and `after` only at `changed` (model-root-relative paths): a
+/// committed write keeps the model it spliced only if nothing else was written meanwhile (GH #583).
+fn only_changed(before: &[FingerprintEntry], after: &[FingerprintEntry], changed: &[String]) -> bool {
+    let index = |v: &[FingerprintEntry]| -> HashMap<PathBuf, (u64, Option<u128>)> { v.iter().map(|(p, l, m)| (p.clone(), (*l, *m))).collect() };
+    let (b, a) = (index(before), index(after));
+    let allowed: std::collections::HashSet<PathBuf> = changed.iter().map(PathBuf::from).collect();
+    b.keys().chain(a.keys()).all(|k| b.get(k) == a.get(k) || allowed.contains(k))
 }
 
 pub fn new_state(
@@ -156,6 +183,13 @@ impl ModelStore {
     /// rebuild logic.
     pub fn reload(&mut self) -> anyhow::Result<()> {
         let elements = walk_model(&self.model_root)?;
+        self.rebuild(elements, fingerprint(&self.model_root));
+        Ok(())
+    }
+
+    /// Everything [`Self::reload`] derives from the elements, for `elements` read or spliced (GH #583: a
+    /// committed guarded write keeps its spliced model); `fingerprint` is the model directory's.
+    fn rebuild(&mut self, elements: Vec<RawElement>, fingerprint: u64) {
         syscribe_model::overlay::install_guard(&self.model_root, &elements);
         // Config first: it (re)installs the `[linkTypes]` vocabulary that
         // `build_graph` reads for user-defined edges (REQ-TRS-LINKTYPE-009).
@@ -171,10 +205,9 @@ impl ModelStore {
         self.symbol_defs = symbol_defs;
         self.config = config;
         self.baseline = None;
-        self.fingerprint = fingerprint(&self.model_root);
+        self.fingerprint = fingerprint;
         self.version += 1;
         self.req_graph_cache = Default::default();
-        Ok(())
     }
 
     /// Run a guarded write against this store's model root and, on a
@@ -201,9 +234,13 @@ impl ModelStore {
         self.run_guarded(dry_run, gate, allow_new_errors, apply, None::<&dyn Fn(&[RawElement]) -> ()>, |_| true).0
     }
 
-    /// The guarded write against this store's kept baseline, with a large model's live copy
-    /// dropped while the candidate is built; reloads (and keeps the candidate's findings as
-    /// the next baseline) after a commit, and rebuilds the dropped model after anything else.
+    /// The guarded write against this store's kept baseline. When the store is in step with the disk it is
+    /// revalidated incrementally (GH #583, `guarded_write_live`): the edited files are spliced into the model,
+    /// which is moved into the write (one model held), spliced back after a dry run or refusal, and kept after a
+    /// commit when nothing but the write's own files changed meanwhile. Otherwise (a store out of step, an edit
+    /// the splice cannot reproduce) the copy is walked, a large model dropped while it is, and the store read
+    /// again afterwards. After a commit the candidate's findings are the next baseline and a reload event is
+    /// broadcast.
     fn run_guarded<F, I>(
         &mut self,
         dry_run: bool,
@@ -220,6 +257,66 @@ impl ModelStore {
             Some(b) => b,
             None => compute_baseline(&self.model_root, &self.elements, &self.config),
         };
+        let before = fingerprint_entries(&self.model_root);
+        // A store emptied by a failed reload holds no model to splice into.
+        if self.elements.is_empty() || fingerprint_hash(&before) != self.fingerprint {
+            return self.run_reference(baseline, dry_run, gate, allow_new_errors, apply, inspect, proceed);
+        }
+        let mut elements = std::mem::take(&mut self.elements);
+        let lw = guarded_write_live(&self.model_root, &mut elements, self.release_above, &baseline, &self.config, dry_run, gate, allow_new_errors, apply, inspect, proceed);
+        match lw.live {
+            LiveModel::Unchanged => {
+                // The model as it was: everything built from it still holds.
+                self.elements = elements;
+                self.baseline = Some(baseline);
+            }
+            LiveModel::Committed => {
+                let after = fingerprint_entries(&self.model_root);
+                if only_changed(&before, &after, &lw.changed) {
+                    self.rebuild(elements, fingerprint_hash(&after));
+                } else {
+                    drop(elements);
+                    if let Err(e) = self.reload() {
+                        tracing::warn!("model reload after commit failed: {e}");
+                        return (lw.outcome, lw.inspected);
+                    }
+                }
+                self.baseline = lw.candidate;
+                let _ = self.reload_tx.send(r#"{"event":"reload"}"#.to_string());
+            }
+            LiveModel::Reload => {
+                drop(elements);
+                self.req_graph_cache = Default::default();
+                if let Err(e) = self.reload() {
+                    tracing::warn!("rebuilding the model after a guarded write failed: {e}");
+                } else if lw.outcome.written {
+                    self.baseline = lw.candidate;
+                    let _ = self.reload_tx.send(r#"{"event":"reload"}"#.to_string());
+                }
+                if !lw.outcome.written {
+                    self.baseline = Some(baseline);
+                }
+            }
+        }
+        (lw.outcome, lw.inspected)
+    }
+
+    /// The reference path of [`Self::run_guarded`]: the candidate copy walked, a large model's live copy
+    /// dropped while it is, the store read again after a commit (and after anything else when dropped).
+    #[allow(clippy::too_many_arguments)]
+    fn run_reference<F, I>(
+        &mut self,
+        baseline: Baseline,
+        dry_run: bool,
+        gate: bool,
+        allow_new_errors: bool,
+        apply: F,
+        inspect: Option<&dyn Fn(&[RawElement]) -> I>,
+        proceed: impl Fn(&Option<I>) -> bool,
+    ) -> (GuardedWriteOutcome, Option<I>)
+    where
+        F: Fn(&Path) -> Result<(), String>,
+    {
         let released = self.elements.len() >= self.release_above;
         if released {
             self.elements = Vec::new();

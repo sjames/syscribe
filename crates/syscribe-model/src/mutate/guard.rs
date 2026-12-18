@@ -2,6 +2,13 @@
 //! flows: candidate validation via a throwaway temp copy of the model, a
 //! baseline/candidate diff, and the commit gate.
 //!
+//! The edit is made in the copy. [`guarded_write_cached`] then walks the copy (the
+//! reference path); [`guarded_write_live`], for a caller holding the loaded model,
+//! reads back only the files the edit changed and splices them into that model
+//! ([`crate::incremental::Revalidator::splice`], GH #583), validating it with the same
+//! full validation, and keeps the spliced model after a commit. Both decide every
+//! write the same way (`TC-TRS-MCP-051`).
+//!
 //! The commit gate is **referential integrity**: a write is refused if it would
 //! leave a cross-reference (`supertype`, `typedBy`, `verifies`, …) that no longer
 //! resolves. The full validator's *warnings* are surfaced in the delta's warning
@@ -63,13 +70,64 @@ pub fn write_confined(root: &Path, rel: &str, content: &str) -> Result<(), Write
 }
 
 /// Recursively copy `src` into `dst` (creating `dst`).
+#[cfg(test)]
 fn copy_dir_all(src: &Path, dst: &Path) -> std::io::Result<()> {
-    copy_dir_depth(src, dst, 0)
+    copy_tree(src, dst, false).map(|_| ())
 }
 
-/// Symlinks are followed (a linked directory is part of the model); a dangling one is skipped, and the
-/// depth cap stops a link cycle from recursing forever.
-fn copy_dir_depth(src: &Path, dst: &Path, depth: usize) -> std::io::Result<()> {
+/// The modification time every file of a recorded candidate copy is given ([`make_recorded_copy`]): a file
+/// the edit writes has another, so the files it changed are found without reading the tree.
+const COPY_MTIME: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// Copy one file, giving the copy [`COPY_MTIME`] and the source's permissions.
+fn copy_marked(from: &Path, to: &Path, permissions: &std::fs::Permissions) -> std::io::Result<()> {
+    let mut src = std::fs::File::open(from)?;
+    let mut dst = std::fs::File::create(to)?;
+    std::io::copy(&mut src, &mut dst)?;
+    dst.set_modified(UNIX_EPOCH + COPY_MTIME)?;
+    drop(dst);
+    std::fs::set_permissions(to, permissions.clone())
+}
+
+/// A file to copy: source, destination, path relative to the copy's root, permissions.
+type CopyItem = (PathBuf, PathBuf, String, std::fs::Permissions);
+
+/// How many threads copy or remove a candidate's files: the work is system calls, which run in parallel.
+fn io_workers(items: usize) -> usize {
+    std::thread::available_parallelism().map_or(1, |n| n.get()).min(8).min(items.div_ceil(256)).max(1)
+}
+
+/// Copy the tree `src` into `dst` (created): the directories first, then the files on [`io_workers`] threads.
+/// With `mark`, each copy is marked ([`copy_marked`]). Returns the copied files' paths relative to `dst`.
+fn copy_tree(src: &Path, dst: &Path, mark: bool) -> std::io::Result<Vec<String>> {
+    let mut items: Vec<CopyItem> = Vec::new();
+    plan_tree(src, dst, "", 0, &mut items)?;
+    let chunk = items.len().div_ceil(io_workers(items.len())).max(1);
+    std::thread::scope(|scope| {
+        let workers: Vec<_> = items
+            .chunks(chunk)
+            .map(|part| {
+                scope.spawn(move || -> std::io::Result<()> {
+                    for (from, to, _, permissions) in part {
+                        if mark {
+                            copy_marked(from, to, permissions)?;
+                        } else {
+                            std::fs::copy(from, to)?;
+                        }
+                    }
+                    Ok(())
+                })
+            })
+            .collect();
+        workers.into_iter().try_for_each(|w| w.join().map_err(|_| std::io::Error::other("a copy thread panicked"))?)
+    })?;
+    Ok(items.into_iter().map(|(_, _, rel, _)| rel).collect())
+}
+
+/// Create `dst` and its directories as `src` has them, and list the files to copy. Symlinks are followed (a
+/// linked directory is part of the model); a dangling one is skipped, and the depth cap stops a link cycle
+/// from recursing forever.
+fn plan_tree(src: &Path, dst: &Path, prefix: &str, depth: usize, out: &mut Vec<CopyItem>) -> std::io::Result<()> {
     if depth > 64 {
         return Err(std::io::Error::other(format!("{} is nested more than 64 levels deep (a symlink cycle?)", src.display())));
     }
@@ -79,10 +137,12 @@ fn copy_dir_depth(src: &Path, dst: &Path, depth: usize) -> std::io::Result<()> {
         let from = entry.path();
         let to = dst.join(entry.file_name());
         let Ok(meta) = std::fs::metadata(&from) else { continue };
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let rel = if prefix.is_empty() { name } else { format!("{prefix}/{name}") };
         if meta.is_dir() {
-            copy_dir_depth(&from, &to, depth + 1)?;
+            plan_tree(&from, &to, &rel, depth + 1, out)?;
         } else {
-            std::fs::copy(&from, &to)?;
+            out.push((from, to, rel, meta.permissions()));
         }
     }
     Ok(())
@@ -99,6 +159,15 @@ fn copy_dir_depth(src: &Path, dst: &Path, depth: usize) -> std::io::Result<()> {
 /// directory is claimed with an exclusive `create_dir`, retried on a clash
 /// (for example a leftover directory from an earlier process with the same pid).
 fn make_temp_copy(model_root: &Path) -> std::io::Result<PathBuf> {
+    make_copy(model_root, false).map(|(root, _)| root)
+}
+
+/// [`make_temp_copy`] that marks the files it copies and returns them, for [`changed_files`].
+fn make_recorded_copy(model_root: &Path) -> std::io::Result<(PathBuf, Vec<String>)> {
+    make_copy(model_root, true)
+}
+
+fn make_copy(model_root: &Path, mark: bool) -> std::io::Result<(PathBuf, Vec<String>)> {
     static SEQ: AtomicU64 = AtomicU64::new(0);
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -129,11 +198,13 @@ fn make_temp_copy(model_root: &Path) -> std::io::Result<PathBuf> {
         Some(Ok(dir)) => dir,
         _ => claim(&std::env::temp_dir())?,
     };
-    if let Err(e) = copy_dir_all(model_root, &root) {
-        let _ = std::fs::remove_dir_all(&root);
-        return Err(e);
+    match copy_tree(model_root, &root, mark) {
+        Ok(copied) => Ok((root, copied)),
+        Err(e) => {
+            remove_candidate(&root);
+            Err(e)
+        }
     }
-    Ok(root)
 }
 
 /// Collect the qualified-name strings from a `supertype`/`typedBy`/`redefines`
@@ -288,9 +359,14 @@ pub fn is_gating_error(code: &str) -> bool {
 
 /// One validator run, normalised: `(all errors, all warnings)`.
 fn validator_findings(elements: &[RawElement], config: &ValidateConfig, root: &Path) -> (Vec<Entry>, Vec<Entry>) {
+    normalised(&validate_with_config(elements, config).findings, root)
+}
+
+/// Findings normalised: `(all errors, all warnings)`.
+fn normalised(findings: &[crate::validator::Finding], root: &Path) -> (Vec<Entry>, Vec<Entry>) {
     let mut errors = Vec::new();
     let mut warnings = Vec::new();
-    for f in validate_with_config(elements, config).findings {
+    for f in findings {
         let entry = (f.code.to_string(), rel_file(&f.file, root), f.message.clone());
         match f.severity {
             Severity::Warning => warnings.push(entry),
@@ -319,8 +395,8 @@ fn rel_file(file: &str, root: &Path) -> String {
 }
 
 /// `candidate \ baseline`, as entries.
-fn added(candidate: &[Entry], baseline: &HashSet<Entry>) -> Vec<Entry> {
-    candidate.iter().filter(|e| !baseline.contains(*e)).cloned().collect()
+fn added(candidate: &[Entry], baseline: &HashSet<&Entry>) -> Vec<Entry> {
+    candidate.iter().filter(|e| !baseline.contains(e)).cloned().collect()
 }
 
 /// The result of a guarded write: whether it committed, the before/after
@@ -358,7 +434,12 @@ pub struct Baseline {
 
 /// The findings of the live model `elements`, to hand to [`guarded_write_cached`].
 pub fn compute_baseline(model_root: &Path, elements: &[RawElement], config: &ValidateConfig) -> Baseline {
-    let (base_link_errs, warnings) = validator_findings(elements, config, model_root);
+    baseline_from_findings(model_root, elements, &validate_with_config(elements, config).findings)
+}
+
+/// [`compute_baseline`] from the findings of a validation of `elements` already run (a store's memoized one).
+pub fn baseline_from_findings(model_root: &Path, elements: &[RawElement], findings: &[crate::validator::Finding]) -> Baseline {
+    let (base_link_errs, warnings) = normalised(findings, model_root);
     let mut errors = ref_errors(elements, model_root);
     errors.extend(base_link_errs);
     Baseline { errors, warnings }
@@ -418,8 +499,10 @@ where
     F: Fn(&Path) -> Result<(), String>,
 {
     let baseline = compute_baseline(model_root, elements, config);
-    let (outcome, inspected, _) = guarded_write_cached(model_root, &baseline, config, dry_run, gate, allow_new_errors, apply, inspect, proceed);
-    (outcome, inspected)
+    // Revalidated incrementally (GH #583) over a copy of the caller's model, which it keeps.
+    let mut live = elements.to_vec();
+    let lw = guarded_write_live(model_root, &mut live, usize::MAX, &baseline, config, dry_run, gate, allow_new_errors, apply, inspect, proceed);
+    (lw.outcome, lw.inspected)
 }
 
 /// [`guarded_write_inspect`] against a precomputed [`Baseline`] instead of the live
@@ -427,6 +510,9 @@ where
 /// validated: only one full model is in memory at a time. On a successful commit the
 /// third result is the candidate's findings, which are the live model's from then on
 /// (the caller reloads and keeps them as the next baseline).
+///
+/// This is the reference path: the candidate is a fresh walk of the edited copy. [`guarded_write_live`]
+/// splices the edit into the loaded model instead and must decide every write the same way.
 #[allow(clippy::too_many_arguments)]
 pub fn guarded_write_cached<F, I>(
     model_root: &Path,
@@ -442,70 +528,184 @@ pub fn guarded_write_cached<F, I>(
 where
     F: Fn(&Path) -> Result<(), String>,
 {
-    let base_errs = baseline.errors.clone();
-    let base_warns = baseline.warnings.clone();
-
     let cand_root = match make_temp_copy(model_root) {
         Ok(p) => p,
         Err(e) => return (GuardedWriteOutcome::refused(format!("could not stage candidate: {e}")), None, None),
     };
-
+    crate::stage_timer::mark("guard: candidate copy");
     // Apply the edit to the candidate copy. A failure here (invalid dest, planning
     // error, …) is a refusal — the real model is never touched.
     if let Err(e) = apply(&cand_root) {
-        let _ = std::fs::remove_dir_all(&cand_root);
+        remove_candidate(&cand_root);
         return (GuardedWriteOutcome::refused(e), None, None);
     }
+    crate::stage_timer::mark("guard: apply edit");
+    let (outcome, inspected, candidate, _) =
+        judge(model_root, &cand_root, Candidate::Walk, None, baseline, config, dry_run, gate, allow_new_errors, &apply, inspect, proceed);
+    (outcome, inspected, candidate)
+}
+
+/// How the candidate model is obtained.
+enum Candidate {
+    /// Walk the candidate copy (the reference).
+    Walk,
+    /// The loaded model with the edited files spliced in ([`crate::incremental::Revalidator::splice`]); paths
+    /// are the real model root's.
+    Spliced(Vec<RawElement>),
+}
+
+/// One file an edit changed: its model-root-relative path, and its bytes before and after (`None`: absent).
+#[derive(Debug, Clone)]
+pub struct FileChange {
+    pub rel: String,
+    pub old: Option<Vec<u8>>,
+    pub new: Option<Vec<u8>>,
+}
+
+/// The files the edit changed in a recorded candidate copy (`copied`: the files [`make_recorded_copy`] wrote,
+/// each marked): a file with another modification time, or added, or removed, whose bytes differ from the
+/// real model's. Equals [`super::diff::tree_changed_files`] without reading the unchanged files.
+fn changed_files(model_root: &Path, cand_root: &Path, copied: &[String]) -> Vec<FileChange> {
+    let copied_set: HashSet<&str> = copied.iter().map(String::as_str).collect();
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut out = Vec::new();
+    for entry in walkdir::WalkDir::new(cand_root).follow_links(false).into_iter().filter_map(|e| e.ok()).filter(|e| e.file_type().is_file()) {
+        let Ok(rel) = entry.path().strip_prefix(cand_root) else { continue };
+        let rel = rel.to_string_lossy().replace('\\', "/");
+        let known = copied_set.contains(rel.as_str());
+        if known {
+            seen.insert(rel.clone());
+            let marked = entry.metadata().ok().and_then(|m| m.modified().ok()) == Some(UNIX_EPOCH + COPY_MTIME);
+            if marked {
+                continue;
+            }
+        }
+        let new = std::fs::read(entry.path()).ok();
+        let old = std::fs::read(model_root.join(&rel)).ok();
+        if old != new {
+            out.push(FileChange { rel, old, new });
+        }
+    }
+    for rel in copied.iter().filter(|r| !seen.contains(r.as_str())) {
+        let old = std::fs::read(model_root.join(rel)).ok();
+        if old.is_some() {
+            out.push(FileChange { rel: rel.clone(), old, new: None });
+        }
+    }
+    out.sort_by(|a, b| a.rel.cmp(&b.rel));
+    out
+}
+
+/// The unified diff of `changes`, as [`tree_unified_diff`] gives it for the whole trees.
+fn changes_diff(changes: &[FileChange]) -> String {
+    let text = |b: &Option<Vec<u8>>| b.as_ref().and_then(|b| String::from_utf8(b.clone()).ok());
+    let mut out = String::new();
+    for c in changes {
+        let (old, new) = (text(&c.old), text(&c.new));
+        if old != new {
+            out.push_str(&super::diff::file_unified_diff(&c.rel, old.as_deref(), new.as_deref()));
+        }
+    }
+    out
+}
+
+/// Validate the candidate, preview, and commit or refuse: the part of a guarded write after the edit was made
+/// in the candidate copy at `cand_root` (removed here). With `changes`, the diff and the model guards read only
+/// the changed files. The last result is the spliced candidate, handed back for the caller to keep or revert.
+#[allow(clippy::too_many_arguments)]
+fn judge<F, I>(
+    model_root: &Path,
+    cand_root: &Path,
+    candidate: Candidate,
+    changes: Option<&[FileChange]>,
+    baseline: &Baseline,
+    config: &ValidateConfig,
+    dry_run: bool,
+    gate: bool,
+    allow_new_errors: bool,
+    apply: &F,
+    inspect: Option<&dyn Fn(&[RawElement]) -> I>,
+    proceed: impl Fn(&Option<I>) -> bool,
+) -> (GuardedWriteOutcome, Option<I>, Option<Baseline>, Option<Vec<RawElement>>)
+where
+    F: Fn(&Path) -> Result<(), String>,
+{
+    let base_errs = &baseline.errors;
+    let base_warns = &baseline.warnings;
 
     let inspected: Option<I>;
-    let (cand_errs, cand_warns) = match crate::walker::walk_model(&cand_root) {
-        Ok(elems) => {
+    let (cand_errs, cand_warns, spliced) = match candidate {
+        Candidate::Walk => match crate::walker::walk_model(cand_root) {
+            Ok(elems) => {
+                crate::stage_timer::mark("guard: candidate walk");
+                inspected = inspect.map(|f| f(&elems));
+                let cfg = ValidateConfig::with_model_root(cand_root);
+                crate::stage_timer::mark("guard: inspect, config");
+                let (link_errs, warns) = validator_findings(&elems, &cfg, cand_root);
+                crate::stage_timer::mark("guard: validation tail");
+                let (link_errs, warns) = (normalise_root(link_errs, cand_root, model_root), normalise_root(warns, cand_root, model_root));
+                // `with_model_root` installed the candidate's link-type vocabulary
+                // and `[ids.prefixes]` as the process-wide ones; restore the
+                // caller's (same content unless the write edits `.syscribe.toml`).
+                crate::link_types::install(&config.link_types);
+                crate::resolver::set_extra_id_prefixes_by_type(&config.id_extra_prefixes);
+                let mut errs = ref_errors(&elems, cand_root);
+                errs.extend(link_errs);
+                crate::stage_timer::mark("guard: ref errors");
+                (errs, warns, None)
+            }
+            Err(e) => {
+                remove_candidate(cand_root);
+                return (GuardedWriteOutcome::refused(format!("candidate model failed to load: {e}")), None, None, None);
+            }
+        },
+        Candidate::Spliced(elems) => {
             inspected = inspect.map(|f| f(&elems));
-            let cfg = ValidateConfig::with_model_root(&cand_root);
-            let (link_errs, warns) = validator_findings(&elems, &cfg, &cand_root);
-            let (link_errs, warns) = (
-                normalise_root(link_errs, &cand_root, model_root),
-                normalise_root(warns, &cand_root, model_root),
-            );
-            // `with_model_root` installed the candidate's link-type vocabulary
-            // and `[ids.prefixes]` as the process-wide ones; restore the
-            // caller's (same content unless the write edits `.syscribe.toml`).
+            // The configuration a walk of the copy would read: only model documents changed, so the real
+            // root's (whose paths the spliced elements carry).
+            let cfg = ValidateConfig::with_model_root(model_root);
+            crate::stage_timer::mark("guard: inspect, config");
+            let (link_errs, warns) = validator_findings(&elems, &cfg, model_root);
+            crate::stage_timer::mark("guard: validation tail");
             crate::link_types::install(&config.link_types);
             crate::resolver::set_extra_id_prefixes_by_type(&config.id_extra_prefixes);
-            let mut errs = ref_errors(&elems, &cand_root);
+            let mut errs = ref_errors(&elems, model_root);
             errs.extend(link_errs);
-            (errs, warns)
-        }
-        Err(e) => {
-            let _ = std::fs::remove_dir_all(&cand_root);
-            return (GuardedWriteOutcome::refused(format!("candidate model failed to load: {e}")), None, None);
+            crate::stage_timer::mark("guard: ref errors");
+            (errs, warns, Some(elems))
         }
     };
 
     // Unified diff of the would-be change (real tree vs candidate tree).
-    let diff = tree_unified_diff(model_root, &cand_root);
+    let diff = match changes {
+        Some(c) => changes_diff(c),
+        None => tree_unified_diff(model_root, cand_root),
+    };
+    crate::stage_timer::mark("guard: diff");
     // ADR-SYS-OVERLAY-001 point 6: the `fsio` model guards (read-only base files of `importedFrom:` packages)
     // see every file the commit would change, so no write tool can edit, delete or create one — refused in a
     // dry run too, which must report what a real run would be refused.
     let guard_refusal = if crate::fsio::has_model_guards() {
-        crate::mutate::diff::tree_changed_files(model_root, &cand_root)
-            .iter()
-            .find_map(|rel| crate::fsio::check_model_guards(&model_root.join(rel)).err())
-            .map(|e| format!("refused: {e}"))
+        let changed: Vec<String> = match changes {
+            Some(c) => c.iter().map(|c| c.rel.clone()).collect(),
+            None => crate::mutate::diff::tree_changed_files(model_root, cand_root),
+        };
+        changed.iter().find_map(|rel| crate::fsio::check_model_guards(&model_root.join(rel)).err()).map(|e| format!("refused: {e}"))
     } else {
         None
     };
-    let _ = std::fs::remove_dir_all(&cand_root);
+    remove_candidate(cand_root);
+    crate::stage_timer::mark("guard: model guards, cleanup");
 
-    let base_err_set: HashSet<Entry> = base_errs.iter().cloned().collect();
-    let cand_err_set: HashSet<Entry> = cand_errs.iter().cloned().collect();
-    let base_warn_set: HashSet<Entry> = base_warns.iter().cloned().collect();
-    let cand_warn_set: HashSet<Entry> = cand_warns.iter().cloned().collect();
+    let base_err_set: HashSet<&Entry> = base_errs.iter().collect();
+    let cand_err_set: HashSet<&Entry> = cand_errs.iter().collect();
+    let base_warn_set: HashSet<&Entry> = base_warns.iter().collect();
+    let cand_warn_set: HashSet<&Entry> = cand_warns.iter().collect();
 
     let new_errors = added(&cand_errs, &base_err_set);
-    let resolved_errors = added(&base_errs, &cand_err_set);
+    let resolved_errors = added(base_errs, &cand_err_set);
     let new_warnings = added(&cand_warns, &base_warn_set);
-    let resolved_warnings = added(&base_warns, &cand_warn_set);
+    let resolved_warnings = added(base_warns, &cand_warn_set);
     let new_error_count = new_errors.iter().filter(|(c, _, _)| is_gating_error(c)).count();
 
     let mut outcome = GuardedWriteOutcome {
@@ -520,11 +720,11 @@ where
 
     if let Some(reason) = guard_refusal {
         outcome.reason = Some(reason);
-        return (outcome, inspected, None);
+        return (outcome, inspected, None, spliced);
     }
 
     if dry_run || !proceed(&inspected) {
-        return (outcome, inspected, None);
+        return (outcome, inspected, None, spliced);
     }
 
     if gate && new_error_count > 0 && !allow_new_errors {
@@ -536,16 +736,211 @@ where
             _ => "an unresolved reference",
         };
         outcome.reason = Some(format!("refused: commit would introduce {why}"));
-        return (outcome, inspected, None);
+        return (outcome, inspected, None, spliced);
     }
 
     // Commit: apply to the real model.
     if let Err(e) = apply(model_root) {
         outcome.reason = Some(format!("commit failed: {e}"));
-        return (outcome, inspected, None);
+        return (outcome, inspected, None, spliced);
     }
     outcome.written = true;
-    (outcome, inspected, Some(Baseline { errors: cand_errs, warnings: cand_warns }))
+    crate::stage_timer::mark("guard: commit");
+    (outcome, inspected, Some(Baseline { errors: cand_errs, warnings: cand_warns }), spliced)
+}
+
+/// Remove a candidate copy: its files on [`io_workers`] threads, then the directories. Before returning: a
+/// background removal would outlive a CLI process that exits right after its write and leave the copy beside
+/// the model.
+fn remove_candidate(cand_root: &Path) {
+    let files: Vec<PathBuf> = walkdir::WalkDir::new(cand_root)
+        .follow_links(false)
+        .into_iter()
+        .filter_map(|e| e.ok())
+        .filter(|e| !e.file_type().is_dir())
+        .map(|e| e.into_path())
+        .collect();
+    let chunk = files.len().div_ceil(io_workers(files.len())).max(1);
+    std::thread::scope(|scope| {
+        for part in files.chunks(chunk) {
+            scope.spawn(move || {
+                for f in part {
+                    let _ = std::fs::remove_file(f);
+                }
+            });
+        }
+    });
+    let _ = std::fs::remove_dir_all(cand_root);
+}
+
+/// What the loaded model is after [`guarded_write_live`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LiveModel {
+    /// The model as it was before the write: nothing was committed.
+    Unchanged,
+    /// The write committed and the model is the committed one, spliced: equal to a walk of the model root as
+    /// the write left it. [`LiveWrite::changed`] names the files it wrote.
+    Committed,
+    /// The model was dropped (or a commit failed part-way): read it again from disk.
+    Reload,
+}
+
+/// The result of [`guarded_write_live`].
+pub struct LiveWrite<I> {
+    pub outcome: GuardedWriteOutcome,
+    pub inspected: Option<I>,
+    /// On a commit, the candidate's findings: the live model's from then on.
+    pub candidate: Option<Baseline>,
+    pub live: LiveModel,
+    /// Whether the candidate was spliced into the loaded model (`false`: it was walked).
+    pub incremental: bool,
+    /// The model-root-relative paths of the files the write changed.
+    pub changed: Vec<String>,
+}
+
+/// [`guarded_write_cached`] for a store holding the loaded model `elements` (a walk of `model_root` as it is
+/// on disk), revalidated incrementally (GH #583, `ADR-SYS-LSP-006`): the edit is still made in a candidate copy,
+/// but only the files it changed are read back and spliced into the loaded model
+/// ([`crate::incremental::Revalidator::splice`]) instead of the copy being walked, and the diff and the model
+/// guards read only those files. The findings, the delta and every refusal are those of
+/// [`guarded_write_cached`]; validation is the same full validation.
+///
+/// The model is moved, not copied, so one model is held. After the write `elements` holds what
+/// [`LiveWrite::live`] says: the model as it was (a refusal, a dry run: the edit is spliced back out), the
+/// committed model (no reload needed), or nothing (reload). An edit the splice cannot reproduce (a change to a
+/// file that is not a model document, such as `.syscribe.toml` or a sidecar, or one of the cases in the
+/// `incremental` module docs) walks the copy as [`guarded_write_cached`] does, dropping `elements` first when
+/// it has at least `release_above` elements.
+#[allow(clippy::too_many_arguments)]
+pub fn guarded_write_live<F, I>(
+    model_root: &Path,
+    elements: &mut Vec<RawElement>,
+    release_above: usize,
+    baseline: &Baseline,
+    config: &ValidateConfig,
+    dry_run: bool,
+    gate: bool,
+    allow_new_errors: bool,
+    apply: F,
+    inspect: Option<&dyn Fn(&[RawElement]) -> I>,
+    proceed: impl Fn(&Option<I>) -> bool,
+) -> LiveWrite<I>
+where
+    F: Fn(&Path) -> Result<(), String>,
+{
+    let refused = |reason: String| LiveWrite {
+        outcome: GuardedWriteOutcome::refused(reason),
+        inspected: None,
+        candidate: None,
+        live: LiveModel::Unchanged,
+        incremental: false,
+        changed: Vec::new(),
+    };
+    let (cand_root, copied) = match make_recorded_copy(model_root) {
+        Ok(p) => p,
+        Err(e) => return refused(format!("could not stage candidate: {e}")),
+    };
+    crate::stage_timer::mark("guard: candidate copy");
+    if let Err(e) = apply(&cand_root) {
+        remove_candidate(&cand_root);
+        return refused(e);
+    }
+    crate::stage_timer::mark("guard: apply edit");
+    let changes = changed_files(model_root, &cand_root, &copied);
+    let changed: Vec<String> = changes.iter().map(|c| c.rel.clone()).collect();
+    crate::stage_timer::mark("guard: changed files");
+
+    // Splice when every change is to a model document in UTF-8 (the walker skips a file it cannot read as text).
+    let as_text = |b: &Option<Vec<u8>>| -> Option<Option<String>> {
+        match b {
+            None => Some(None),
+            Some(b) => String::from_utf8(b.clone()).ok().map(Some),
+        }
+    };
+    let dirty: Option<Vec<(PathBuf, Option<String>)>> = changes
+        .iter()
+        .map(|c| if c.rel.ends_with(".md") { as_text(&c.new).map(|t| (model_root.join(&c.rel), t)) } else { None })
+        .collect();
+    let mut spliced = None;
+    let before = shape(elements);
+    if let Some(dirty) = &dirty {
+        let rv = crate::incremental::Revalidator::new(model_root, elements);
+        match rv.splice(std::mem::take(elements), dirty) {
+            Ok(cand) => spliced = Some(cand),
+            Err(base) => *elements = base,
+        }
+    }
+    crate::stage_timer::mark("guard: splice");
+
+    let Some(cand) = spliced else {
+        // The reference path: walk the copy, with the live model dropped first when it is large.
+        let released = elements.len() >= release_above;
+        if released {
+            *elements = Vec::new();
+        }
+        let (outcome, inspected, candidate, _) =
+            judge(model_root, &cand_root, Candidate::Walk, Some(&changes), baseline, config, dry_run, gate, allow_new_errors, &apply, inspect, proceed);
+        let live = if outcome.written || released { LiveModel::Reload } else { LiveModel::Unchanged };
+        return LiveWrite { outcome, inspected, candidate, live, incremental: false, changed };
+    };
+
+    let (outcome, inspected, candidate, spliced) =
+        judge(model_root, &cand_root, Candidate::Spliced(cand), Some(&changes), baseline, config, dry_run, gate, allow_new_errors, &apply, inspect, proceed);
+    let cand = spliced.unwrap_or_default();
+    let live = if outcome.written {
+        // The commit applied the edit again, to the real model: keep the candidate only if it wrote the same.
+        if changes.iter().all(|c| std::fs::read(model_root.join(&c.rel)).ok() == c.new) {
+            *elements = cand;
+            LiveModel::Committed
+        } else {
+            LiveModel::Reload
+        }
+    } else if outcome.reason.as_deref().is_some_and(|r| r.starts_with("commit failed")) {
+        // The commit may have written part of the change: the disk is the truth.
+        LiveModel::Reload
+    } else {
+        match unsplice(model_root, cand, &changes) {
+            // What a store built from the model (graph, resolver) indexes it by: unchanged, or rebuilt.
+            Some(base) if shape(&base) == before => {
+                *elements = base;
+                LiveModel::Unchanged
+            }
+            // Splicing back needs a walk (a sheet regaining the rows the edit removed), or would rebuild.
+            _ => LiveModel::Reload,
+        }
+    };
+    crate::stage_timer::mark("guard: keep the model");
+    LiveWrite { outcome, inspected, candidate, live, incremental: true, changed }
+}
+
+/// A hash of each element's identity and position (qualified name, file, id, type), the order included.
+fn shape(elements: &[RawElement]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    for e in elements {
+        e.qualified_name.hash(&mut h);
+        e.file_path.hash(&mut h);
+        e.frontmatter.id.hash(&mut h);
+        format!("{:?}", e.frontmatter.element_type).hash(&mut h);
+    }
+    h.finish()
+}
+
+/// The loaded model back from the spliced candidate `cand`: the changed files spliced back to their text on
+/// disk, the files the edit removed re-added and those it added removed. `None` when that needs a walk.
+fn unsplice(model_root: &Path, cand: Vec<RawElement>, changes: &[FileChange]) -> Option<Vec<RawElement>> {
+    let mut back = Vec::with_capacity(changes.len());
+    for c in changes {
+        let text = match &c.old {
+            None => None,
+            Some(b) => Some(String::from_utf8(b.clone()).ok()?),
+        };
+        back.push((model_root.join(&c.rel), text));
+    }
+    // A file the edit removed is on disk but not in the candidate: re-adding it is a new file.
+    let absent = changes.iter().filter(|c| c.new.is_none() && c.old.is_some()).map(|c| model_root.join(&c.rel));
+    let rv = crate::incremental::Revalidator::new(model_root, &cand).with_absent(absent);
+    rv.splice(cand, &back).ok()
 }
 
 #[cfg(test)]

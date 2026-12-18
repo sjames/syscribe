@@ -346,13 +346,18 @@ message names the declared ones). Every other new error (for example `E310`, a
 derived requirement with no `breakdownAdr`) is reported with `gating: false`
 and does not block, so incomplete drafts stay creatable — read `newErrors` and
 fix them, or run `validate`. After a successful commit the in-memory store is
-rebuilt. Writes are confined to the model root. (Hidden under `--read-only`.)
+updated. Writes are confined to the model root. (Hidden under `--read-only`.)
 
 The change is validated in a copy of the model staged beside the model root (a
 hidden `.syscribe-mcp-cand-*` directory in its parent, removed afterwards; the
 system temp dir if the parent is not writable), so paths relative to the model
 root that leave it (`style_file = "../…"`, `sourceFile: ../tests/…`) resolve as
-they do in the real tree.
+they do in the real tree. Only the files the edit changed are read back: when
+they are all model documents they are spliced into the loaded model instead of
+the copy being walked (GH #583), and after a commit the store keeps that model
+rather than reading it again. The findings, the delta and every refusal are
+those of a walk of the copy, which is still taken for any other change (the
+configuration, a sidecar, a companion file).
 
 - `create_element {qname?, parent?, type, fields?, doc?, dry_run?}` — file placement follows
   the element's identity. **Id-identified types** (`Requirement`, `TestCase`, `ADR`,

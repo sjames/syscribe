@@ -10,9 +10,10 @@
 use std::path::Path;
 
 use serde_json::{json, Map, Value};
-use syscribe_model::mutate::{compute_baseline, guarded_write_cached, is_gating_error, Baseline, Entry, GuardedWriteOutcome};
+use syscribe_model::mutate::{guarded_write_cached, guarded_write_live, is_gating_error, Baseline, Entry, GuardedWriteOutcome, LiveModel};
 
-use super::store::McpStore;
+use super::store::{McpStore, RELEASE_ABOVE};
+use super::watch::{fingerprint_entries, fingerprint_hash, only_changed};
 
 /// Elements (other than the target) that hold a cross-reference resolving to a
 /// given qualified name — used by `delete_element`'s reference-impact guard.
@@ -86,10 +87,19 @@ pub fn refuse(extra: Map<String, Value>, reason: &str) -> Value {
 /// (unless `SYSCRIBE_MCP_ALLOW_NEW_ERRORS=1`). `delete_element` passes `gate=false`
 /// because its own reference-impact guard already governs safety.
 /// Run the model-layer guarded write against `store` using its kept baseline (computed
-/// on first use), and, for a large model, with the live copy dropped while the candidate
-/// is built. When nothing was committed the model is rebuilt (large) and the baseline
-/// kept. Returns the outcome, whatever `inspect` produced, and, on a commit, the
-/// candidate's findings.
+/// on first use, from the store's memoized validation).
+///
+/// GH #583: when the store is in step with the disk (its fingerprint is the inputs' now), the
+/// write is revalidated incrementally (`guarded_write_live`): the edited files are spliced into
+/// the store's model, which is moved into the write, not copied, so one model is held. After a
+/// dry run or refusal the model is spliced back; after a commit the spliced model is kept when
+/// nothing but the write's own files changed on disk meanwhile, and read again otherwise. A store
+/// out of step, or an edit the splice cannot reproduce, takes the reference path (the copy walked,
+/// a large model dropped while it is and read again afterwards).
+///
+/// On a commit the store is the new model and its baseline the candidate's findings; the third
+/// result is the error of reading it again, if that failed. Returns the outcome and whatever
+/// `inspect` produced.
 #[allow(clippy::too_many_arguments)]
 fn run_guarded<F, I>(
     store: &mut McpStore,
@@ -99,15 +109,73 @@ fn run_guarded<F, I>(
     apply: F,
     inspect: Option<&dyn Fn(&[syscribe_model::element::RawElement]) -> I>,
     proceed: impl Fn(&Option<I>) -> bool,
-) -> (GuardedWriteOutcome, Option<I>, Option<Baseline>)
+) -> (GuardedWriteOutcome, Option<I>, Option<String>)
 where
     F: Fn(&Path) -> Result<(), String>,
 {
-    let baseline = match store.baseline.take() {
-        Some(b) => b,
-        None => compute_baseline(&store.model_root, &store.elements, &store.config),
+    let baseline = store.take_baseline();
+    let before = fingerprint_entries(&store.inputs);
+    // A store emptied by a failed reload keeps its old fingerprint: it holds no model to splice into.
+    if store.elements.is_empty() || fingerprint_hash(&store.inputs, &before) != store.fingerprint {
+        return run_reference(store, baseline, dry_run, gate, allow_new_errors, apply, inspect, proceed);
+    }
+    let mut elements = std::mem::take(&mut store.elements);
+    store.forget_validation();
+    let lw = guarded_write_live(&store.model_root, &mut elements, RELEASE_ABOVE, &baseline, &store.config, dry_run, gate, allow_new_errors, apply, inspect, proceed);
+    let refreshed = match lw.live {
+        LiveModel::Unchanged => {
+            // The model as it was: the graph and resolver built from it still hold.
+            store.elements = elements;
+            store.baseline = Some(baseline);
+            None
+        }
+        LiveModel::Committed => {
+            let after = fingerprint_entries(&store.inputs);
+            if only_changed(&before, &after, &lw.changed) {
+                let fp = fingerprint_hash(&store.inputs, &after);
+                store.adopt(elements, fp);
+                store.baseline = lw.candidate;
+                None
+            } else {
+                drop(elements);
+                let reloaded = store.reload();
+                store.baseline = lw.candidate;
+                reloaded.err().map(|e| e.to_string())
+            }
+        }
+        LiveModel::Reload if lw.outcome.written => {
+            drop(elements);
+            let reloaded = store.reload();
+            store.baseline = lw.candidate;
+            reloaded.err().map(|e| e.to_string())
+        }
+        LiveModel::Reload => {
+            drop(elements);
+            store.release_model();
+            settle_after_refusal(store, baseline, true);
+            None
+        }
     };
-    let released = store.elements.len() >= super::store::RELEASE_ABOVE;
+    (lw.outcome, lw.inspected, refreshed)
+}
+
+/// The reference path of [`run_guarded`]: the candidate copy walked, the live model dropped while
+/// it is when large, the store read again after a commit (and after a refusal when dropped).
+#[allow(clippy::too_many_arguments)]
+fn run_reference<F, I>(
+    store: &mut McpStore,
+    baseline: Baseline,
+    dry_run: bool,
+    gate: bool,
+    allow_new_errors: bool,
+    apply: F,
+    inspect: Option<&dyn Fn(&[syscribe_model::element::RawElement]) -> I>,
+    proceed: impl Fn(&Option<I>) -> bool,
+) -> (GuardedWriteOutcome, Option<I>, Option<String>)
+where
+    F: Fn(&Path) -> Result<(), String>,
+{
+    let released = store.elements.len() >= RELEASE_ABOVE;
     if released {
         store.release_model();
     }
@@ -115,8 +183,11 @@ where
         guarded_write_cached(&store.model_root, &baseline, &store.config, dry_run, gate, allow_new_errors, apply, inspect, proceed);
     if !outcome.written {
         settle_after_refusal(store, baseline, released);
+        return (outcome, inspected, None);
     }
-    (outcome, inspected, candidate)
+    let reloaded = store.reload();
+    store.baseline = candidate;
+    (outcome, inspected, reloaded.err().map(|e| e.to_string()))
 }
 
 /// Put the store back as it was after a write that changed nothing on disk, and decide
@@ -176,7 +247,7 @@ where
             None => Ok(()),
         }
     };
-    let (outcome, checked, candidate) = run_guarded(store, dry_run, gate, allow_new_errors, apply, Some(&check), |c: &Option<Result<(), (&str, String)>>| !matches!(c, Some(Err(_))));
+    let (outcome, checked, refresh_error) = run_guarded(store, dry_run, gate, allow_new_errors, apply, Some(&check), |c: &Option<Result<(), (&str, String)>>| !matches!(c, Some(Err(_))));
     let delta = delta_json(&outcome);
     if let Some(Err((rule, m))) = &checked {
         let mut extra = extra;
@@ -186,12 +257,9 @@ where
     if !outcome.written {
         return result(&extra, false, delta, &outcome.diff, outcome.reason.as_deref());
     }
-    // Commit succeeded on disk; refresh the store's derived state (elements,
-    // graph, resolver) from the now-updated model root. The candidate's findings
-    // are the new model's: keep them as the next baseline.
-    let reloaded = store.reload();
-    store.baseline = candidate;
-    if let Err(e) = reloaded {
+    // Commit succeeded on disk; `run_guarded` refreshed the store (the spliced model kept, or the
+    // model read again) and kept the candidate's findings as the next baseline.
+    if let Some(e) = refresh_error {
         return result(
             &extra,
             true,
@@ -226,7 +294,7 @@ pub fn feature_edit(store: &mut McpStore, op: syscribe_model::feature_edit::Edit
         Ok(())
     };
     let before_c = before.clone();
-    let (outcome, after, candidate) = run_guarded(
+    let (outcome, after, refresh_error) = run_guarded(
         store,
         dry_run,
         true,
@@ -252,9 +320,7 @@ pub fn feature_edit(store: &mut McpStore, op: syscribe_model::feature_edit::Edit
         return result(&obj, false, delta, &outcome.diff, reason.as_deref());
     }
     obj.insert("undo".into(), undo_op.unwrap_or(Value::Null));
-    let reloaded = store.reload();
-    store.baseline = candidate;
-    if let Err(e) = reloaded {
+    if let Some(e) = refresh_error {
         return result(&obj, true, delta, &outcome.diff, Some(&format!("written, but reload failed: {e}")));
     }
     result(&obj, true, delta, &outcome.diff, None)

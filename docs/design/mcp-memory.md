@@ -86,7 +86,39 @@ The budget the project commits to: a 12,000-element model of this shape needs ab
 
 - **One model at a time during a write.** A guarded write holds the store's write lock, so nothing reads the live model while the candidate is built. For a model of 3,000 elements or more the live copy is therefore dropped first, the candidate is built and validated, and the live model is reloaded from disk after the write (a commit) or rebuilt (a dry run or a refusal). The peak is one model plus the validator's working memory, not two models.
 - **The live model's findings are kept.** A write compares the candidate's findings with the live model's. The live model's are no longer recomputed by validating it in memory before every write: they are kept in the store, and a commit stores the candidate's findings as the new model's, so only the first write after a load or an external reload pays for them. This is also what let the live model be dropped.
-- **Both stores.** The MCP server (`McpStore`) and the web server (`ModelStore`) share the model-layer functions `compute_baseline` and `guarded_write_cached`.
+- **Both stores.** The MCP server (`McpStore`) and the web server (`ModelStore`) share the model-layer functions `compute_baseline` and `guarded_write_cached` (since round three, `guarded_write_live`).
+
+## Round three: incremental revalidation of a write (GH #583)
+
+The editor already revalidated an unsaved edit by splicing the edited document into the loaded model (`ADR-SYS-LSP-006`, `incremental::Revalidator`). The guarded write now does the same (`mutate::guarded_write_live`, `REQ-TRS-MCP-050`):
+
+- **The edit is still made in a copy, but the copy is no longer walked.** The tools' edits are arbitrary closures over a model root (a move rewrites references across the tree, a suspect-link accept re-walks it), so the candidate copy stays. Each copied file is given a fixed modification time; after the edit, a stat walk of the copy finds the files it changed, added or removed, and only those are read. When all of them are model documents they are spliced into the loaded model (`Revalidator::splice`, which now also removes a file); any other change (`.syscribe.toml`, a sidecar, a companion SVG) or an edit the splice cannot reproduce walks the copy as before.
+- **Same validation, same decisions.** The spliced model is validated by the same full validation; the diff and the model guards read only the changed files. `TC-TRS-MCP-051` runs random writes through both paths, as dry runs and as commits, and requires identical outcomes (written or refused, reason, the four deltas, the diff, the inspected candidate, the committed findings).
+- **Still one model.** The loaded model is moved into the write, not copied. After a dry run or a refusal the edit is spliced back out (a large model is no longer dropped and read again); after a commit the spliced model becomes the store's model, provided the input files on disk differ from those before the write only at the files it wrote, with the content it validated. Otherwise the store reads the model again, as before.
+- **Reads validate once.** The MCP store memoizes its full validation per model state: the read tools that validate (`validate`, coverage, context, …) and the first write's baseline share it.
+- **Copying and removing the candidate run in parallel** (up to eight threads).
+
+Release build, 10,000-element synthetic product line (`crates/syscribe-model/tests/guarded_write_incremental.rs`, `--ignored`):
+
+| | Before | After |
+|---|---|---|
+| Guarded write, status update (dry run) | 1,670 ms, then a 400 ms reload when the model was dropped | 800 ms, nothing to reload |
+| Guarded write, status update (commit) | 1,710 ms + 410 ms reload | 760 ms, the spliced model kept |
+| Guarded write, new element (commit) | 1,730 ms + 410 ms reload | 740 ms |
+| Of which: candidate copy / removal | 530 / 250 ms | 225 / 215 ms |
+| Of which: candidate walk / diff | 600 / 130 ms | — (find changed files 40 ms, splice 30 ms) |
+
+The flat 10,000-element model goes from 1,530 ms + 345 ms reload to 610 ms. What remains is the copy and its removal (about 440 ms of the 760): the write tools' edits need a whole model root to run against.
+
+Through `syscribe mcp`, end to end (release, `crates/syscribe/tests/mcp_write_latency.rs`, `--ignored`):
+
+| 10,000 elements | Product line before | after | Flat before | after |
+|---|---|---|---|---|
+| `update_element` dry run | 2,300 ms | 1,010 ms | 1,950 ms | 710 ms |
+| `update_element` commit | 2,360 ms | 1,100 ms | 1,920 ms | 770 ms |
+| `update_element` refused (dangling reference) | 2,390 ms | 1,030 ms | 2,010 ms | 720 ms |
+| `create_element` commit | 2,420 ms | 1,090 ms | 1,970 ms | 750 ms |
+| `validate`, asked a second time | 243 ms | 10 ms | 166 ms | 61 ms |
 
 ## Still open
 

@@ -8,6 +8,8 @@
 
 #![allow(dead_code)]
 
+pub mod edits;
+
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 

@@ -23,6 +23,10 @@
 //!   the same state (every open document's publish, quick-fix verification, a buffer reverted to
 //!   its file) do not validate again.
 //!
+//! The guarded write (`mutate::guarded_write_live`, GH #583) uses [`Revalidator::splice`]: the same
+//! splice, by moving the loaded elements instead of copying them, with removed files, and back again
+//! after a dry run or refusal.
+//!
 //! The lookup the splice needs (which elements a file holds) is indexed once per load instead of
 //! scanned per edit.
 
@@ -47,6 +51,12 @@ enum Splice {
     Walk,
 }
 
+/// Where a splice puts its elements ([`Revalidator::layout`]).
+struct Layout {
+    at: HashMap<usize, Vec<RawElement>>,
+    keep: Vec<bool>,
+}
+
 /// The per-load index and memo of the incremental revalidation (see the module docs).
 pub struct Revalidator {
     model_root: PathBuf,
@@ -63,6 +73,9 @@ pub struct Revalidator {
     attaches: bool,
     /// The model uses `derive:` blocks.
     derives: bool,
+    /// Files on disk that the indexed state does not hold ([`Self::with_absent`]): the guarded write's reverse
+    /// splice indexes a candidate from which they were removed, so re-adding one is a new file, not a folded one.
+    absent: HashSet<PathBuf>,
     memo: Mutex<Vec<(u64, Arc<Vec<Finding>>)>>,
     /// The last overlay's elements.
     spliced: Mutex<Option<(u64, Arc<Vec<RawElement>>)>>,
@@ -130,7 +143,23 @@ impl Revalidator {
                 || e.derive_findings.iter().any(|(c, _, _)| c.starts_with("E57") || c.starts_with("W57") || matches!(c.as_str(), "E026" | "E027"));
         }
         let derives = elements.iter().any(|e| e.frontmatter.derive.is_some());
-        Self { model_root: model_root.to_path_buf(), by_file, mains, handed_over, attaches, derives, memo: Mutex::new(Vec::new()), spliced: Mutex::new(None) }
+        Self {
+            model_root: model_root.to_path_buf(),
+            by_file,
+            mains,
+            handed_over,
+            attaches,
+            derives,
+            absent: HashSet::new(),
+            memo: Mutex::new(Vec::new()),
+            spliced: Mutex::new(None),
+        }
+    }
+
+    /// Mark `paths` as absent from the indexed state although they exist on disk (see [`Self::splice`]).
+    pub fn with_absent(mut self, paths: impl IntoIterator<Item = PathBuf>) -> Self {
+        self.absent.extend(paths);
+        self
     }
 
     fn in_handed_over_package(&self, path: &Path) -> bool {
@@ -147,21 +176,28 @@ impl Revalidator {
         false
     }
 
-    fn splice_one(&self, base: &[RawElement], path: &Path, text: &str) -> Option<Splice> {
-        let doc = parse_document(&self.model_root, path, text)?;
+    /// `text` is the file's new text, `None` when the file is removed.
+    fn splice_one(&self, base: &[RawElement], path: &Path, text: Option<&str>) -> Option<Splice> {
+        // A removed file parses to no elements; whether it is a model file at all is asked of its old text's
+        // parse, so an ignored or non-model path stays outside the splice either way.
+        let doc = parse_document(&self.model_root, path, text.unwrap_or(""))?;
+        let (doc_elements, needs_walk) = match text {
+            Some(_) => (doc.elements, doc.needs_walk),
+            None => (Vec::new(), false),
+        };
         let key = path.display().to_string();
         let old: Vec<usize> = self.by_file.get(&key).cloned().unwrap_or_default();
         // A file on disk with no element of its own was folded into another one by a walker pass.
-        let folded = old.is_empty() && path.exists();
-        if doc.needs_walk || folded || old.iter().any(|&i| base[i].imported.is_some()) || self.in_handed_over_package(path) {
+        let folded = old.is_empty() && path.exists() && !self.absent.contains(path);
+        if needs_walk || folded || old.iter().any(|&i| base[i].imported.is_some()) || self.in_handed_over_package(path) {
             return Some(Splice::Walk);
         }
         // An attachment pass resolves by identity: a new element, or one whose id or type
         // changed, may gain or lose what another file attaches to it.
         if self.attaches {
             let same_identity = !old.is_empty()
-                && old.len() == doc.elements.len()
-                && old.iter().zip(&doc.elements).all(|(&o, n)| {
+                && old.len() == doc_elements.len()
+                && old.iter().zip(&doc_elements).all(|(&o, n)| {
                     let o = &base[o];
                     o.qualified_name == n.qualified_name && o.frontmatter.id == n.frontmatter.id && o.frontmatter.element_type == n.frontmatter.element_type
                 });
@@ -171,10 +207,10 @@ impl Revalidator {
         }
         // A sheet's rows sit with the rows of the other sheets: in place of its old rows, so rows
         // where there were none need the walk to place them.
-        if doc.elements.len() > 1 && old.len() <= 1 {
+        if doc_elements.len() > 1 && old.len() <= 1 {
             return Some(Splice::Walk);
         }
-        let mut new = doc.elements;
+        let mut new = doc_elements;
         // What other files attached to the element (§3.10 locale variants, `about:` comments) stays.
         for n in &mut new {
             if let Some(&o) = old.iter().find(|&&o| base[o].qualified_name == n.qualified_name) {
@@ -204,18 +240,34 @@ impl Revalidator {
     }
 
     fn overlay(&self, base: &[RawElement], dirty: &[(PathBuf, String)]) -> Vec<RawElement> {
+        let changes: Vec<(&Path, Option<&str>)> = dirty.iter().map(|(p, t)| (p.as_path(), Some(t.as_str()))).collect();
+        match self.plan(base, &changes) {
+            None => self.walk(base, dirty),
+            // Only non-model paths: the walk would read the files unchanged.
+            Some(splices) if splices.is_empty() => base.to_vec(),
+            Some(splices) => {
+                let layout = self.layout(base, splices);
+                self.assemble(base.iter().cloned(), layout)
+            }
+        }
+    }
+
+    /// The splices of `changes`, or `None` when one of them needs the re-walk.
+    fn plan<'p>(&self, base: &[RawElement], changes: &[(&'p Path, Option<&str>)]) -> Option<Vec<(&'p Path, Vec<usize>, Vec<RawElement>)>> {
         let mut splices = Vec::new();
-        for (path, text) in dirty {
+        for &(path, text) in changes {
             match self.splice_one(base, path, text) {
                 None => {}
-                Some(Splice::Walk) => return self.walk(base, dirty),
+                Some(Splice::Walk) => return None,
                 Some(Splice::Replace { old, new }) => splices.push((path, old, new)),
             }
         }
-        if splices.is_empty() {
-            // Only non-model paths: the walk would read the files unchanged.
-            return base.to_vec();
-        }
+        Some(splices)
+    }
+
+    /// Where `splices` go in `base`: the elements to insert before each base index (the base's length = at the
+    /// end), and which base elements stay.
+    fn layout(&self, base: &[RawElement], splices: Vec<(&Path, Vec<usize>, Vec<RawElement>)>) -> Layout {
         // Slot per base element: what to put there instead (None = keep), and insertions before
         // a base index (len = at the end of the walk-ordered prefix).
         let mut removed = vec![false; base.len()];
@@ -241,25 +293,52 @@ impl Revalidator {
                         .copied()
                         .find(|&m| walk_order(path, Path::new(&base[m].file_path)) == std::cmp::Ordering::Less)
                         .unwrap_or_else(|| self.mains.last().map_or(0, |&m| m + 1));
-                    at.entry(pos).or_default().extend(own);
+                    // Several new files in one gap keep the walk's order among themselves.
+                    let slot = at.entry(pos).or_default();
+                    if let Some(e) = own {
+                        let i = slot.iter().position(|o| walk_order(Path::new(&e.file_path), Path::new(&o.file_path)) == std::cmp::Ordering::Less);
+                        slot.insert(i.unwrap_or(slot.len()), e);
+                    }
                 }
             }
         }
         let builtin = |e: &RawElement| e.file_path.starts_with(crate::tagged_values::BUILTIN_PREFIX);
-        let mut out = Vec::with_capacity(base.len() + 1);
-        for (i, e) in base.iter().enumerate() {
+        let keep: Vec<bool> = base.iter().enumerate().map(|(i, e)| !removed[i] && !builtin(e)).collect();
+        Layout { at, keep }
+    }
+
+    /// The model `elements` (the base, in order: cloned or moved) laid out by `layout`, the walker passes rerun.
+    fn assemble(&self, elements: impl Iterator<Item = RawElement>, layout: Layout) -> Vec<RawElement> {
+        let Layout { mut at, keep } = layout;
+        let mut out = Vec::with_capacity(keep.len() + 1);
+        for (i, e) in elements.enumerate() {
             if let Some(ins) = at.remove(&i) {
                 out.extend(ins);
             }
-            if !removed[i] && !builtin(e) {
-                out.push(e.clone());
+            if keep[i] {
+                out.push(e);
             }
         }
-        if let Some(ins) = at.remove(&base.len()) {
+        if let Some(ins) = at.remove(&keep.len()) {
             out.extend(ins);
         }
         self.finish(&mut out);
         out
+    }
+
+    /// The elements a fresh walk of the model would give with `changes` (path, new text or `None` for a removed
+    /// file) made to its files, spliced into `base` (the walk this revalidator indexed) by moving its elements, so
+    /// only one model is held (GH #583: the guarded write). `Err(base)`, unchanged, when a change needs the
+    /// re-walk (see the module docs); a path that is not a model file is left out, so a caller whose change may
+    /// matter beyond the documents (configuration, sidecars, companion files) must walk instead.
+    pub fn splice(&self, base: Vec<RawElement>, changes: &[(PathBuf, Option<String>)]) -> Result<Vec<RawElement>, Vec<RawElement>> {
+        let changes: Vec<(&Path, Option<&str>)> = changes.iter().map(|(p, t)| (p.as_path(), t.as_deref())).collect();
+        let Some(splices) = self.plan(&base, &changes) else { return Err(base) };
+        if splices.is_empty() {
+            return Ok(base);
+        }
+        let layout = self.layout(&base, splices);
+        Ok(self.assemble(base.into_iter(), layout))
     }
 
     /// The walker passes after parsing that read other elements, again over the spliced model.

@@ -120,9 +120,17 @@ fn is_input_file(rel: &Path, abs: &Path, opaque_dirs: &[PathBuf]) -> bool {
     opaque_dirs.iter().any(|d| abs.starts_with(d))
 }
 
+/// One input file as the fingerprint sees it: root index, relative path, size, mtime.
+pub type FingerprintEntry = (usize, PathBuf, u64, u128);
+
 /// Hash of (root index, relative path, size, mtime) over every input file.
 pub fn fingerprint(inputs: &WatchInputs) -> u64 {
-    let mut entries: Vec<(usize, PathBuf, u64, u128)> = Vec::new();
+    fingerprint_hash(inputs, &fingerprint_entries(inputs))
+}
+
+/// The input files [`fingerprint`] hashes, sorted.
+pub fn fingerprint_entries(inputs: &WatchInputs) -> Vec<FingerprintEntry> {
+    let mut entries: Vec<FingerprintEntry> = Vec::new();
     for (i, root) in inputs.roots.iter().enumerate() {
         let walker = WalkDir::new(root).follow_links(false).into_iter().filter_entry(|e| {
             let rel = e.path().strip_prefix(root).unwrap_or(e.path());
@@ -147,10 +155,26 @@ pub fn fingerprint(inputs: &WatchInputs) -> u64 {
         }
     }
     entries.sort();
+    entries
+}
+
+/// [`fingerprint`] of entries already read.
+pub fn fingerprint_hash(inputs: &WatchInputs, entries: &[FingerprintEntry]) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     inputs.roots.hash(&mut h);
     entries.hash(&mut h);
     h.finish()
+}
+
+/// True when the input files differ between `before` and `after` only at `changed` (paths relative to the model
+/// root, the first root): nothing but those files was written in between (GH #583: a committed write keeps the
+/// model it spliced instead of reading it again only then).
+pub fn only_changed(before: &[FingerprintEntry], after: &[FingerprintEntry], changed: &[String]) -> bool {
+    use std::collections::HashMap;
+    let index = |v: &[FingerprintEntry]| -> HashMap<(usize, PathBuf), (u64, u128)> { v.iter().map(|(i, p, l, m)| ((*i, p.clone()), (*l, *m))).collect() };
+    let (b, a) = (index(before), index(after));
+    let allowed: HashSet<(usize, PathBuf)> = changed.iter().map(|r| (0, PathBuf::from(r))).collect();
+    b.keys().chain(a.keys()).all(|k| b.get(k) == a.get(k) || allowed.contains(k))
 }
 
 /// A file whose frontmatter fails to parse in `fresh` but parsed in `current`

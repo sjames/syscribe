@@ -2306,7 +2306,7 @@ impl SyscribeMcp {
         let include_ver = kind == "verification" || kind == "all";
         let include_der = kind == "derivation" || kind == "all";
 
-        let result = validate_with_config(&store.elements, &store.config);
+        let result = store.validation();
         let verified_by: Vec<Value> = if include_ver {
             result
                 .verified_by
@@ -2445,7 +2445,7 @@ impl SyscribeMcp {
             read_guard = self.store.read().await;
             &read_guard
         };
-        let result = validate_with_config(&store.elements, &store.config);
+        let result = store.validation();
         let mut is_new: Vec<bool> = vec![true; result.findings.len()];
         let mut preexisting = 0u64;
         if let Some(rev) = &args.new_since {
@@ -2718,7 +2718,8 @@ impl SyscribeMcp {
                 }));
             }
         }
-        let findings = validate_with_config(&store.elements, &store.config).findings;
+        let validation = store.validation();
+        let findings = &validation.findings;
         let req = crate::children::Request { of: args.of, view: args.view, offset: args.offset.unwrap_or(0) as usize, limit: args.limit.map(|l| l as usize) };
         match crate::children::compute(&store.elements, &findings, &req) {
             Ok(v) => ok(v),
@@ -2779,7 +2780,7 @@ impl SyscribeMcp {
             return tool_error(format!("max_bytes must be at least {}", crate::context::MIN_MAX_BYTES));
         }
         let store = self.store.read().await;
-        let result = validate_with_config(&store.elements, &store.config);
+        let result = store.validation();
         // A peer element (REQ-TRS-REPO-011): briefed over the local elements plus a link-less
         // stand-in for it — a leaf upstream, with the local elements linking to it downstream.
         if let Some(pe) = peer_of(&store, &args.element) {
@@ -2990,7 +2991,7 @@ impl SyscribeMcp {
             Some(e) => e.file_path.clone(),
             None => return tool_error(format!("unresolved reference: {}", args.r#ref)),
         };
-        let result = validate_with_config(&store.elements, &store.config);
+        let result = store.validation();
         let root = &store.model_root;
         let findings: Vec<Value> = result
             .findings
@@ -3170,7 +3171,7 @@ impl SyscribeMcp {
             let summary = crate::coverage::coverage_summary_composed(&cov, &result, store.config.results.as_ref(), &composed);
             return ok(crate::coverage::summary_json(&summary));
         }
-        let result = validate_with_config(&store.elements, &store.config);
+        let result = store.validation();
         // REQ-TRS-LINKTYPE-006 — coverage over the reporting view (a `coverage =
         // true` extending link counts as its base); validation stays on the
         // authored elements.
@@ -3495,7 +3496,7 @@ impl SyscribeMcp {
 
         // failing / unverified-claim: from the validator + verdicts.
         if want("failing") || want("unverified-claim") {
-            let result = validate_with_config(&store.elements, &store.config);
+            let result = store.validation();
             if want("failing") {
                 for e in store.elements.iter().filter(|e| {
                     e.frontmatter.element_type == Some(ElementType::Requirement) && status_ok(e)
@@ -3543,7 +3544,7 @@ impl SyscribeMcp {
         let (ref_name, tc_ids, peer): (String, Vec<String>, Option<Value>) =
             match store.resolver.resolve_ref(&store.elements, &args.r#ref) {
                 Some(req) => {
-                    let result = validate_with_config(&store.elements, &store.config);
+                    let result = store.validation();
                     let key = req.frontmatter.id.clone().unwrap_or_else(|| req.qualified_name.clone());
                     let tc_ids = result
                         .verified_by
@@ -3721,7 +3722,7 @@ impl SyscribeMcp {
         if elem.frontmatter.element_type != Some(ElementType::Diagram) {
             return tool_error(format!("{} is not a Diagram element", args.r#ref));
         }
-        let result = validate_with_config(&store.elements, &store.config);
+        let result = store.validation();
         let root = &store.model_root;
         let findings: Vec<Value> = result
             .findings
@@ -3812,7 +3813,7 @@ impl SyscribeMcp {
                 })
             })
             .collect();
-        let result = validate_with_config(&store.elements, &store.config);
+        let result = store.validation();
         let unresolved: Vec<Value> = result
             .findings
             .iter()
@@ -3832,7 +3833,7 @@ impl SyscribeMcp {
         Parameters(args): Parameters<GenerateViewArgs>,
     ) -> Result<CallToolResult, ErrorData> {
         let store = self.store.read().await;
-        let result = validate_with_config(&store.elements, &store.config);
+        let result = store.validation();
         let root = args.root.as_deref();
         let in_scope = |q: &str| root.is_none_or(|r| q.starts_with(r));
         let san = |q: &str| q.replace("::", "_").replace(['-', ' ', '.'], "_");
