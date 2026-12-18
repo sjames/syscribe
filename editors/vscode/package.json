@@ -65,6 +65,11 @@
           "minimum": 0,
           "description": "Idle time in milliseconds after an edit before unsaved text is validated (with syscribe.validateOnType). Takes effect when the language server restarts."
         },
+        "syscribe.docsBaseUrl": {
+          "type": "string",
+          "default": "https://sjames.github.io/syscribe/",
+          "description": "The Syscribe documentation site a diagnostic's code links to (its section of validation/rules). Point it at a self-hosted copy, or at a local `mkdocs build` output as a file:// URL for offline use; empty for no link. Takes effect when the language server restarts."
+        },
         "syscribe.configuration": {
           "type": "string",
           "default": "",

@@ -71,6 +71,36 @@ Advertised in `initialize`:
   frontmatter cross-references the element under the cursor.
 - **Hover** (`textDocument/hover`) — a resolved summary (type, id, qname,
   status) for the qualified name or stable id under the cursor.
+- **Requirement hover** (GH #386) — on a `Requirement`, the summary goes on with the first three lines of
+  its normative text, `reqDomain` and `reqClass`, its parents (`derivedFrom:`) and number of derived
+  children, its satisfiers, and its verification state in the vocabulary of `coverage tree`: for a leaf
+  `verified`, `planned`, `uncovered` or `na`; for a parent the roll-up `complete`, `partial`, `none` or
+  `na` with the leaves verified, planned and uncovered below it, the direct tests and the parent rule.
+  Each verifying TestCase follows with its status, level and last recorded verdict from the results
+  sidecar (`pass`, `fail`, `waived`, `no result`), as `trace` shows it. With a configuration selected
+  (below) the state and verdicts are those of its projection (`coverage tree --config`) and inactive
+  satisfiers and tests are left out. Computed over the saved model once per reload and configuration.
+- **Self-explaining diagnostics** (GH #386) — every diagnostic with a code carries
+  `codeDescription.href`, the code's section of the rule reference (`docs/validation/rules.md` as
+  published, e.g. `https://sjames.github.io/syscribe/validation/rules/#coverage-warnings-w002w005`), so
+  the code is a link. The initialization option `docsBaseUrl` (top level or under `syscribe`) points it at
+  other documentation, for offline or self-hosted docs: `https://docs.example.org/syscribe/` gives
+  `…/validation/rules/#…`, a `file:` base gives `…/validation/rules/index.html#…` (the output of
+  `mkdocs build`), and `""` turns the link off. Read once, at startup.
+  - *Hover on a diagnostic*: hovering inside a published diagnostic's range adds, per code, its severity,
+    the link, what the rule checks and its usual fix (the text of `syscribe explain <code>`, from the
+    embedded rule catalogue `syscribe spec validation`), the quick fixes `textDocument/codeAction` offers
+    for that code on this document, and the commands the explanation names.
+  - *Related information*: a finding that involves another element carries `relatedInformation` pointing
+    at it: the other element with the same id (`E101`) or qualified name (`E108`), the parents a derived
+    requirement without `breakdownAdr:` comes from (`E310`), the still-proposed breakdown ADR (`W303`),
+    the elements whose `satisfies:` lists a parent requirement (`E312`), and the inactive target of a
+    reference escaping the selected configuration (`E226`/`W019`). The locations come from the model the
+    diagnostics were computed over, unsaved buffers included.
+  - *Severity and tags*: `E` codes are errors, `W` codes warnings and `I` codes information. A finding
+    about deprecated keys (`W075`, the transition keys `from:`/`to:`/`trigger:`; the set is read from the
+    catalogue) is tagged `Deprecated` on the first such key, so the editor strikes it out.
+  - A test fails the build if a code the tool can emit has no explanation or no rule reference section.
 - **Workspace symbol search** (`workspace/symbol`) — find elements by name,
   id, or qualified name across the whole model. Each symbol carries its package as `containerName`
   (the qualified name without its last segment) and a kind per element type, so an editor groups the
@@ -157,7 +187,8 @@ Advertised in `initialize`:
   active in it is not counted. With none selected the lens is unchanged.
 - **Code actions** (`textDocument/codeAction`, quick fixes) — for `E310` (a
   derived Requirement with no `breakdownAdr:`), one "Set breakdownAdr: …" edit
-  per accepted ADR; for `W090` (suspect link), an "Accept as reviewed" command.
+  per accepted ADR; for `W090` (suspect link), an "Accept as reviewed" command. Every
+  quick fix names the code it answers in `data.code`.
 - **Requirement quick fixes** (GH #384) — `textDocument/codeAction` also fixes the findings new
   authors meet most (`ADR-SYS-LSP-005`). Each is a `WorkspaceEdit` the editor applies; the server
   never writes. Each is first applied in memory and offered only if its finding goes away and no new

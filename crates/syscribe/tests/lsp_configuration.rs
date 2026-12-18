@@ -339,7 +339,9 @@ fn with_no_configuration_selected_the_output_is_unchanged() {
     assert_eq!(plain, run(Some(json!({"syscribe": {"configuration": ""}})), false), "an empty setting is no setting");
     assert_eq!(plain, run(None, true), "a setting cleared live is no setting");
 
-    // And the diagnostics are the whole model's findings, as `validate` reports them, with nothing added.
+    // And the diagnostics are the whole model's findings, as `validate` reports them. Since GH #386 every
+    // one also links its code to the rule reference (`codeDescription`), configuration or not: that is the
+    // only addition, and it is the same in all three runs above.
     let out = Command::new(env!("CARGO_BIN_EXE_syscribe")).arg("-m").arg(&model).args(["validate", "--json"]).output().unwrap();
     let findings: Value = serde_json::from_slice(&out.stdout).unwrap();
     let root = model.canonicalize().unwrap();
@@ -350,6 +352,8 @@ fn with_no_configuration_selected_the_output_is_unchanged() {
             .iter()
             .map(|x| {
                 assert!(x.get("tags").is_none() && x.get("data").is_none(), "{rel}: {x}");
+                let href = x["codeDescription"]["href"].as_str().unwrap_or_else(|| panic!("{rel}: no codeDescription: {x}"));
+                assert!(href.starts_with("https://sjames.github.io/syscribe/validation/rules/#"), "{rel}: {x}");
                 (x["code"].as_str().unwrap().to_string(), x["message"].as_str().unwrap().to_string())
             })
             .collect();

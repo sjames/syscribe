@@ -32,6 +32,7 @@
 
 mod actions;
 mod completion;
+mod explain;
 mod fields;
 mod fixes;
 mod keys;
@@ -44,6 +45,7 @@ mod ple_hover;
 mod preview;
 mod ple_tokens;
 mod rename;
+mod reqhover;
 mod store;
 mod trace;
 mod variant;
@@ -60,7 +62,7 @@ use tower_lsp::{Client, LanguageServer, LspService, Server};
 
 use syscribe_model::config::PeerElement;
 use syscribe_model::element::{ElementType, RawElement};
-use syscribe_model::validator::{validate_with_config, Finding, Severity};
+use syscribe_model::validator::{validate_with_config, Finding};
 
 use crate::query::type_label;
 use store::LspStore;
@@ -95,6 +97,8 @@ struct Backend {
     progress_seq: Arc<AtomicU64>,
     /// The requirement quick fixes last computed (GH #384), per model state, configuration and document.
     fix_cache: Arc<std::sync::Mutex<Option<(FixKey, Vec<CodeActionOrCommand>)>>>,
+    /// The coverage the requirement hover reads (GH #386), per generation and configuration.
+    cov_cache: Arc<std::sync::Mutex<Option<(u64, Option<String>, Arc<reqhover::Coverage>)>>>,
 }
 
 /// What the requirement quick fixes of a document depend on.
@@ -122,6 +126,8 @@ struct Live {
     configuration: Arc<std::sync::RwLock<Option<String>>>,
     /// The last whole-model pass published a projection (a configuration is selected and resolves).
     projecting: Arc<AtomicBool>,
+    /// The rule reference page diagnostics link their code to (GH #386, `docsBaseUrl`); `None`: no link.
+    docs: Arc<std::sync::RwLock<Option<String>>>,
 }
 
 /// Parameters of the `syscribe/propagate` request.
@@ -279,24 +285,53 @@ fn definition_range(store: &LspStore, elem: &RawElement) -> Range {
     .unwrap_or_else(zero_range)
 }
 
-fn finding_to_diagnostic(f: &Finding, text: Option<&str>) -> Diagnostic {
+/// The diagnostic of a finding (GH #386): severity by code class, the link to the code's rule
+/// (`docs`, the rule reference page; `None` for none), the other elements it involves, and for a
+/// deprecated-key finding the `Deprecated` tag on the first such key. `text` is the document's
+/// unsaved text, else the file is read.
+fn finding_to_diagnostic(f: &Finding, text: Option<&str>, docs: Option<&str>, related: Vec<DiagnosticRelatedInformation>) -> Diagnostic {
+    let disk;
+    let text = match text {
+        Some(t) => Some(t),
+        None => {
+            disk = std::fs::read_to_string(&f.file).ok();
+            disk.as_deref()
+        }
+    };
+    let deprecated = explain::deprecated_keys(f.code);
+    let key = if deprecated.is_empty() { None } else { text.and_then(|t| explain::key_range(t, deprecated)) };
+    let range = key.unwrap_or_else(|| match text {
+        Some(t) => frontmatter_range_in(t),
+        None => Range::new(Position::new(0, 0), Position::new(1, 0)),
+    });
     Diagnostic {
-        range: match text {
-            Some(t) => frontmatter_range_in(t),
-            None => frontmatter_range(Path::new(&f.file)),
-        },
-        severity: Some(match f.severity {
-            Severity::Error => DiagnosticSeverity::ERROR,
-            Severity::Warning => DiagnosticSeverity::WARNING,
-            Severity::Info => DiagnosticSeverity::INFORMATION,
-        }),
+        range,
+        severity: Some(explain::severity(f)),
         code: Some(NumberOrString::String(f.code.to_string())),
-        code_description: None,
+        code_description: docs.and_then(|d| explain::href(d, f.code)).map(|href| CodeDescription { href }),
         source: Some("syscribe".to_string()),
         message: f.message.clone(),
-        related_information: None,
-        tags: None,
+        related_information: (!related.is_empty()).then_some(related),
+        tags: key.map(|_| vec![DiagnosticTag::DEPRECATED]),
         data: None,
+    }
+}
+
+/// True when `p` lies in `r` (end exclusive).
+fn range_holds(r: &Range, p: Position) -> bool {
+    (r.start.line, r.start.character) <= (p.line, p.character) && (p.line, p.character) < (r.end.line, r.end.character)
+}
+
+/// The markdown of a hover's contents.
+fn hover_value(c: &HoverContents) -> String {
+    let marked = |m: &MarkedString| match m {
+        MarkedString::String(s) => s.clone(),
+        MarkedString::LanguageString(l) => format!("```{}\n{}\n```", l.language, l.value),
+    };
+    match c {
+        HoverContents::Markup(m) => m.value.clone(),
+        HoverContents::Scalar(m) => marked(m),
+        HoverContents::Array(a) => a.iter().map(marked).collect::<Vec<_>>().join("\n\n"),
     }
 }
 
@@ -511,11 +546,17 @@ impl Live {
             }
             local.retain(|f| !syscribe_model::projection::LENS_SUPPRESS.contains(&f.code));
         }
-        let mut diags: Vec<Diagnostic> = local.iter().map(|f| finding_to_diagnostic(f, Some(&text))).collect();
+        let docs = self.docs();
+        let mut diags: Vec<Diagnostic> = local.iter().map(|f| finding_to_diagnostic(f, Some(&text), docs.as_deref(), Vec::new())).collect();
         if let Some(prev) = published.get(uri) {
             diags.extend(prev.iter().filter(|d| !matches!(&d.code, Some(NumberOrString::String(c)) if overlay::is_local(c))).cloned());
         }
         self.publish(&mut published, uri.clone(), diags).await;
+    }
+
+    /// The rule reference page diagnostics link to (`docsBaseUrl`), if any.
+    fn docs(&self) -> Option<String> {
+        self.docs.read().map(|d| d.clone()).unwrap_or(None)
     }
 
     /// The selected configuration (`syscribe.configuration`), if any.
@@ -537,27 +578,41 @@ impl Live {
             Some(_) => self.open_docs.read().await.iter().chain(first.iter()).filter_map(|u| overlay::file_key(&root, u)).collect(),
             None => Vec::new(),
         };
-        let pass = tokio::task::spawn_blocking(move || match selected {
-            None => variant::Pass::Whole { findings: overlay::model_findings(&store, &dirty) },
-            Some(arg) => variant::pass(&store, &dirty, &arg, &keys),
+        let pass = tokio::task::spawn_blocking(move || {
+            let elements = overlay::elements(&store, &dirty);
+            let pass = match selected {
+                None => variant::Pass::Whole { findings: validate_with_config(&elements, &store.config).findings },
+                Some(arg) => variant::pass(&store, &elements, &arg, &keys),
+            };
+            // The other elements each finding involves (GH #386), over the model just validated.
+            let label = match &pass {
+                variant::Pass::Projected { label, .. } => Some(label.clone()),
+                variant::Pass::Whole { .. } => None,
+            };
+            let related = explain::Related::new(&store, &elements, label);
+            let annotate = |fs: Vec<Finding>| -> Vec<(Finding, Vec<DiagnosticRelatedInformation>)> {
+                fs.into_iter().map(|f| {
+                    let r = related.of(&f);
+                    (f, r)
+                }).collect()
+            };
+            match pass {
+                variant::Pass::Whole { findings } => (true, annotate(findings), Default::default(), Default::default()),
+                variant::Pass::Projected { findings, inactive, other, .. } => {
+                    let other: std::collections::HashMap<String, Vec<(Finding, Vec<DiagnosticRelatedInformation>)>> = other.into_iter().map(|(k, v)| (k, annotate(v))).collect();
+                    (false, annotate(findings), inactive, other)
+                }
+            }
         });
-        let Ok(pass) = pass.await else { return };
-        let (findings, inactive, other) = match pass {
-            variant::Pass::Whole { findings } => {
-                self.projecting.store(false, Ordering::SeqCst);
-                (findings, Default::default(), Default::default())
-            }
-            variant::Pass::Projected { findings, inactive, other } => {
-                self.projecting.store(true, Ordering::SeqCst);
-                (findings, inactive, other)
-            }
-        };
+        let Ok((whole, findings, inactive, other)) = pass.await else { return };
+        self.projecting.store(!whole, Ordering::SeqCst);
         let label = self.selected().unwrap_or_default();
+        let docs = self.docs();
         let inactive: std::collections::HashMap<String, String> = inactive;
-        let other: std::collections::HashMap<String, Vec<Finding>> = other;
-        let mut by_file: std::collections::HashMap<String, Vec<Finding>> = std::collections::HashMap::new();
+        let other: std::collections::HashMap<String, Vec<(Finding, Vec<DiagnosticRelatedInformation>)>> = other;
+        let mut by_file: std::collections::HashMap<String, Vec<(Finding, Vec<DiagnosticRelatedInformation>)>> = std::collections::HashMap::new();
         for f in findings {
-            by_file.entry(f.file.clone()).or_default().push(f);
+            by_file.entry(f.0.file.clone()).or_default().push(f);
         }
         let diags_for = |uri: &Url| -> Vec<Diagnostic> {
             let Some(key) = overlay::file_key(&root, uri) else { return Vec::new() };
@@ -567,7 +622,7 @@ impl Live {
                 return vec![variant::inactive_diagnostic(message, text.or(disk.as_deref()), &label)];
             }
             let fs = other.get(&key).or_else(|| by_file.get(&key));
-            fs.map(|fs| fs.iter().map(|f| finding_to_diagnostic(f, text)).collect()).unwrap_or_default()
+            fs.map(|fs| fs.iter().map(|(f, r)| finding_to_diagnostic(f, text, docs.as_deref(), r.clone())).collect()).unwrap_or_default()
         };
         let open: Vec<Url> = self.open_docs.read().await.iter().cloned().collect();
         let mut published = self.published.lock().await;
@@ -774,6 +829,108 @@ impl Backend {
         Ok(crate::health::cached(&self.health_cache, gen, || crate::health::compute(&store.elements, &store.config, store.config.results.as_ref())))
     }
 
+    /// The hover of the element or key at `position` (the answer before GH #386, with the requirement
+    /// context of `REQ-TRS-LSP-051` added).
+    async fn element_hover(&self, uri: &Url, path: &Path, position: Position) -> Option<Hover> {
+        let text = self.document_text(uri, path).await;
+        let store = self.store.read().await;
+        let view = self.view(&store);
+        // Variability context first (the `appliesWhen:` key, a `parameterBindings:` key); else the token's element.
+        if let Some(h) = ple_hover::hover(&store, path, position, view.as_deref()) {
+            return Some(h);
+        }
+        // A frontmatter key: the field's documentation (GH #381, REQ-TRS-LSP-019).
+        if let Some(text) = &text {
+            if let Some(h) = keys::hover(&store, path, text, position) {
+                return Some(h);
+            }
+        }
+        let Some(elem) = resolve_token_element(&store, path, position) else {
+            return resolve_token_peer(&store, path, position).map(|pe| Hover {
+                contents: HoverContents::Markup(MarkupContent { kind: MarkupKind::Markdown, value: peer_hover_markdown(&store, &pe) }),
+                range: None,
+            });
+        };
+        let mut value = hover_markdown(elem);
+        if syscribe_model::resolver::Resolver::is_native_requirement(elem) {
+            let cov = self.coverage(&store, view.as_deref());
+            value.push_str(&reqhover::section(&store, &cov, store.trace(), view.as_deref(), elem));
+        }
+        if let Some(view) = &view {
+            value.push_str(&format!("\n\n{}", variant::hover_section(view, &store.elements, elem)));
+        }
+        Some(Hover { contents: HoverContents::Markup(MarkupContent { kind: MarkupKind::Markdown, value }), range: None })
+    }
+
+    /// The coverage the requirement hover reads (GH #386), kept until the next reload or change of the
+    /// configuration. Built on first use, off the async workers.
+    fn coverage(&self, store: &LspStore, view: Option<&variant::View>) -> Arc<reqhover::Coverage> {
+        let gen = self.generation.load(Ordering::SeqCst);
+        let label = view.map(|v| v.label.clone());
+        if let Ok(cache) = self.cov_cache.lock() {
+            if let Some((g, l, c)) = cache.as_ref() {
+                if *g == gen && *l == label {
+                    return c.clone();
+                }
+            }
+        }
+        let cov = Arc::new(tokio::task::block_in_place(|| reqhover::Coverage::build(store, view)));
+        if let Ok(mut cache) = self.cov_cache.lock() {
+            *cache = Some((gen, label, cov.clone()));
+        }
+        cov
+    }
+
+    /// The explanation of the codes of the diagnostics published for `uri` whose range holds `position`
+    /// (GH #386, REQ-TRS-LSP-050): one section per code, with the quick fixes offered for it.
+    async fn diagnostic_hover(&self, uri: &Url, path: &Path, position: Position) -> Option<String> {
+        let codes: Vec<String> = {
+            let published = self.live.published.lock().await;
+            let mut codes: Vec<String> = Vec::new();
+            for d in published.get(uri)?.iter().filter(|d| range_holds(&d.range, position)) {
+                if let Some(NumberOrString::String(c)) = &d.code {
+                    if !codes.contains(c) {
+                        codes.push(c.clone());
+                    }
+                }
+            }
+            codes
+        };
+        if codes.is_empty() {
+            return None;
+        }
+        // The quick fixes on offer, exactly as `textDocument/codeAction` lists them for the position.
+        let at = Range::new(position, position);
+        let mut actions = {
+            let store = self.store.read().await;
+            actions::actions_for(&store, path, &at)
+        };
+        actions.extend(self.requirement_fixes(uri).await);
+        let docs = self.live.docs();
+        let sections: Vec<String> = codes.iter().filter_map(|c| explain::section(c, docs.as_deref(), &explain::fixes_for(&actions, c))).collect();
+        (!sections.is_empty()).then(|| sections.join("\n\n---\n\n"))
+    }
+
+    /// The requirement quick fixes and refactor of GH #384 for the document `uri`, cached per model
+    /// state, configuration and document. Empty for a document that is not a model file.
+    async fn requirement_fixes(&self, uri: &Url) -> Vec<CodeActionOrCommand> {
+        let store = self.store.clone().read_owned().await;
+        let Some(model_path) = overlay::model_path(&store.model_root, uri) else { return Vec::new() };
+        let caps = self.caps.read().map(|c| *c).unwrap_or_default();
+        let key: FixKey = (self.generation.load(Ordering::SeqCst), self.live.edit_seq.load(Ordering::SeqCst), self.live.selected(), model_path.display().to_string(), caps);
+        let cached = self.fix_cache.lock().ok().and_then(|c| c.as_ref().filter(|(k, _)| *k == key).map(|(_, v)| v.clone()));
+        if let Some(v) = cached {
+            return v;
+        }
+        let dirty = self.live.dirty(&store.model_root).await;
+        let view = self.view(&store);
+        let fixes = tokio::task::spawn_blocking(move || fixes::actions(&store, &dirty, &model_path, view.as_deref().map(|v| &v.sel), caps)).await.unwrap_or_default();
+        if let Ok(mut c) = self.fix_cache.lock() {
+            *c = Some((key, fixes.clone()));
+        }
+        fixes
+    }
+
     /// Report what changed since the last notification, once the burst of reloads has gone quiet. A burst that
     /// ends where it began (an edit and its undo) reports nothing.
     fn schedule_model_changed(&self) {
@@ -822,6 +979,10 @@ impl LanguageServer for Backend {
         let (on, debounce) = overlay::settings(params.initialization_options.as_ref());
         self.live.validate_on_type.store(on, Ordering::Relaxed);
         self.live.debounce_ms.store(debounce.as_millis() as u64, Ordering::Relaxed);
+        // The rule reference diagnostics link to (GH #386): the published site unless `docsBaseUrl` says otherwise.
+        if let Ok(mut d) = self.live.docs.write() {
+            *d = explain::docs_setting(params.initialization_options.as_ref());
+        }
         // The selected configuration (GH #383); unlike the two above, it also changes live.
         if let Some(Some(c)) = variant::setting(params.initialization_options.as_ref()) {
             if let Ok(mut cur) = self.live.configuration.write() {
@@ -990,29 +1151,18 @@ impl LanguageServer for Backend {
         let uri = params.text_document_position_params.text_document.uri;
         let position = params.text_document_position_params.position;
         let Ok(path) = uri.to_file_path() else { return Ok(None) };
-        let store = self.store.read().await;
-        let view = self.view(&store);
-        // Variability context first (the `appliesWhen:` key, a `parameterBindings:` key); else the token's element.
-        if let Some(h) = ple_hover::hover(&store, &path, position, view.as_deref()) {
-            return Ok(Some(h));
-        }
-        // A frontmatter key: the field's documentation (GH #381, REQ-TRS-LSP-019).
-        if let Some(text) = self.document_text(&uri, &path).await {
-            if let Some(h) = keys::hover(&store, &path, &text, position) {
-                return Ok(Some(h));
+        let base = self.element_hover(&uri, &path, position).await;
+        // On a published diagnostic's range: the explanation of its code (GH #386).
+        let explained = self.diagnostic_hover(&uri, &path, position).await;
+        Ok(match (base, explained) {
+            (None, None) => None,
+            (None, Some(e)) => Some(Hover { contents: HoverContents::Markup(MarkupContent { kind: MarkupKind::Markdown, value: e }), range: None }),
+            (Some(b), None) => Some(b),
+            (Some(b), Some(e)) => {
+                let value = format!("{}\n\n---\n\n{e}", hover_value(&b.contents));
+                Some(Hover { contents: HoverContents::Markup(MarkupContent { kind: MarkupKind::Markdown, value }), range: b.range })
             }
-        }
-        let Some(elem) = resolve_token_element(&store, &path, position) else {
-            return Ok(resolve_token_peer(&store, &path, position).map(|pe| Hover {
-                contents: HoverContents::Markup(MarkupContent { kind: MarkupKind::Markdown, value: peer_hover_markdown(&store, &pe) }),
-                range: None,
-            }));
-        };
-        let mut value = hover_markdown(elem);
-        if let Some(view) = &view {
-            value.push_str(&format!("\n\n{}", variant::hover_section(view, &store.elements, elem)));
-        }
-        Ok(Some(Hover { contents: HoverContents::Markup(MarkupContent { kind: MarkupKind::Markdown, value }), range: None }))
+        })
     }
 
     async fn goto_definition(&self, params: GotoDefinitionParams) -> LspResult<Option<GotoDefinitionResponse>> {
@@ -1251,8 +1401,12 @@ impl LanguageServer for Backend {
         // `context.only` narrows the kinds asked for (a "source" request on save asks for none of these).
         let only = params.context.only;
         let wants = |k: &CodeActionKind| only.as_ref().is_none_or(|o| o.iter().any(|w| k.as_str() == w.as_str() || k.as_str().starts_with(&format!("{}.", w.as_str()))));
-        let store = self.store.clone().read_owned().await;
-        let mut out = if wants(&CodeActionKind::QUICKFIX) { actions::actions_for(&store, &path, &params.range) } else { Vec::new() };
+        let mut out = if wants(&CodeActionKind::QUICKFIX) {
+            let store = self.store.read().await;
+            actions::actions_for(&store, &path, &params.range)
+        } else {
+            Vec::new()
+        };
         if !wants(&CodeActionKind::QUICKFIX) && !wants(&CodeActionKind::REFACTOR_EXTRACT) {
             return Ok(Some(out));
         }
@@ -1262,24 +1416,7 @@ impl LanguageServer for Backend {
         if !(params.range.start.line <= fm.end.line && fm.start.line <= params.range.end.line) {
             return Ok(Some(out));
         }
-        let Some(model_path) = overlay::model_path(&store.model_root, &uri) else { return Ok(Some(out)) };
-        let caps = self.caps.read().map(|c| *c).unwrap_or_default();
-        let key: FixKey = (self.generation.load(Ordering::SeqCst), self.live.edit_seq.load(Ordering::SeqCst), self.live.selected(), model_path.display().to_string(), caps);
-        let cached = self.fix_cache.lock().ok().and_then(|c| c.as_ref().filter(|(k, _)| *k == key).map(|(_, v)| v.clone()));
-        let fixes = match cached {
-            Some(v) => v,
-            None => {
-                let dirty = self.live.dirty(&store.model_root).await;
-                let view = self.view(&store);
-                let fixes = tokio::task::spawn_blocking(move || fixes::actions(&store, &dirty, &model_path, view.as_deref().map(|v| &v.sel), caps))
-                    .await
-                    .unwrap_or_default();
-                if let Ok(mut c) = self.fix_cache.lock() {
-                    *c = Some((key, fixes.clone()));
-                }
-                fixes
-            }
-        };
+        let fixes = self.requirement_fixes(&uri).await;
         out.extend(fixes.into_iter().filter(|a| match a {
             CodeActionOrCommand::CodeAction(a) => a.kind.as_ref().is_none_or(&wants),
             CodeActionOrCommand::Command(_) => true,
@@ -1441,6 +1578,7 @@ pub fn cmd_lsp(model_root: &Path) -> anyhow::Result<()> {
                 debounce_ms: Arc::new(AtomicU64::new(300)),
                 configuration: Arc::new(std::sync::RwLock::new(None)),
                 projecting: Arc::new(AtomicBool::new(false)),
+                docs: Arc::new(std::sync::RwLock::new(explain::rules_page(explain::DEFAULT_DOCS_BASE))),
             },
             view_cache: Arc::new(std::sync::Mutex::new(None)),
             lens_refresh: Arc::new(AtomicBool::new(false)),
@@ -1449,6 +1587,7 @@ pub fn cmd_lsp(model_root: &Path) -> anyhow::Result<()> {
             progress: Arc::new(AtomicBool::new(false)),
             progress_seq: Arc::new(AtomicU64::new(0)),
             fix_cache: Arc::new(std::sync::Mutex::new(None)),
+            cov_cache: Arc::new(std::sync::Mutex::new(None)),
             client,
             store,
             open_docs,

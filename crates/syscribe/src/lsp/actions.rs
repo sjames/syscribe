@@ -126,7 +126,8 @@ pub(super) fn actions_for(store: &LspStore, path: &Path, requested_range: &Range
                     command: None,
                     is_preferred: None,
                     disabled: None,
-                    data: None,
+                    // The code it answers, as every quick fix names it (GH #386: the diagnostic hover lists it).
+                    data: Some(serde_json::json!({ "code": "E310" })),
                 }));
             }
         }
@@ -157,7 +158,7 @@ pub(super) fn actions_for(store: &LspStore, path: &Path, requested_range: &Range
             }),
             is_preferred: None,
             disabled: None,
-            data: None,
+            data: Some(serde_json::json!({ "code": "W090" })),
         }));
     }
 

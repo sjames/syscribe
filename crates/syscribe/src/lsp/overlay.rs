@@ -81,6 +81,7 @@ pub(super) fn dirty(root: &Path, buffers: &HashMap<Url, String>) -> Vec<(PathBuf
 
 /// Findings of the whole model with `dirty` laid over it. Without a dirty buffer this is the
 /// disk model's validation.
+#[cfg(test)]
 pub(super) fn model_findings(store: &LspStore, dirty: &[(PathBuf, String)]) -> Vec<Finding> {
     if dirty.is_empty() {
         return validate_with_config(&store.elements, &store.config).findings;

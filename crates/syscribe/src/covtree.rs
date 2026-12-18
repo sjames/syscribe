@@ -398,6 +398,50 @@ pub fn cmd_rollup(
     0
 }
 
+/// One requirement's coverage as `coverage tree` prints its line (GH #386, the `syscribe lsp` requirement
+/// hover): its own state for a leaf, the roll-up below it for a parent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Summary {
+    pub leaf: bool,
+    /// A leaf's own state: `verified`, `planned`, `uncovered` or `na`.
+    pub own: &'static str,
+    /// The roll-up verdict: `complete`, `partial`, `none` or `na`.
+    pub verdict: &'static str,
+    /// Active TestCases verifying it directly.
+    pub direct: usize,
+    /// Distinct leaves below it (a leaf counts itself), and how many are verified, planned and uncovered.
+    pub leaves: usize,
+    pub verified: usize,
+    pub planned: usize,
+    pub uncovered: usize,
+    /// The parent rule (`both`, `rollup`, `direct`).
+    pub rule: &'static str,
+}
+
+/// The [`Summary`] of `e`, computed as `coverage tree` computes the line of `e`; `states` is
+/// [`crate::matrix::requirement_rollup`] of the same `elements`.
+pub fn summary(
+    e: &RawElement,
+    elements: &[RawElement],
+    resolver: &Resolver,
+    result: &ValidationResult,
+    states: &std::collections::HashMap<String, &'static str>,
+    policy: &CoveragePolicy,
+) -> Summary {
+    let (n, _) = summarise(e, elements, resolver, result, states, &mut HashSet::new(), policy, &mut std::collections::HashMap::new());
+    Summary {
+        leaf: n.leaf,
+        own: n.own_label(),
+        verdict: n.verdict(),
+        direct: n.direct,
+        leaves: n.leaves.len(),
+        verified: n.active(),
+        planned: n.planned(),
+        uncovered: n.uncovered(),
+        rule: n.rule.as_str(),
+    }
+}
+
 /// The roll-up verdict (`complete`, `partial`, `none`, `na`) of every native requirement, as `matrix --rollup`
 /// computes it (REQ-TRS-META-053).
 pub fn verdicts<'a>(

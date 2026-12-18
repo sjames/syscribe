@@ -11,9 +11,16 @@ Open any `.md` file in a workspace containing a [Syscribe] model
 - **Diagnostics** — validation findings (`E***`/`W***`) on open and save, and on unsaved edits after a
   short pause: first the findings the file decides alone, then the whole model's, including those an
   edit causes in other open files (`syscribe.validateOnType`).
+  Each code links to its rule in the documentation (`syscribe.docsBaseUrl`); hovering the finding
+  explains the rule, its usual fix and the quick fixes on offer. A duplicate id, a missing
+  `breakdownAdr:` and similar findings list the other element involved (click it to jump there);
+  `I***` findings show as information, and a deprecated key (`W075`) is struck through.
 - **Go to definition** / **find references** on a qualified name or stable id.
 - **Hover** — resolved element summary (type, id, qname, status); on a frontmatter key, the
   field's documentation: type, whether it is required, values and the validation codes that govern it.
+  On a requirement: the first lines of its text, `reqDomain`, its parents, children and satisfiers, and
+  whether it is `verified`, `planned` or `uncovered` (as `syscribe coverage tree` says), with each
+  verifying test's last recorded verdict.
 - **Workspace symbol search** (`Ctrl+T` / `Cmd+T`) across the whole model, grouped by package
   (`containerName`) with an icon per element type; an id-identified element is listed as `<id> <name>`.
 - **Trace navigation in the built-in hierarchy views** — no extra UI:
@@ -71,6 +78,7 @@ anything. It resolves one automatically, in order:
 | `syscribe.modelRoot` | `""` (auto) | Model root passed as `-m <path>`. Leave empty to let the server auto-discover it (`.syscribe.toml` walk-up). |
 | `syscribe.validateOnType` | `true` | Validate unsaved edits as you type (after `syscribe.validateDebounceMs`). Turn off for very large models: diagnostics then follow saved content only. Read at startup: restart the server to apply (Developer: Reload Window). |
 | `syscribe.validateDebounceMs` | `300` | Idle time (ms) after an edit before unsaved text is validated. Read at startup: restart the server to apply (Developer: Reload Window). |
+| `syscribe.docsBaseUrl` | `https://sjames.github.io/syscribe/` | The documentation a diagnostic's code links to (`validation/rules/#<section>`). Set it to a self-hosted copy, or to the output of `mkdocs build` as a `file://` URL (then `validation/rules/index.html` is linked) for offline use; empty for no link. Read at startup: restart the server to apply. |
 | `syscribe.configuration` | `""` (whole model) | The product (`Configuration` id or qualified name) to work on. Diagnostics become those of `syscribe validate --config <C>`, files of elements not active in it are greyed with a "not active in …" hint, and hover and the activation lens say whether an element is active and why. Applies at once, without a restart. |
 
 The server also answers the command `syscribe.validateAllConfigurations` (`workspace/executeCommand`): the

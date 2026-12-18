@@ -104,12 +104,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       fileEvents: vscode.workspace.createFileSystemWatcher("**/*.md"),
     },
     outputChannel: log,
-    // Validation of unsaved buffers (GH #382), read once at startup; the selected
-    // configuration (GH #383), which also changes live (below).
+    // Validation of unsaved buffers (GH #382) and the documentation diagnostics link to (GH #386),
+    // read once at startup; the selected configuration (GH #383), which also changes live (below).
     initializationOptions: {
       validateOnType: config.get<boolean>("validateOnType", true),
       validateDebounceMs: config.get<number>("validateDebounceMs", 300),
       configuration: config.get<string>("configuration", ""),
+      docsBaseUrl: config.get<string>("docsBaseUrl", "https://sjames.github.io/syscribe/"),
     },
   };
 

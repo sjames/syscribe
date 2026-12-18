@@ -140,6 +140,8 @@ pub(super) enum Pass {
     Whole { findings: Vec<Finding> },
     /// The projected findings, the inactive hints and the findings of other Configurations' files.
     Projected {
+        /// The selected Configuration's label (its id, or the value as given).
+        label: String,
         findings: Vec<Finding>,
         /// File → the inactive hint's message.
         inactive: HashMap<String, String>,
@@ -148,16 +150,15 @@ pub(super) enum Pass {
     },
 }
 
-/// Validate the model with `dirty` laid over it (GH #382) in the lens of `arg`; `files` are the
-/// open documents' keys, the only ones classified.
-pub(super) fn pass(store: &LspStore, dirty: &[(std::path::PathBuf, String)], arg: &str, files: &[String]) -> Pass {
-    let elements = super::overlay::elements(store, dirty);
-    let (label, sel) = match resolve(&elements, arg) {
-        Lens::Whole | Lens::Unresolved(_) => return Pass::Whole { findings: validate_with_config(&elements, &store.config).findings },
+/// Validate `elements` (the model with the unsaved buffers laid over it, GH #382) in the lens of
+/// `arg`; `files` are the open documents' keys, the only ones classified.
+pub(super) fn pass(store: &LspStore, elements: &[RawElement], arg: &str, files: &[String]) -> Pass {
+    let (label, sel) = match resolve(elements, arg) {
+        Lens::Whole | Lens::Unresolved(_) => return Pass::Whole { findings: validate_with_config(elements, &store.config).findings },
         Lens::Projected { label, sel } => (label, sel),
     };
-    let findings = projection::validate_projected(&elements, &store.config, &sel);
-    let view = View::new(&elements, label, &sel);
+    let findings = projection::validate_projected(elements, &store.config, &sel);
+    let view = View::new(elements, label, &sel);
     let mut inactive = HashMap::new();
     let mut other_files: HashSet<&str> = HashSet::new();
     for file in files {
@@ -165,7 +166,7 @@ pub(super) fn pass(store: &LspStore, dirty: &[(std::path::PathBuf, String)], arg
         if own.is_empty() {
             continue;
         }
-        let states: Vec<State> = own.iter().map(|e| view.state(&elements, e)).collect();
+        let states: Vec<State> = own.iter().map(|e| view.state(elements, e)).collect();
         if states.iter().any(|s| *s == State::Active) {
             continue;
         }
@@ -179,13 +180,13 @@ pub(super) fn pass(store: &LspStore, dirty: &[(std::path::PathBuf, String)], arg
     }
     let mut other: HashMap<String, Vec<Finding>> = HashMap::new();
     if !other_files.is_empty() {
-        for f in validate_with_config(&elements, &store.config).findings {
+        for f in validate_with_config(elements, &store.config).findings {
             if other_files.contains(f.file.as_str()) {
                 other.entry(f.file.clone()).or_default().push(f);
             }
         }
     }
-    Pass::Projected { findings, inactive, other }
+    Pass::Projected { label: view.label.clone(), findings, inactive, other }
 }
 
 /// The hint published, alone, for a document that is not part of the projection: informational,
@@ -264,7 +265,7 @@ mod tests {
         let store = LspStore::load(&root).expect("load");
         let sat = store.elements.iter().find(|e| e.frontmatter.id.as_deref() == Some("REQ-FXSAT-001")).unwrap().file_path.clone();
         let base = store.elements.iter().find(|e| e.frontmatter.id.as_deref() == Some("REQ-FX-001")).unwrap().file_path.clone();
-        let Pass::Projected { findings, inactive, other } = pass(&store, &[], "CONF-FX-001", &[sat.clone(), base.clone()]) else {
+        let Pass::Projected { findings, inactive, other, .. } = pass(&store, &store.elements, "CONF-FX-001", &[sat.clone(), base.clone()]) else {
             panic!("a projection")
         };
         assert_eq!(inactive.get(&sat).map(String::as_str), Some("not active in CONF-FX-001: `appliesWhen: Features::Link::Sat`"));
@@ -273,6 +274,6 @@ mod tests {
         let SelectionOutcome::Resolved(sel) = projection::resolve_config_flag(&store.elements, "CONF-FX-001") else { panic!() };
         let key = |fs: &[Finding]| fs.iter().map(|f| (f.code, f.file.clone(), f.message.clone())).collect::<Vec<_>>();
         assert_eq!(key(&findings), key(&projection::validate_projected(&store.elements, &store.config, &sel)));
-        assert!(matches!(pass(&store, &[], "CONF-NOPE", &[]), Pass::Whole { .. }));
+        assert!(matches!(pass(&store, &store.elements, "CONF-NOPE", &[]), Pass::Whole { .. }));
     }
 }

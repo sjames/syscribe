@@ -507,6 +507,15 @@ mod tests {
     }
 
     #[test]
+    fn lsp_self_explaining_diagnostics_are_discoverable() {
+        // GH #386: rule links, related information, the explanation on hover and the requirement hover reach search.
+        for kw in ["codeDescription", "relatedInformation", "docsBaseUrl", "rule reference", "Deprecated", "requirement hover", "self-explaining"] {
+            let names: Vec<String> = search(kw).into_iter().map(|h| h.name).collect();
+            assert!(names.iter().any(|n| n == "lsp"), "{kw}: {names:?}");
+        }
+    }
+
+    #[test]
     fn lsp_trace_navigation_is_discoverable() {
         // GH #385: the hierarchy views, document links, outline and folding reach search.
         for kw in ["type hierarchy", "call hierarchy", "prepareTypeHierarchy", "incomingCalls", "documentLink", "document links", "outline", "documentSymbol", "folding", "containerName"] {

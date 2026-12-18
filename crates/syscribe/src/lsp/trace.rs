@@ -97,6 +97,21 @@ impl TraceIndex {
         // Outgoing: as written, satisfies before verifies (the order the fields were read in).
         ix
     }
+
+    /// The parents of element `i` (its `derivedFrom:`), in the order written.
+    pub(super) fn parents_of(&self, i: usize) -> &[Edge] {
+        self.parents.get(i).map(Vec::as_slice).unwrap_or(&[])
+    }
+
+    /// The derived children of element `i`.
+    pub(super) fn children_of(&self, i: usize) -> &[Edge] {
+        self.children.get(i).map(Vec::as_slice).unwrap_or(&[])
+    }
+
+    /// What satisfies and verifies element `i`: satisfiers first, then verifiers.
+    pub(super) fn incoming_of(&self, i: usize) -> &[Edge] {
+        self.incoming.get(i).map(Vec::as_slice).unwrap_or(&[])
+    }
 }
 
 // ── items ─────────────────────────────────────────────────────────────────────
@@ -218,7 +233,7 @@ pub(super) fn prepare<'a>(store: &'a LspStore, path: &Path, text: Option<&str>, 
     store.elements.iter().find(|e| e.file_path == p)
 }
 
-fn visible(store: &LspStore, view: Option<&View>, i: usize) -> bool {
+pub(super) fn visible(store: &LspStore, view: Option<&View>, i: usize) -> bool {
     view.is_none_or(|v| !matches!(v.state(&store.elements, &store.elements[i]), State::Inactive(_)))
 }
 
