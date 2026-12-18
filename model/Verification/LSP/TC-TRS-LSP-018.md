@@ -33,4 +33,15 @@ Feature: Element skeletons
     Given empty new files for an ADR and a PartDef
     When their skeletons are applied and the files written
     Then validation reports no error for either file
+
+  Scenario: example references in a skeleton are empty tab stops
+    Given empty new files for a Part, an Allocation, a Configuration, a Zone, a Conduit, an Asset and a ResidualRisk
+    When each skeleton is applied with every tab stop emptied and the file written
+    Then validation reports no reference in that file that fails to resolve
+
+  Scenario: the template is unchanged and commented examples stay
+    Given the Part, Configuration and Zone skeletons
+    Then typedBy:, featureModel: and the features: and members: entries are empty tab stops
+    And the commented satisfies: example is kept as it is
+    And syscribe template Part still prints typedBy: SomePackage::SomePartDef
 ```

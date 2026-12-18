@@ -53,6 +53,17 @@
           "type": "string",
           "default": "",
           "description": "Model root passed as `-m <path>` (relative to the workspace folder). Leave empty to let the server auto-discover it (--model flag > SYSCRIBE_MODEL env > walk-up to the nearest .syscribe.toml > \"model\")."
+        },
+        "syscribe.validateOnType": {
+          "type": "boolean",
+          "default": true,
+          "description": "Validate unsaved edits: diagnostics follow what is typed, after a short pause, instead of waiting for a save. Turn off for very large models. Takes effect when the language server restarts."
+        },
+        "syscribe.validateDebounceMs": {
+          "type": "number",
+          "default": 300,
+          "minimum": 0,
+          "description": "Idle time in milliseconds after an edit before unsaved text is validated (with syscribe.validateOnType). Takes effect when the language server restarts."
         }
       }
     }

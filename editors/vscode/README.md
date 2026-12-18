@@ -8,7 +8,9 @@ small.
 Open any `.md` file in a workspace containing a [Syscribe] model
 (a `.syscribe.toml` and/or a `model/` directory) to get:
 
-- **Diagnostics** — validation findings (`E***`/`W***`) on open/save.
+- **Diagnostics** — validation findings (`E***`/`W***`) on open and save, and on unsaved edits after a
+  short pause: first the findings the file decides alone, then the whole model's, including those an
+  edit causes in other open files (`syscribe.validateOnType`).
 - **Go to definition** / **find references** on a qualified name or stable id.
 - **Hover** — resolved element summary (type, id, qname, status); on a frontmatter key, the
   field's documentation: type, whether it is required, values and the validation codes that govern it.
@@ -16,7 +18,8 @@ Open any `.md` file in a workspace containing a [Syscribe] model
 - **Completion** inside cross-reference fields (`derivedFrom:`, `verifies:`, `supertype:`, ...)
   and enum fields (`status:`, `testLevel:`, `reqDomain:`, ..., each value with its meaning);
   frontmatter field names for the element's `type:` (required first, as snippets); and, in an
-  empty or `type:`-only file, a whole-element skeleton with the next free id.
+  empty or `type:`-only file, a whole-element skeleton with the next free id (example references left
+  as empty tab stops).
 - **Rename** (`F2`) on a stable id, rewritten safely across every referencing file.
 - **CodeLens / CodeAction** (lightbulb) on findings like `E310`/`W090`.
 
@@ -43,6 +46,8 @@ anything. It resolves one automatically, in order:
 | `syscribe.serverPath` | `""` (auto) | Explicit path to the `syscribe` binary. Leave empty to auto-resolve. |
 | `syscribe.version` | `"latest"` | Release tag to download when auto-resolving and no `syscribe` is on `PATH`. |
 | `syscribe.modelRoot` | `""` (auto) | Model root passed as `-m <path>`. Leave empty to let the server auto-discover it (`.syscribe.toml` walk-up). |
+| `syscribe.validateOnType` | `true` | Validate unsaved edits as you type (after `syscribe.validateDebounceMs`). Turn off for very large models: diagnostics then follow saved content only. Restart the server to apply. |
+| `syscribe.validateDebounceMs` | `300` | Idle time (ms) after an edit before unsaved text is validated. Restart the server to apply. |
 
 ## Developing this extension
 

@@ -473,6 +473,62 @@ impl Lsp {
         res
     }
 
+    /// The handshake with `initializationOptions` (GH #382: `validateOnType`, `validateDebounceMs`).
+    pub fn initialize_with_options(&mut self, options: Value) -> Value {
+        let root_uri = file_uri(&self.model_root);
+        let res = self.request(
+            "initialize",
+            json!({
+                "processId": std::process::id(),
+                "rootUri": root_uri,
+                "capabilities": {},
+                "initializationOptions": options,
+                "clientInfo": {"name": "syscribe-test", "version": "0"}
+            }),
+        );
+        self.notify("initialized", json!({}));
+        res
+    }
+
+    /// Send `textDocument/didClose`.
+    pub fn did_close(&mut self, path: &Path) {
+        self.notify("textDocument/didClose", json!({"textDocument": {"uri": file_uri(path)}}));
+    }
+
+    /// Read (and consume) `textDocument/publishDiagnostics` notifications until one for `path`
+    /// satisfies `pred`, polling with a request round-trip so a missing notification fails the
+    /// test after `timeout` instead of blocking on the pipe. Returns that notification's params.
+    pub fn wait_for_diagnostics(&mut self, path: &Path, timeout: std::time::Duration, pred: impl Fn(&Value) -> bool) -> Option<Value> {
+        let uri = file_uri(path);
+        let start = std::time::Instant::now();
+        loop {
+            while let Some(pos) = self.notifications.iter().position(|n| {
+                n.get("method").and_then(|m| m.as_str()) == Some("textDocument/publishDiagnostics") && n["params"]["uri"] == uri.as_str()
+            }) {
+                let params = self.notifications.remove(pos).get("params").cloned().unwrap_or(Value::Null);
+                if pred(&params) {
+                    return Some(params);
+                }
+            }
+            if start.elapsed() > timeout {
+                return None;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            // A round-trip: notifications sent before the response are recorded on the way.
+            self.request("workspace/symbol", json!({"query": "\u{0}"}));
+        }
+    }
+
+    /// Read the next message, recording a notification, and return it (blocking).
+    pub fn next_notification(&mut self) -> Value {
+        loop {
+            let v = self.read_message();
+            if v.get("id").is_none() && v.get("method").is_some() {
+                return v;
+            }
+        }
+    }
+
     /// Send a custom (non-standard) request and return its result.
     pub fn custom_request(&mut self, method: &str, params: Value) -> Value {
         self.request(method, params)

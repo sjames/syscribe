@@ -98,6 +98,13 @@ fn is_ignored(rel: &Path, patterns: &[String]) -> bool {
 
 /// Walk `model_root`, parse every `.md` file, return `Vec<RawElement>`.
 pub fn walk_model(model_root: &Path) -> Result<Vec<RawElement>> {
+    walk_model_with_overlay(model_root, &HashMap::new())
+}
+
+/// [`walk_model`], reading the text of each path in `overlay` (an editor's unsaved buffer,
+/// GH #382) instead of the file; an overlay path with no file yet is added as a new file when it
+/// is a model file (an `.md` under `model_root`, not `.sysmlignore`d). Nothing is written.
+pub fn walk_model_with_overlay(model_root: &Path, overlay: &HashMap<PathBuf, String>) -> Result<Vec<RawElement>> {
     let mut elements = Vec::new();
     let ignore_patterns = load_sysmlignore(model_root);
 
@@ -130,6 +137,12 @@ pub fn walk_model(model_root: &Path) -> Result<Vec<RawElement>> {
         .map(|e| e.into_path())
         .collect();
 
+    for p in overlay.keys() {
+        if !paths.contains(p) && is_model_file(model_root, p, &ignore_patterns) {
+            paths.push(p.clone());
+        }
+    }
+
     // Sort: shallower paths first, _index.md before siblings at same depth
     paths.sort_by(|a, b| {
         let da = a.components().count();
@@ -150,44 +163,22 @@ pub fn walk_model(model_root: &Path) -> Result<Vec<RawElement>> {
         let qname = derive_qname(rel);
         let file_path = path.display().to_string();
 
-        let content = match std::fs::read_to_string(path) {
-            Ok(c) => c,
-            Err(e) => {
-                warn!("Cannot read {}: {}", file_path, e);
-                continue;
-            }
+        let content = match overlay.get(path) {
+            Some(text) => text.clone(),
+            None => match std::fs::read_to_string(path) {
+                Ok(c) => c,
+                Err(e) => {
+                    warn!("Cannot read {}: {}", file_path, e);
+                    continue;
+                }
+            },
         };
 
         let (fm_str, body) = split_frontmatter(&content);
         if overlays.inspect(path, fm_str, body, elements.len()) {
             continue; // an overlay is never an element of its own
         }
-        let (frontmatter, parse_issue) = match fm_str {
-            None => {
-                debug!("No frontmatter in {}", file_path);
-                (Default::default(), Some(ParseIssue::NoFrontmatter))
-            }
-            Some(yaml) => match parse_frontmatter(yaml) {
-                Ok(fm) => (fm, None),
-                Err(e) => {
-                    warn!("Frontmatter parse error in {}: {}", file_path, e);
-                    (Default::default(), Some(ParseIssue::YamlError(format!("{:#}", e))))
-                }
-            }
-        };
-
-        elements.push(RawElement {
-            qualified_name: qname,
-            file_path,
-            frontmatter,
-            doc: body.to_string(),
-            parse_issue,
-            derived: Default::default(),
-            derive_findings: Vec::new(),
-            locale_docs: Default::default(),
-            about_notes: Default::default(),
-            imported: None,
-        });
+        elements.push(parse_file(qname, file_path, fm_str, body));
     }
 
     // Merge each overlay into its base (ADR-SYS-OVERLAY-001). First: it addresses
@@ -226,6 +217,93 @@ pub fn walk_model(model_root: &Path) -> Result<Vec<RawElement>> {
         e.frontmatter.shrink();
     }
     Ok(elements)
+}
+
+/// One file's own element, as the walker reads it: the frontmatter (or the reason there is none)
+/// and the body. The whole-model passes run afterwards.
+fn parse_file(qualified_name: String, file_path: String, fm_str: Option<&str>, body: &str) -> RawElement {
+    let (frontmatter, parse_issue) = match fm_str {
+        None => {
+            debug!("No frontmatter in {}", file_path);
+            (Default::default(), Some(ParseIssue::NoFrontmatter))
+        }
+        Some(yaml) => match parse_frontmatter(yaml) {
+            Ok(fm) => (fm, None),
+            Err(e) => {
+                warn!("Frontmatter parse error in {}: {}", file_path, e);
+                (Default::default(), Some(ParseIssue::YamlError(format!("{:#}", e))))
+            }
+        },
+    };
+    RawElement {
+        qualified_name,
+        file_path,
+        frontmatter,
+        doc: body.to_string(),
+        parse_issue,
+        derived: Default::default(),
+        derive_findings: Vec::new(),
+        locale_docs: Default::default(),
+        about_notes: Default::default(),
+        imported: None,
+    }
+}
+
+/// True for an `.md` file under `model_root` that `.sysmlignore` does not exclude.
+fn is_model_file(model_root: &Path, path: &Path, ignore_patterns: &[String]) -> bool {
+    if path.extension().is_none_or(|e| e != "md") {
+        return false;
+    }
+    match path.strip_prefix(model_root) {
+        Ok(rel) => ignore_patterns.is_empty() || !is_ignored(rel, ignore_patterns),
+        Err(_) => false,
+    }
+}
+
+/// One document parsed on its own, as [`walk_model`] would parse it (GH #382: an editor's unsaved
+/// buffer validated without re-reading the model).
+pub struct ParsedDocument {
+    /// The document's own elements: its element, and the rows a sheet synthesizes (FMEA, TARA,
+    /// a `FeatureModel`'s `featureTree:`). The whole-model passes have not run.
+    pub elements: Vec<RawElement>,
+    /// The document takes part in a pass that needs the rest of the model, so splicing its
+    /// elements into a loaded model would be wrong: an `Overlay` file, an `importedFrom:` package,
+    /// a file carrying §3.10 `locale:`, `qualifiedName:` or `about:` (checked by the locale and
+    /// comment passes), or a package that hands its subtree to
+    /// `sysmlSubmodel:`, `foreignFormat:` or `annotationFormat:`. Re-walk with
+    /// [`walk_model_with_overlay`] instead.
+    pub needs_walk: bool,
+}
+
+/// Parse `text` as the file `path` of the model at `model_root`. `None` when `path` is not a
+/// model file (not an `.md` under `model_root`, or `.sysmlignore`d).
+pub fn parse_document(model_root: &Path, path: &Path, text: &str) -> Option<ParsedDocument> {
+    if !is_model_file(model_root, path, &load_sysmlignore(model_root)) {
+        return None;
+    }
+    let rel = path.strip_prefix(model_root).ok()?;
+    let (fm_str, body) = split_frontmatter(text);
+    let mut collector = crate::overlay::Collector::default();
+    if collector.inspect(path, fm_str, body, 0) {
+        return Some(ParsedDocument { elements: Vec::new(), needs_walk: true });
+    }
+    let elem = parse_file(derive_qname(rel), path.display().to_string(), fm_str, body);
+    let fm = &elem.frontmatter;
+    let needs_walk = !collector.is_trivial()
+        || fm.locale.is_some()
+        || fm.qualified_name.is_some()
+        || fm.about.is_some()
+        || fm.sysml_submodel == Some(true)
+        || fm.foreign_format.is_some()
+        || fm.annotation_format.is_some();
+    let mut elements = vec![elem];
+    explode_fmea_entries(&mut elements);
+    explode_tara_entries(&mut elements);
+    explode_feature_model_trees(&mut elements);
+    for e in &mut elements {
+        e.frontmatter.shrink();
+    }
+    Some(ParsedDocument { elements, needs_walk })
 }
 
 /// Frontmatter keys a §3.10 locale variant may carry. Anything else would

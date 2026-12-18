@@ -22,7 +22,22 @@ Advertised in `initialize`:
 
 - **Diagnostics** (`textDocument/publishDiagnostics`) — the model validator's
   findings (`E***`/`W***`), republished on `textDocument/didOpen` and after a
-  full model reload.
+  full model reload, and validated on type, before the document is saved (below).
+- **Validate on type** (GH #382) — unsaved buffers are validated. The open documents whose text
+  differs from their file (or that have no file yet) are an overlay on the saved model. After an edit
+  and a debounce (300 ms by default), the server reparses only the changed document and publishes in
+  two passes. First comes the document-local pass: the findings its text decides alone (frontmatter
+  YAML `E001`/`E002`, required fields `E004`, the type `E005`, the id pattern `E006`, enumerated
+  values, unknown fields `W047`, body checks, …), kept with the whole-model findings last shown so
+  nothing flickers. It takes a few milliseconds on a 10,000-element model. Then comes the whole-model
+  pass for that document, and for every other open document whose findings changed, such as a child
+  requirement whose `derivedFrom:` stops resolving when its parent's id is edited. Diagnostics carry
+  the document version. The disk wins: `didSave` replaces the buffer by the saved file and reloads.
+  `didClose` drops the document from the overlay, clears its diagnostics and recomputes the others
+  from the saved state. Nothing is written. Set it in `initializationOptions`, at the top level or
+  under `syscribe`: `validateOnType` (default `true`; `false` validates saved content only, for very
+  large models) and `validateDebounceMs` (default 300, or `SYSCRIBE_LSP_VALIDATE_DEBOUNCE_MS`). In VS
+  Code these are the settings `syscribe.validateOnType` and `syscribe.validateDebounceMs`.
 - **Go to definition** (`textDocument/definition`) — resolves the qualified
   name or stable id under the cursor to its defining file.
 - **Find references** (`textDocument/references`) — every element whose
@@ -48,7 +63,10 @@ Advertised in `initialize`:
   with an unused id (the file name when it is a free id of the type, else the next free id for the
   prefix the directory's elements of that type use, as `next-id` counts it, live reservations
   skipped and nothing written) or, for a name-identified type, the file name as `name:`. Placeholder
-  references left in the frontmatter (a TestCase's `verifies:` target) are tab stops to fill.
+  references left in the frontmatter (a TestCase's `verifies:` target) are tab stops to fill. An
+  example reference the template carries in a cross-reference field (`typedBy:`, `allocatedTo:`,
+  `featureModel:`, a Configuration's `features:` keys, a Zone's `members:`) is an empty tab stop, so a
+  skeleton left unfilled names nothing that does not exist; commented examples stay as they are.
 - **Field hover** (GH #381) — hovering a frontmatter key shows the field's type, whether it is
   required for this type, its description, its values with their meanings, the keys of an entry,
   and the validation codes that govern it (`breakdownAdr` → `E310`, `E311`, `W303`, …). A key of an
@@ -132,8 +150,8 @@ Advertised in `initialize`:
   (`syscribe schema health`) for a status-bar item, kept until the next reload.
 
 The model state is disk-backed and reloads in full on `textDocument/didSave`
-and `workspace/didChangeWatchedFiles` — `textDocument/didChange` alone never
-triggers a reload or diagnostics (the server validates saved content, not
-unsaved buffers). The server does keep each open document's text, so completion
-and field hover work on what is typed before it is saved, and a new unsaved file
-gets its skeleton.
+and `workspace/didChangeWatchedFiles`. The server keeps each open document's
+text: completion and field hover work on what is typed before it is saved, a new
+unsaved file gets its skeleton, and diagnostics validate the unsaved text through
+the overlay (validate on type, above). Definition, references, rename, code lenses,
+code actions and the custom requests read the saved state.

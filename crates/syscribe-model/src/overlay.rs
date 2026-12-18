@@ -201,6 +201,11 @@ pub(crate) struct Collector {
 }
 
 impl Collector {
+    /// True when nothing was collected: no overlay file, `importedFrom:` package or pending finding.
+    pub(crate) fn is_trivial(&self) -> bool {
+        self.imported_dirs.is_empty() && self.bases.is_empty() && self.overlays.is_empty() && self.pending.is_empty()
+    }
+
     /// The label of the nearest imported package containing `path`.
     fn label_for(&self, path: &Path) -> Option<&str> {
         self.imported_dirs

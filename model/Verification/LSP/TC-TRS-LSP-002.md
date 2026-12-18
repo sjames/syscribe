@@ -47,7 +47,8 @@ Feature: Diagnostics from the model validator
       list for the fixed finding
 
   Scenario: diagnostics do not change on didChange alone
-    Given an open file with no diagnostics
+    Given the client set validateOnType to false in initializationOptions (REQ-TRS-LSP-024)
+    And an open file with no diagnostics
     When a didChange notification is sent with buffer content that introduces a validator
       error, but the file is not saved
     Then no publishDiagnostics notification reflecting that error is sent

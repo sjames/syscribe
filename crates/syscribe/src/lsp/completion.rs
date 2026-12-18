@@ -31,6 +31,23 @@ fn cross_ref_target_types(field: &str, enclosing_type: &str) -> Option<Vec<Strin
     }
 }
 
+/// The frontmatter fields whose values name other elements, beyond the fields
+/// [`cross_ref_target_types`] filters candidates for: the skeletons (GH #381) turn an example
+/// value of any of these into an empty tab stop. `features` names elements by its map keys
+/// on a `Configuration` only.
+const REFERENCE_FIELDS: &[&str] = &[
+    "allocatedFrom", "allocatedTo", "featureModel", "members", "fromZone", "toZone", "assetOwner", "relatedSafetyGoal", "goal",
+    "faultSet", "mitigatedBy", "achieves", "parent", "blockedBy", "supersedes", "subject", "runsOn", "appliesTo", "supports",
+    "derivedFromSafetyGoal", "derivedFromCybersecurityGoal", "exhibitsStates", "clients", "suppliers", "models", "fmeaRef", "ftaRef",
+    "subConfigurations",
+];
+
+/// True when `field` of an element of type `ty` holds element references: as its values, or
+/// (`features` of a `Configuration`) as its map keys.
+pub(super) fn is_reference_field(field: &str, ty: &str) -> bool {
+    cross_ref_target_types(field, ty).is_some() || REFERENCE_FIELDS.contains(&field) || (field == "features" && ty == "Configuration")
+}
+
 /// The valid `status:` values for an element type, sourced from the same domain table
 /// `mcp`'s `describe_type`/`template` tools already use — not a second hand-maintained
 /// copy. Empty when the type has no defined status domain.

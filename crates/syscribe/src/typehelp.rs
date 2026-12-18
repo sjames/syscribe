@@ -480,6 +480,15 @@ mod tests {
     }
 
     #[test]
+    fn lsp_validate_on_type_is_discoverable() {
+        // GH #382: validating unsaved buffers reaches search.
+        for kw in ["validate on type", "validateOnType", "unsaved", "debounce", "validateDebounceMs"] {
+            let names: Vec<String> = search(kw).into_iter().map(|h| h.name).collect();
+            assert!(names.iter().any(|n| n == "lsp"), "{kw}: {names:?}");
+        }
+    }
+
+    #[test]
     fn an_exact_command_name_ranks_first() {
         assert_eq!(search("claim")[0].name, "claim");
     }

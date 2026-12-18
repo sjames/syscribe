@@ -112,7 +112,8 @@ fn saving_a_fix_clears_the_diagnostic() {
     lsp.shutdown();
 }
 
-// ---- diagnostics do not change on didChange alone ---------------------------
+// ---- with validateOnType off, diagnostics do not change on didChange alone ----
+// (GH #382: validating unsaved buffers is the default; `lsp_validate_on_type.rs` covers it.)
 
 #[test]
 fn did_change_alone_does_not_republish_diagnostics() {
@@ -121,7 +122,7 @@ fn did_change_alone_does_not_republish_diagnostics() {
     let original = std::fs::read_to_string(&path).unwrap();
 
     let mut lsp = Lsp::start(&model);
-    lsp.initialize();
+    lsp.initialize_with_options(serde_json::json!({"validateOnType": false}));
     lsp.did_open(&path, "markdown", &original);
     let initial = lsp.wait_for_notification("textDocument/publishDiagnostics");
     assert!(!diag_codes(&initial).contains(&"E025".to_string()), "clean before the unsaved edit");
@@ -137,7 +138,7 @@ fn did_change_alone_does_not_republish_diagnostics() {
         n.get("method").and_then(|m| m.as_str()) == Some("textDocument/publishDiagnostics")
             && diag_codes(n.get("params").unwrap_or(&serde_json::Value::Null)).contains(&"E025".to_string())
     });
-    assert!(!saw_new_error, "no E025 from didChange alone — v1 validates saved disk state only");
+    assert!(!saw_new_error, "no E025 from didChange alone when validateOnType is false");
 
     lsp.shutdown();
 }

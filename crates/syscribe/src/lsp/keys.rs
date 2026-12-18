@@ -505,19 +505,67 @@ pub(super) fn skeleton(ids: &IdContext, ty: &str, path: &Path) -> Option<String>
             text = text.replacen(old, &format!("name: {stem}"), 1);
         }
     }
-    Some(tab_stops(&text))
+    Some(tab_stops(&text, ty))
 }
 
-/// Escape `text` as a snippet and make each placeholder reference left in the frontmatter a tab stop.
-fn tab_stops(text: &str) -> String {
+/// Split `value` (the text after `key:`) into the value and a trailing ` # comment`.
+fn split_comment(value: &str) -> (&str, &str) {
+    match value.find(" #") {
+        Some(p) => (&value[..p], &value[p..]),
+        None => (value, ""),
+    }
+}
+
+/// Escape `text` as a snippet and make each placeholder reference left in the frontmatter a tab
+/// stop. An example value of a reference field (`typedBy: SomePackage::SomePartDef`, the keys of
+/// a Configuration's `features:`, a Zone's `members:` items) becomes an empty tab stop, so a
+/// skeleton inserted and left unfilled names nothing that does not exist; a `-PREFIX-`
+/// placeholder keeps its text as the tab stop's placeholder. Commented lines are kept as they are.
+fn tab_stops(text: &str, ty: &str) -> String {
     let escape = |l: &str| l.replace('\\', "\\\\").replace('$', "\\$").replace('}', "\\}");
     let lines: Vec<&str> = text.lines().collect();
     let close = frontmatter(&lines).map(|(_, c)| c).unwrap_or(0);
     let mut n = 0;
     let mut out: Vec<String> = Vec::new();
+    // The reference field whose indented entries follow, and whether its one empty stop is out.
+    let mut ref_block: Option<bool> = None;
     for (i, l) in lines.iter().enumerate() {
+        let in_fm = i > 0 && i < close;
+        let comment = l.trim_start().starts_with('#');
+        if in_fm && !comment && !l.starts_with(char::is_whitespace) {
+            ref_block = None;
+            if let Some((key, value)) = l.split_once(':') {
+                let key = key.trim();
+                let (v, rest) = split_comment(value);
+                if super::completion::is_reference_field(key, ty) && !v.contains("PREFIX") {
+                    if v.trim().is_empty() {
+                        ref_block = Some(false);
+                    } else {
+                        n += 1;
+                        let stop = if v.trim_start().starts_with('[') { format!("[${{{n}}}]") } else { format!("${{{n}}}") };
+                        let pad = &v[v.trim_end().len()..];
+                        out.push(format!("{key}: {stop}{pad}{}", escape(rest)));
+                        continue;
+                    }
+                }
+            }
+        } else if in_fm && !comment {
+            if let Some(done) = ref_block {
+                // An indented example entry of a reference field: one empty stop for the whole block.
+                if !l.contains("PREFIX") {
+                    if !done {
+                        n += 1;
+                        let indent = &l[..l.len() - l.trim_start().len()];
+                        let stop = if l.trim_start().starts_with("- ") { format!("{indent}- ${{{n}}}") } else { format!("{indent}${{{n}}}") };
+                        out.push(stop);
+                        ref_block = Some(true);
+                    }
+                    continue;
+                }
+            }
+        }
         let mut e = escape(l);
-        if i > 0 && i < close && !l.trim_start().starts_with('#') {
+        if in_fm && !comment {
             let tok = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | ':');
             let mut from = 0;
             while let Some(p) = e[from..].find("PREFIX") {

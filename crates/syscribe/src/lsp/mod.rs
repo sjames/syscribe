@@ -9,17 +9,19 @@
 //! server-side via `workspace/executeCommand`, since it's a real disk-write side
 //! effect, not a client-applicable edit). No custom (non-LSP) methods anywhere.
 //!
-//! The store is disk-backed and full-reload only (REQ-TRS-LSP-007):
-//! `textDocument/didChange` never triggers reparsing or diagnostics. It only records the
-//! buffer's text, which `completion` and the key `hover` read (GH #381: a key typed but not
-//! yet saved is completed, and a new unsaved file gets a skeleton); the model itself, and
-//! `definition`/`references`/`prepareRename`/`rename`/`codeLens`/`codeAction`, read
-//! already-saved disk state.
+//! The store is disk-backed and reloads in full on save and on watched-file events
+//! (REQ-TRS-LSP-007). The open documents' text is kept: `completion` and the key `hover` read it
+//! (GH #381), and diagnostics are computed with the documents that differ from their file laid
+//! over the store (GH #382, `overlay`): after a debounce, a document-local pass for the edited
+//! document, then a whole-model pass for it and for every open document whose findings changed.
+//! The store itself stays the saved state, which `definition`/`references`/`prepareRename`/
+//! `rename`/`codeLens`/`codeAction` read. `validateOnType: false` turns the overlay off.
 
 mod actions;
 mod completion;
 mod fields;
 mod keys;
+mod overlay;
 mod ple_actions;
 mod ple_completion;
 mod ple_hover;
@@ -60,6 +62,28 @@ struct Backend {
     /// Incremented by every successful reload; the `health` answer is kept per generation.
     generation: Arc<AtomicU64>,
     health_cache: Arc<std::sync::Mutex<Option<(u64, serde_json::Value)>>>,
+    /// Diagnostics publishing, with the unsaved-buffer overlay (GH #382).
+    live: Live,
+}
+
+/// What diagnostics publishing shares with its debounced tasks (GH #382).
+#[derive(Clone)]
+struct Live {
+    client: Client,
+    store: Arc<RwLock<LspStore>>,
+    open_docs: Arc<RwLock<HashSet<Url>>>,
+    buffers: Arc<RwLock<std::collections::HashMap<Url, String>>>,
+    /// The version of each open document, from the last `didOpen`/`didChange`.
+    versions: Arc<RwLock<std::collections::HashMap<Url, i32>>>,
+    /// The diagnostics last published per document. Its lock is held while publishing, so a
+    /// pass checks it is still current and publishes without another pass in between.
+    published: Arc<tokio::sync::Mutex<std::collections::HashMap<Url, Vec<Diagnostic>>>>,
+    /// Bumped by every edit, save, close and reload; a pass started under an older value publishes nothing.
+    edit_seq: Arc<AtomicU64>,
+    /// `validateOnType` (initialization option, default on).
+    validate_on_type: Arc<AtomicBool>,
+    /// `validateDebounceMs` (initialization option, default 300).
+    debounce_ms: Arc<AtomicU64>,
 }
 
 /// Parameters of the `syscribe/propagate` request.
@@ -140,6 +164,11 @@ fn frontmatter_range(path: &Path) -> Range {
     let Ok(text) = std::fs::read_to_string(path) else {
         return Range::new(Position::new(0, 0), Position::new(1, 0));
     };
+    frontmatter_range_in(&text)
+}
+
+/// [`frontmatter_range`] of a document's text (an unsaved buffer's, GH #382).
+fn frontmatter_range_in(text: &str) -> Range {
     let mut lines = text.lines().enumerate();
     match lines.next() {
         Some((_, "---")) => {}
@@ -212,9 +241,12 @@ fn definition_range(store: &LspStore, elem: &RawElement) -> Range {
     .unwrap_or_else(zero_range)
 }
 
-fn finding_to_diagnostic(f: &Finding) -> Diagnostic {
+fn finding_to_diagnostic(f: &Finding, text: Option<&str>) -> Diagnostic {
     Diagnostic {
-        range: frontmatter_range(Path::new(&f.file)),
+        range: match text {
+            Some(t) => frontmatter_range_in(t),
+            None => frontmatter_range(Path::new(&f.file)),
+        },
         severity: Some(match f.severity {
             Severity::Error => DiagnosticSeverity::ERROR,
             Severity::Warning => DiagnosticSeverity::WARNING,
@@ -369,6 +401,103 @@ fn hover_markdown(elem: &RawElement) -> String {
     md
 }
 
+impl Live {
+    /// Start a new generation: every pass started before publishes nothing.
+    fn bump(&self) -> u64 {
+        self.edit_seq.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    fn current(&self, seq: u64) -> bool {
+        self.edit_seq.load(Ordering::SeqCst) == seq
+    }
+
+    /// The overlay: the open buffers that differ from their file, when `validateOnType` is on.
+    async fn dirty(&self, root: &Path) -> Vec<(PathBuf, String)> {
+        if !self.validate_on_type.load(Ordering::Relaxed) {
+            return Vec::new();
+        }
+        overlay::dirty(root, &*self.buffers.read().await)
+    }
+
+    async fn publish(&self, published: &mut std::collections::HashMap<Url, Vec<Diagnostic>>, uri: Url, diags: Vec<Diagnostic>) {
+        let version = self.versions.read().await.get(&uri).copied();
+        published.insert(uri.clone(), diags.clone());
+        self.client.publish_diagnostics(uri, diags, version).await;
+    }
+
+    /// After an edit of `uri`: wait for the debounce, then the document-local pass and the
+    /// whole-model pass, unless a newer edit, save, close or reload came first.
+    fn schedule(&self, uri: Url) {
+        let seq = self.bump();
+        let live = self.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(live.debounce_ms.load(Ordering::Relaxed))).await;
+            if !live.current(seq) {
+                return;
+            }
+            live.local_pass(&uri, seq).await;
+            live.model_pass(Some(uri), seq).await;
+        });
+    }
+
+    /// The document-local pass (REQ-TRS-LSP-023): the findings `uri`'s text decides on its own,
+    /// published with the whole-model findings last published for it, which the next pass replaces.
+    async fn local_pass(&self, uri: &Url, seq: u64) {
+        let Some(text) = self.buffers.read().await.get(uri).cloned() else { return };
+        let local = {
+            let store = self.store.read().await;
+            let Some(path) = overlay::model_path(&store.model_root, uri) else { return };
+            overlay::local_findings(&store, &path, &text)
+        };
+        let mut published = self.published.lock().await;
+        if !self.current(seq) {
+            return;
+        }
+        let mut diags: Vec<Diagnostic> = local.iter().map(|f| finding_to_diagnostic(f, Some(&text))).collect();
+        if let Some(prev) = published.get(uri) {
+            diags.extend(prev.iter().filter(|d| !matches!(&d.code, Some(NumberOrString::String(c)) if overlay::is_local(c))).cloned());
+        }
+        self.publish(&mut published, uri.clone(), diags).await;
+    }
+
+    /// The whole-model pass (REQ-TRS-LSP-022): validate the model with the overlay, publish for
+    /// `first` (always), then for every other open document whose diagnostics changed.
+    async fn model_pass(&self, first: Option<Url>, seq: u64) {
+        let store = self.store.clone().read_owned().await;
+        let dirty = self.dirty(&store.model_root).await;
+        let root = store.model_root.clone();
+        let texts: std::collections::HashMap<String, String> = dirty.iter().map(|(p, t)| (p.to_string_lossy().to_string(), t.clone())).collect();
+        let Ok(findings) = tokio::task::spawn_blocking(move || overlay::model_findings(&store, &dirty)).await else { return };
+        let mut by_file: std::collections::HashMap<String, Vec<Finding>> = std::collections::HashMap::new();
+        for f in findings {
+            by_file.entry(f.file.clone()).or_default().push(f);
+        }
+        let diags_for = |uri: &Url| -> Vec<Diagnostic> {
+            let Some(key) = overlay::file_key(&root, uri) else { return Vec::new() };
+            let text = texts.get(&key).map(String::as_str);
+            by_file.get(&key).map(|fs| fs.iter().map(|f| finding_to_diagnostic(f, text)).collect()).unwrap_or_default()
+        };
+        let open: Vec<Url> = self.open_docs.read().await.iter().cloned().collect();
+        let mut published = self.published.lock().await;
+        if !self.current(seq) {
+            return;
+        }
+        if let Some(uri) = &first {
+            let diags = diags_for(uri);
+            self.publish(&mut published, uri.clone(), diags).await;
+        }
+        for uri in open {
+            if Some(&uri) == first.as_ref() {
+                continue;
+            }
+            let diags = diags_for(&uri);
+            if first.is_none() || published.get(&uri) != Some(&diags) {
+                self.publish(&mut published, uri, diags).await;
+            }
+        }
+    }
+}
+
 impl Backend {
     /// The editor's text of `uri` when it is open, else the file on disk.
     async fn document_text(&self, uri: &Url, path: &Path) -> Option<String> {
@@ -378,33 +507,12 @@ impl Backend {
         std::fs::read_to_string(path).ok()
     }
 
-    async fn diagnostics_by_file(&self) -> std::collections::HashMap<String, Vec<Diagnostic>> {
-        let store = self.store.read().await;
-        let result = validate_with_config(&store.elements, &store.config);
-        let mut by_file: std::collections::HashMap<String, Vec<Diagnostic>> = std::collections::HashMap::new();
-        for f in &result.findings {
-            by_file.entry(f.file.clone()).or_default().push(finding_to_diagnostic(f));
-        }
-        by_file
-    }
-
     async fn publish_for_uri(&self, uri: &Url) {
-        let Ok(path) = uri.to_file_path() else { return };
-        let by_file = self.diagnostics_by_file().await;
-        let key = path.to_string_lossy().to_string();
-        let diags = by_file.get(&key).cloned().unwrap_or_default();
-        self.client.publish_diagnostics(uri.clone(), diags, None).await;
+        self.live.model_pass(Some(uri.clone()), self.live.bump()).await;
     }
 
     async fn publish_for_all_open(&self) {
-        let by_file = self.diagnostics_by_file().await;
-        let open: Vec<Url> = self.open_docs.read().await.iter().cloned().collect();
-        for uri in open {
-            let Ok(path) = uri.to_file_path() else { continue };
-            let key = path.to_string_lossy().to_string();
-            let diags = by_file.get(&key).cloned().unwrap_or_default();
-            self.client.publish_diagnostics(uri, diags, None).await;
-        }
+        self.live.model_pass(None, self.live.bump()).await;
     }
 
     async fn reload(&self) {
@@ -523,6 +631,9 @@ impl LanguageServer for Backend {
             .and_then(|v| v.as_bool())
             == Some(true);
         self.wants_model_changed.store(opted_in, Ordering::Relaxed);
+        let (on, debounce) = overlay::settings(params.initialization_options.as_ref());
+        self.live.validate_on_type.store(on, Ordering::Relaxed);
+        self.live.debounce_ms.store(debounce.as_millis() as u64, Ordering::Relaxed);
         Ok(InitializeResult {
             server_info: Some(ServerInfo {
                 name: "syscribe-lsp".to_string(),
@@ -572,32 +683,68 @@ impl LanguageServer for Backend {
     async fn did_open(&self, params: DidOpenTextDocumentParams) {
         let uri = params.text_document.uri;
         self.open_docs.write().await.insert(uri.clone());
+        self.live.versions.write().await.insert(uri.clone(), params.text_document.version);
         self.buffers.write().await.insert(uri.clone(), params.text_document.text);
         self.publish_for_uri(&uri).await;
     }
 
     async fn did_change(&self, params: DidChangeTextDocumentParams) {
-        // v1 validates saved disk state only (REQ-TRS-LSP-002 / ADR-SYS-LSP-001's
-        // full-reload, no-incremental-parsing decision) — unsaved buffer edits do
-        // not trigger a reload or diagnostics republish. The text is kept for completion
-        // and key hover (GH #381); the sync is full, so the last change is the whole text.
-        if let Some(change) = params.content_changes.into_iter().last() {
-            if change.range.is_none() {
-                self.buffers.write().await.insert(params.text_document.uri, change.text);
+        // The sync is full, so the last change is the whole text. Completion and key hover read
+        // it (GH #381); with `validateOnType` the edit is validated after the debounce (GH #382).
+        let uri = params.text_document.uri;
+        let Some(change) = params.content_changes.into_iter().last() else { return };
+        if change.range.is_some() {
+            return;
+        }
+        self.live.versions.write().await.insert(uri.clone(), params.text_document.version);
+        self.buffers.write().await.insert(uri.clone(), change.text);
+        if self.live.validate_on_type.load(Ordering::Relaxed) {
+            let root = self.store.read().await.model_root.clone();
+            if overlay::model_path(&root, &uri).is_some() {
+                self.live.schedule(uri);
             }
         }
     }
 
-    async fn did_save(&self, _params: DidSaveTextDocumentParams) {
+    async fn did_save(&self, params: DidSaveTextDocumentParams) {
+        // The disk wins (REQ-TRS-LSP-024): the saved file replaces the buffer, whatever it held.
+        let uri = params.text_document.uri;
+        if let Ok(path) = uri.to_file_path() {
+            if let Ok(text) = std::fs::read_to_string(&path) {
+                if let Some(b) = self.buffers.write().await.get_mut(&uri) {
+                    *b = text;
+                }
+            }
+        }
+        self.live.bump();
         self.reload().await;
         self.publish_for_all_open().await;
     }
 
     async fn did_close(&self, params: DidCloseTextDocumentParams) {
+        // The overlay of a closed document is dropped (REQ-TRS-LSP-024): its diagnostics are
+        // cleared, and the documents its unsaved text affected go back to the disk state.
         let uri = params.text_document.uri;
+        let root = self.store.read().await.model_root.clone();
+        let was_dirty = {
+            let buffers = self.buffers.read().await;
+            match (buffers.get(&uri), overlay::model_path(&root, &uri)) {
+                (Some(text), Some(p)) => std::fs::read_to_string(p).ok().as_deref() != Some(text.as_str()),
+                _ => false,
+            }
+        };
         self.open_docs.write().await.remove(&uri);
         self.buffers.write().await.remove(&uri);
-        self.client.publish_diagnostics(uri, vec![], None).await;
+        self.live.versions.write().await.remove(&uri);
+        self.live.bump();
+        {
+            let mut published = self.live.published.lock().await;
+            published.remove(&uri);
+            self.client.publish_diagnostics(uri, vec![], None).await;
+        }
+        if was_dirty && self.live.validate_on_type.load(Ordering::Relaxed) {
+            self.live.model_pass(None, self.live.bump()).await;
+        }
     }
 
     async fn did_change_watched_files(&self, _params: DidChangeWatchedFilesParams) {
@@ -843,11 +990,25 @@ pub fn cmd_lsp(model_root: &Path) -> anyhow::Result<()> {
         let store = LspStore::load(&model_root)?;
         let stdin = tokio::io::stdin();
         let stdout = tokio::io::stdout();
+        let store = Arc::new(RwLock::new(store));
+        let open_docs = Arc::new(RwLock::new(HashSet::new()));
+        let buffers = Arc::new(RwLock::new(std::collections::HashMap::new()));
         let (service, socket) = LspService::build(move |client| Backend {
+            live: Live {
+                client: client.clone(),
+                store: store.clone(),
+                open_docs: open_docs.clone(),
+                buffers: buffers.clone(),
+                versions: Arc::new(RwLock::new(std::collections::HashMap::new())),
+                published: Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+                edit_seq: Arc::new(AtomicU64::new(0)),
+                validate_on_type: Arc::new(AtomicBool::new(true)),
+                debounce_ms: Arc::new(AtomicU64::new(300)),
+            },
             client,
-            store: Arc::new(RwLock::new(store)),
-            open_docs: Arc::new(RwLock::new(HashSet::new())),
-            buffers: Arc::new(RwLock::new(std::collections::HashMap::new())),
+            store,
+            open_docs,
+            buffers,
             wants_model_changed: Arc::new(AtomicBool::new(false)),
             notified: Arc::new(tokio::sync::Mutex::new(None)),
             notify_pending: Arc::new(AtomicBool::new(false)),

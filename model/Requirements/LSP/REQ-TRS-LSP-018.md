@@ -31,5 +31,14 @@ completion item "<Type> (skeleton)" that replaces the document with the type's s
   author to fill. The inserted `Requirement`, `ADR` and `PartDef` skeletons validate with no error
   as inserted; a `TestCase` skeleton does once its `verifies:` tab stop names a requirement (a test
   case must verify something, `E013`).
+- An example reference the template gives as the value of a cross-reference field (the fields
+  completion knows as references, a `Configuration`'s `features:` keys, a `Zone`'s `members:`
+  items, `allocatedFrom:`/`allocatedTo:`, `featureModel:`, `assetOwner:`, …) is an empty tab stop,
+  not the example name: a list or map of examples is one empty entry. A `-PREFIX-` placeholder
+  keeps its text as the tab stop's placeholder (the `TestCase` `verifies:` stop names no guessed
+  target), and commented example lines are kept as they are. So the `Part`, `Allocation`,
+  `Configuration`, `Zone`, `Conduit`, `Asset` and `ResidualRisk` skeletons, inserted with every tab
+  stop left empty, name no element that does not exist (required-field findings such as `E013` may
+  remain). `syscribe template <Type>` itself is unchanged.
 - The edit is a `textEdit` on the cursor line plus `additionalTextEdits` deleting the rest of the
   document (LSP requires the main edit to be single-line).

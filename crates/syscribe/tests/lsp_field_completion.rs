@@ -75,9 +75,16 @@ fn unsnippet(s: &str, fill: &[(u32, &str)]) -> String {
             '$' if chars.peek() == Some(&'{') => {
                 chars.next();
                 let num: String = std::iter::from_fn(|| chars.next_if(|c| c.is_ascii_digit())).collect();
-                assert_eq!(chars.next(), Some(':'), "a tab stop with a placeholder");
-                let placeholder: String = std::iter::from_fn(|| chars.next_if(|c| *c != '}')).collect();
-                chars.next();
+                // `${n:placeholder}`, or an empty `${n}`.
+                let placeholder: String = match chars.next() {
+                    Some(':') => {
+                        let p: String = std::iter::from_fn(|| chars.next_if(|c| *c != '}')).collect();
+                        chars.next();
+                        p
+                    }
+                    Some('}') => String::new(),
+                    other => panic!("a tab stop, got {other:?}"),
+                };
                 let n: u32 = num.parse().unwrap();
                 out.push_str(fill.iter().find(|(k, _)| *k == n).map(|(_, v)| *v).unwrap_or(&placeholder));
             }
@@ -319,6 +326,77 @@ fn the_adr_and_partdef_skeletons_validate() {
         let errs = errors_for(&model, &path);
         assert!(errs.is_empty(), "{label}: {errs:?}\n{text}");
     }
+}
+
+/// The findings `validate` reports for `file` that say a reference does not resolve.
+fn unresolved_for(model: &Path, file: &Path) -> Vec<String> {
+    let out = Command::new(env!("CARGO_BIN_EXE_syscribe")).arg("-m").arg(model).args(["validate", "--json"]).output().expect("run validate");
+    let v: Value = serde_json::from_slice(&out.stdout).expect("validate --json");
+    let name = file.file_name().unwrap().to_string_lossy().to_string();
+    v.as_array()
+        .cloned()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|f| f["file"].as_str().is_some_and(|p| p.ends_with(&name)))
+        .map(|f| format!("{} {}", f["code"].as_str().unwrap_or(""), f["message"].as_str().unwrap_or("")))
+        .filter(|m| {
+            let m = m.to_lowercase();
+            m.contains("resolve") || m.contains("not found") || m.contains("unknown element") || m.contains("does not exist")
+        })
+        .collect()
+}
+
+/// Every tab stop of `snippet` emptied: its placeholder text removed.
+fn stops_removed(snippet: &str) -> String {
+    let n = snippet.matches("${").count() as u32;
+    let fill: Vec<(u32, &str)> = (1..=n + 1).map(|k| (k, "")).collect();
+    unsnippet(snippet, &fill)
+}
+
+#[test]
+fn skeletons_leave_no_example_reference_that_fails_to_resolve() {
+    // The example cross-references some templates carry (`typedBy: SomePackage::SomePartDef`,
+    // `featureModel: Features::MyFeatureDef`, ...) are empty tab stops in the skeleton.
+    let model = fixture_copy();
+    let mut failures = Vec::new();
+    for ty in ["Part", "Allocation", "Configuration", "Zone", "Conduit", "Asset", "ResidualRisk"] {
+        let path = model.join(format!("Parts/New{ty}.md"));
+        let mut lsp = Lsp::start(&model);
+        lsp.initialize();
+        lsp.did_open(&path, "markdown", "");
+        let all = items(&lsp.completion(&path, 0, 0));
+        lsp.shutdown();
+        let snippet = item(&all, &format!("{ty} (skeleton)"))["textEdit"]["newText"].as_str().unwrap().to_string();
+        let text = stops_removed(&snippet);
+        std::fs::write(&path, &text).unwrap();
+        let unresolved = unresolved_for(&model, &path);
+        if !unresolved.is_empty() {
+            failures.push(format!("{ty}: {unresolved:?}\n{text}"));
+        }
+        std::fs::remove_file(&path).unwrap();
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+}
+
+#[test]
+fn skeleton_example_references_are_empty_tab_stops_and_the_template_is_unchanged() {
+    let model = fixture_copy();
+    let path = model.join("Parts/NewThing.md");
+    let mut lsp = Lsp::start(&model);
+    lsp.initialize();
+    lsp.did_open(&path, "markdown", "");
+    let all = items(&lsp.completion(&path, 0, 0));
+    lsp.shutdown();
+    let part = item(&all, "Part (skeleton)")["textEdit"]["newText"].as_str().unwrap().to_string();
+    assert!(part.contains("\ntypedBy: ${1}\n"), "{part}");
+    assert!(part.contains("#   - REQ-PREFIX-001"), "a commented example line is kept as it is:\n{part}");
+    let cfg = item(&all, "Configuration (skeleton)")["textEdit"]["newText"].as_str().unwrap().to_string();
+    assert!(cfg.contains("\nfeatureModel: ${") && !cfg.contains("MyFeatureDef") && !cfg.contains("FeatureA"), "{cfg}");
+    let zone = item(&all, "Zone (skeleton)")["textEdit"]["newText"].as_str().unwrap().to_string();
+    assert!(!zone.contains("PLCController"), "{zone}");
+    // `syscribe template` itself is unchanged.
+    let out = Command::new(env!("CARGO_BIN_EXE_syscribe")).args(["template", "Part"]).output().unwrap();
+    assert!(String::from_utf8_lossy(&out.stdout).contains("typedBy: SomePackage::SomePartDef"));
 }
 
 #[test]

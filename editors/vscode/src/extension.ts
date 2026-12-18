@@ -102,6 +102,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       fileEvents: vscode.workspace.createFileSystemWatcher("**/*.md"),
     },
     outputChannel: log,
+    // Validation of unsaved buffers (GH #382), read once at startup.
+    initializationOptions: {
+      validateOnType: config.get<boolean>("validateOnType", true),
+      validateDebounceMs: config.get<number>("validateDebounceMs", 300),
+    },
   };
 
   client = new LanguageClient(
