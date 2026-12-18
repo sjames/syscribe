@@ -7,6 +7,11 @@ tags:
   - lsp
   - editor
   - tooling
+amendments:
+  - date: 2026-12-18
+    by: sjames
+    reason: 'Field names, enum values and key hover now come from a catalogue generated from the format''s own field descriptions (GH #381), the replacement this ADR anticipated; the decision is unchanged.'
+    kind: clarification
 ---
 
 ## Context
@@ -121,3 +126,14 @@ cheap (the store is already parsed) and requires no new disk I/O machinery.
   `mcp` or `syscribe-model` yet; if the model format grows a first-class "cross-reference field
   schema," this table should be replaced by it rather than hand-maintained twice in parallel.
 - Follow-on requirements: `REQ-TRS-LSP-008`..`REQ-TRS-LSP-012`.
+
+## Addendum (2026-12-18): the generated field catalogue (GH #381)
+
+The enum table above is replaced for field names, enumerated values and key hover by a
+catalogue the server builds at start-up from what already describes the format: `syscribe
+spec fields` (`prompts/spec/fields.md`, including its "Enumerated values" table), the `help
+<Type>` / `describe_type` field table, the validator's status vocabularies, `syscribe
+template` and the validation catalogue (`crates/syscribe/src/lsp/fields.rs`; a test fails when
+a spec field has no entry). The decision itself is unchanged: this is the single source the
+consequence above anticipated. The cross-reference field→target-type table is unchanged and
+still local to the `lsp` module. Requirements: `REQ-TRS-LSP-017`..`REQ-TRS-LSP-021`.
