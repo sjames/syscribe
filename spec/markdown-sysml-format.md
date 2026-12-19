@@ -7233,6 +7233,17 @@ In a `[repos]`-configured model an unresolved reference is reported once, as `E5
 instead of the field-specific code. All of these take the model-root-name hint (§11.3) and are
 suppressed in the `validate --config` lens, where a target pruned from the variant is `E226`/`W019`.
 
+A **`redefines:`** reference (on a `features:` entry or on a usage element's own frontmatter)
+names a feature the redefining feature's **owner inherits** — through the owner's `supertype:`,
+`typedBy:` or `subsets:`, transitively (REQ-TRS-FMT-008, GH #598). It never resolves to the
+redefining feature itself, nor to another feature the owner itself declares: `redefines: A::x`
+looks `x` up among the features of `A` (declared or inherited; when `A` is the owner, only among
+those it inherits, and `A` may name one of the owner's bases by its basic name), and a bare
+`redefines: x` among the features the owner inherits. A misspelt redefined feature is therefore
+`E113`. Where the inherited features cannot be enumerated — a library or unresolved base, or an
+owner with no base on a kind whose implicit library supertype (§11.4) carries features (a
+requirement, case, action, state, …) — the reference is accepted.
+
 ### 11.6 Circular Reference Handling
 
 1. The parser builds a **dependency graph** of cross-references after the first pass.
@@ -7436,7 +7447,7 @@ The remaining subsections tabulate the core codes; a few families (`W060`, `E865
 | `E110` | A `supertype:` reference cannot be resolved by any §11.5 form (REQ-TRS-XREF-007) |
 | `E111` | A `typedBy:` reference — on the element, or on an inline `features:` entry — cannot be resolved by any §11.5 form |
 | `E112` | A `subsets:`, `references:` or `crosses:` reference cannot be resolved by any §11.5 form |
-| `E113` | A `redefines:` reference cannot be resolved by any §11.5 form |
+| `E113` | A `redefines:` reference cannot be resolved by any §11.5 form, or names no feature the redefining feature's owner inherits (never the feature itself, §11.5) |
 | `E114` | A `satisfies:` reference cannot be resolved (no element with matching id, qualified name or name) |
 | `E115` | A behavior-field reference cannot be resolved (sub-action/parameter `typedBy`, `payload`, `includes`, `extends[].target`, `subject`, `result`, `returnType`) |
 | `E116` | A succession/binding/flow endpoint names no sub-action, control node or parameter of the element (`start`, `done` and a child element of the action or case are valid endpoints) |

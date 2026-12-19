@@ -26,7 +26,10 @@
 //! 4. an inline, non-file feature of a resolvable owner (`Owner::feat`, or a bare
 //!    `feat` of the element's owner), including one inherited through the owner's
 //!    `supertype:`/`typedBy:` chain — `redefines:`/`subsets:` routinely name such
-//!    features;
+//!    features. A `redefines:` reference is narrower (GH #598, REQ-TRS-FMT-008):
+//!    it names a feature the redefining feature's owner *inherits*, never the
+//!    redefining feature itself or another feature its owner declares
+//!    ([`Ctx::redefinition_resolves`]);
 //! 5. the SysML v2 standard library: the auto-imported built-in packages
 //!    (`ScalarValues`, `Base` — an unknown member of those is `W043`'s job), the
 //!    curated ISQ/SI recognition, and any reference into a standard-library
@@ -371,6 +374,142 @@ impl<'a> Ctx<'a> {
         self.has_member(Node::local(elem), name, &mut HashSet::new())
     }
 
+    /// GH #598 (REQ-TRS-FMT-008): whether the `redefines:` reference `r` names a feature the
+    /// redefining feature may redefine. `owner` is the element that owns the redefining feature
+    /// (the element itself for a `features:` entry, the parent for an element-level
+    /// `redefines:`); `feature` is the redefining element for an element-level `redefines:`.
+    ///
+    /// A redefined feature is one `owner` inherits — through its `supertype:`/`typedBy:`/
+    /// `subsets:`, transitively — never the redefining feature itself and never another feature
+    /// `owner` declares. `A::x` resolves `x` among the features of `A` (declared or inherited);
+    /// when `A` is `owner` itself, only among the features `owner` inherits.
+    fn redefinition_resolves(
+        &self,
+        owner: Option<&'a RawElement>,
+        feature: Option<&'a RawElement>,
+        r: &str,
+    ) -> bool {
+        let r = r.trim();
+        // The scope the reference is written in.
+        let Some(scope) = feature.or(owner) else { return true };
+        if r.is_empty() {
+            return true;
+        }
+        // A `./sibling` reference or a dotted feature chain resolves as any other reference.
+        if r.starts_with("./") || r.contains('.') {
+            return self.resolves(scope, r);
+        }
+        if self.is_library_ref(r) || self.config.peer_resolves(r) || self.resolves_via_imports(scope, r) {
+            return true;
+        }
+        let is_owner = |e: &RawElement| owner.is_some_and(|o| o.qualified_name == e.qualified_name);
+        let is_self = |e: &RawElement| feature.is_some_and(|f| f.qualified_name == e.qualified_name);
+        let owned_by_owner =
+            |e: &RawElement| owner.is_some_and(|o| parent_qname(&e.qualified_name) == Some(o.qualified_name.as_str()));
+        match r.rsplit_once("::") {
+            None => self.owner_inherits(owner, r),
+            Some((ns, feat)) => {
+                if let Some(e) = self.scoped(&scope.qualified_name, r) {
+                    if !is_self(e) && !owned_by_owner(e) {
+                        return true;
+                    }
+                }
+                if self.is_library_ref(ns) {
+                    return true;
+                }
+                match self.scoped(&scope.qualified_name, ns) {
+                    Some(o) if is_owner(o) => self.owner_inherits(owner, feat),
+                    Some(o) if is_self(o) => false,
+                    Some(o) => self.has_member(Node::local(o), feat, &mut HashSet::new()),
+                    // A namespace not visible from the scope: a base of `owner` (transitively)
+                    // named so, as in `redefines: CanController::id` on a part typed by
+                    // `Defs::CanController`. Failing that, for a `features:` entry, the feature
+                    // `owner` inherits by that name (lenient, as before).
+                    None => match self.base_named(owner, ns) {
+                        Some(b) => self.has_member(b, feat, &mut HashSet::new()),
+                        None => feature.is_none() && self.owner_inherits(owner, feat),
+                    },
+                }
+            }
+        }
+    }
+
+    /// The element among `owner`'s bases (`supertype:`/`typedBy:`/`subsets:`, transitively)
+    /// whose qualified name is `ns` or ends with `::ns`. Cycle-safe.
+    fn base_named(&self, owner: Option<&'a RawElement>, ns: &str) -> Option<Node<'a>> {
+        let owner = owner?;
+        let suffix = format!("::{ns}");
+        let mut seen = HashSet::from([Node::local(owner).key()]);
+        let mut queue = vec![Node::local(owner)];
+        while let Some(n) = queue.pop() {
+            let fm = &n.elem.frontmatter;
+            let bases = [fm.supertype.as_ref(), fm.typed_by.as_ref()]
+                .into_iter()
+                .flatten()
+                .flat_map(yaml_strings)
+                .chain(fm.subsets.iter().flatten().map(String::as_str));
+            for t in bases {
+                if let TypeRef::Found(b) = self.resolve_type(n, t) {
+                    let q = &b.elem.qualified_name;
+                    if q == ns || q.ends_with(&suffix) {
+                        return Some(b);
+                    }
+                    if seen.insert(b.key()) {
+                        queue.push(b);
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    /// Whether `owner` inherits a feature named `name` through its `supertype:`/`typedBy:`/
+    /// `subsets:` (its own declarations excluded). Lenient where the inherited features cannot be
+    /// enumerated: a library or unresolved base (the latter is reported by its own rule), or no
+    /// base at all on a kind whose implicit library supertype (§11.4) has features of its own.
+    fn owner_inherits(&self, owner: Option<&'a RawElement>, name: &str) -> bool {
+        let Some(owner) = owner else { return false };
+        let fm = &owner.frontmatter;
+        let bases: Vec<&str> = [fm.supertype.as_ref(), fm.typed_by.as_ref()]
+            .into_iter()
+            .flatten()
+            .flat_map(yaml_strings)
+            .chain(fm.subsets.iter().flatten().map(String::as_str))
+            .collect();
+        if bases.is_empty() {
+            return !matches!(
+                fm.element_type,
+                None | Some(
+                    ElementType::Package
+                        | ElementType::PartDef
+                        | ElementType::Part
+                        | ElementType::ItemDef
+                        | ElementType::Item
+                        | ElementType::AttributeDef
+                        | ElementType::Attribute
+                        | ElementType::PortDef
+                        | ElementType::Port
+                )
+            );
+        }
+        let node = Node::local(owner);
+        let mut seen = HashSet::from([node.key()]);
+        for t in bases {
+            if self.is_library_ref(t) {
+                return true;
+            }
+            match self.resolve_type(node, t) {
+                TypeRef::Found(target) => {
+                    if self.has_member(target, name, &mut seen) {
+                        return true;
+                    }
+                }
+                TypeRef::Opaque | TypeRef::Unresolved => return true,
+            }
+        }
+        false
+    }
+
     /// `r` resolves to an inline (or inherited) feature: `Owner::feat` with a
     /// resolvable `Owner`, or — for a bare name — a member of the referencing
     /// element's owner.
@@ -634,8 +773,10 @@ pub fn unresolved_structural_ref_findings(
                 }
             }
         }
+        // GH #598: a redefined feature is one the owner inherits, never the element itself.
+        let owner = parent_qname(&elem.qualified_name).and_then(|p| resolver.get(elements, p));
         for s in fm.redefines.iter().flat_map(yaml_strings) {
-            if !ctx.resolves(elem, s) {
+            if !ctx.redefinition_resolves(owner, Some(elem), s) {
                 out.push(report("E113", "redefines", file, s, String::new()));
             }
         }
@@ -644,11 +785,19 @@ pub fn unresolved_structural_ref_findings(
         for feat in fm.features.iter().flatten() {
             let serde_yaml::Value::Mapping(m) = feat else { continue };
             let fname = map_str(m, "name").unwrap_or("?");
-            for (key, code) in [("redefines", "E113"), ("subsets", "E112")] {
-                let Some(v) = m.get(serde_yaml::Value::String(key.into())) else { continue };
+            if let Some(v) = m.get(serde_yaml::Value::String("redefines".into())) {
+                // GH #598: resolved among the features `elem` inherits, never the entry itself
+                // or another entry of `elem`.
+                for s in yaml_strings(v) {
+                    if !ctx.redefinition_resolves(Some(elem), None, s) {
+                        out.push(report("E113", "redefines", file, s, format!(" on inline feature '{fname}'")));
+                    }
+                }
+            }
+            if let Some(v) = m.get(serde_yaml::Value::String("subsets".into())) {
                 for s in yaml_strings(v) {
                     if !ctx.resolves(elem, s) && !ctx.inherited_by_element(elem, s) {
-                        out.push(report(code, key, file, s, format!(" on inline feature '{fname}'")));
+                        out.push(report("E112", "subsets", file, s, format!(" on inline feature '{fname}'")));
                     }
                 }
             }
@@ -1163,6 +1312,15 @@ mod tests {
         c
     }
 
+    fn e113_messages(elements: &[RawElement]) -> Vec<String> {
+        let resolver = Resolver::new(elements);
+        unresolved_structural_ref_findings(elements, &resolver, &ValidateConfig::default())
+            .into_iter()
+            .filter(|f| f.code == "E113")
+            .map(|f| format!("{}: {}", f.file, f.message))
+            .collect()
+    }
+
     fn e127_messages(elements: &[RawElement]) -> Vec<String> {
         let resolver = Resolver::new(elements);
         unresolved_structural_ref_findings(elements, &resolver, &ValidateConfig::default())
@@ -1613,5 +1771,94 @@ mod tests {
             .collect();
         assert_eq!(w.len(), 1, "{w:?}");
         assert!(w[0].file.contains("Outside"));
+    }
+
+    // TC-TRS-FMT-008 (REQ-TRS-FMT-008, GH #598): a `redefines:` target resolves among the
+    // features the redefining feature's owner inherits, never against the feature itself.
+    fn can_model(extra: Vec<RawElement>) -> Vec<RawElement> {
+        let mut els = vec![
+            elem("Configuration", "type: Package"),
+            elem("Configuration::Types", "type: Package"),
+            elem("Configuration::Types::Int0To255", "type: AttributeDef\nsupertype: ScalarValues::Integer\n"),
+            elem("Configuration::Definitions", "type: Package"),
+            elem("Configuration::Definitions::Can", "type: Package"),
+            elem(
+                "Configuration::Definitions::Can::CanController",
+                "type: PartDef\nfeatures:\n  - name: CanControllerId\n    typedBy: Configuration::Types::Int0To255\n",
+            ),
+            elem("Configuration::Ecu", "type: Package"),
+        ];
+        els.extend(extra);
+        els
+    }
+
+    #[test]
+    fn xref_598_inline_misspelt_redefinition_of_itself_is_e113() {
+        let els = can_model(vec![elem(
+            "Configuration::Ecu::Controller0",
+            "type: Part\ntypedBy: Configuration::Definitions::Can::CanController\nfeatures:\n  - name: CanControllerIdTypo\n    redefines: CanController::CanControllerIdTypo\n    typedBy: Configuration::Types::Int0To255\n    value: 0\n",
+        )]);
+        assert_eq!(codes(&els), vec!["E113"]);
+    }
+
+    #[test]
+    fn xref_598_inline_correct_redefinition_is_clean() {
+        let els = can_model(vec![elem(
+            "Configuration::Ecu::Controller0",
+            "type: Part\ntypedBy: Configuration::Definitions::Can::CanController\nfeatures:\n  - name: CanControllerId\n    redefines: CanController::CanControllerId\n    value: 0\n  - name: id2\n    redefines: CanControllerId\n  - name: CanControllerId2\n    redefines: Configuration::Definitions::Can::CanController::CanControllerId\n",
+        )]);
+        assert!(codes(&els).is_empty(), "{:?}", codes(&els));
+    }
+
+    #[test]
+    fn xref_598_inline_unqualified_misspelt_redefinition_is_e113() {
+        let els = can_model(vec![elem(
+            "Configuration::Ecu::Controller0",
+            "type: Part\ntypedBy: Configuration::Definitions::Can::CanController\nfeatures:\n  - name: CanControllerIdTypo\n    redefines: CanControllerIdTypo\n",
+        )]);
+        assert_eq!(codes(&els), vec!["E113"]);
+    }
+
+    #[test]
+    fn xref_598_redefinition_of_an_owner_sibling_or_the_owner_itself_is_e113() {
+        // A feature cannot redefine another feature its own owner declares, nor name the owner as
+        // the namespace of the feature it redefines.
+        let els = can_model(vec![elem(
+            "Configuration::Ecu::Controller0",
+            "type: Part\ntypedBy: Configuration::Definitions::Can::CanController\nfeatures:\n  - name: a\n  - name: b\n    redefines: a\n  - name: c\n    redefines: Controller0::c\n",
+        )]);
+        assert_eq!(codes(&els), vec!["E113", "E113"]);
+    }
+
+    #[test]
+    fn xref_598_element_level_misspelt_redefinition_is_e113() {
+        let els = can_model(vec![
+            elem("Configuration::Ecu::Controller0", "type: Part\ntypedBy: Configuration::Definitions::Can::CanController\n"),
+            elem(
+                "Configuration::Ecu::Controller0::CanControllerIdTypo",
+                "type: Attribute\nredefines: CanController::CanControllerIdTypo\nvalue: 0\n",
+            ),
+            elem("Configuration::Ecu::Controller0::Other", "type: Attribute\nredefines: Other\n"),
+            elem("Configuration::Ecu::Controller0::Self", "type: Attribute\nredefines: Controller0::Self\n"),
+            elem("Configuration::Ecu::Controller0::CanControllerId", "type: Attribute\nredefines: CanControllerId\nvalue: 1\n"),
+            elem("Configuration::Ecu::Controller0::Id3", "type: Attribute\nredefines: CanController::CanControllerId\n"),
+        ]);
+        assert_eq!(codes(&els), vec!["E113", "E113", "E113"], "{:?}", e113_messages(&els));
+    }
+
+    #[test]
+    fn xref_598_redefinition_chain_through_specialization_resolves() {
+        // C specializes B specializes A; B redefines A's `x`, C redefines B's (re)definition of
+        // it, both inline and as an owned usage element.
+        let els = vec![
+            elem("A", "type: PartDef\nfeatures:\n  - name: x\n"),
+            elem("B", "type: PartDef\nsupertype: A\nfeatures:\n  - name: x\n    redefines: x\n"),
+            elem("C", "type: PartDef\nsupertype: B\nfeatures:\n  - name: x\n    redefines: B::x\n  - name: y\n    redefines: x\n  - name: z\n    redefines: A::x\n"),
+            elem("D", "type: PartDef\nsupertype: C\n"),
+            elem("D::x", "type: Part\nredefines: x\n"),
+            elem("D::w", "type: Part\nredefines: C::y\n"),
+            elem("D::v", "type: Part\nredefines: q\n"),
+        ];
+        assert_eq!(codes(&els), vec!["E113"]);
     }
 }

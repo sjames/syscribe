@@ -59,7 +59,7 @@
 | `E110` | `supertype:` reference cannot be resolved |
 | `E111` | `typedBy:` reference cannot be resolved (element-level or an inline `features:` entry) |
 | `E112` | `subsets:`, `references:` or `crosses:` reference cannot be resolved |
-| `E113` | `redefines:` reference cannot be resolved |
+| `E113` | `redefines:` reference cannot be resolved, or names no feature the owner inherits (a feature never redefines itself or a sibling) |
 | `E114` | `satisfies:` reference cannot be resolved |
 | `E115` | A behavior-field reference cannot be resolved: sub-action or parameter `typedBy`, `payload`, `includes`, `extends[].target`, `subject`, `result`, `returnType` |
 | `E116` | A `successionConnections`/`bindingConnections`/`flowConnections` endpoint (or `after`/`before`) names no sub-action, control node or parameter of the element (`start`, `done` and a child element of the action or case are valid endpoints) |
