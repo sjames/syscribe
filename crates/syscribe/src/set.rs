@@ -341,6 +341,7 @@ fn cmd_evidence_add(
     let mut r#ref: Option<&str> = None;
     let mut path: Option<&str> = None;
     let mut commit: Option<&str> = None;
+    let mut repo: Option<&str> = None;
     let mut rationale: Option<&str> = None;
     for a in kv_args {
         if let Some(v) = a.strip_prefix("ref=") {
@@ -349,10 +350,12 @@ fn cmd_evidence_add(
             path = Some(v);
         } else if let Some(v) = a.strip_prefix("commit=") {
             commit = Some(v);
+        } else if let Some(v) = a.strip_prefix("repo=") {
+            repo = Some(v);
         } else if let Some(v) = a.strip_prefix("rationale=") {
             rationale = Some(v);
         } else {
-            eprintln!("evidence.add: unrecognized argument '{a}' (expected ref=<id>, path=<path>, commit=<sha>, or rationale=<text>)");
+            eprintln!("evidence.add: unrecognized argument '{a}' (expected ref=<id>, path=<path>, commit=<sha> [repo=<dir>], or rationale=<text>)");
             std::process::exit(1);
         }
     }
@@ -369,15 +372,32 @@ fn cmd_evidence_add(
         }
     }
 
+    // GH #588: `repo=` names the git repository holding the commit, so it goes only with commit=.
+    if repo.is_some() && commit.is_none() {
+        eprintln!("evidence.add: repo=<dir> names the git repository that holds a commit — pass it with commit=<sha> (a path into another repository is path=repo:<dir>/<path>)");
+        std::process::exit(1);
+    }
+    // The normalised `repo:` value written to the file.
+    let repo: Option<String> = match repo.map(syscribe_model::commit_evidence::check_repo_shape) {
+        None => None,
+        Some(Ok(r)) => Some(r),
+        Some(Err(why)) => {
+            eprintln!("Refusing to add evidence on {}: `repo` '{}' is malformed: {why}.", elem.qualified_name, repo.unwrap_or_default());
+            std::process::exit(1);
+        }
+    };
+
     // GH #455: a commit must be well formed (7–40 hex) and, when the model is in a git repository,
-    // name exactly one commit there — the bar `E728` applies.
+    // name exactly one commit there — the bar `E728` applies; with `repo=`, in that repository (GH #588).
     if let Some(c) = commit {
-        let entry: serde_yaml::Value = serde_yaml::Value::Mapping(serde_yaml::Mapping::from_iter([(
-            serde_yaml::Value::String("commit".into()),
-            serde_yaml::Value::String(c.to_string()),
-        )]));
+        let mut m = serde_yaml::Mapping::new();
+        m.insert(serde_yaml::Value::String("commit".into()), serde_yaml::Value::String(c.to_string()));
+        if let Some(r) = &repo {
+            m.insert(serde_yaml::Value::String("repo".into()), serde_yaml::Value::String(r.clone()));
+        }
+        let entry = serde_yaml::Value::Mapping(m);
         let check = syscribe_model::commit_evidence::CommitCheck::new(Some(model_root), [&entry]);
-        if let Some(problem) = check.problem(c) {
+        if let Some(problem) = check.entry_problems(&entry).into_iter().next() {
             eprintln!("Refusing to add evidence on {}: {problem}.", elem.qualified_name);
             std::process::exit(1);
         }
@@ -421,7 +441,13 @@ fn cmd_evidence_add(
     let existing = elem.frontmatter.evidence.as_deref().unwrap_or(&[]);
     if existing.iter().any(|e| {
         if target_key == "commit" {
-            return syscribe_model::commit_evidence::commit_value(e).is_some_and(|c| c.eq_ignore_ascii_case(target));
+            // The same hash in another repository is another entry (GH #588).
+            let same_repo = match (syscribe_model::commit_evidence::repo_field(e), &repo) {
+                (None, None) => true,
+                (Some(Ok(a)), Some(b)) => &a == b,
+                _ => false,
+            };
+            return same_repo && syscribe_model::commit_evidence::commit_value(e).is_some_and(|c| c.eq_ignore_ascii_case(target));
         }
         e.as_mapping()
             .and_then(|m| m.get(serde_yaml::Value::String(target_key.to_string())))
@@ -438,6 +464,10 @@ fn cmd_evidence_add(
     let mut entry = serde_json::Map::new();
     let mut entry_lines = vec![format!("{target_key}: {}", line_scalar(target))];
     entry.insert(target_key.to_string(), Value::String(target.to_string()));
+    if let Some(r) = &repo {
+        entry.insert("repo".to_string(), Value::String(r.clone()));
+        entry_lines.push(format!("repo: {}", line_scalar(r)));
+    }
     if let Some(r) = rationale {
         entry.insert("rationale".to_string(), Value::String(r.to_string()));
         entry_lines.push(format!("rationale: {}", line_scalar(r)));

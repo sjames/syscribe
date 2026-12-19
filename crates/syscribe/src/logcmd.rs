@@ -126,18 +126,26 @@ pub struct Log {
 
 /// `log --item <PI>` (GH #455): the commits a PlanningItem names as `evidence: - commit:`, in
 /// authored order. A hash that does not resolve is reported in the scope line, not as an error.
-fn item_commits(root: &Path, elements: &[RawElement], item: &str) -> Result<(String, Vec<Entry>), String> {
+fn item_commits(root: &Path, model_root: &Path, elements: &[RawElement], item: &str) -> Result<(String, Vec<Entry>), String> {
     let e = Resolver::new(elements).resolve_ref(elements, item).ok_or_else(|| format!("element not found: {item}"))?;
     if e.frontmatter.element_type != Some(syscribe_model::element::ElementType::PlanningItem) {
         return Err(format!("{item} is not a PlanningItem"));
     }
     let label = e.frontmatter.id.clone().unwrap_or_else(|| e.qualified_name.clone());
-    let raws: Vec<String> = e.frontmatter.evidence.iter().flatten().filter_map(syscribe_model::commit_evidence::commit_value).collect();
-    let check = syscribe_model::commit_evidence::CommitCheck::new(Some(root), e.frontmatter.evidence.iter().flatten());
+    let check = syscribe_model::commit_evidence::CommitCheck::new(Some(model_root), e.frontmatter.evidence.iter().flatten());
     let mut fulls: Vec<String> = Vec::new();
     let mut unresolved: Vec<String> = Vec::new();
-    for r in &raws {
-        match check.found(r) {
+    // GH #588: a commit of another repository (`repo:`) is not in this history; it is named in the scope.
+    let mut elsewhere: Vec<String> = Vec::new();
+    for ev in e.frontmatter.evidence.iter().flatten() {
+        let Some(r) = syscribe_model::commit_evidence::commit_value(ev) else { continue };
+        if ev.as_mapping().is_some_and(|m| m.contains_key(serde_yaml::Value::String("repo".into()))) {
+            let repo = ev.get("repo").and_then(|v| v.as_str()).unwrap_or("?");
+            let shown = check.entry_found(ev).map(|(sha, _)| sha[..sha.len().min(10)].to_string()).unwrap_or_else(|| r.clone());
+            elsewhere.push(format!("{shown} in {repo}"));
+            continue;
+        }
+        match check.found(&r) {
             Some((sha, _)) if !fulls.contains(&sha) => fulls.push(sha),
             Some(_) => {}
             None => unresolved.push(r.clone()),
@@ -146,6 +154,9 @@ fn item_commits(root: &Path, elements: &[RawElement], item: &str) -> Result<(Str
     let mut scope = format!("the commits {label} names as evidence");
     if !unresolved.is_empty() {
         scope.push_str(&format!(" ({} not found in this repository: {})", unresolved.len(), unresolved.join(", ")));
+    }
+    if !elsewhere.is_empty() {
+        scope.push_str(&format!(" ({} in other repositories, not listed: {})", elsewhere.len(), elsewhere.join(", ")));
     }
     if fulls.is_empty() {
         return Ok((scope, Vec::new()));
@@ -161,7 +172,7 @@ pub fn collect(model_root: &Path, elements: &[RawElement], q: &Query) -> Result<
     let abs = std::fs::canonicalize(model_root).map_err(|e| format!("{}: {e}", model_root.display()))?;
     let root = detect_git_root(&abs).ok_or_else(|| format!("{} is not inside a git repository, so there is no history", model_root.display()))?;
     if let Some(item) = q.item {
-        let (scope, mut entries) = item_commits(&root, elements, item)?;
+        let (scope, mut entries) = item_commits(&root, &abs, elements, item)?;
         if let Some(by) = q.by {
             entries.retain(|e| e.author == by || e.actor.as_deref() == Some(by));
         }

@@ -842,6 +842,8 @@ assignedTo: jdoe             # optional Unix-style username
 evidence:                    # a leaf claiming status: done needs ≥1 resolving entry (E719)
   - ref: TC-BRAKE-001
   - commit: "3f9c2a1e7b"     # optional: the commit that delivered it (7-40 hex, checked against git, E728)
+  - commit: "8d41b0c2"
+    repo: code               # optional: the git repository holding it (a submodule or sibling dir under repo_root)
 ---
 ```
 
@@ -853,7 +855,8 @@ overlap). Mark progress with `set <PI-id> status=done` / `set <PI-id> evidence.a
 If `.syscribe.toml` has `[planning] require_testcase_evidence = true`, every `active` TestCase you
 deliver must be named by some item's `evidence: - ref:` (`W319`; `coverage --json` lists the
 unplanned ones as `testCasesWithoutPlanningEvidence`). Record the commit that delivered an item with
-`set <PI-id> evidence.add commit=<sha>` (never invent a hash: `E728` flags one git does not know);
+`set <PI-id> evidence.add commit=<sha>` (never invent a hash: `E728` flags one git does not know; for code in
+another git repository add `repo=<dir>`, the directory of that repository relative to the repository root);
 `[planning] require_commit_evidence = true` makes it required on a done leaf (`W321`) and
 `check_commit_paths = true` checks it touches the item's paths (`W320`). `log --item <PI-id>` lists them.
 When several agents share one model, `claim <PI-id> --by <agent-id>` before starting and

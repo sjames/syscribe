@@ -12,7 +12,8 @@ Everything needed to start work on an element in one call, instead of `show`, `t
   id, type, status, the relationship and a one-line summary;
 - verifying tests with the latest verdict and the environment, build and time it ran on;
 - for a `PlanningItem`: parent and children, `achieves`, evidence (a `commit:` entry with its
-  resolved full sha and subject line, GH #455), blockers, claim, assignee and
+  resolved full sha and subject line, GH #455, and its `repo:` when it lives in another git repository,
+  GH #588), blockers, claim, assignee and
   open questions;
 - for a `PlanningItem`, what an agent needs before starting it (GH #485):
   - **requirements**: each `achieves:` requirement's full text, with its `breakdownAdr` and its

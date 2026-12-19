@@ -256,12 +256,10 @@ fn evidence_entry_target_resolves(
     commits: &crate::commit_evidence::CommitCheck,
 ) -> bool {
     let Some(m) = entry.as_mapping() else { return false };
-    // GH #455: a `commit:` that resolves in the model's repository (or is well formed where git
-    // cannot be asked) is resolving evidence too.
-    if let Some(c) = crate::commit_evidence::commit_value(entry) {
-        if commits.resolves(&c) {
-            return true;
-        }
+    // GH #455: a `commit:` that resolves in its repository — the model's, or the one its `repo:` names
+    // (GH #588) — or is well formed where git cannot be asked, is resolving evidence too.
+    if commits.entry_resolves(entry) {
+        return true;
     }
     if let Some(r) = yaml_field(m, "ref").and_then(|v| v.as_str()) {
         if evidence_ref_resolves(elements, resolver, r) {
@@ -5722,11 +5720,12 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
     // id-identified, so unlike derived_children/verified_by there is no
     // id-else-qname fallback needed here).
     let mut planning_children: HashMap<String, Vec<String>> = HashMap::new();
-    // GH #455 — every non-waived PlanningItem `evidence: - commit:` of the model, resolved against
-    // the repository containing the model root in one batch (E728, E719, W320, W321). No git or no
-    // repository: nothing is checked.
-    let commit_check = crate::commit_evidence::CommitCheck::new(
+    // GH #455 — every non-waived PlanningItem `evidence: - commit:` of the model, resolved in one batch
+    // per repository (E728, E719, W320, W321): the repository containing the model root, or the one
+    // an entry's `repo:` names under the repository root (GH #588). No git: nothing is checked.
+    let commit_check = crate::commit_evidence::CommitCheck::with_base(
         config.model_root.as_deref(),
+        crate::commit_evidence::repo_base(config).as_deref(),
         elements
             .iter()
             .filter(|e| matches!(e.frontmatter.element_type, Some(ElementType::PlanningItem)))
@@ -6088,12 +6087,12 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
                         }
                     }
                     // E728 (GH #455): a `commit:` that is malformed, or unknown / ambiguous / not a
-                    // commit in the repository containing the model. Unchecked without git.
-                    if let Some(c) = crate::commit_evidence::commit_value(entry) {
-                        if !waived {
-                            if let Some(problem) = commit_check.problem(&c) {
-                                findings.push(error("E728", &elem.file_path, &problem));
-                            }
+                    // commit in its repository — the model's, or the one its `repo:` names; and (GH
+                    // #588) a `repo:` that is malformed, missing or not a git repository of its own,
+                    // or that sits on an entry with no `commit:`. Unchecked without git.
+                    if !waived {
+                        for problem in commit_check.entry_problems(entry) {
+                            findings.push(error("E728", &elem.file_path, &problem));
                         }
                     }
                 }
@@ -6171,7 +6170,8 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
         if config.planning.require_commit_evidence {
             let has_commit = elem.frontmatter.evidence.iter().flatten().any(|entry| {
                 !evidence_entry_is_waived(entry)
-                    && crate::commit_evidence::commit_value(entry).is_some_and(|c| commit_check.resolves(&c))
+                    && crate::commit_evidence::commit_value(entry).is_some()
+                    && commit_check.entry_resolves(entry)
             });
             if !has_commit {
                 findings.push(warning(
@@ -6192,7 +6192,7 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
     // `evidence: - ref:` the element's own file, its `implementedBy:` and its `sourceFile:`. An
     // item that names no local path is not judged. Needs the repository (no git, no finding).
     if config.planning.check_commit_paths {
-        if let Some(repo) = commit_check.repo.as_ref() {
+        {
             let norm = |p: std::path::PathBuf| -> std::path::PathBuf {
                 let abs = if p.is_absolute() { p } else { std::env::current_dir().map(|d| d.join(&p)).unwrap_or(p) };
                 std::fs::canonicalize(&abs).unwrap_or(abs)
@@ -6206,13 +6206,15 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
                     continue;
                 }
                 let Some(ev) = elem.frontmatter.evidence.as_ref() else { continue };
-                let commits: Vec<(String, String, String)> = ev
+                // Each resolving commit with the repository it was found in — the entry's own (GH #588).
+                let commits: Vec<(String, String, String, &crate::commit_evidence::Repo)> = ev
                     .iter()
                     .filter(|e| !evidence_entry_is_waived(e))
                     .filter_map(|e| {
                         let raw = crate::commit_evidence::commit_value(e)?;
-                        let (sha, subject) = commit_check.found(&raw)?;
-                        Some((raw, sha, subject))
+                        let (sha, subject) = commit_check.entry_found(e)?;
+                        let repo = commit_check.repo_of(e)?;
+                        Some((raw, sha, subject, repo))
                     })
                     .collect();
                 if commits.is_empty() {
@@ -6238,9 +6240,17 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
                 if named.is_empty() {
                     continue;
                 }
-                let fulls: Vec<String> = commits.iter().map(|(_, sha, _)| sha.clone()).collect();
-                let changed = repo.changed_paths(&fulls);
-                for (raw, sha, subject) in &commits {
+                // One `git log` per repository the item's commits live in.
+                let mut changed: HashMap<String, Vec<std::path::PathBuf>> = HashMap::new();
+                let mut tops: Vec<&std::path::Path> = commits.iter().map(|c| c.3.top()).collect();
+                tops.sort();
+                tops.dedup();
+                for top in tops {
+                    let Some(repo) = commits.iter().map(|c| c.3).find(|r| r.top() == top) else { continue };
+                    let fulls: Vec<String> = commits.iter().filter(|c| c.3.top() == top).map(|c| c.1.clone()).collect();
+                    changed.extend(repo.changed_paths(&fulls));
+                }
+                for (raw, sha, subject, repo) in &commits {
                     let touched = changed.get(sha).is_some_and(|paths| paths.iter().any(|c| named.iter().any(|n| c == n || c.starts_with(n))));
                     if !touched {
                         let mut shown: Vec<String> = named
@@ -6253,9 +6263,14 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
                             "W320",
                             &elem.file_path,
                             &format!(
-                                "evidence commit {} ('{}', from `commit: {raw}`) touches none of the paths this item names ({})",
+                                "evidence commit {} ('{}', from `commit: {raw}`{}) touches none of the paths this item names ({})",
                                 &sha[..sha.len().min(10)],
                                 subject,
+                                if repo.top() == commit_check.repo.as_ref().map(|r| r.top()).unwrap_or(std::path::Path::new("")) {
+                                    String::new()
+                                } else {
+                                    format!(" in the repository at {}", repo.top().display())
+                                },
                                 shown.join(", ")
                             ),
                         ));

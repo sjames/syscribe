@@ -203,11 +203,13 @@ pub fn build(elements: &[RawElement], results: Option<&ResultsData>, findings: &
         }
         // A `commit:` entry carries the resolved full sha and subject line (GH #455).
         let dir = std::path::Path::new(&root.file_path).parent().map(|d| if d.as_os_str().is_empty() { std::path::Path::new(".") } else { d });
-        let commits = syscribe_model::commit_evidence::CommitCheck::new(dir, f.evidence.iter().flatten());
+        // An entry's `repo:` names the repository holding its commit (GH #588).
+        let base = syscribe_model::commit_evidence::repo_base(config);
+        let commits = syscribe_model::commit_evidence::CommitCheck::with_base(dir, base.as_deref(), f.evidence.iter().flatten());
         for ev in f.evidence.iter().flatten() {
             let mut item = json!({"role": "evidence", "entry": serde_yaml_to_json(ev)});
-            if let Some(raw) = syscribe_model::commit_evidence::commit_value(ev) {
-                item["commit"] = syscribe_model::commit_evidence::describe(&commits, &raw);
+            if let Some(c) = syscribe_model::commit_evidence::describe_entry(&commits, ev) {
+                item["commit"] = c;
             }
             planning.push(item);
         }
@@ -453,9 +455,10 @@ fn line(v: &Value) -> String {
         s.push_str(&format!(" {}", v["entry"]));
     }
     if let Some(c) = v.get("commit") {
+        let repo = c["repo"].as_str().map(|r| format!(" in repo {r}")).unwrap_or_default();
         match (c["sha"].as_str(), c["subject"].as_str()) {
-            (Some(sha), Some(subject)) => s.push_str(&format!(" → {sha} \"{subject}\"")),
-            _ => s.push_str(&format!(" ({})", c["status"].as_str().unwrap_or(""))),
+            (Some(sha), Some(subject)) => s.push_str(&format!(" → {sha}{repo} \"{subject}\"")),
+            _ => s.push_str(&format!(" ({}{repo})", c["status"].as_str().unwrap_or(""))),
         }
     }
     s

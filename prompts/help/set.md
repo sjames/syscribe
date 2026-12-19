@@ -4,7 +4,7 @@
     syscribe -m <root> set <qname|id> status=<value> [--dry-run]
     syscribe -m <root> set <qname|id> evidence.add ref=<id> [rationale=<text>] [--dry-run]
     syscribe -m <root> set <qname|id> evidence.add path=<path> [rationale=<text>] [--dry-run]
-    syscribe -m <root> set <qname|id> evidence.add commit=<sha> [rationale=<text>] [--dry-run]
+    syscribe -m <root> set <qname|id> evidence.add commit=<sha> [repo=<dir>] [rationale=<text>] [--dry-run]
     syscribe -m <root> set <qname|id> achieves.add <req-id> [--dry-run]
     syscribe -m <root> set <PI> question.add text=<question> [recommended=<proposal>] [--dry-run]
     syscribe -m <root> set <PI> question.answer <Qn> text=<answer> [by=<actor>] [--dry-run]
@@ -62,8 +62,13 @@ absolute path as is, and an `http(s)://` URI or a package reference is external
 `commit=<sha>` (GH #455) must be 7–40 hexadecimal characters and, when the model is in
 a git repository, name exactly one commit there (the `E728` bar) — a malformed,
 unknown or ambiguous hash is refused with nothing written.
+`repo=<dir>` (GH #588, only with `commit=`) names the git repository that holds the commit — a
+submodule or a sibling checkout, as a directory relative to the repository root (`repo_root` in
+`.syscribe.toml`, else the model's git work tree) — and is written as the entry's `repo:` key. The
+commit is then checked in that repository, and a `repo` that is malformed, missing (not checked
+out), or not a git repository of its own is refused with nothing written.
 An optional `rationale=<text>` marks the entry waived. If an entry naming the
-same target already exists (the same `ref:`, `path:` or `commit:`), the command
+same target already exists (the same `ref:`, `path:`, or `commit:` in the same `repo:`), the command
 reports it and changes nothing — the existing entry, rationale included, is
 kept as authored.
 

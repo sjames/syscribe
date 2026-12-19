@@ -85,8 +85,7 @@ pub fn tree(elements: &[RawElement], root: &str) -> Result<Node, String> {
             .evidence
             .iter()
             .flatten()
-            .filter_map(syscribe_model::commit_evidence::commit_value)
-            .map(|raw| syscribe_model::commit_evidence::describe(cc, &raw))
+            .filter_map(|ev| syscribe_model::commit_evidence::describe_entry(cc, ev))
             .collect();
         seen.pop();
         let evidence = e.frontmatter.evidence.as_ref().map(|v| v.len()).unwrap_or(0);
@@ -175,7 +174,10 @@ fn suffix(n: &Node) -> String {
         s.push_str("  no evidence");
     }
     for c in &n.commits {
-        let short = c["sha"].as_str().or(c["commit"].as_str()).unwrap_or("").chars().take(10).collect::<String>();
+        let mut short = c["sha"].as_str().or(c["commit"].as_str()).unwrap_or("").chars().take(10).collect::<String>();
+        if let Some(r) = c["repo"].as_str() {
+            short.push_str(&format!(" in {r}"));
+        }
         match c["status"].as_str() {
             Some("resolved") | Some("unchecked") => s.push_str(&format!("  commit {short}")),
             Some(other) => s.push_str(&format!("  commit {short} ({other})")),

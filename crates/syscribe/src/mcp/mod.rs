@@ -1346,7 +1346,7 @@ pub(crate) fn type_field_specs(type_name: &str) -> Vec<Value> {
             field_spec("itemType", false, "enum", Some(&["bug", "task", "feature"])),
             field_spec("parent", false, "ref", None),
             field_spec("achieves", false, "list<ref>", None),
-            field_spec("evidence", false, "list<{ref|path|commit, rationale?}>", None),
+            field_spec("evidence", false, "list<{ref|path|commit, repo? (with commit), rationale?}>", None),
             field_spec("blockedBy", false, "list<ref>", None),
             field_spec("assignedTo", false, "string", None),
             field_spec("questions", false, "list<{id, text, recommended?, status: open|answered|deferred, answer?, answeredBy?, answeredAt?, answerBy?: human|any}> (edit with `question`; answerBy human = only a person answers it — an agent's answer is refused)", None),

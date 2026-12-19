@@ -16,6 +16,7 @@ or `syscribe help --search <keyword>` to find a command by what it does.
     Change status / one field        syscribe -m model/ set <id> status=approved [--dry-run]
     Add evidence to a planning item  syscribe -m model/ set <PI-id> evidence.add ref=<TC-id>
     Record the delivering commit     syscribe -m model/ set <PI-id> evidence.add commit=<sha>
+    ... in another git repository    syscribe -m model/ set <PI-id> evidence.add commit=<sha> repo=<dir>   (a submodule or sibling dir under repo_root)
     Commits that delivered an item   syscribe -m model/ log --item <PI-id>
     Rename or move, fixing refs      syscribe -m model/ move <src> <dest> [--dry-run]
     What to work on next             syscribe -m model/ next                 (unclaimed, unblocked items, with the reason for each skip)

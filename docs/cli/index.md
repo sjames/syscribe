@@ -2376,12 +2376,15 @@ syscribe -m model/ validate --baseline-file accepted.json --deny W319   # …and
 
 ```bash
 syscribe -m model/ set PI-RTH-001 evidence.add commit=3f9c2a1   # checked first: refused if malformed, unknown or ambiguous
+syscribe -m model/ set PI-RTH-001 evidence.add commit=8d41b0c2 repo=code   # a commit of another git repository (GH #588)
 syscribe -m model/ log --item PI-RTH-001                        # the commits PI-RTH-001 names as evidence (--json too)
 syscribe -m model/ steps PI-RTH-001 --json                      # each node's commits: {commit, sha, subject, status}
 syscribe -m model/ context PI-RTH-001                           # evidence lines show the full sha and subject
 ```
 
 `validate` resolves every non-waived `commit:` (7–40 hex) against the git repository containing the model, all distinct hashes in one `git cat-file --batch-check`: a malformed, unknown or ambiguous hash, or one naming a non-commit object, is `E728` (the message says which). Without git or outside a repository, resolution is skipped silently (a malformed hash is still reported). A resolving commit counts as evidence for `E719`. `check_commit_paths` (`W320`) compares each commit's changed files with the paths the item names — its `evidence: - path:` entries and, for each `evidence: - ref:`, that element's file, `implementedBy:` and `sourceFile:`; an item naming no path is not judged. `require_commit_evidence` (`W321`) wants at least one resolving commit on every done leaf. The MCP `log` tool takes `item` the same way.
+
+When the code lives in another git repository — a submodule, or a sibling checkout with `repo_root` set to the common parent — the entry names it with `repo: <dir>`, a directory relative to the repository root (GH #588). The commit is resolved there (an unknown hash is `E728` naming that repository; `W320` reads its changed paths there), and a `repo:` that is malformed, not checked out, not a directory or not a git repository of its own is `E728` naming the path, never a fall-back to the model's repository. `steps --json` adds `repo` (and `status: repo-unavailable` with a `problem`), `context` shows the repository beside the sha and subject. A commit in an amendment's `ref:` is still resolved in the model's repository.
 
 ## Writing safely: `--dry-run`, provenance in git, `log`, `--expect-hash`
 

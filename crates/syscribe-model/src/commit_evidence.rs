@@ -1,5 +1,5 @@
 //! PlanningItem `evidence: - commit: <sha>` entries, resolved against git (GH #455,
-//! `REQ-TRS-PICOMMIT-001`).
+//! `REQ-TRS-PICOMMIT-001`; GH #588, `REQ-TRS-PICOMMIT-002`).
 //!
 //! A commit entry names the commit that delivered the work. `validate` checks it against the git
 //! repository that contains the model (`E728`), counts a resolving one as evidence for `E719`, and
@@ -13,6 +13,13 @@
 //! it is also cached for the life of the process (a long-running MCP server or LSP); an unknown or
 //! ambiguous hash is asked again next time, since a later commit or fetch can change the answer.
 //! When git is missing or the model is not inside a repository, nothing is checked.
+//!
+//! An entry may name the git repository that holds its commit with `repo: <dir>` (GH #588,
+//! `REQ-TRS-PICOMMIT-002`), a directory relative to the repository root `repo:` paths resolve
+//! against (`repo_root`, else the detected git root) — a git submodule, or a sibling checkout under
+//! a `repo_root` set to the common parent. Lookups are keyed by (repository, hash), one batch per
+//! repository. A named repository that is missing (not checked out), not a directory or not a git
+//! repository of its own is an `E728`, never a silent fall-back to the enclosing repository.
 
 use std::collections::HashMap;
 use std::io::Write as _;
@@ -228,12 +235,61 @@ impl Repo {
     }
 }
 
+/// The `repo:` value of an evidence entry (GH #588), if the entry has one: `Ok` with the normalised
+/// repository directory, or `Err` with why it is malformed.
+pub fn repo_field(entry: &serde_yaml::Value) -> Option<Result<String, String>> {
+    let v = entry.as_mapping()?.get(serde_yaml::Value::String("repo".into()))?;
+    Some(match v {
+        serde_yaml::Value::String(s) => check_repo_shape(s),
+        serde_yaml::Value::Null => Err("it is empty".into()),
+        other => Err(format!("it is not a directory path (got `{}`)", serde_yaml::to_string(other).unwrap_or_default().trim())),
+    })
+}
+
+/// Check the shape of a `repo:` value: a directory relative to the repository root, without `..`.
+/// Returns it normalised (`/` separators, no `./`, no trailing `/`; `.` for the root itself).
+pub fn check_repo_shape(raw: &str) -> Result<String, String> {
+    let s = raw.trim().replace('\\', "/");
+    if s.is_empty() {
+        return Err("it is empty".into());
+    }
+    if s.starts_with('/') || Path::new(&s).is_absolute() || s.as_bytes().get(1) == Some(&b':') {
+        return Err("it is an absolute path — write the directory relative to the repository root (`repo_root` in .syscribe.toml, else the model's git work tree)".into());
+    }
+    let parts: Vec<&str> = s.split('/').filter(|p| !p.is_empty() && *p != ".").collect();
+    if parts.contains(&"..") {
+        return Err("it contains `..` — write the directory relative to the repository root; for a sibling repository set `repo_root` in .syscribe.toml to a common parent".into());
+    }
+    Ok(if parts.is_empty() { ".".into() } else { parts.join("/") })
+}
+
+/// Whether git can be run at all (asked once per process).
+fn git_available() -> bool {
+    static A: OnceLock<bool> = OnceLock::new();
+    *A.get_or_init(|| Command::new("git").arg("--version").stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success()))
+}
+
+/// A repository named by `repo:` (GH #588).
+#[derive(Debug)]
+struct NamedRepo {
+    /// `Err` with why it cannot be used (missing, not a directory, not a git repository of its own).
+    repo: Result<Repo, String>,
+    lookups: HashMap<String, Lookup>,
+}
+
 /// The commit entries of a set of evidence lists, checked in one batch.
+///
+/// An entry without `repo:` is resolved against the repository containing the model (as before
+/// GH #588); an entry with `repo: <dir>` against the git repository at `<dir>` under the repository
+/// root (`repo_root`, else the detected git root), so lookups are keyed by (repository, hash).
 #[derive(Debug, Default)]
 pub struct CommitCheck {
-    /// `None` when git is missing or the model is in no repository: nothing is checked.
+    /// The model's repository. `None` when git is missing, the model is in no repository, or no entry
+    /// without `repo:` was asked about: nothing is checked against it.
     pub repo: Option<Repo>,
     lookups: HashMap<String, Lookup>,
+    /// Each normalised `repo:` value asked about. Empty when git is missing.
+    named: HashMap<String, NamedRepo>,
 }
 
 /// The state of one `commit:` value.
@@ -243,31 +299,113 @@ pub enum State {
     /// Well formed, but not checked (no git, or no repository).
     Unchecked,
     Resolved(Lookup),
+    /// The entry's `repo:` is malformed, missing, or not a git repository of its own (GH #588): the
+    /// commit cannot be checked. The text says why and names the path.
+    RepoProblem(String),
 }
 
 impl CommitCheck {
-    /// Resolve every well-formed commit value in `entries` against the repository containing `dir`.
+    /// Resolve every well-formed commit value in `entries`: those without `repo:` against the
+    /// repository containing `dir`, those with `repo:` against the named repository under the
+    /// repository root `dir`'s `.syscribe.toml` gives (`repo_root`, else the git work tree, else `dir`).
+    /// `dir` is the model root or a directory inside the model: the nearest `.syscribe.toml` at or
+    /// above it (up to the git work tree) is read. Use [`Self::with_base`] when the base is known.
     pub fn new<'a>(dir: Option<&Path>, entries: impl IntoIterator<Item = &'a serde_yaml::Value>) -> Self {
-        let hashes: Vec<String> = entries.into_iter().filter_map(commit_value).filter_map(|v| check_shape(&v).ok()).collect();
-        if hashes.is_empty() {
-            return CommitCheck::default();
-        }
-        let Some(repo) = dir.and_then(Repo::discover) else { return CommitCheck::default() };
-        let lookups = repo.resolve(&hashes);
-        CommitCheck { repo: Some(repo), lookups }
+        let entries: Vec<&serde_yaml::Value> = entries.into_iter().collect();
+        // The base is only needed (and only looked for) when some entry names a repository.
+        let named = entries.iter().any(|e| e.as_mapping().is_some_and(|m| m.contains_key(serde_yaml::Value::String("repo".into()))));
+        let base = if named { dir.map(base_for_dir) } else { None };
+        Self::with_base(dir, base.as_deref(), entries)
     }
 
-    /// The state of one raw `commit:` value.
+    /// [`Self::new`] with the repository root that `repo:` values are relative to given explicitly
+    /// (see [`repo_base`]).
+    pub fn with_base<'a>(dir: Option<&Path>, base: Option<&Path>, entries: impl IntoIterator<Item = &'a serde_yaml::Value>) -> Self {
+        let mut default: Vec<String> = Vec::new();
+        let mut by_repo: std::collections::BTreeMap<String, Vec<String>> = std::collections::BTreeMap::new();
+        for e in entries {
+            let Some(h) = commit_value(e).and_then(|v| check_shape(&v).ok()) else { continue };
+            match repo_field(e) {
+                None => default.push(h),
+                Some(Ok(r)) => by_repo.entry(r).or_default().push(h),
+                Some(Err(_)) => {}
+            }
+        }
+        if (default.is_empty() && by_repo.is_empty()) || !git_available() {
+            return CommitCheck::default();
+        }
+        let mut out = CommitCheck::default();
+        if !default.is_empty() {
+            if let Some(repo) = dir.and_then(Repo::discover) {
+                out.lookups = repo.resolve(&default);
+                out.repo = Some(repo);
+            }
+        }
+        for (rel, hashes) in by_repo {
+            let repo = open_named(base, &rel);
+            let lookups = repo.as_ref().map(|r| r.resolve(&hashes)).unwrap_or_default();
+            out.named.insert(rel, NamedRepo { repo, lookups });
+        }
+        out
+    }
+
+    /// The repository a normalised `repo:` value names, if it was asked about and is usable.
+    pub fn named_repo(&self, rel: &str) -> Option<&Repo> {
+        self.named.get(rel).and_then(|n| n.repo.as_ref().ok())
+    }
+
+    /// The repository an entry's commit is checked against: its `repo:`, else the model's.
+    pub fn repo_of(&self, entry: &serde_yaml::Value) -> Option<&Repo> {
+        match repo_field(entry) {
+            None => self.repo.as_ref(),
+            Some(Ok(r)) => self.named_repo(&r),
+            Some(Err(_)) => None,
+        }
+    }
+
+    /// The state of one raw `commit:` value in the model's repository (no `repo:`).
     pub fn state(&self, raw: &str) -> State {
+        self.state_in(None, raw)
+    }
+
+    /// The state of one raw `commit:` value in the repository `repo` names (`None`: the model's).
+    pub fn state_in(&self, repo: Option<&str>, raw: &str) -> State {
         let h = match check_shape(raw) {
             Ok(h) => h,
             Err(why) => return State::Malformed(why),
         };
-        if self.repo.is_none() {
-            return State::Unchecked;
-        }
+        let lookups = match repo {
+            None => {
+                if self.repo.is_none() {
+                    return State::Unchecked;
+                }
+                &self.lookups
+            }
+            Some(r) => match self.named.get(r) {
+                // Not asked (git is missing): unchecked, like the model's repository without git.
+                None => return State::Unchecked,
+                Some(NamedRepo { repo: Err(why), .. }) => return State::RepoProblem(why.clone()),
+                Some(n) => &n.lookups,
+            },
+        };
         // A hash git could not be asked about (git failed mid-run) is left unchecked too.
-        self.lookups.get(&h).cloned().map(State::Resolved).unwrap_or(State::Unchecked)
+        lookups.get(&h).cloned().map(State::Resolved).unwrap_or(State::Unchecked)
+    }
+
+    /// The state of an evidence entry's `commit:` in its own repository; `None` without `commit:`.
+    pub fn entry_state(&self, entry: &serde_yaml::Value) -> Option<State> {
+        let raw = commit_value(entry)?;
+        Some(match repo_field(entry) {
+            None => self.state_in(None, &raw),
+            Some(Ok(r)) => match check_shape(&raw) {
+                Err(why) => State::Malformed(why),
+                Ok(_) => self.state_in(Some(&r), &raw),
+            },
+            Some(Err(why)) => match check_shape(&raw) {
+                Err(w) => State::Malformed(w),
+                Ok(_) => State::RepoProblem(format!("`repo:` is malformed: {why}")),
+            },
+        })
     }
 
     /// Whether a raw value counts as resolving evidence: it resolves to a commit, or it is well
@@ -276,37 +414,146 @@ impl CommitCheck {
         matches!(self.state(raw), State::Unchecked | State::Resolved(Lookup::Found { .. }))
     }
 
-    /// The `E728` message for a raw value, or `None` when it is fine (or cannot be checked).
-    pub fn problem(&self, raw: &str) -> Option<String> {
-        let shown = display_value(raw);
-        let top = self.repo.as_ref().map(|r| r.top().display().to_string()).unwrap_or_default();
-        match self.state(raw) {
-            State::Malformed(why) => Some(format!(
-                "PlanningItem evidence `commit` '{shown}' is malformed: {why} (expected {MIN_LEN}–{MAX_LEN} hexadecimal characters)"
-            )),
-            State::Unchecked | State::Resolved(Lookup::Found { .. }) => None,
-            State::Resolved(Lookup::Unknown) => Some(format!("PlanningItem evidence `commit` '{shown}' is unknown: no commit of the repository at {top} has that name (a typo, or rebased or not fetched?)")),
-            State::Resolved(Lookup::Ambiguous) => Some(format!("PlanningItem evidence `commit` '{shown}' is ambiguous: it abbreviates more than one object — give more characters")),
-            State::Resolved(Lookup::NotACommit(t)) => Some(format!("PlanningItem evidence `commit` '{shown}' names a {t}, not a commit")),
-        }
+    /// [`Self::resolves`] for an evidence entry, in its own repository.
+    pub fn entry_resolves(&self, entry: &serde_yaml::Value) -> bool {
+        matches!(self.entry_state(entry), Some(State::Unchecked | State::Resolved(Lookup::Found { .. })))
     }
 
-    /// The commit a raw value resolved to, if any.
+    /// The `E728` message for a raw value in the model's repository, or `None` when it is fine (or
+    /// cannot be checked).
+    pub fn problem(&self, raw: &str) -> Option<String> {
+        let top = self.repo.as_ref().map(|r| r.top().display().to_string()).unwrap_or_default();
+        message(display_value(raw), None, &top, self.state(raw))
+    }
+
+    /// Every `E728` message for an evidence entry: its `commit:` in its own repository, and a
+    /// `repo:` on an entry that has no `commit:` (GH #588).
+    pub fn entry_problems(&self, entry: &serde_yaml::Value) -> Vec<String> {
+        let Some(raw) = commit_value(entry) else {
+            return match entry.as_mapping().and_then(|m| m.get(serde_yaml::Value::String("repo".into()))) {
+                Some(v) => vec![format!(
+                    "PlanningItem evidence entry has `repo: {}` but no `commit:` — `repo:` names the git repository that holds a commit and means nothing on a `ref:` or `path:` entry (a path into another repository is written `repo:<dir>/<path>`)",
+                    serde_yaml::to_string(v).unwrap_or_default().trim()
+                )],
+                None => Vec::new(),
+            };
+        };
+        let repo = match repo_field(entry) {
+            Some(Ok(r)) => Some(r),
+            _ => None,
+        };
+        let top = match &repo {
+            None => self.repo.as_ref().map(|r| r.top().display().to_string()).unwrap_or_default(),
+            Some(r) => self.named_repo(r).map(|r| r.top().display().to_string()).unwrap_or_default(),
+        };
+        let Some(state) = self.entry_state(entry) else { return Vec::new() };
+        message(display_value(&raw), repo.as_deref(), &top, state).into_iter().collect()
+    }
+
+    /// The commit a raw value resolved to in the model's repository, if any.
     pub fn found(&self, raw: &str) -> Option<(String, String)> {
         match self.state(raw) {
             State::Resolved(Lookup::Found { sha, subject }) => Some((sha, subject)),
             _ => None,
         }
     }
+
+    /// The commit an evidence entry resolved to in its own repository, if any.
+    pub fn entry_found(&self, entry: &serde_yaml::Value) -> Option<(String, String)> {
+        match self.entry_state(entry)? {
+            State::Resolved(Lookup::Found { sha, subject }) => Some((sha, subject)),
+            _ => None,
+        }
+    }
+}
+
+/// The repository root `repo:` values are relative to, as [`crate::config::ValidateConfig::classify_source`]
+/// reads `repo:` paths: `repo_root` (or the detected git root), else the model root.
+pub fn repo_base(config: &crate::config::ValidateConfig) -> Option<PathBuf> {
+    config.repo_root.clone().or_else(|| config.model_root.clone())
+}
+
+/// The repository root for a directory inside a model: `repo_root` of the nearest `.syscribe.toml`
+/// at or above `dir` (not above the git work tree), else the git work tree, else `dir`.
+fn base_for_dir(dir: &Path) -> PathBuf {
+    let start = crate::config::lenient_canonical(dir);
+    let git_top = crate::config::detect_git_root(&start);
+    let mut d = start.clone();
+    loop {
+        if d.join(".syscribe.toml").is_file() {
+            return crate::config::ValidateConfig::paths_only(&d).repo_root.unwrap_or(d);
+        }
+        if git_top.as_deref() == Some(d.as_path()) || !d.pop() {
+            break;
+        }
+    }
+    git_top.unwrap_or(start)
+}
+
+/// Open the repository a `repo:` value names under `base`: it must exist, be a directory, and be the
+/// top of a git work tree of its own — a plain directory inside another repository (or an
+/// uninitialised submodule) must not fall back to the enclosing repository.
+fn open_named(base: Option<&Path>, rel: &str) -> Result<Repo, String> {
+    let base = base.map(crate::config::lenient_canonical).unwrap_or_default();
+    let path = if rel == "." { base.clone() } else { crate::config::lenient_canonical(&base.join(rel)) };
+    let shown = path.display();
+    if !path.exists() {
+        return Err(format!("the repository `{rel}` at {shown} does not exist — is it checked out? (`repo:` is relative to the repository root {})", base.display()));
+    }
+    if !path.is_dir() {
+        return Err(format!("`{rel}` at {shown} is not a directory"));
+    }
+    match Repo::discover(&path) {
+        None => Err(format!("`{rel}` at {shown} is not a git repository")),
+        Some(repo) if repo.top() != std::fs::canonicalize(&path).unwrap_or(path.clone()) => Err(format!(
+            "`{rel}` at {shown} is not a git repository of its own (not checked out, or a plain directory of the repository at {})",
+            repo.top().display()
+        )),
+        Some(repo) => Ok(repo),
+    }
+}
+
+/// The `E728` text for one state; `repo` is the entry's normalised `repo:`, `top` the repository
+/// it was checked in.
+fn message(shown: &str, repo: Option<&str>, top: &str, state: State) -> Option<String> {
+    let at = repo.map(|r| format!(" (repo: {r})")).unwrap_or_default();
+    match state {
+        State::Malformed(why) => Some(format!(
+            "PlanningItem evidence `commit` '{shown}'{at} is malformed: {why} (expected {MIN_LEN}–{MAX_LEN} hexadecimal characters)"
+        )),
+        State::Unchecked | State::Resolved(Lookup::Found { .. }) => None,
+        State::Resolved(Lookup::Unknown) => Some(format!("PlanningItem evidence `commit` '{shown}'{at} is unknown: no commit of the repository at {top} has that name (a typo, or rebased or not fetched?)")),
+        State::Resolved(Lookup::Ambiguous) => Some(format!("PlanningItem evidence `commit` '{shown}'{at} is ambiguous: it abbreviates more than one object in the repository at {top} — give more characters")),
+        State::Resolved(Lookup::NotACommit(t)) => Some(format!("PlanningItem evidence `commit` '{shown}'{at} names a {t}, not a commit")),
+        State::RepoProblem(why) => Some(format!("PlanningItem evidence `commit` '{shown}'{at} cannot be checked: {why}")),
+    }
 }
 
 /// A JSON description of one commit entry for the read views (`steps`, `context`):
-/// `{commit, sha?, subject?, status}`, `status` one of `resolved`, `unknown`, `ambiguous`,
-/// `not-a-commit`, `malformed`, `unchecked`.
+/// `{commit, repo?, sha?, subject?, status, problem?}`, `status` one of `resolved`, `unknown`,
+/// `ambiguous`, `not-a-commit`, `malformed`, `unchecked`, `repo-unavailable` (the entry's `repo:` is
+/// malformed, missing or not a git repository of its own; `problem` says which).
 pub fn describe(check: &CommitCheck, raw: &str) -> serde_json::Value {
+    describe_state(raw, None, check.state(raw))
+}
+
+/// [`describe`] for an evidence entry, in its own repository; `None` without `commit:`.
+pub fn describe_entry(check: &CommitCheck, entry: &serde_yaml::Value) -> Option<serde_json::Value> {
+    let raw = commit_value(entry)?;
+    let repo = entry
+        .as_mapping()
+        .and_then(|m| m.get(serde_yaml::Value::String("repo".into())))
+        .map(|v| v.as_str().map(|s| s.trim().to_string()).unwrap_or_else(|| serde_yaml::to_string(v).unwrap_or_default().trim().to_string()));
+    Some(describe_state(&raw, repo.as_deref(), check.entry_state(entry)?))
+}
+
+fn describe_state(raw: &str, repo: Option<&str>, state: State) -> serde_json::Value {
     let mut m = serde_json::Map::new();
     m.insert("commit".into(), serde_json::Value::String(raw.to_string()));
-    let status = match check.state(raw) {
+    if let Some(r) = repo {
+        m.insert("repo".into(), serde_json::Value::String(r.to_string()));
+    }
+    let status = match state {
         State::Malformed(_) => "malformed",
         State::Unchecked => "unchecked",
         State::Resolved(Lookup::Found { sha, subject }) => {
@@ -317,6 +564,10 @@ pub fn describe(check: &CommitCheck, raw: &str) -> serde_json::Value {
         State::Resolved(Lookup::Unknown) => "unknown",
         State::Resolved(Lookup::Ambiguous) => "ambiguous",
         State::Resolved(Lookup::NotACommit(_)) => "not-a-commit",
+        State::RepoProblem(why) => {
+            m.insert("problem".into(), serde_json::Value::String(why));
+            "repo-unavailable"
+        }
     };
     m.insert("status".into(), serde_json::Value::String(status.into()));
     serde_json::Value::Object(m)
@@ -347,6 +598,19 @@ mod tests {
         assert_eq!(check_shape(&commit_value(&v).unwrap()).unwrap(), "0012345");
         let v: serde_yaml::Value = serde_yaml::from_str("ref: TC-1").unwrap();
         assert_eq!(commit_value(&v), None);
+    }
+
+    #[test]
+    fn repo_shape_is_a_relative_directory_without_dotdot() {
+        assert_eq!(check_repo_shape(" ./code/src/ ").unwrap(), "code/src");
+        assert_eq!(check_repo_shape(".").unwrap(), ".");
+        assert!(check_repo_shape("").unwrap_err().contains("empty"));
+        assert!(check_repo_shape("/abs").unwrap_err().contains("absolute"));
+        assert!(check_repo_shape("a/../b").unwrap_err().contains(".."));
+        let v: serde_yaml::Value = serde_yaml::from_str("commit: abcdef1\nrepo: 12").unwrap();
+        assert!(repo_field(&v).unwrap().unwrap_err().contains("not a directory path"));
+        let v: serde_yaml::Value = serde_yaml::from_str("commit: abcdef1").unwrap();
+        assert!(repo_field(&v).is_none());
     }
 
     #[test]
