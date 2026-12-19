@@ -363,6 +363,7 @@ Run these; each must exit 0 (`1` errors, `2` a tripped gate).
 
 Gates in `.syscribe.toml`:
 
+- reqLint `validate` — a requirement past draft must state each obligation with `shall` and a measurable property: no vague term, escape clause, placeholder or unitless bound, or `W110`–`W118` are raised; `syscribe -m model/ req-lint <REQ-id>` lists them on the word
 - traceCode `validate` — design before code: new code (a crate, build directory or file under the `[traceCode]` roots) must be named by a design element's `implementedBy:` or a TestCase's `sourceFile:`, or `W326` is raised; a baseline entry that is now traced must be dropped (`syscribe -m model/ trace-code --write-baseline`), or `W327` is raised
 
 ### Safe mutation
@@ -381,6 +382,7 @@ Gates in `.syscribe.toml`:
 - Before changing code, run `syscribe -m model/ owners <path>` (also a directory or `path#symbol`): it lists the design elements whose `implementedBy:` names the code, the requirements they satisfy and the tests to run afterwards. `syscribe -m model/ guard <path>` says whether `[agents] protected_paths` lets you write a file; an agent's commit of a protected path is refused by the commit-msg hook (`check-staged --install-hook`), so leave such a change for a person.
 - Start a PlanningItem with `syscribe -m model/ context <PI-id>`: it gives the full text of the requirements it achieves with their ancestors and `breakdownAdr`, the design elements that satisfy them with their `implementedBy:` paths, and the hazards (claim lease, protected paths, suspect links). After a context reset, re-read it.
 - Check a reference with `check-ref <ref>`; an unfamiliar finding with `syscribe explain <code>`; a type with `syscribe help <Type>`.
+- Check the wording of a requirement you write with `syscribe -m model/ req-lint <REQ-id>`: `shall`, a measurable property, no vague term, escape clause, placeholder or unitless bound. When a word is precise in this project, define it once as a `Term` (`syscribe template Term`; `glossary candidates` lists what to define) instead of rewording it everywhere. Waive a finding that is right where it is with `set <REQ-id> lintWaiver.add code=<W1xx> match=<word> reason="…" --by <you>`, never to silence the tool.
 - A task is not finished until every command under "Before declaring work done" exits 0.
 
 <!-- /syscribe:agent-guide -->
