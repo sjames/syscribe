@@ -14,9 +14,9 @@ tags:
 The CLI **shall** provide `syscribe -m <root> follow <elem> <link> [--reverse] [--transitive]
 [--depth N] [--format text|json|dot]`. `<elem>` is an id or qualified name. `<link>` is a
 declared link-type name (forward), its declared `inverse` (reverse), or a built-in link name
-(`satisfies`, `verifies`, `derivedFrom`, `refines`, `supertype`, `typedBy`, `allocatedTo`) or
+(`satisfies`, `verifies`, `derivedFrom`, `refines`, `supertype`, `typedBy`, `allocatedTo`, `subsets`) or
 built-in reverse name (`satisfiedBy`, `verifiedBy`, `derivedChildren`, `refinedBy`,
-`specializedBy`, `allocatedFrom`). `--reverse` flips the direction. By default one hop is
+`specializedBy`, `allocatedFrom`, `subsettedBy`). `--reverse` flips the direction. By default one hop is
 followed; `--transitive` follows to a fixed point; `--depth N` bounds the hops (and implies
 transitive). Each reached element is reported once with its hop depth, id/qname, type and name.
 `json` emits `{start, link, direction, results:[{qname,id,type,name,depth,from}]}`; `dot`

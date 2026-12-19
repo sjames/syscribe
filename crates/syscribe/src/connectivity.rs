@@ -36,6 +36,7 @@ const KIND_NAMES: &[&str] = &[
     "binding",
     "succession",
     "featureTyped",
+    "featureSubsets",
     "contains",
     "typedBy",
     "supertype",
@@ -636,7 +637,7 @@ fn edge_style(k: &EdgeKind) -> (&'static str, &'static str, &'static str) {
     match k {
         Contains => ("#9E9E9E", "dashed", "1"),
         Connection | Flow | Binding | Succession => ("#0277BD", "solid", "2"),
-        TypedBy | FeatureTyped | Supertype | Subsets | Redefines => ("#000000", "solid", "1"),
+        TypedBy | FeatureTyped | Supertype | Subsets | FeatureSubsets | Redefines => ("#000000", "solid", "1"),
         Verifies | DerivedFrom | DerivedFromSafetyGoal | DerivedFromSecurityGoal => {
             ("#1E8E3E", "dashed", "1")
         }

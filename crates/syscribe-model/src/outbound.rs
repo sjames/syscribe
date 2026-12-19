@@ -172,11 +172,12 @@ pub fn builtin_outbound_refs(elem: &RawElement) -> Vec<(String, String)> {
         collect_yaml_refs(edges, &mut out, "edges.ref");
     }
 
-    // connections / features typed-by
+    // connections / features typed-by, and an inline feature's `subsets:` (GH #600): a container
+    // subsetting a shared feature is one of its users.
     if let Some(ref feats) = fm.features {
         for feat in feats {
             if let serde_yaml::Value::Mapping(m) = feat {
-                for key in ["typedBy", "typed_by", "supertype"] {
+                for key in ["typedBy", "typed_by", "supertype", "subsets"] {
                     if let Some(v) = m.get(key) {
                         for s in yaml_strings(v) {
                             out.push((format!("feature.{key}"), s));

@@ -74,6 +74,17 @@ fn field_refs(e: &RawElement) -> Vec<(Vec<String>, &'static str, &'static str, &
     };
     out.push((supers, "supertype", "supertype", "specializedBy"));
     let list = |v: &Option<Vec<String>>| v.clone().unwrap_or_default();
+    // subsets (GH #600): the element's own and those of its inline `features:` entries, so a change to
+    // a subsetted feature reaches every container that subsets it.
+    let mut subsets = list(&fm.subsets);
+    for feat in fm.features.iter().flatten() {
+        match feat.as_mapping().and_then(|m| m.get("subsets")) {
+            Some(serde_yaml::Value::String(s)) => subsets.push(s.clone()),
+            Some(serde_yaml::Value::Sequence(seq)) => subsets.extend(seq.iter().filter_map(|v| v.as_str().map(String::from))),
+            _ => {}
+        }
+    }
+    out.push((subsets, "subsets", "subsets", "subsettedBy"));
     out.push((list(&fm.derived_from), "derivedFrom", "derivedFrom", "derivedChildren"));
     out.push((list(&fm.verifies), "verifies", "verifies", "verifiedBy"));
     out.push((list(&fm.satisfies), "satisfies", "satisfies", "satisfiedBy"));
@@ -170,6 +181,7 @@ fn build_adjacency(
 /// besides declared link types and their inverses.
 const BUILTIN_BASES: &[&str] = &[
     "supertype",
+    "subsets",
     "derivedFrom",
     "verifies",
     "satisfies",

@@ -82,12 +82,14 @@ pub const RESERVED_LINK_NAMES: &[&str] = &[
     "binding",
     "succession",
     "featureTyped",
+    "featureSubsets",
     // reverse indices
     "satisfiedBy",
     "verifiedBy",
     "derivedChildren",
     "refinedBy",
     "specializedBy",
+    "subsettedBy",
     "safetyGoalChildren",
     // the instance field
     "links",
@@ -1073,6 +1075,8 @@ enum BuiltinField {
     TypedBy,
     AllocatedTo,
     Models,
+    /// `subsets:` of the element and of its inline `features:` entries (GH #600).
+    Subsets,
 }
 
 /// Built-in forward names and their reverse-index names (`typedBy` has none).
@@ -1085,6 +1089,7 @@ const BUILTIN_FOLLOW: &[(&str, Option<&str>, BuiltinField)] = &[
     ("typedBy", None, BuiltinField::TypedBy),
     ("allocatedTo", Some("allocatedFrom"), BuiltinField::AllocatedTo),
     ("models", Some("modeledBy"), BuiltinField::Models),
+    ("subsets", Some("subsettedBy"), BuiltinField::Subsets),
 ];
 
 #[derive(Debug, Clone, Copy)]
@@ -1168,6 +1173,13 @@ fn forward_targets(
         }
         LinkSelector::Builtin(BuiltinField::AllocatedTo) => fm.allocated_to.clone().unwrap_or_default(),
         LinkSelector::Builtin(BuiltinField::Models) => fm.models.clone().unwrap_or_default(),
+        LinkSelector::Builtin(BuiltinField::Subsets) => {
+            let mut out = fm.subsets.clone().unwrap_or_default();
+            for feat in fm.features.iter().flatten() {
+                out.extend(yaml_refs(&feat.as_mapping().and_then(|m| m.get("subsets")).cloned()));
+            }
+            out
+        }
     };
     refs.iter()
         .filter_map(|r| resolver.resolve_ref(elements, r))

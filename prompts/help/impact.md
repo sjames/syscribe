@@ -11,10 +11,13 @@ Traverses the traceability graph (§17) from a named element and reports every r
 node, its hop distance, and the edge kind that connects it — "if I change this, what else
 may need to change?". Read-only.
 
-**Downstream** follows reverse links (who depends on me): `specializedBy`, `derivedChildren`,
-`verifiedBy`, `satisfiedBy`, `refinedBy`, `conditionalOn`, `allocatedFrom`,
-`safetyGoalChildren`. **Upstream** follows forward links (what I depend on): `supertype`,
+**Downstream** follows reverse links (who depends on me): `specializedBy`, `subsettedBy`,
+`derivedChildren`, `verifiedBy`, `satisfiedBy`, `refinedBy`, `conditionalOn`, `allocatedFrom`,
+`safetyGoalChildren`. **Upstream** follows forward links (what I depend on): `supertype`, `subsets`,
 `derivedFrom`, `verifies`, `satisfies`, `refines`, `models`, `allocatedTo`, `derivedFromSafetyGoal`.
+`subsets` covers both an element's own `subsets:` and a `subsets:` on one of its inline
+`features:` entries (GH #600), so a change to a shared feature reaches every container that
+subsets it.
 
 User-defined links (`links:`, declared in `[linkTypes]` of `.syscribe.toml`) are traversed
 too: upstream along the link (source → target, labelled with the type name), downstream
@@ -53,7 +56,7 @@ a CI gate that wants the model to move with the code. `--format dot` and `--kind
     --direction D   downstream (default) | upstream | both.
     --depth N       Maximum hop distance (default: unlimited; 2 with --files/--since).
     --format F      text (indented tree, default) | json | dot (Graphviz).
-    --kinds csv     Restrict to base kinds: supertype, derivedFrom, verifies, satisfies,
+    --kinds csv     Restrict to base kinds: supertype, subsets, derivedFrom, verifies, satisfies,
                     refines, models, allocatedTo, derivedFromSafetyGoal, appliesWhen, or any
                     declared link-type name (JSON `via` carries the same name) or its
                     `inverse` (selects that type's edges). An unknown name is a

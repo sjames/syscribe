@@ -42,6 +42,10 @@ pub enum EdgeKind {
     // participate in typedBy cycle detection (E107); it exists so a structural
     // walk (e.g. `connectivity`) can reach a part's sub-part types (issue #26).
     FeatureTyped,
+    // Feature-level subsetting (GH #600): owner → the feature an inline `features:` entry
+    // `subsets:`. Distinct from `Subsets` so it does NOT take part in subsets cycle detection (E018):
+    // the owner itself subsets nothing.
+    FeatureSubsets,
     // Safety analysis (ISO 26262 / IEC 61508)
     TopEvent,              // FaultTree → SafetyGoal
     FaultTreeInput,        // FaultTreeGate → input gate/event
@@ -88,6 +92,7 @@ impl EdgeKind {
         EdgeKind::Binding,
         EdgeKind::Succession,
         EdgeKind::FeatureTyped,
+        EdgeKind::FeatureSubsets,
         EdgeKind::TopEvent,
         EdgeKind::FaultTreeInput,
         EdgeKind::FaultTreeEventRef,
@@ -128,6 +133,7 @@ impl EdgeKind {
             EdgeKind::Binding => "binding",
             EdgeKind::Succession => "succession",
             EdgeKind::FeatureTyped => "featureTyped",
+            EdgeKind::FeatureSubsets => "featureSubsets",
             EdgeKind::TopEvent => "topEvent",
             EdgeKind::FaultTreeInput => "faultTreeInput",
             EdgeKind::FaultTreeEventRef => "faultTreeEventRef",
@@ -243,6 +249,24 @@ pub fn build_graph_with(elements: &[RawElement], resolver: &Resolver) -> (ModelG
                         if dst != src {
                             graph.add_edge(src, dst, EdgeKind::FeatureTyped);
                         }
+                    }
+                }
+            }
+        }
+
+        // FeatureSubsets — owner → the feature each inline `features:` entry `subsets:` (GH #600),
+        // resolved in the owner's scope like `typedBy:`; an entry naming an inherited feature that is
+        // not an element of its own adds no edge.
+        for f in fm.features.iter().flatten() {
+            let Some(v) = f.as_mapping().and_then(|m| m.get("subsets")) else { continue };
+            for s in yaml_strings(v) {
+                if let Some(dst) = resolver
+                    .resolve_scoped_ref(elements, &elem.qualified_name, s)
+                    .and_then(|e| idx.get(&e.qualified_name))
+                    .copied()
+                {
+                    if dst != src {
+                        graph.add_edge(src, dst, EdgeKind::FeatureSubsets);
                     }
                 }
             }

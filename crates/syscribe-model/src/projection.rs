@@ -365,6 +365,14 @@ pub fn outbound_refs(elem: &RawElement) -> Vec<(RefKind, String)> {
             out.push((RefKind::Structural, s.clone()));
         }
     }
+    // An inline `features:` entry's `subsets:` (GH #600) is the owner's reference, like its own `subsets:`.
+    for feat in fm.features.iter().flatten() {
+        if let Some(v) = feat.as_mapping().and_then(|m| m.get("subsets")) {
+            for s in vstr(v) {
+                out.push((RefKind::Structural, s));
+            }
+        }
+    }
     // traceability
     for xs in [&fm.verifies, &fm.satisfies, &fm.derived_from].into_iter().flatten() {
         for s in xs {

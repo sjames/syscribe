@@ -550,8 +550,8 @@ struct FollowArgs {
     element: String,
     /// Link to follow: a declared link type (forward), its inverse (reverse), or a
     /// built-in link / reverse-index name (satisfies, verifies, derivedFrom,
-    /// refines, supertype, typedBy, allocatedTo, satisfiedBy, verifiedBy,
-    /// derivedChildren, refinedBy, specializedBy, allocatedFrom).
+    /// refines, supertype, typedBy, allocatedTo, models, subsets, satisfiedBy, verifiedBy,
+    /// derivedChildren, refinedBy, specializedBy, allocatedFrom, modeledBy, subsettedBy).
     link: String,
     /// Flip the direction.
     #[serde(default)]

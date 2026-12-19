@@ -8,7 +8,8 @@
 ## DESCRIPTION
 Reports the inbound references to an element, including user-defined links
 (`links:` entries of a type declared in `[linkTypes]`, labelled with the type
-name). For a Configuration it also lists the TestCases that run in it. Given a source module path, it reports the
+name). A `subsets:` reference is listed as `subsets`, and one on an inline `features:` entry
+as `feature.subsets` (GH #600), as `links` and `context` also show it. For a Configuration it also lists the TestCases that run in it. Given a source module path, it reports the
 architecture element(s) that declare it under implementedBy.
 
 **Item and question citations (GH #453).** `refs REQ-X#grant-keys` (an item anchor),
