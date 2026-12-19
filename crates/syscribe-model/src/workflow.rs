@@ -25,12 +25,71 @@ pub struct Candidate {
     pub hazards: Vec<String>,
     /// An expired claim on the item, as `(claimedBy, claimedAt)`: `claim` takes it over (GH #485).
     pub expired_claim: Option<(String, String)>,
+    /// What taking the item means: work a leaf, or close a composite whose steps are all done (GH #604).
+    pub kind: CandidateKind,
+}
+
+/// What an offered item asks of the agent (GH #604, `REQ-TRS-NEXT-002`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CandidateKind {
+    /// A leaf: do the work.
+    Work,
+    /// A composite whose `steps` step(s) are all `done`: close it (`done <PI>`) or add steps.
+    Close { steps: usize },
+}
+
+impl CandidateKind {
+    /// The stable machine-readable name (`kind` in `next --json`).
+    pub fn name(&self) -> &'static str {
+        match self {
+            CandidateKind::Work => "work",
+            CandidateKind::Close { .. } => "close",
+        }
+    }
+
+    /// The prose for a person, `None` for plain work.
+    pub fn note(&self) -> Option<String> {
+        match self {
+            CandidateKind::Work => None,
+            CandidateKind::Close { steps } => Some(format!("composite: all {steps} step(s) done — close it or add steps")),
+        }
+    }
+}
+
+/// Why an item is not offered, as a stable machine-readable kind (GH #604, `REQ-TRS-NEXT-002`); the prose
+/// is in [`Skipped::reason`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SkipKind {
+    /// Its status is neither `todo` nor `in_progress` (nor `done`, which is not listed).
+    Status,
+    /// A live claim by someone.
+    Claimed,
+    /// A composite with steps not yet done: work the steps.
+    OpenSteps,
+    /// An unmet `blockedBy:` entry.
+    Blocked,
+    /// An open question reserved to a person.
+    WaitingOnPerson,
+}
+
+impl SkipKind {
+    /// The stable machine-readable name (`kind` in `next --json`).
+    pub fn name(&self) -> &'static str {
+        match self {
+            SkipKind::Status => "status",
+            SkipKind::Claimed => "claimed",
+            SkipKind::OpenSteps => "openSteps",
+            SkipKind::Blocked => "blocked",
+            SkipKind::WaitingOnPerson => "waitingOnPerson",
+        }
+    }
 }
 
 /// A PlanningItem that is not offered, and why.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Skipped {
     pub id: String,
+    pub kind: SkipKind,
     pub reason: String,
 }
 
@@ -133,38 +192,45 @@ pub fn next(elements: &[RawElement], default_human: bool, lease: Lease) -> NextR
     for item in elements.iter().filter(|e| is_planning_item(e)) {
         let id = label(item);
         let status = item.frontmatter.status.clone().unwrap_or_default();
-        let mut skip = |reason: String| report.skipped.push(Skipped { id: id.clone(), reason });
+        let mut skip = |kind: SkipKind, reason: String| report.skipped.push(Skipped { id: id.clone(), kind, reason });
         if status == "done" {
             continue;
         }
         if status != "todo" && status != "in_progress" {
-            skip(format!("status {status}"));
+            skip(SkipKind::Status, format!("status {status}"));
             continue;
         }
         let claim = crate::claim_lease::claim(item, lease.ttl, lease.now);
         if let Some(crate::claim_lease::Claim::Live { by, .. }) = &claim {
-            skip(format!("claimed by {by}"));
+            skip(SkipKind::Claimed, format!("claimed by {by}"));
             continue;
         }
         let expired_claim = match claim {
             Some(crate::claim_lease::Claim::Expired { by, at }) => Some((by.to_string(), at.to_string())),
             _ => None,
         };
+        // A composite is worked through its steps; once every step is done it is offered as work to
+        // close (GH #604): `done <PI>` judges it, or more steps are added.
         let kids = children(elements, item);
-        if !kids.is_empty() {
+        let kind = if kids.is_empty() {
+            CandidateKind::Work
+        } else {
             let open = kids.iter().filter(|k| k.frontmatter.status.as_deref() != Some("done")).count();
-            skip(format!("composite: work its {open} open step(s)"));
-            continue;
-        }
+            if open > 0 {
+                skip(SkipKind::OpenSteps, format!("composite: work its {open} open step(s)"));
+                continue;
+            }
+            CandidateKind::Close { steps: kids.len() }
+        };
         let blockers = unmet_blockers(elements, &resolver, item);
         if !blockers.is_empty() {
-            skip(format!("blocked by {}", blockers.join(", ")));
+            skip(SkipKind::Blocked, format!("blocked by {}", blockers.join(", ")));
             continue;
         }
         let questions = open_questions(item, default_human);
         let for_person: Vec<&str> = questions.iter().filter(|(_, any)| !any).map(|(r, _)| r.as_str()).collect();
         if !for_person.is_empty() {
-            skip(format!("waiting on a person: {}", for_person.join(", ")));
+            skip(SkipKind::WaitingOnPerson, format!("waiting on a person: {}", for_person.join(", ")));
             continue;
         }
         let mut hazards: Vec<String> = questions.iter().map(|(r, _)| format!("open question {r} (an agent may answer it)")).collect();
@@ -187,6 +253,7 @@ pub fn next(elements: &[RawElement], default_human: bool, lease: Lease) -> NextR
             achieves: item.frontmatter.achieves.clone().unwrap_or_default(),
             hazards,
             expired_claim,
+            kind,
         });
     }
     report.candidates.sort_by(|a, b| b.resumable.cmp(&a.resumable).then_with(|| a.id.cmp(&b.id)));

@@ -31,6 +31,10 @@ pub fn next_json(model_root: &Path, elements: &[RawElement], limit: usize) -> Va
                 "id": c.id, "qualifiedName": c.qualified_name, "name": c.name, "status": c.status,
                 "resumable": c.resumable, "achieves": c.achieves, "hazards": c.hazards,
                 "expiredClaim": c.expired_claim.as_ref().map(|(by, at)| json!({"by": by, "at": at})),
+                // GH #604: `work` a leaf, or `close` a composite whose steps are all done.
+                "kind": c.kind.name(),
+                "stepsDone": match c.kind { workflow::CandidateKind::Close { steps } => Some(steps), workflow::CandidateKind::Work => None },
+                "note": c.kind.note(),
                 "brief": format!("syscribe -m {} context {}", model_root.display(), c.id),
             })
         })
@@ -40,7 +44,7 @@ pub fn next_json(model_root: &Path, elements: &[RawElement], limit: usize) -> Va
         "next": shown.first().cloned().unwrap_or(Value::Null),
         "candidates": shown,
         "candidateCount": report.candidates.len(),
-        "skipped": report.skipped.iter().map(|s| json!({"id": s.id, "reason": s.reason})).collect::<Vec<_>>(),
+        "skipped": report.skipped.iter().map(|s| json!({"id": s.id, "kind": s.kind.name(), "reason": s.reason})).collect::<Vec<_>>(),
     })
 }
 
@@ -87,6 +91,9 @@ pub fn cmd_next(model_root: &Path, elements: &[RawElement], args: &[String]) -> 
                 c["status"].as_str().unwrap_or(""),
                 if c["resumable"] == true { ", resumable" } else { "" }
             );
+            if let Some(note) = c["note"].as_str() {
+                println!("     > {note} (`done {}` says whether it may be closed)", c["id"].as_str().unwrap_or(""));
+            }
             for h in c["hazards"].as_array().into_iter().flatten() {
                 println!("     ! {}", h.as_str().unwrap_or(""));
             }

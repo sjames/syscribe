@@ -204,6 +204,11 @@ syscribe -m model/ claim PI-X-001 --by agent-claude
 syscribe -m model/ context PI-X-001           # the briefing
 ```
 
+`next --json` marks each candidate with a `kind`: `work` for a leaf, `close` for a composite whose steps are all
+`done` (run `done <PI>` to close it, or add steps). Each item it does not offer carries a `kind` too (`status`,
+`claimed`, `openSteps`, `blocked`, `waitingOnPerson`); an orchestrator should branch on `kind`, not on the prose
+`reason` (GH #604).
+
 For a PlanningItem, `context` gives one bounded briefing. On top of the item's own state, it adds:
 
 - **Requirements**: each `achieves:` requirement's full text, its `breakdownAdr`, and its `derivedFrom` ancestors,

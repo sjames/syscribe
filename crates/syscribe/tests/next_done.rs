@@ -188,3 +188,69 @@ fn blocked_by_a_question_waits_for_its_answer() {
         assert!(!out.contains("W308"), "{settled}: {out}");
     }
 }
+
+/// TC-TRS-NEXT-003 (GH #604, REQ-TRS-NEXT-002): a composite whose steps are all done is offered as work to close
+/// (`kind: "close"`), not skipped as "work its 0 open step(s)"; a composite with open steps is still skipped, and
+/// every candidate and skip carries a machine-readable `kind`.
+#[test]
+fn next_offers_a_composite_whose_steps_are_all_done_as_work_to_close() {
+    let m = M::new("[agents]\nclaim_ttl = \"36500d\"\n");
+    m.pi("PI-CMP-001", "status: todo\nachieves: [REQ-TST-001]\n");
+    m.pi("PI-CMP-002", "status: done\nparent: PI-CMP-001\nevidence:\n  - { ref: TC-TST-001 }\n");
+    m.pi("PI-CMP-003", "status: done\nparent: PI-CMP-001\nevidence:\n  - { ref: TC-TST-001 }\n");
+    m.pi("PI-CMP-010", "status: todo\nachieves: [REQ-TST-001]\n");
+    m.pi("PI-CMP-011", "status: done\nparent: PI-CMP-010\nevidence:\n  - { ref: TC-TST-001 }\n");
+    m.pi("PI-CMP-012", "status: todo\nparent: PI-CMP-010\n");
+    m.pi("PI-CMP-020", "status: todo\nachieves: [REQ-TST-001]\nclaimedBy: agent-x\nclaimedAt: 2026-11-17T00:00:00Z\n");
+
+    let (v, code) = m.json(&["next", "--json", "--limit", "20"]);
+    assert_eq!(code, 0, "{v}");
+    let cand = |id: &str| v["candidates"].as_array().unwrap().iter().find(|c| c["id"] == id).cloned();
+    let skip = |id: &str| v["skipped"].as_array().unwrap().iter().find(|s| s["id"] == id).cloned();
+
+    let close = cand("PI-CMP-001").unwrap_or_else(|| panic!("the finished composite is offered: {v}"));
+    assert_eq!(close["kind"], "close", "{close}");
+    assert_eq!(close["stepsDone"], 2, "{close}");
+    assert!(close["note"].as_str().unwrap().contains("all 2 step(s) done — close it or add steps"), "{close}");
+    assert!(skip("PI-CMP-001").is_none(), "{v}");
+
+    // A composite with an open step is unchanged: skipped, with the old text, and its kind.
+    let open = skip("PI-CMP-010").unwrap();
+    assert_eq!(open["reason"], "composite: work its 1 open step(s)", "{open}");
+    assert_eq!(open["kind"], "openSteps", "{open}");
+    // A leaf is offered as work; the other skip reasons carry their kind.
+    assert_eq!(cand("PI-CMP-012").unwrap()["kind"], "work");
+    assert!(cand("PI-CMP-012").unwrap()["note"].is_null());
+    assert_eq!(skip("PI-CMP-020").unwrap()["kind"], "claimed");
+
+    let (out, code) = m.run(&["next", "--limit", "20"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("PI-CMP-001") && out.contains("all 2 step(s) done — close it or add steps"), "{out}");
+    assert!(!out.contains("work its 0 open step(s)"), "{out}");
+
+    // `done` on the finished composite: its steps pass, and with its own proof (an active TestCase verifies the
+    // requirement it achieves) it is ready.
+    let (d, code) = m.json(&["done", "PI-CMP-001", "--json"]);
+    assert_eq!(code, 0, "{d}");
+    assert_eq!(d["ready"], true, "{d}");
+    let steps = d["checks"].as_array().unwrap().iter().find(|c| c["check"] == "steps").unwrap().clone();
+    assert_eq!((steps["result"].as_str(), steps["detail"].as_str()), (Some("pass"), Some("all 2 step(s) are done")), "{d}");
+    // `steps` notes the finished composite too.
+    let (s, _) = m.run(&["steps", "PI-CMP-001"]);
+    assert!(s.contains("all 2 leaves are done but the item is `todo`"), "{s}");
+}
+
+/// REQ-TRS-NEXT-002: every skip reason has a stable `kind`.
+#[test]
+fn next_gives_every_skip_a_stable_kind() {
+    let (v, _) = board().json(&["next", "--json", "--limit", "20"]);
+    let kind = |id: &str| v["skipped"].as_array().unwrap().iter().find(|s| s["id"] == id).unwrap()["kind"].as_str().unwrap().to_string();
+    assert_eq!(kind("PI-TST-003"), "claimed");
+    assert_eq!(kind("PI-TST-004"), "blocked");
+    assert_eq!(kind("PI-TST-006"), "openSteps");
+    assert_eq!(kind("PI-TST-008"), "waitingOnPerson");
+    let m = M::new("");
+    m.pi("PI-ST-001", "status: blocked\nachieves: [REQ-TST-001]\n");
+    let (v, _) = m.json(&["next", "--json"]);
+    assert_eq!(v["skipped"][0]["kind"], "status", "{v}");
+}
