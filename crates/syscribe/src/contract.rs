@@ -10,6 +10,23 @@
 
 use serde_json::{json, Value};
 
+/// Where a published schema's text comes from.
+pub enum Schema {
+    /// A hand-maintained file under `crates/syscribe/schemas/`, embedded.
+    File(&'static str),
+    /// Derived at run time from the Rust types that serialise and parse the JSON (ADR-SYS-GEN-002).
+    Generated(fn() -> String),
+}
+
+impl Schema {
+    pub fn text(&self) -> String {
+        match self {
+            Schema::File(t) => t.to_string(),
+            Schema::Generated(f) => f(),
+        }
+    }
+}
+
 /// A published JSON contract.
 pub struct Contract {
     /// The name `syscribe schema <name>` takes.
@@ -18,17 +35,17 @@ pub struct Contract {
     pub command: &'static str,
     /// Current `schemaVersion` value.
     pub version: &'static str,
-    pub schema: &'static str,
-    /// `cli` or `lsp` (a notification a front end receives).
+    pub schema: Schema,
+    /// `cli`, `lsp` (a notification a front end receives) or `plugin` (what a generator plugin reads or writes).
     pub transport: &'static str,
 }
 
 macro_rules! c {
     ($n:literal, $cmd:literal) => {
-        Contract { name: $n, command: $cmd, version: "1.0", schema: include_str!(concat!("../schemas/", $n, ".schema.json")), transport: "cli" }
+        Contract { name: $n, command: $cmd, version: "1.0", schema: Schema::File(include_str!(concat!("../schemas/", $n, ".schema.json"))), transport: "cli" }
     };
     ($n:literal, $cmd:literal, lsp) => {
-        Contract { name: $n, command: $cmd, version: "1.0", schema: include_str!(concat!("../schemas/", $n, ".schema.json")), transport: "lsp" }
+        Contract { name: $n, command: $cmd, version: "1.0", schema: Schema::File(include_str!(concat!("../schemas/", $n, ".schema.json"))), transport: "lsp" }
     };
 }
 
@@ -50,6 +67,21 @@ pub const SCHEMAS: &[Contract] = &[
     c!("children", "children [<node>] [--view containment|configurations] --json"),
     c!("explain-feature", "explain-feature <feature> [--from <Configuration>] --json"),
     c!("model-changed", "syscribe/modelChanged", lsp),
+    // GH #592 (REQ-TRS-GENVAR-007): the generator plugin interface, derived from its Rust types.
+    Contract {
+        name: "generator-request",
+        command: "generate <alias> --print-request",
+        version: syscribe_model::plugins::generator_api::SCHEMA_VERSION,
+        schema: Schema::Generated(syscribe_model::plugins::generator_api::request_schema),
+        transport: "plugin",
+    },
+    Contract {
+        name: "generator-response",
+        command: "generate <alias>",
+        version: syscribe_model::plugins::generator_api::SCHEMA_VERSION,
+        schema: Schema::Generated(syscribe_model::plugins::generator_api::response_schema),
+        transport: "plugin",
+    },
 ];
 
 /// Optional capabilities and the commands each one needs, so a front end can ask "can I show the configurator?"
@@ -118,6 +150,10 @@ pub fn cmd_schema(args: &[String]) -> i32 {
             for c in SCHEMAS {
                 if c.transport == "lsp" {
                     println!("| {} | {} | LSP notification `{}` |", c.name, c.version, c.command);
+                } else if c.name == "generator-request" {
+                    println!("| {} | {} | Syscribe, on a generator plugin's stdin (`syscribe {}`) |", c.name, c.version, c.command);
+                } else if c.name == "generator-response" {
+                    println!("| {} | {} | a generator plugin, on its stdout (read by `syscribe {}`) |", c.name, c.version, c.command);
                 } else {
                     println!("| {} | {} | `syscribe {}` |", c.name, c.version, c.command);
                 }
@@ -131,7 +167,7 @@ pub fn cmd_schema(args: &[String]) -> i32 {
         }
         Some(n) => match SCHEMAS.iter().find(|c| c.name == n) {
             Some(c) => {
-                print!("{}", c.schema);
+                print!("{}", c.schema.text());
                 0
             }
             None => {

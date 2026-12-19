@@ -204,7 +204,7 @@ parameterBindings:
 
 A **parameter reference** is always the dotted form `Features::Path::Feature.param` — `::` between feature segments, a single `.` before the parameter member. The same form is used in `parameterBindings:` keys, `parameterConstraints` expressions, and `bindTo:` targets. `range:` accepts `"min..max"` and the inclusive `"min..=max"`.
 
-Binding rules (run by `validate`): bind a parameter of an unselected feature (`E203`), bind a fixed parameter (`E204`), out of `range:` (`E205`), not in `enumValues:` (`E206`), unresolved/legacy-`::` path (`E222`); a required, unbound parameter warns (`W017`).
+Binding rules (run by `validate`): bind a parameter of an unselected feature (`E203` — a staged Configuration may bind one of a feature a later stage can still select, see "Binding a parameter before its feature" below), bind a fixed parameter (`E204`), out of `range:` (`E205`), not in `enumValues:` (`E206`), unresolved/legacy-`::` path (`E222`); a required, unbound parameter warns (`W017`).
 
 ### Parameter placeholders in element text
 
@@ -369,7 +369,9 @@ parameterNarrowing: { Features::Propulsion.motorKV: "950..1100" }   # shrink wha
 - **Where a value came from.** `show` and `configure` give every effective value its source (own, inherited from a named ancestor, `bindTo:`, derived, fixed, default) and the stage it was bound at.
 - **Projecting at a stage.** `appliesWhen:` is evaluated three-valued: an element whose condition depends on a feature still open at the Configuration's stage is **retained** and marked variant-retained (`I750`, listed by `validate --config` and `residual`), not dropped; a test that applies only where a retained requirement is absent is `W752`. `matrix --stage S` shows the grid as it can be known at stage `S` (`?` where a feature is still undecided).
 - **Safety.** Late-bound (`load`/`runtime`) variability that reaches an ASIL/SIL/CAL requirement through its `appliesWhen:` or a `{{…}}` placeholder is `W753` unless a verifying `TestCase` lists it in `coversVariability:` (gate with `--deny W753`).
-- **The file the system reads.** `params export --config CONF-X` generates a deterministic YAML values file (and, with `--schema`, a JSON Schema) for the late-bound parameters; `params check` validates one. See `examples/staged-configuration`.
+- **The file the system reads.** `params export --config CONF-X` generates a deterministic YAML values file (and, with `--schema`, a JSON Schema) for the late-bound parameters; `params check` validates one. A feature no stage has decided yet is written `false  # undecided` and its parameters are in the file, because the system can still select it. See `examples/staged-configuration`.
+- **Binding a parameter before its feature.** A feature is `undecided` when no Configuration of the chain names it, it is a real choice and its window reaches a later stage (or `runtime` at `runtime`). A staged Configuration may bind a parameter of an undecided feature inside the parameter's own window — the binding time of a parameter is independent of its feature's — and the value is checked, inherited and closed like any other; a later Configuration that deselects the feature drops it without an error. Binding one of a deselected feature stays `E203` (GH #592, `REQ-TRS-GENVAR-005`).
+- **Platform configuration files.** A generator plugin receives the same resolved contract — every feature's `state` and `open` flag, every parameter's value — as `variability`, and writes the file in the platform's own format: see [Generators §9](generators.md#9-configuration-files-for-late-bound-variability) and `examples/generators/aconfig/` (Android aconfig).
 
 ## 4. Projection — the `--config` lens
 

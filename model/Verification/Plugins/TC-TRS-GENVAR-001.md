@@ -2,8 +2,8 @@
 type: TestCase
 id: TC-TRS-GENVAR-001
 name: "A platform configuration file is generated end to end from a staged Configuration"
-status: draft
-testLevel: L3
+status: active
+testLevel: L4
 sourceFile: repo:crates/syscribe/tests/generator_variability.rs
 verifies:
   - REQ-TRS-GENVAR-001

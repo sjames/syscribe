@@ -13,16 +13,23 @@ the model stays the single source of truth; the file is never read back into it.
 
 The file is YAML with two sections, keyed by stable `FEAT-*` id:
 
-    features:      one boolean per feature toggle whose binding window contains the stage
+    features:      one boolean per feature toggle whose binding window contains the stage;
+                   a feature no stage has decided yet is written `false  # undecided`
     parameters:    FEAT-id → parameter name → value, for every parameter of a selected
-                   feature whose window contains the stage
+                   or undecided feature whose window contains the stage (a later stage
+                   can still select an undecided one, so the system needs its values)
 
 Each value is the effective value for the Configuration: its own or inherited binding,
 the fixed `value:`, a `bindTo:` propagation, the `default:`, then the `fallback:`. A
 trailing comment carries unit, range, source and fallback. A parameter that is
 `derivedFrom:` an expression is the system's to compute and is not in the file. The
 header names the Configuration, the stage and a `projection-hash` (blake3) of the
-whole contract; keys are sorted, so two exports of the same model are byte-identical.
+whole contract — each item's value, state and openness, so an undecided and a
+deselected feature give different hashes; keys are sorted, so two exports of the same
+model are byte-identical. The file is the stage-filtered view of the resolved
+variability contract generator plugins receive (`syscribe help generate`, GH #592): the
+two never disagree. A file exported by syscribe 0.66 or earlier reports W751 once and
+needs regenerating.
 
 `export` fails, naming each, when a required parameter has no value, default or
 fallback; `--allow-open` writes an explicit `null` placeholder marked `OPEN` instead.
@@ -49,4 +56,4 @@ wrong type (E761), a different value for a fixed parameter (E204), a value outsi
     syscribe -m examples/staged-configuration/model/ params export --config CONF-UAV-DEPLOY-001 --stage runtime
 
 ## SEE ALSO
-    residual, configure, binding-times, validate
+    residual, configure, binding-times, generate (`variability`), validate

@@ -292,7 +292,14 @@ fn set_evidence_add_writes_repo_after_the_same_checks() {
     let (o, e, c) = ws.run(&["set", "PI-CR-001", "evidence.add", &format!("commit={}", &ws.c1[..8]), "repo=code/"]);
     assert_eq!(c, 0, "{o}{e}");
     let text = ws.read_pi("PI-CR-001");
-    assert!(text.contains(&format!("commit: {}", &ws.c1[..8])) || text.contains(&format!("commit: \"{}\"", &ws.c1[..8])), "{text}");
+    // A hash that reads as a YAML number (e.g. `17756e59`) is quoted, in either style.
+    let c = &ws.c1[..8];
+    assert!(
+        text.contains(&format!("commit: {c}"))
+            || text.contains(&format!("commit: \"{c}\""))
+            || text.contains(&format!("commit: '{c}'")),
+        "{text}"
+    );
     assert!(text.contains("repo: code\n"), "normalised: {text}");
     assert!(with(&ws.codes(), "E728").is_empty());
 

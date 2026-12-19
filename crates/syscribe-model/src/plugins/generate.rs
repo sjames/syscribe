@@ -8,11 +8,13 @@
 //!
 //! ```json
 //! {"protocolVersion":1,"alias":"aidl-stub","modelRoot":"/abs/model","outDir":"/abs/out",
-//!  "config":"CONF-X","exportSchemaVersion":"1.0","elements":[...],"effectiveParameters":[...]}
+//!  "config":"CONF-X","exportSchemaVersion":"1.0","elements":[...],"effectiveParameters":[...],
+//!  "variability":{...},"options":{...}}
 //! {"files":[{"path":"com/x/IFoo.aidl","content":"...","sources":["Interfaces::IFoo"]}],"diagnostics":[]}
 //! ```
 //!
-//! This module holds what does not depend on the CLI: the response check (paths stay inside the output
+//! The request and response types, and the JSON Schemas derived from them, are in
+//! [`super::generator_api`] (`ADR-SYS-GEN-002`). This module holds what does not depend on the CLI: the response check (paths stay inside the output
 //! directory, sources name elements that were sent), the manifest (`<out>/.syscribe-generated.json`), the
 //! drift found from the manifest alone, and the opt-in `W554` findings for `validate`. Building the request
 //! from the export and writing the files is the `generate` command's job.
@@ -34,43 +36,7 @@ pub const MANIFEST: &str = ".syscribe-generated.json";
 /// The manifest's own schema version.
 pub const MANIFEST_SCHEMA: u32 = 1;
 
-/// The request written to a generator's stdin.
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GenerateRequest<'a> {
-    pub protocol_version: u32,
-    pub alias: &'a str,
-    /// Absolute path of the model root.
-    pub model_root: String,
-    /// Absolute path of the output directory (the plugin must not write there itself).
-    pub out_dir: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub config: Option<&'a str>,
-    /// `schemaVersion` of the `export` element objects in `elements`.
-    pub export_schema_version: &'a str,
-    /// The element objects of `export --resolved`, projected onto `config` when one is given.
-    pub elements: Vec<serde_json::Value>,
-    /// The configuration's effective parameters (as `export --resolved --config` gives them).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub effective_parameters: Option<serde_json::Value>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Envelope {
-    files: Vec<RawFile>,
-    #[serde(default)]
-    diagnostics: Vec<serde_json::Value>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct RawFile {
-    path: String,
-    content: String,
-    #[serde(default)]
-    sources: Vec<String>,
-}
+pub use super::generator_api::{GenerateRequest, GeneratorResponse, Variability};
 
 /// One file a generator returned, its path checked.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -121,7 +87,7 @@ pub fn parse_envelope(alias: &str, raw: &str) -> Result<GeneratorOutput, String>
     if !value.is_object() {
         return Err(format!("generator '{alias}' wrote an invalid response: expected one JSON object {{\"files\": [...]}}"));
     }
-    let env: Envelope = serde_json::from_value(value).map_err(|e| format!("generator '{alias}' wrote an invalid response (expected {{\"files\": [{{\"path\", \"content\", \"sources\"}}], \"diagnostics\": [...]}}): {e}"))?;
+    let env: GeneratorResponse = serde_json::from_value(value).map_err(|e| format!("generator '{alias}' wrote an invalid response (expected {{\"files\": [{{\"path\", \"content\", \"sources\"}}], \"diagnostics\": [...]}}; `syscribe schema generator-response`): {e}"))?;
     let mut seen = BTreeSet::new();
     let mut files = Vec::with_capacity(env.files.len());
     for f in env.files {
@@ -132,14 +98,7 @@ pub fn parse_envelope(alias: &str, raw: &str) -> Result<GeneratorOutput, String>
         files.push(GeneratedFile { path: f.path, content: f.content, sources: f.sources });
     }
     files.sort_by(|a, b| a.path.cmp(&b.path));
-    let diagnostics = env
-        .diagnostics
-        .iter()
-        .map(|d| match d {
-            serde_json::Value::String(s) => s.clone(),
-            other => other.get("message").and_then(|m| m.as_str()).map(String::from).unwrap_or_else(|| other.to_string()),
-        })
-        .collect();
+    let diagnostics = env.diagnostics.iter().map(super::generator_api::Diagnostic::text).collect();
     Ok(GeneratorOutput { files, diagnostics })
 }
 
@@ -155,6 +114,10 @@ pub struct Manifest {
     pub protocol_version: u32,
     /// The `--config` the files were generated for, as given; `null` for the whole model.
     pub config: Option<String>,
+    /// The `--stage` the contract was taken at, when one was given (REQ-TRS-GENVAR-008); absent
+    /// otherwise, so a manifest written before it existed still loads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stage: Option<String>,
     /// Sorted by path.
     pub files: Vec<ManifestFile>,
 }
@@ -217,7 +180,7 @@ pub fn content_hash(content: &[u8]) -> String {
 
 /// The manifest for `files`, generated from `view` (the elements sent to the generator). A source that
 /// names no element of `view` is an error naming the file.
-pub fn build_manifest(alias: &str, config: Option<&str>, files: &[GeneratedFile], view: &[RawElement]) -> Result<Manifest, String> {
+pub fn build_manifest(alias: &str, config: Option<&str>, stage: Option<&str>, files: &[GeneratedFile], view: &[RawElement]) -> Result<Manifest, String> {
     let index = Index::new(view);
     let mut out = Vec::with_capacity(files.len());
     for f in files {
@@ -236,7 +199,7 @@ pub fn build_manifest(alias: &str, config: Option<&str>, files: &[GeneratedFile]
         out.push(ManifestFile { path: f.path.clone(), content_hash: content_hash(f.content.as_bytes()), sources });
     }
     out.sort_by(|a, b| a.path.cmp(&b.path));
-    Ok(Manifest { schema_version: MANIFEST_SCHEMA, generator: alias.to_string(), protocol_version: PROTOCOL_VERSION, config: config.map(String::from), files: out })
+    Ok(Manifest { schema_version: MANIFEST_SCHEMA, generator: alias.to_string(), protocol_version: PROTOCOL_VERSION, config: config.map(String::from), stage: stage.map(String::from), files: out })
 }
 
 /// The manifest as written: pretty JSON with a trailing newline (no timestamp, so an unchanged
@@ -457,9 +420,9 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let view = vec![elem("P::I", "type: InterfaceDef\nname: I\n", "doc"), elem("P::R", "type: Requirement\nid: REQ-X-001\nname: r\nstatus: draft\n", "")];
         let files = vec![GeneratedFile { path: "I.aidl".into(), content: "x".into(), sources: vec!["P::I".into(), "REQ-X-001".into()] }];
-        let m = build_manifest("g", None, &files, &view).unwrap();
+        let m = build_manifest("g", None, None, &files, &view).unwrap();
         assert_eq!(m.files[0].sources[1].id.as_deref(), Some("REQ-X-001"));
-        assert!(build_manifest("g", None, &[GeneratedFile { path: "a".into(), content: String::new(), sources: vec!["Nope".into()] }], &view).is_err());
+        assert!(build_manifest("g", None, None, &[GeneratedFile { path: "a".into(), content: String::new(), sources: vec!["Nope".into()] }], &view).is_err());
         std::fs::write(dir.join("I.aidl"), "x").unwrap();
         assert!(recorded_drift(&dir, &m, &view).is_empty());
         // an editorial field does not count

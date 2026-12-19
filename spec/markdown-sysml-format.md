@@ -6148,7 +6148,7 @@ parameterBindings:
 ```
 
 Rules:
-- A `Configuration` must not bind a parameter of a feature that is not selected (`features: <feature>: false` or omitted when default is `false`). Validation error `E203`.
+- A `Configuration` must not bind a parameter of a feature that is not selected (`features: <feature>: false` or omitted when default is `false`). Validation error `E203`. Exception (`REQ-TRS-GENVAR-005`, `ADR-SYS-GEN-002`): a staged Configuration (§9.8) may bind a parameter — inside the parameter's own window — of a feature that is still `undecided` (no Configuration of its `derivedFrom:` chain names it, it is a real choice, and its window reaches a later stage, or `runtime` at `runtime`), so the binding time of a parameter is independent of its feature's. The binding is checked as usual (`E205`/`E206`/`E752`/`E756`), inherited by later stages, closed by `E754`, and dropped without an error when a later Configuration deselects the feature. `E203` stays for a deselected feature (including one with no window) and for every unstaged Configuration; a binding through `subConfigurations:` follows the same rule (`E519`).
 - A `Configuration` must not bind a parameter whose `isFixed: true`. Validation error `E204`.
 - A bound value must satisfy the parameter's `range:` constraint. Validation error `E205`.
 - A bound value must be a member of `enumValues:` (if declared). Validation error `E206`.
@@ -6461,10 +6461,11 @@ parameters:
     motorKV: 1000  # unit: rpm/V; range: 900..1200; source: inherited from CONF-UAV-DEPLOY-001 (load)
 ```
 
-- **Which entries.** A feature appears under `features:` as a toggle when it is a real choice (not abstract or mandatory) and its binding window contains the stage; a parameter appears under `parameters:` when its feature is selected and its window contains the stage. A parameter that is `derivedFrom:` an expression is the system's to compute and is not in the file. Keys are stable `FEAT-*` ids (the qualified name when a feature has none), sorted.
+- **Which entries.** A feature appears under `features:` as a toggle when it is a real choice (not abstract or mandatory) and its binding window contains the stage — a feature no stage has decided yet (`undecided`, §12.8.3) is written `false  # undecided`, distinct from a deselected one; a parameter appears under `parameters:` when its feature is selected or `undecided` (a later stage can still select it, `REQ-TRS-GENVAR-004`) and its window contains the stage. A parameter that is `derivedFrom:` an expression is the system's to compute and is not in the file. Keys are stable `FEAT-*` ids (the qualified name when a feature has none), sorted.
 - **Which value.** The Configuration chain's binding (its own or inherited), then the fixed `value:`, a `bindTo:` propagation, the `default:`, then the `fallback:`. A trailing comment carries unit, range, source and fallback.
 - **Strict by default.** A required parameter nothing supplies a value for fails the export, naming each; `--allow-open` writes `null` marked `OPEN` instead.
-- **Deterministic and stamped.** Two exports of the same model are byte-identical. The header's `projection-hash` is the blake3 digest of the whole contract — Configuration, stage, and every entry's type, unit, range, enum, requiredness, fixedness, default, fallback, window and value — independent of the generator version and of comments.
+- **Deterministic and stamped.** Two exports of the same model are byte-identical. The header's `projection-hash` is the blake3 digest of the whole contract — Configuration, stage, every toggle's state and openness, and every entry's type, unit, range, enum, requiredness, fixedness, default, fallback, window, value and openness — independent of the generator version and of comments. (A file exported by syscribe 0.66 or earlier, before state and openness were hashed, reports `W751` until it is regenerated.)
+- **One contract.** The file is the stage-filtered view of the resolved variability contract (§12.8.3) that generator plugins receive as `variability`; `params export`, `params check`, `residual` and the generator request read one computation, so they never disagree about a value, a state or what is open.
 - **Schema.** `--schema FILE` also writes a JSON Schema (2020-12): `type`, `minimum`/`maximum` (`range:`), `enum` (`enumValues:`), the unit in `description`, `default`, `x-syscribe-fallback`, and `required` for each required parameter.
 - **Checking a file.** `params check <FILE> --config <Configuration> [--stage <stage>] [--deny <CODES>]` validates a values file — generated or hand-edited — against the same contract: `E760` unknown key, `E761` wrong type, `E204` a different value for a fixed parameter, `E205`/`E206` outside `range:`/`enumValues:`, `E762` a missing or still-open required parameter, and `W751` a file generated from a different model state (or with no hash). Exit 1 on an error, 2 when a `--deny`'d warning is present.
 
@@ -6697,7 +6698,7 @@ sourceFile: "src/flight/mixing_hex.rs"
 | `E200` | `Configuration.id` does not match `CONF-*` pattern |
 | `E201` | A PLE element is missing a required field: a `Configuration` missing `id`, `name`, `status`, or `featureModel`; or a `FeatureDef` missing its mandatory `FEAT-*` `id`. (A `FeatureDef` carries `name` as its label; a stray `title:` on it is `E025`.) |
 | `E202` | A propagated parameter value (via `bindTo:`) falls outside the component parameter's `range:` |
-| `E203` | `Configuration.parameterBindings` binds a parameter for a feature not selected in this configuration |
+| `E203` | `Configuration.parameterBindings` binds a parameter for a feature not selected in this configuration (a staged Configuration may bind one of an `undecided` feature, §12.8.3) |
 | `E204` | `Configuration.parameterBindings` binds a parameter declared `isFixed: true` |
 | `E205` | Bound parameter value violates `range:` constraint |
 | `E206` | Bound parameter value is not a member of `enumValues:` |
@@ -8663,6 +8664,59 @@ generator; projected validation (`validate --config`) does not.
 Round-tripping hand edits back into the model is out of scope: the import plugins cover the
 reverse direction. The reference generator is `examples/generators/aidl-stub/` (AIDL from
 `InterfaceDef` `operations:`, REQ-TRS-PLUGIN-004).
+
+#### 12.8.3 The resolved variability contract (GH #592)
+
+A product whose features and parameters are bound at `load` or `runtime` reads them in its
+platform's format (Android aconfig, OpenFeature flagd, a vendor format). No such format is built in
+(`ADR-SYS-GEN-002`): with `--config`, the generator request also carries `variability`, the
+Configuration's whole resolved variability, so a generator formats values and never resolves them.
+`generate <alias> --config C --stage S` takes it at stage `S` instead of C's `bindingStage:`; an
+unknown stage, or `--stage` without a Configuration, is a usage error. The manifest records `stage`
+when `--stage` was given, and `--check` reuses it; a manifest without one still loads.
+
+- **Header.** `configuration` (id, else qualified name), `derivedFrom` (its ancestors, nearest first),
+  `stage` (`null` without one), `stages` (the effective vocabulary in order, each with `name`,
+  `description` and `binder`) and `contractHash` (`blake3:` over the object without itself).
+- **`features[]`**, one per `FeatureDef`, sorted by id (else qualified name): `id`, `qualifiedName`,
+  `name`, `description` (the body), `extRef`, `parent`, `groupKind`, `mandatory`, `isAbstract`,
+  `requires`, `excludes` (qualified names), `window` (`{earliest, latest}` or `null`), `state`,
+  `open`, `source`, `decidedBy`, `stage`.
+- **`parameters[]`**, one per declared parameter, sorted by feature then name: `feature` (its id),
+  `featureQualifiedName`, `name`, `type`, `unit`, `range` (`{min, max}`), `enumValues`, `isArray`,
+  `default`, `fallback`, `required`, `fixed`, `derivedFrom` (the expression), `window`, `value`
+  (`null` when nothing supplies one, and for a parameter of a deselected, closed feature), `open`,
+  `source`, `decidedBy`, `stage`, `consumedBy`.
+- **`constraints[]`**, one per well-formed `parameterConstraints:` entry, sorted by id: `id`,
+  `expression`, `appliesWhen`, `applies` (`null` while it reads an undecided feature), `severity`,
+  `state` (`satisfied`, `violated`, `undetermined`, as `residual` reports it; `satisfied` when the
+  entry does not apply), `open`.
+- **Nothing is filtered**; the same model gives a byte-identical object; `protocolVersion` stays 1
+  and no earlier request key changes. Without a Configuration the key is absent.
+
+**State and openness** are one rule, used wherever the contract is read (`params export`,
+`params check`, `residual`, `E203`):
+
+1. A feature is `undecided` when no Configuration of the `derivedFrom:` chain names it, it is a real
+   choice (not abstract, not mandatory), and its binding window includes a stage later than the
+   contract's stage, or the contract's stage is `runtime` and the window includes `runtime`. Any
+   other feature the effective selection does not select is `deselected`.
+2. A feature or parameter is `open` when its window includes a stage later than the contract's stage,
+   or includes `runtime`, and no Configuration whose stage is before `runtime` (in the effective
+   stage order) has decided it. A value set by a `runtime`-stage Configuration is an initial value:
+   the item keeps it and stays open. A value decided earlier is closed (consistent with `E754`).
+3. A fixed or derived parameter, and an item with no window, is never open; a `default:` or
+   `fallback:` decides nothing; a parameter of a deselected feature that is itself closed is not
+   open. Without a stage nothing is undecided and nothing is open.
+
+`[plugins.<alias>.options]` (any TOML; a date or time becomes a string) is passed through unread as
+`options`, for `kind = "generator"` only; it is stored in the repository and is not a place for
+secrets. `generate <alias> --print-request` writes the request to stdout and nothing else — it runs
+nothing and writes nothing, and is a usage error with `--check` or `--dry-run`. The request and
+response are published as JSON Schemas (draft 2020-12) derived from the Rust types that serialise
+and parse them: `syscribe schema generator-request` and `syscribe schema generator-response`. The
+reference generator `examples/generators/aconfig/` writes Android aconfig declarations and values
+from `variability` and `options` alone (REQ-TRS-GENVAR-009).
 
 ---
 

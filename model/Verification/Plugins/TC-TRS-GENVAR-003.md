@@ -2,7 +2,7 @@
 type: TestCase
 id: TC-TRS-GENVAR-003
 name: "State and openness follow the binding window and the stage that decided the item"
-status: draft
+status: active
 testLevel: L2
 sourceFile: repo:crates/syscribe/tests/generator_variability.rs
 verifies:

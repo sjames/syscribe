@@ -718,7 +718,7 @@ The `lint-docs` command scans external `.md`/`.svg` docs, and the other text fil
 | `E200` | `Configuration.id` does not match `CONF-*` |
 | `E201` | A PLE element missing a required field: a `Configuration` missing `id`/`name`/`status`/`featureModel`, **or** a `FeatureDef` missing its mandatory `FEAT-*` `id`. (A `FeatureDef` carries `name` as its label; a stray `title:` on it is `E025`.) |
 | `E202` | Propagated parameter value outside component parameter `range:` |
-| `E203` | `Configuration.parameterBindings` binds a parameter for a feature not selected |
+| `E203` | `Configuration.parameterBindings` binds a parameter for a feature not selected — and, for a staged Configuration, that no later stage can select (a parameter of an `undecided` feature may be bound early, `REQ-TRS-GENVAR-005`) |
 | `E204` | `Configuration.parameterBindings` binds a parameter declared `isFixed: true` |
 | `E205` | Bound parameter value violates `range:` constraint |
 | `E206` | Bound parameter value not in `enumValues:` |

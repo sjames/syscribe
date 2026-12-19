@@ -670,10 +670,35 @@ pub struct ConstraintState {
 /// `appliesWhen:` holds, every referenced parameter exists), evaluated three-valued on its
 /// partial binding. Used by `residual`.
 pub fn constraint_states(elements: &[RawElement], cfg_idx: usize) -> Vec<ConstraintState> {
+    let feat_alias = crate::variability::feature_id_to_qname(elements);
+    let sel = crate::variability::canon_selection(&elements[cfg_idx].frontmatter.feature_selections(), &feat_alias);
+    constraint_entries(elements, cfg_idx, &|q| Some(sel.get(q).copied().unwrap_or(false)))
+        .into_iter()
+        .filter(|e| e.applies == Some(true))
+        .map(|e| e.state)
+        .collect()
+}
+
+/// One `parameterConstraints:` entry with whether its `appliesWhen:` holds.
+#[derive(Debug, Clone)]
+pub struct ConstraintEntry {
+    pub state: ConstraintState,
+    /// The `appliesWhen:` as written (a list is shown as its terms joined by `and`).
+    pub applies_when: Option<String>,
+    /// Whether `appliesWhen:` holds: `None` while a feature it reads is still undecided.
+    pub applies: Option<bool>,
+}
+
+/// Every well-formed `parameterConstraints:` entry of the model (an `expression:` naming only
+/// declared parameters; anything else is `E213`'s), with whether it applies to
+/// `elements[cfg_idx]` and its state there. `known(qname)` is a feature's selection: `None`
+/// for one still undecided (`REQ-TRS-GENVAR-002`). An entry whose `appliesWhen:` is undecided is
+/// `satisfied` only when it holds anyway, else `undetermined`; one that does not apply is
+/// vacuously `satisfied`. Sorted by id.
+pub fn constraint_entries(elements: &[RawElement], cfg_idx: usize, known: &dyn Fn(&str) -> Option<bool>) -> Vec<ConstraintEntry> {
     let cfg = &elements[cfg_idx];
     let fdefs: Vec<&RawElement> = elements.iter().filter(|e| is(e, ElementType::FeatureDef)).collect();
     let feat_alias = crate::variability::feature_id_to_qname(elements);
-    let sel = crate::variability::canon_selection(&cfg.frontmatter.feature_selections(), &feat_alias);
     let facts = param_facts(&fdefs);
     let paths: HashSet<String> = fdefs
         .iter()
@@ -696,26 +721,40 @@ pub fn constraint_states(elements: &[RawElement], cfg_idx: usize) -> Vec<Constra
             if extract_param_paths(expr).iter().any(|p| !paths.contains(p)) {
                 continue; // E213 territory
             }
-            let holds = match get("appliesWhen").and_then(|aw| crate::variability::applies_when_expr(aw).ok().flatten()) {
-                None => true,
-                Some(e) => e
-                    .canonicalize(&|q: &str| crate::variability::canon_feature_ref(q, &feat_alias))
-                    .eval(&|q| sel.get(q).copied().unwrap_or(false)),
+            let aw = get("appliesWhen");
+            let applies_when = match aw {
+                Some(serde_yaml::Value::String(s)) => Some(s.clone()),
+                Some(serde_yaml::Value::Sequence(items)) => {
+                    let terms: Vec<&str> = items.iter().filter_map(|i| i.as_str()).collect();
+                    Some(if terms.len() == 1 { terms[0].to_string() } else { terms.iter().map(|t| format!("({t})")).collect::<Vec<_>>().join(" and ") })
+                }
+                _ => None,
             };
-            if !holds {
-                continue;
-            }
-            let (state, open) = constraint_state(cfg, expr, true, &facts, &derived, stage, &narrow);
-            out.push(ConstraintState {
-                id: get("id").and_then(|v| v.as_str()).unwrap_or("(unnamed)").to_string(),
-                expression: expr.to_string(),
-                warning: get("severity").and_then(|v| v.as_str()) == Some("warning"),
-                state,
-                open,
+            let applies = match aw.and_then(|aw| crate::variability::applies_when_expr(aw).ok().flatten()) {
+                None => Some(true),
+                Some(e) => e.canonicalize(&|q: &str| crate::variability::canon_feature_ref(q, &feat_alias)).eval_tri(&|q| known(q)),
+            };
+            let (inner, open) = constraint_state(cfg, expr, true, &facts, &derived, stage, &narrow);
+            let state = match applies {
+                Some(true) => inner,
+                Some(false) => Tri::Satisfied,
+                None if inner == Tri::Satisfied => Tri::Satisfied,
+                None => Tri::Undetermined,
+            };
+            out.push(ConstraintEntry {
+                state: ConstraintState {
+                    id: get("id").and_then(|v| v.as_str()).unwrap_or("(unnamed)").to_string(),
+                    expression: expr.to_string(),
+                    warning: get("severity").and_then(|v| v.as_str()) == Some("warning"),
+                    state,
+                    open,
+                },
+                applies_when,
+                applies,
             });
         }
     }
-    out.sort_by(|a, b| a.id.cmp(&b.id));
+    out.sort_by(|a, b| a.state.id.cmp(&b.state.id));
     out
 }
 

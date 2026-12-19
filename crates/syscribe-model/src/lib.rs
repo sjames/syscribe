@@ -95,6 +95,7 @@ pub mod remote;
 pub mod plantuml;
 pub mod residual_risk;
 pub mod residual;
+pub mod resolved_variability;
 pub mod retention;
 pub mod resolver;
 pub mod evidence_transfer;

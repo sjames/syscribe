@@ -13,8 +13,11 @@ syscribe -m model/ generate aidl-stub --dry-run    # what would be written; noth
 syscribe -m model/ generate aidl-stub --check      # CI: exit 2 when anything is stale or edited
 ```
 
-The reference generator writes AIDL stubs from `InterfaceDef` `operations:`:
-[`examples/generators/aidl-stub/`](https://github.com/sjames/syscribe/tree/main/examples/generators/aidl-stub).
+The reference generators write AIDL stubs from `InterfaceDef` `operations:`
+([`examples/generators/aidl-stub/`](https://github.com/sjames/syscribe/tree/main/examples/generators/aidl-stub)),
+and Android aconfig flag files from a staged `Configuration`'s resolved variability
+([`examples/generators/aconfig/`](https://github.com/sjames/syscribe/tree/main/examples/generators/aconfig),
+[section 9](#9-configuration-files-for-late-bound-variability)).
 
 ## 1. Declaring a generator — `[plugins.<alias>]`
 
@@ -29,7 +32,17 @@ timeout_ms = 10000                                  # optional, default 10000: t
 out = "../generated"                                # optional: the output directory, relative to the
                                                     # model root (default generated/<alias>)
 validate = false                                    # optional: true reports drift as W554 in validate
+
+[plugins.aidl-stub.options]                         # optional: passed to the generator unread
+package = "com.example.car"
 ```
+
+`[plugins.<alias>.options]` holds the generator's own settings — an aconfig `package`, a target
+namespace, a naming style. Syscribe converts the table to JSON (a TOML date or time becomes a
+string) and sends it as `options` without reading it; the key is absent when the table is. It
+applies to `kind = "generator"` entries only. Changing an option that changes the output makes
+`generate --check` report the files as `differs`. **The table is stored in the repository: it is
+not a place for secrets.**
 
 Why the `[plugins]` table and not a separate `[generators]` table: a generator spawns exactly like
 the other plugins (same keys, same code, same trust level), and one table with one `kind` check
@@ -60,7 +73,9 @@ is shown when the command exits non-zero.
                   "frontmatter": { "operations": [ … ], "features": [ … ] },
                   "body": { "raw": "…", "rendered": "…" },
                   "computed": { … } } ],
-  "effectiveParameters": [ … ]
+  "effectiveParameters": [ … ],
+  "variability": { "configuration": "CONF-HU-BASE", "stage": "load", "features": [ … ], … },
+  "options": { "package": "com.example.car" }
 }
 ```
 
@@ -68,8 +83,9 @@ is shown when the command exits non-zero.
   every element with its typed frontmatter, its Markdown body (raw, and with value references
   rendered) and its computed reverse links. With `--config` it is the model projected onto that
   configuration — inactive elements are not sent — and `effectiveParameters` carries the
-  configuration's parameter values. `config` and `effectiveParameters` are sent only with
-  `--config`.
+  configuration's parameter values. `config`, `effectiveParameters` and `variability`
+  ([section 9](#9-configuration-files-for-late-bound-variability)) are sent only with `--config`;
+  `options` only when the entry has an options table.
 - `outDir` is where the files will go. The plugin must **not** write there: Syscribe does.
 
 **Response:**
@@ -91,6 +107,41 @@ is shown when the command exits non-zero.
   file), but then only hand edits are detected for it.
 - `diagnostics` are printed (`generator '<alias>': …`). Unknown fields anywhere are rejected, so a
   typo is not silently ignored.
+
+### Published schemas and typed bindings
+
+The request and response are defined once, as Rust types, and their JSON Schemas (draft 2020-12)
+are derived from those types (`ADR-SYS-GEN-002`) — no model needed:
+
+```bash
+syscribe schema generator-request  > generator-request.schema.json
+syscribe schema generator-response > generator-response.schema.json
+```
+
+Every property is described, so a standard tool gives typed bindings in your language, for example:
+
+```bash
+datamodel-codegen --input generator-request.schema.json --input-file-type jsonschema --output request.py   # Python (pydantic)
+quicktype -s schema generator-request.schema.json -o Request.ts                                         # TypeScript, Go, Java, …
+```
+
+The schemas follow the published compatibility rule (`docs/releases/json-contract.md`): a new
+optional property is compatible and keeps `protocolVersion: 1`; removing or retyping one bumps the
+schema version. Ignore request properties you do not read. CI validates real requests and the
+responses of both reference generators against the schemas.
+
+### `--print-request`
+
+`generate <alias> --print-request [--config C] [--stage S]` writes to stdout exactly the request the
+plugin would read, and nothing else: it runs nothing and writes nothing (the command need not even
+exist yet). Use it to develop a generator against a real request, or to record a test fixture:
+
+```bash
+syscribe -m model/ generate aconfig --config CONF-UAV-FLIGHT-001 --print-request > request.json
+python3 aconfig_gen.py < request.json
+```
+
+It does not combine with `--check` or `--dry-run`.
 
 ## 3. What Syscribe checks and writes
 
@@ -144,6 +195,7 @@ with a note saying so.
 | `generator` | The `[plugins.<alias>]` alias |
 | `protocolVersion` | The request protocol version the files were generated with |
 | `config` | The `--config` the files were generated for, as given; `null` for the whole model |
+| `stage` | The `--stage` given, when one was (absent otherwise, and in older manifests) |
 | `files[]` | Sorted by `path` |
 | `files[].path` | Relative to the output directory |
 | `files[].contentHash` | `blake3:<hex>` of the bytes written |
@@ -174,7 +226,8 @@ regenerates:
 | `left over:` | a recorded file the generator no longer produces |
 | `config:` | the files were generated for another configuration than the one checked |
 
-`--check` runs the generator with the recorded configuration unless `--config` is given. Exit `0`
+`--check` runs the generator with the recorded configuration (and `--stage`) unless `--config`
+(or `--stage`) is given. Exit `0`
 when there is nothing to report, `2` when there is, `1` on an error (then the manifest's own
 findings are still printed first).
 
@@ -222,3 +275,83 @@ Round-tripping edits of generated code back into the model is out of scope: the 
 source of truth for the interface, the code for the implementation. The import plugins (for
 example the [AIDL importer](stdio-plugins.md#11-interface-description-plugins)) cover the reverse
 direction for interface descriptions that are authored outside the model.
+
+## 9. Configuration files for late-bound variability
+
+A product whose features and parameters are bound at `load` or `runtime` reads them in the form its
+platform defines — Android aconfig, OpenFeature flagd, a vendor format. Syscribe has none of these
+built in (`ADR-SYS-GEN-002`, GH #592): a generator writes them from the request's `variability`
+object, which carries the Configuration's whole resolved variability, so the generator **formats
+values and never resolves them**.
+
+```bash
+syscribe -m model/ generate aconfig --config CONF-UAV-FLIGHT-001             # at the Configuration's bindingStage
+syscribe -m model/ generate aconfig --config CONF-UAV-DEPLOY-001 --stage runtime   # the same chain, taken at runtime
+```
+
+### The `variability` object
+
+| Property | Meaning |
+|---|---|
+| `configuration` | The Configuration's id (its qualified name when it has none) |
+| `derivedFrom` | Its `derivedFrom:` ancestors, nearest first |
+| `stage` | `--stage`, else the Configuration's `bindingStage:`; `null` when neither names one |
+| `stages[]` | The effective stage vocabulary in order: `name`, `description`, `binder` |
+| `contractHash` | `blake3:` of the object without itself: it changes exactly when the contract does |
+| `features[]` | Every `FeatureDef`, sorted by id: `id`, `qualifiedName`, `name`, `description` (the body), `extRef`, `parent`, `groupKind`, `mandatory`, `isAbstract`, `requires`, `excludes` (qualified names), `window` (`{earliest, latest}` or `null`), `state`, `open`, `source`, `decidedBy`, `stage` |
+| `parameters[]` | Every declared parameter, sorted by feature then name: `feature` (its id), `featureQualifiedName`, `name`, `type`, `unit`, `range` (`{min, max}`), `enumValues`, `isArray`, `default`, `fallback`, `required`, `fixed`, `derivedFrom` (the expression), `window`, `value`, `open`, `source`, `decidedBy`, `stage`, `consumedBy` |
+| `constraints[]` | Every well-formed `parameterConstraints:` entry, sorted by id: `id`, `expression`, `appliesWhen`, `applies` (`null` while it reads an undecided feature), `severity`, `state` (`satisfied`, `violated`, `undetermined`, as `residual` reports it), `open` |
+
+**Nothing is filtered.** Compile-only features and parameters, items with no window and the
+parameters of a feature that is off are all sent; the generator selects what its format can hold.
+The same model gives a byte-identical object.
+
+`value` is the effective value — the chain's binding, the fixed value, the derived value, `bindTo:`,
+the `default:`, then the `fallback:` — with its `source` (`own`, `inherited`, `subConfiguration`,
+`bindTo`, `derived`, `fixed`, `default`, `fallback`), the Configuration that bound it
+(`decidedBy`) and that Configuration's `stage`. It is `null` when nothing supplies one, and for a
+parameter of a deselected feature that is closed.
+
+### State and openness — one rule
+
+- A feature is **`undecided`** when no Configuration of the `derivedFrom:` chain names it, it is a
+  real choice (neither abstract nor mandatory), and its window reaches a stage later than the
+  contract's stage — or the contract's stage is `runtime` and the window contains `runtime`. Any
+  other feature the effective selection does not select is **`deselected`**.
+- A feature or parameter is **`open`** when its window reaches a later stage or contains `runtime`,
+  and no Configuration of a stage **before `runtime`** decided it. A value set by a `runtime`-stage
+  Configuration is an *initial value*: the item keeps it and stays open. A value decided earlier is
+  closed — consistent with `E754`. A fixed or derived parameter and an item with no window are never
+  open; a `default:` or `fallback:` alone decides nothing. A parameter of a deselected, closed
+  feature is not open.
+- "Before `runtime`" is read in the effective stage order, so a stage a project declares between
+  `load` and `runtime` closes what it decides.
+- Without a stage (an unstaged Configuration and no `--stage`) nothing is undecided and nothing is
+  open.
+
+For a Configuration at a stage before `runtime`, the open items are the items `residual` lists as
+still bindable. `params export` writes the stage-filtered view of the same contract, so the values
+file and the request never disagree.
+
+### Mapping to a flat flag format
+
+A flat flag format cannot express `requires:`, `excludes:`, ranges or parameter constraints, so a
+runtime change can produce an invalid product. The contract carries them, which lets a generator
+emit a guard or a warning; Syscribe does not enforce them on the running system. A generator should
+name in `diagnostics` every item it cannot express rather than drop it silently.
+
+### The aconfig reference generator
+
+[`examples/generators/aconfig/`](https://github.com/sjames/syscribe/tree/main/examples/generators/aconfig)
+reads `variability` and `options` only and writes `flags.aconfig` (the declarations) and
+`flag_values.textproto` (the values) for the `package`, `container` and `namespace` in its options:
+
+| Model | aconfig |
+|---|---|
+| a real-choice feature whose window goes beyond the first stage | one flag |
+| a Boolean parameter with such a window | one flag (`<feature id>_<param in snake case>`) |
+| `state: selected`, or a `true` parameter | `state: ENABLED` (else `DISABLED`, also for `undecided`) |
+| `open: true` / `false` | `permission: READ_WRITE` / `READ_ONLY` |
+| the feature's `name`, its first `extRef` | `description`, `bug` (`<none>` without one) |
+| a non-Boolean parameter, `requires`/`excludes`, a constraint involving a flag | a diagnostic |
+

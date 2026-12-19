@@ -2,8 +2,8 @@
 type: TestCase
 id: TC-TRS-GENVAR-009
 name: "The aconfig generator maps features and Boolean parameters to flags"
-status: draft
-testLevel: L3
+status: active
+testLevel: L2
 sourceFile: repo:crates/syscribe/tests/generator_variability.rs
 verifies:
   - REQ-TRS-GENVAR-009

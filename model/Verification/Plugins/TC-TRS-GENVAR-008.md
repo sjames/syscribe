@@ -2,7 +2,7 @@
 type: TestCase
 id: TC-TRS-GENVAR-008
 name: "The request is printed without running the plugin and follows the chosen stage"
-status: draft
+status: active
 testLevel: L2
 sourceFile: repo:crates/syscribe/tests/generator_variability.rs
 verifies:

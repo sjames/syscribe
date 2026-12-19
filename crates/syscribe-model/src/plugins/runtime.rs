@@ -254,6 +254,7 @@ mod tests {
             kind: None,
             out: None,
             validate: false,
+            options: None,
         }
     }
 

@@ -2,7 +2,7 @@
 type: TestCase
 id: TC-TRS-GENVAR-002
 name: "The request lists every feature, parameter and constraint with its resolved value"
-status: draft
+status: active
 testLevel: L2
 sourceFile: repo:crates/syscribe/tests/generator_variability.rs
 verifies:

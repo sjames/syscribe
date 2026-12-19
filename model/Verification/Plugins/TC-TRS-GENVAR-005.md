@@ -2,7 +2,7 @@
 type: TestCase
 id: TC-TRS-GENVAR-005
 name: "E203 is raised for a deselected feature and not for an undecided one"
-status: draft
+status: active
 testLevel: L2
 sourceFile: repo:crates/syscribe/tests/generator_variability.rs
 verifies:

@@ -33,6 +33,10 @@ pub struct PluginEntry {
     /// A generator opts in to drift findings (`W554`) in `validate` (REQ-TRS-PLUGIN-003).
     #[serde(default)]
     pub validate: bool,
+    /// `[plugins.<alias>.options]`: target-specific settings a generator receives unread as the
+    /// request's `options` (REQ-TRS-GENVAR-006). Stored in the repository: never a place for secrets.
+    #[serde(default)]
+    pub options: Option<toml::Table>,
 }
 
 impl PluginEntry {
@@ -51,9 +55,30 @@ impl PluginEntry {
         self.kind.as_deref() == Some("generator")
     }
 
+    /// The `options` table as JSON, for a generator's request: `None` when absent or when the entry
+    /// is not a generator. A TOML date or time becomes its string form.
+    pub fn options_json(&self) -> Option<serde_json::Map<String, serde_json::Value>> {
+        let t = self.options.as_ref().filter(|_| self.is_generator())?;
+        Some(t.iter().map(|(k, v)| (k.clone(), toml_to_json(v))).collect())
+    }
+
     /// The `kind` as written, for messages: `kind = "x"`, or `no kind`.
     pub fn kind_label(&self) -> String {
         self.kind.as_deref().map_or("no kind".to_string(), |k| format!("kind = \"{k}\""))
+    }
+}
+
+/// A TOML value as JSON; a date or time becomes its string form.
+pub fn toml_to_json(v: &toml::Value) -> serde_json::Value {
+    use serde_json::Value as J;
+    match v {
+        toml::Value::String(s) => J::String(s.clone()),
+        toml::Value::Integer(i) => J::from(*i),
+        toml::Value::Float(f) => serde_json::Number::from_f64(*f).map_or_else(|| J::String(f.to_string()), J::Number),
+        toml::Value::Boolean(b) => J::Bool(*b),
+        toml::Value::Datetime(d) => J::String(d.to_string()),
+        toml::Value::Array(a) => J::Array(a.iter().map(toml_to_json).collect()),
+        toml::Value::Table(t) => J::Object(t.iter().map(|(k, v)| (k.clone(), toml_to_json(v))).collect()),
     }
 }
 
@@ -149,6 +174,20 @@ mod tests {
         let entry = &plugins["toydsl"];
         assert_eq!(entry.args, vec!["plugin.py".to_string()]);
         assert_eq!(entry.timeout_ms, 3000);
+    }
+
+    #[test]
+    fn generator_options_become_json_and_only_for_a_generator() {
+        let dir = tempdir();
+        std::fs::write(
+            dir.join(".syscribe.toml"),
+            "[plugins.g]\ncommand = \"g\"\nkind = \"generator\"\n[plugins.g.options]\npackage = \"com.x\"\nn = 3\nr = 1.5\nlist = [1, \"a\"]\nwhen = 2026-12-20\n[plugins.g.options.nested]\nok = true\n\n[plugins.f]\ncommand = \"f\"\n[plugins.f.options]\na = 1\n",
+        )
+        .unwrap();
+        let plugins = load_plugins(&dir);
+        let o = serde_json::Value::Object(plugins["g"].options_json().unwrap());
+        assert_eq!(o, serde_json::json!({"package": "com.x", "n": 3, "r": 1.5, "list": [1, "a"], "when": "2026-12-20", "nested": {"ok": true}}));
+        assert!(plugins["f"].options_json().is_none(), "options reach generators only");
     }
 
     #[test]

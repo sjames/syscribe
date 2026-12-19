@@ -163,7 +163,9 @@ fn every_published_cli_contract_holds_on_the_fixture() {
     std::fs::create_dir_all(&scratch).unwrap();
     let mut checked = Vec::new();
     for (name, info) in caps["jsonSchemas"].as_object().unwrap() {
-        if info["transport"] == "lsp" {
+        // The generator plugin interface (transport `plugin`) is what a plugin reads and writes, not a `--json`
+        // form: real requests and responses are validated in `generator_variability.rs` (TC-TRS-GENVAR-007).
+        if info["transport"] == "lsp" || info["transport"] == "plugin" {
             continue;
         }
         // A contract added without a fixture case fails here, so the fixture keeps covering everything published.

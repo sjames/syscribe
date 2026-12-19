@@ -1,0 +1,104 @@
+{
+  "schemaVersion": 1,
+  "generator": "aconfig",
+  "protocolVersion": 1,
+  "config": "CONF-UAV-FLIGHT-001",
+  "files": [
+    {
+      "path": "flag_values.textproto",
+      "contentHash": "blake3:5f2bce860cea7d8c6f33bf737ecfc496c106dc99363aefd4b5599d2b7ac75d83",
+      "sources": [
+        {
+          "ref": "CONF-UAV-FLIGHT-001",
+          "qname": "Configurations::CONF-UAV-FLIGHT-001",
+          "id": "CONF-UAV-FLIGHT-001",
+          "projectionHash": "blake3:d494e19239c9bf36042239a22b3ee3877a3c3f0b441e6a611ad7831e1696bdb8"
+        },
+        {
+          "ref": "CONF-UAV-DEPLOY-001",
+          "qname": "Configurations::CONF-UAV-DEPLOY-001",
+          "id": "CONF-UAV-DEPLOY-001",
+          "projectionHash": "blake3:384b901a69518316e72184530f1e40414437b4086b38eff0db14da4322e6490e"
+        },
+        {
+          "ref": "CONF-UAV-BUILD-001",
+          "qname": "Configurations::CONF-UAV-BUILD-001",
+          "id": "CONF-UAV-BUILD-001",
+          "projectionHash": "blake3:a43dd8fb753e6c7d7469280858a32aa94df35d5a48ef8b0a49de1de753b473ef"
+        },
+        {
+          "ref": "Features::DiagnosticsLog",
+          "qname": "Features::DiagnosticsLog",
+          "id": "FEAT-UAV-DIAGLOG",
+          "projectionHash": "blake3:4b15a4d8607cf10d6d5c5f71b0606b14b138e6d12f611c2026c8e79a2033bcef"
+        },
+        {
+          "ref": "Features::Geofence",
+          "qname": "Features::Geofence",
+          "id": "FEAT-UAV-GEOFENCE",
+          "projectionHash": "blake3:03431afd2c7d5edbf92b36bef1b0b242a7acb3b205b438fb258910c2ccb6d622"
+        },
+        {
+          "ref": "Features::LegacyLink",
+          "qname": "Features::LegacyLink",
+          "id": "FEAT-UAV-LEGACY",
+          "projectionHash": "blake3:c5063378417b229557ca64fdc6548e2477796be084dc9f9e68f7cd896f5f04df"
+        },
+        {
+          "ref": "Features::Telemetry",
+          "qname": "Features::Telemetry",
+          "id": "FEAT-UAV-TELEM",
+          "projectionHash": "blake3:da1c54e9e25280ea53ad70adf4fe8d23ce69a8a7371ca9b950ed015cf0486201"
+        }
+      ]
+    },
+    {
+      "path": "flags.aconfig",
+      "contentHash": "blake3:fac1c5e86f9ca570c7a0270ba0ed8935250510b359f7f227454c219103518078",
+      "sources": [
+        {
+          "ref": "CONF-UAV-FLIGHT-001",
+          "qname": "Configurations::CONF-UAV-FLIGHT-001",
+          "id": "CONF-UAV-FLIGHT-001",
+          "projectionHash": "blake3:d494e19239c9bf36042239a22b3ee3877a3c3f0b441e6a611ad7831e1696bdb8"
+        },
+        {
+          "ref": "CONF-UAV-DEPLOY-001",
+          "qname": "Configurations::CONF-UAV-DEPLOY-001",
+          "id": "CONF-UAV-DEPLOY-001",
+          "projectionHash": "blake3:384b901a69518316e72184530f1e40414437b4086b38eff0db14da4322e6490e"
+        },
+        {
+          "ref": "CONF-UAV-BUILD-001",
+          "qname": "Configurations::CONF-UAV-BUILD-001",
+          "id": "CONF-UAV-BUILD-001",
+          "projectionHash": "blake3:a43dd8fb753e6c7d7469280858a32aa94df35d5a48ef8b0a49de1de753b473ef"
+        },
+        {
+          "ref": "Features::DiagnosticsLog",
+          "qname": "Features::DiagnosticsLog",
+          "id": "FEAT-UAV-DIAGLOG",
+          "projectionHash": "blake3:4b15a4d8607cf10d6d5c5f71b0606b14b138e6d12f611c2026c8e79a2033bcef"
+        },
+        {
+          "ref": "Features::Geofence",
+          "qname": "Features::Geofence",
+          "id": "FEAT-UAV-GEOFENCE",
+          "projectionHash": "blake3:03431afd2c7d5edbf92b36bef1b0b242a7acb3b205b438fb258910c2ccb6d622"
+        },
+        {
+          "ref": "Features::LegacyLink",
+          "qname": "Features::LegacyLink",
+          "id": "FEAT-UAV-LEGACY",
+          "projectionHash": "blake3:c5063378417b229557ca64fdc6548e2477796be084dc9f9e68f7cd896f5f04df"
+        },
+        {
+          "ref": "Features::Telemetry",
+          "qname": "Features::Telemetry",
+          "id": "FEAT-UAV-TELEM",
+          "projectionHash": "blake3:da1c54e9e25280ea53ad70adf4fe8d23ce69a8a7371ca9b950ed015cf0486201"
+        }
+      ]
+    }
+  ]
+}

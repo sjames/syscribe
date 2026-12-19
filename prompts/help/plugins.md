@@ -41,7 +41,10 @@ is written on either. See `syscribe help ingest-results` and `docs/model-guide/s
 A plugin with `kind = "generator"` writes files from the model instead of reading a package: `syscribe generate
 <alias>` sends it the structured model and writes the files it returns, with a manifest that `generate --check`
 and (with `validate = true`) `validate` (`W554`) use to find drift. Failures are `E554`. `plugins run` does not
-run a generator; preview one with `generate <alias> --dry-run`. See `syscribe help generate`.
+run a generator; preview one with `generate <alias> --dry-run`, and see exactly what it reads with
+`generate <alias> --print-request`. With `--config` the request carries the Configuration's resolved
+`variability`; a `[plugins.<alias>.options]` table is passed through unread as `options` (generators only; not
+for secrets). Schemas: `syscribe schema generator-request` / `generator-response`. See `syscribe help generate`.
 
 ## Subcommands
 

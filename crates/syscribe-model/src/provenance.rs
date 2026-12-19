@@ -143,6 +143,14 @@ fn local_params(elements: &[RawElement]) -> BTreeMap<String, ParamDef> {
 
 /// Provenance of Configuration `cfg_idx` (an index into `elements`).
 pub fn provenance(elements: &[RawElement], cfg_idx: usize) -> ConfigProvenance {
+    provenance_including(elements, cfg_idx, &std::collections::HashSet::new())
+}
+
+/// As [`provenance`], with the model-level values (fixed, derived, `bindTo:`, default) of the
+/// parameters of the features in `also` as well as those of the selected features: the resolved
+/// contract gives values to the parameters of a feature that is still undecided
+/// (`REQ-TRS-GENVAR-003`).
+pub fn provenance_including(elements: &[RawElement], cfg_idx: usize, also: &std::collections::HashSet<String>) -> ConfigProvenance {
     let ctx = StageContext::new(elements);
     let cfg = &elements[cfg_idx];
     let stage_name = |i: usize| ctx.stage(i).map(|s| s.name());
@@ -178,6 +186,15 @@ pub fn provenance(elements: &[RawElement], cfg_idx: usize) -> ConfigProvenance {
     for &i in chain.iter().rev() {
         bound.extend(ctx.own_bindings(i));
     }
+    // Only what the Configuration effectively binds: inheritance drops the binding of a feature a
+    // descendant switches off (§9.8).
+    if cfg.frontmatter.inherited.is_some() {
+        let effective: std::collections::HashSet<String> = match cfg.frontmatter.effective_parameter_bindings() {
+            Some(Value::Mapping(m)) => m.keys().filter_map(|k| k.as_str()).map(|k| ctx.canon_key(k)).collect(),
+            _ => std::collections::HashSet::new(),
+        };
+        bound.retain(|k, _| effective.contains(k));
+    }
     for (key, value) in &bound {
         let (source, stage) = if !params.contains_key(key) && !tiers.is_empty() {
             (Source::SubConfiguration { tiers: tiers.clone() }, None)
@@ -194,7 +211,7 @@ pub fn provenance(elements: &[RawElement], cfg_idx: usize) -> ConfigProvenance {
             continue;
         }
         let feat = key.rsplit_once('.').map_or(key.as_str(), |(f, _)| f);
-        if selected.get(feat) != Some(&true) {
+        if selected.get(feat) != Some(&true) && !also.contains(feat) {
             continue;
         }
         let (value, source) = if let Some(v) = &def.fixed {

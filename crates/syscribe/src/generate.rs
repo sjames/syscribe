@@ -1,5 +1,9 @@
-//! `syscribe generate <alias> [--config C] [--out DIR] [--check] [--dry-run]` (GH #373,
-//! REQ-TRS-PLUGIN-002/003, `ADR-SYS-GEN-001`).
+//! `syscribe generate <alias> [--config C [--stage S]] [--out DIR] [--check] [--dry-run] [--print-request]`
+//! (GH #373, REQ-TRS-PLUGIN-002/003, `ADR-SYS-GEN-001`; GH #592, REQ-TRS-GENVAR-002..008, `ADR-SYS-GEN-002`).
+//!
+//! With `--config` the request carries the Configuration's resolved `variability` (taken at `--stage`
+//! when given), and `[plugins.<alias>.options]` is passed through as `options`. `--print-request`
+//! prints the request and runs nothing.
 //!
 //! Runs the generator plugin `[plugins.<alias>]` (`kind = "generator"`) over the structured model (the
 //! element list of `export --resolved`, projected with `--config`), checks its response, writes the files
@@ -16,36 +20,45 @@ use syscribe_model::fsio;
 use syscribe_model::plugins::generate::{self as gen, GeneratedFile, Manifest, MANIFEST};
 use syscribe_model::plugins::runtime;
 
-const USAGE: &str = "Usage: syscribe -m <model> generate <alias> [--config <C>] [--out <dir>] [--check] [--dry-run]";
+const USAGE: &str = "Usage: syscribe -m <model> generate <alias> [--config <C> [--stage <S>]] [--out <dir>] [--check] [--dry-run] [--print-request]";
 
 struct Args<'a> {
     alias: &'a str,
     config: Option<&'a str>,
+    stage: Option<&'a str>,
     out: Option<&'a str>,
     check: bool,
+    print_request: bool,
 }
 
 fn parse(args: &[String]) -> Result<Args<'_>, String> {
-    let (mut alias, mut config, mut out, mut check) = (None, None, None, false);
+    let (mut alias, mut config, mut stage, mut out, mut check, mut print_request, mut dry_run) = (None, None, None, None, false, false, false);
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
-            "--config" | "--out" => {
+            "--config" | "--out" | "--stage" => {
                 let Some(v) = args.get(i + 1).filter(|v| !v.starts_with("--")) else {
                     return Err(format!("{} expects a value", args[i]));
                 };
-                if args[i] == "--config" {
-                    config = Some(v.as_str());
-                } else {
-                    out = Some(v.as_str());
+                match args[i].as_str() {
+                    "--config" => config = Some(v.as_str()),
+                    "--stage" => stage = Some(v.as_str()),
+                    _ => out = Some(v.as_str()),
                 }
                 i += 2;
+            }
+            "--print-request" => {
+                print_request = true;
+                i += 1;
             }
             "--check" => {
                 check = true;
                 i += 1;
             }
-            "--dry-run" => i += 1, // the global flag: fsio is already in dry-run mode
+            "--dry-run" => {
+                dry_run = true; // the global flag: fsio is already in dry-run mode
+                i += 1;
+            }
             a if a.starts_with('-') => return Err(format!("unknown option '{a}'")),
             a => {
                 if alias.is_some() {
@@ -57,7 +70,13 @@ fn parse(args: &[String]) -> Result<Args<'_>, String> {
         }
     }
     let alias = alias.ok_or_else(|| "name the generator: the alias of a [plugins.<alias>] entry with kind = \"generator\"".to_string())?;
-    Ok(Args { alias, config, out, check })
+    if print_request && (check || dry_run || syscribe_model::fsio::is_dry_run()) {
+        return Err(format!("--print-request writes nothing and runs nothing; it does not combine with {}", if check { "--check" } else { "--dry-run" }));
+    }
+    if stage.is_some() && config.is_none() && !check {
+        return Err("--stage needs --config: it names the stage the Configuration's contract is taken at".to_string());
+    }
+    Ok(Args { alias, config, stage, out, check, print_request })
 }
 
 /// `p` made absolute against the working directory, `.` and `..` resolved lexically.
@@ -122,11 +141,28 @@ pub fn cmd_generate(model_root: &Path, elems: &[RawElement], vcfg: &ValidateConf
         Ok(m) => m,
         Err(e) => return fail("E554", e),
     };
-    // --check verifies the recorded generation: its config unless another is asked for
+    // --check verifies the recorded generation: its config (and stage) unless another is asked for
     let config: Option<String> = match (a.config, a.check, &old) {
         (Some(c), _, _) => Some(c.to_string()),
         (None, true, Some(m)) => m.config.clone(),
         _ => None,
+    };
+    let stage_name: Option<String> = match (a.stage, a.check, &old) {
+        (Some(s), _, _) => Some(s.to_string()),
+        (None, true, Some(m)) if a.config.is_none() || a.config == m.config.as_deref() => m.stage.clone(),
+        _ => None,
+    };
+    if stage_name.is_some() && config.is_none() {
+        eprintln!("Error: --stage needs --config: it names the stage the Configuration's contract is taken at\n{USAGE}");
+        return 1;
+    }
+    let stage = match stage_name.as_deref().map(|s| (s, syscribe_model::binding_time::BindingTime::parse(s))) {
+        None => None,
+        Some((_, Some(st))) => Some(st),
+        Some((s, None)) => {
+            eprintln!("Error: unknown stage '{s}'; the vocabulary is: {}\n{USAGE}", syscribe_model::binding_time::active().names_hint());
+            return 1;
+        }
     };
     let view_owned = match gen::view_for(elems, config.as_deref()) {
         Ok(v) => v,
@@ -145,17 +181,35 @@ pub fn cmd_generate(model_root: &Path, elems: &[RawElement], vcfg: &ValidateConf
         _ => Vec::new(),
     };
     let effective_parameters = doc.get_mut("effectiveParameters").map(serde_json::Value::take);
+    // The resolved variability of the Configuration (REQ-TRS-GENVAR-002), from the full model.
+    let variability = match config.as_deref() {
+        None => None,
+        Some(c) => match crate::residual::find_configuration(elems, c) {
+            Some(i) => Some(syscribe_model::plugins::generator_api::variability(elems, i, stage)),
+            None => {
+                eprintln!("Error: Configuration not found: {c}");
+                return 1;
+            }
+        },
+    };
     let root_abs = std::fs::canonicalize(model_root).unwrap_or(abs_root.clone());
     let req = gen::GenerateRequest {
         protocol_version: gen::PROTOCOL_VERSION,
-        alias,
+        alias: alias.to_string(),
         model_root: root_abs.to_string_lossy().into_owned(),
         out_dir: abs_out.to_string_lossy().into_owned(),
-        config: config.as_deref(),
-        export_schema_version: crate::export::SCHEMA_VERSION,
+        config: config.clone(),
+        export_schema_version: crate::export::SCHEMA_VERSION.to_string(),
         elements,
         effective_parameters,
+        variability,
+        options: entry.options_json(),
     };
+    if a.print_request {
+        // Exactly what the plugin would read on stdin (REQ-TRS-GENVAR-008), and nothing else.
+        println!("{}", serde_json::to_string(&req).unwrap_or_default());
+        return 0;
+    }
     // --check: what the manifest alone shows, reported even when the generator then fails
     let recorded = if a.check { recorded_problems(&out_dir, alias, elems, old.as_ref()) } else { Recorded::default() };
     let bail = |code: &str, msg: String| -> i32 {
@@ -175,7 +229,7 @@ pub fn cmd_generate(model_root: &Path, elems: &[RawElement], vcfg: &ValidateConf
     for d in &output.diagnostics {
         eprintln!("generator '{alias}': {d}");
     }
-    let manifest = match gen::build_manifest(alias, config.as_deref(), &output.files, view) {
+    let manifest = match gen::build_manifest(alias, config.as_deref(), stage_name.as_deref(), &output.files, view) {
         Ok(m) => m,
         Err(e) => return bail("E554", e),
     };
@@ -183,6 +237,9 @@ pub fn cmd_generate(model_root: &Path, elems: &[RawElement], vcfg: &ValidateConf
         let mut c = format!("syscribe -m {} generate {alias}", model_root.display());
         if let Some(cfg) = &config {
             c.push_str(&format!(" --config {cfg}"));
+        }
+        if let Some(st) = &stage_name {
+            c.push_str(&format!(" --stage {st}"));
         }
         if let Some(o) = a.out {
             c.push_str(&format!(" --out {o}"));
@@ -230,6 +287,13 @@ fn check(out_dir: &Path, recorded: Recorded, old: Option<&Manifest>, fresh: &[Ge
     let Recorded { mut problems, reported } = recorded;
     let shown = |rel: &str| out_dir.join(rel).display().to_string();
     if let Some(m) = old {
+        if m.stage != manifest.stage && m.config == manifest.config {
+            problems.push(format!(
+                "config: the files were generated at stage {} and are checked at stage {}",
+                m.stage.as_deref().unwrap_or("of the Configuration"),
+                manifest.stage.as_deref().unwrap_or("of the Configuration")
+            ));
+        }
         if m.config != manifest.config {
             problems.push(format!(
                 "config: the files were generated for {} and are checked for {}",

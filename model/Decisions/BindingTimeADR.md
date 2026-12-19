@@ -6,6 +6,12 @@ status: accepted
 tags:
   - variability
   - binding-time
+amendments:
+  - date: 2026-12-19
+    by: claude
+    reason: 'GH #592: params export includes and marks an undecided feature''s parameters and hashes state and openness (G1, G2); a parameter of an undecided feature may be bound before the feature, E203 narrowed (G3) — as ADR-SYS-GEN-002 decided'
+    ref: '25178103'
+    kind: scope-change
 ---
 
 ## Context
@@ -17,9 +23,9 @@ tags:
 1. **Staged configuration.** Binding time is a lifecycle *stage* axis over the whole product line (Czarnecki-style staged configuration). A `Configuration` declares `bindingStage:`; later stages specialise earlier ones through the existing `derivedFrom:` Configuration inheritance (§9.8); what remains open is *residual variability*.
 2. **Extensible vocabulary.** Stages are an ordered vocabulary, default `compile < load < runtime`, refinable by `[bindingTimes.<name>]` in `.syscribe.toml` (the `[linkTypes]` pattern). *Rejected:* a fixed triad — it cannot model real build/deploy pipelines.
 3. **Windows, on features and parameters.** `bindingTime:` is the earliest stage and `latestBindingTime:` the latest; a single value is the degenerate window; absent means unspecified and opts out of every check. Features gain it too. *Rejected:* parameters only — a feature's selection is the usual PLE binding-time question.
-4. **`bindingStage:` on `Configuration` plus a `derivedFrom:` chain**, with closed ancestor values and narrow-only ranges. *Rejected:* one Configuration with a stage per binding — less reuse, no monotonic chain to check.
+4. **`bindingStage:` on `Configuration` plus a `derivedFrom:` chain**, with closed ancestor values and narrow-only ranges. A parameter of a feature that a later stage can still select (`undecided`) may be bound before the feature is decided; binding one of a deselected feature stays `E203` (`ADR-SYS-GEN-002`). *Rejected:* one Configuration with a stage per binding — less reuse, no monotonic chain to check.
 5. **Stage violations are errors for staged Configurations**; `W027` stays for unstaged ones, so existing models are unchanged.
-6. **Generated late-bound parameter file.** `params export` writes a deterministic YAML values file keyed by stable `FEAT-*` id, from a late-stage Configuration; a JSON Schema and `params check` validate it; the model never ingests it. Strict by default (`--allow-open` overrides). *Rejected:* keying by qname (breaks on rename); reading the file back into the model (two sources of truth).
+6. **Generated late-bound parameter file.** `params export` writes a deterministic YAML values file keyed by stable `FEAT-*` id, from a late-stage Configuration; a JSON Schema and `params check` validate it; the model never ingests it. Strict by default (`--allow-open` overrides). *Rejected:* keying by qname (breaks on rename); reading the file back into the model (two sources of truth). The file is the stage-filtered view of the resolved variability contract that generator plugins also receive (`ADR-SYS-GEN-002`): it carries the parameters of a feature that is still `undecided` as well as a selected one, writes an undecided toggle as `false  # undecided`, and its `projection-hash` covers each item's state and openness.
 7. **One `BindingTime` type** replaces every literal comparison.
 8. **Everything additive.** A model using none of the new fields, with no `[bindingTimes]`, behaves exactly as today.
 

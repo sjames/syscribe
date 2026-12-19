@@ -2,7 +2,7 @@
 type: TestCase
 id: TC-TRS-GENVAR-007
 name: "Real generator traffic validates against the published schemas"
-status: draft
+status: active
 testLevel: L2
 sourceFile: repo:crates/syscribe/tests/generator_variability.rs
 verifies:

@@ -12099,8 +12099,14 @@ fn collect_reachable_feature_params(
                 &target.frontmatter.feature_selections(),
                 &crate::variability::feature_id_to_qname(peer_elements),
             );
+            // REQ-TRS-GENVAR-005: a feature the owning tier leaves undecided counts as selectable.
+            let peer_undecided = peer_elements
+                .iter()
+                .position(|e| std::ptr::eq(e, target))
+                .map(|i| crate::resolved_variability::undecided_features(peer_elements, i))
+                .unwrap_or_default();
             for (fname, pmap) in peer_params {
-                let selected_by_owner = peer_sel.get(&fname).copied().unwrap_or(false);
+                let selected_by_owner = peer_sel.get(&fname).copied().unwrap_or(false) || peer_undecided.contains(&fname);
                 let entry = out.entry(fname).or_default();
                 for (pname, meta) in pmap {
                     entry.entry(pname).or_insert(TransitiveParamStatus {
@@ -12196,6 +12202,9 @@ pub fn parameter_binding_findings(
             is_selected(feat)
                 || sel.iter().any(|(k, v)| *v && k.strip_prefix(feat).is_some_and(|r| r.starts_with("::")))
         };
+        // REQ-TRS-GENVAR-005: a parameter of a feature a later stage can still select may be bound
+        // now; E203 stays for a deselected feature (and every unstaged Configuration).
+        let undecided = crate::resolved_variability::undecided_at(&stage_ctx, elements, cfg_idx, cfg_stage);
         let file = &cfg.file_path;
         let mut bound: HashSet<String> = HashSet::new();
         // Populated lazily — only the first time a dotted key doesn't resolve
@@ -12272,9 +12281,10 @@ pub fn parameter_binding_findings(
                 // transitively-resolved parameter is instead checked against
                 // *its own owning tier's* selection via `E519` below (see
                 // this function's doc comment).
-                if !is_transitive && !is_selected_or_implied(feat) {
+                if !is_transitive && !is_selected_or_implied(feat) && !undecided.contains(feat) {
                     findings.push(error("E203", file, &format!(
-                        "parameterBindings binds '{}' but feature '{}' is not selected", path, feat)));
+                        "parameterBindings binds '{}' but feature '{}' is not selected{}", path, feat,
+                        if cfg_stage.is_some() { " and no later stage can select it" } else { "" })));
                 }
                 // E519/E523 (REQ-TRS-HPLE-003, PI-HPLE-BINDGUARD-001): the
                 // cross-tier extension of E203, plus rejecting a double-bind

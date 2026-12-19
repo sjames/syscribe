@@ -12,8 +12,9 @@
 //! and checks a values file against it ([`check_file`]). The model stays the single
 //! source of truth: the file is generated and never read back into the model.
 //!
-//! An entry is included when its feature is selected (a toggle: when it is a real choice)
-//! and its binding window contains the stage. A parameter that is `derivedFrom:` an
+//! An entry is included when its binding window contains the stage: a toggle for each
+//! feature that is a real choice, a parameter when its feature is `selected` or `undecided`
+//! (`REQ-TRS-GENVAR-004`; an undecided toggle is written `false  # undecided`). A parameter that is `derivedFrom:` an
 //! expression is the system's to compute and is not in the file. A value resolves, in
 //! order, from the Configuration chain's binding, the fixed `value:`, `bindTo:`
 //! propagation, the `default:`, then the `fallback:`.
@@ -21,8 +22,8 @@
 use serde_yaml::Value;
 
 use crate::binding_time::{BindingTime, BindingWindow};
-use crate::element::{ElementType, RawElement};
-use crate::provenance::{provenance, Source};
+use crate::element::RawElement;
+use crate::resolved_variability::{resolve, FeatureState, Resolved};
 use crate::staging::{label, StageContext};
 use crate::validator::{Finding, Severity};
 
@@ -49,6 +50,8 @@ pub struct ParamEntry {
     pub consumed_by: Vec<String>,
     /// The resolved value and where it came from; `None` when nothing supplies one.
     pub value: Option<(Value, String)>,
+    /// A later stage, or the running system, may still change it (`REQ-TRS-GENVAR-003`).
+    pub open: bool,
 }
 
 /// One feature toggle of the values file.
@@ -57,6 +60,10 @@ pub struct ToggleEntry {
     pub feature: String,
     pub feature_qname: String,
     pub selected: bool,
+    /// `selected`, `deselected` or `undecided` (`REQ-TRS-GENVAR-003`); an undecided feature is
+    /// written `false` with the comment `undecided`.
+    pub state: FeatureState,
+    pub open: bool,
     pub source: String,
 }
 
@@ -75,99 +82,72 @@ fn scalar(v: &Value) -> String {
     }
 }
 
-fn strings(v: Option<&Value>) -> Vec<String> {
-    match v {
-        Some(Value::String(s)) => vec![s.clone()],
-        Some(Value::Sequence(items)) => items.iter().filter_map(|i| i.as_str().map(str::to_string)).collect(),
-        _ => Vec::new(),
-    }
-}
 
-fn parse_range(s: &str) -> Option<(f64, f64)> {
-    let (lo, hi) = s.split_once("..")?;
-    let hi = hi.trim().strip_prefix('=').unwrap_or(hi.trim()).trim();
-    Some((lo.trim().parse().ok()?, hi.parse().ok()?))
-}
 
 /// Derive the contract of `elements[cfg_idx]` at `stage` (default: the Configuration's own
 /// `bindingStage:`). `Err` when neither names a stage.
+///
+/// It is the stage-filtered view of [`crate::resolved_variability::resolve`], the computation the
+/// generator request's `variability` object also reads (`REQ-TRS-GENVAR-004`): a toggle for each
+/// real choice whose window contains the stage, and the parameters of each `selected` or
+/// `undecided` feature whose window contains the stage and that are not derived.
 pub fn contract(elements: &[RawElement], cfg_idx: usize, stage: Option<BindingTime>) -> Result<Contract, String> {
     let ctx = StageContext::new(elements);
     let cfg = &elements[cfg_idx];
     let stage = stage.or_else(|| ctx.stage(cfg_idx)).ok_or_else(|| {
         format!("Configuration '{}' has no bindingStage; name the stage with --stage", label(cfg))
     })?;
-    let prov = provenance(elements, cfg_idx);
-    let sel = ctx.effective_selection(cfg_idx);
-    let mut c = Contract { configuration: label(cfg), stage, toggles: Vec::new(), params: Vec::new() };
+    Ok(from_resolved(&resolve(elements, cfg_idx, Some(stage)), stage))
+}
 
-    let mut fdefs: Vec<&RawElement> =
-        elements.iter().filter(|e| matches!(e.frontmatter.element_type, Some(ElementType::FeatureDef))).collect();
-    fdefs.sort_by(|a, b| a.qualified_name.cmp(&b.qualified_name));
-    for fd in fdefs {
-        let fm = &fd.frontmatter;
-        let q = fd.qualified_name.as_str();
-        let fid = fm.id.clone().unwrap_or_else(|| q.to_string());
-        let is_choice = fm.is_abstract != Some(true) && fm.mandatory != Some(true) && fm.group_kind.as_deref() != Some("mandatory");
-        if let (Some(w), true) = (BindingWindow::read(fm.binding_time.as_deref(), fm.latest_binding_time.as_deref()).0, is_choice) {
-            if w.contains(stage) {
-                let source = prov
-                    .selections
-                    .iter()
-                    .find(|s| s.feature == q)
-                    .map_or("unselected".to_string(), |s| source_label(&s.source, s.stage.as_deref()));
-                c.toggles.push(ToggleEntry { feature: fid.clone(), feature_qname: q.to_string(), selected: sel.get(q).copied().unwrap_or(false), source });
-            }
-        }
-        if sel.get(q) != Some(&true) {
-            continue;
-        }
-        for p in fm.parameters.iter().flatten() {
-            let Value::Mapping(m) = p else { continue };
-            let get = |k: &str| m.get(Value::String(k.to_string()));
-            let Some(name) = get("name").and_then(|v| v.as_str()) else { continue };
-            let Some(window) = BindingWindow::read(get("bindingTime").and_then(|v| v.as_str()), get("latestBindingTime").and_then(|v| v.as_str())).0 else { continue };
-            if !window.contains(stage) || get("derivedFrom").is_some() {
-                continue;
-            }
-            let key = format!("{q}.{name}");
-            let fixed = get("isFixed").and_then(|v| v.as_bool()).unwrap_or(false) || get("value").is_some();
-            let fallback = get("fallback").cloned();
-            let value = prov
-                .parameters
-                .iter()
-                .find(|x| x.key == key)
-                .map(|x| (x.value.clone(), source_label(&x.source, x.stage.as_deref())))
-                .or_else(|| fallback.clone().map(|f| (f, "fallback".to_string())));
-            c.params.push(ParamEntry {
-                feature: fid.clone(),
-                feature_qname: q.to_string(),
-                name: name.to_string(),
-                ty: get("type").and_then(|v| v.as_str()).unwrap_or("").to_string(),
-                unit: get("unit").and_then(|v| v.as_str()).map(str::to_string),
-                range: get("range").and_then(|v| v.as_str()).and_then(parse_range),
-                enum_values: get("enumValues").and_then(|v| v.as_sequence()).map(|s| s.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()),
-                is_array: get("isArray").and_then(|v| v.as_bool()).unwrap_or(false),
-                required: get("isRequired").and_then(|v| v.as_bool()).unwrap_or(false) && !fixed,
-                fixed,
-                default: get("default").cloned(),
-                fallback,
-                window,
-                consumed_by: strings(get("consumedBy")),
-                value,
+/// The values-file view of a resolved contract at `stage`.
+pub fn from_resolved(r: &Resolved, stage: BindingTime) -> Contract {
+    let mut c = Contract { configuration: r.configuration.clone(), stage, toggles: Vec::new(), params: Vec::new() };
+    for f in &r.features {
+        if f.is_choice() && f.window.is_some_and(|w| w.contains(stage)) {
+            let source = match (&f.decision, f.state) {
+                (_, FeatureState::Undecided) => "undecided".to_string(),
+                (Some(d), _) => d.label.clone(),
+                (None, _) => "unselected".to_string(),
+            };
+            c.toggles.push(ToggleEntry {
+                feature: f.key().to_string(),
+                feature_qname: f.qname.clone(),
+                selected: f.state == FeatureState::Selected,
+                state: f.state,
+                open: f.open,
+                source,
             });
         }
     }
+    for p in &r.params {
+        let Some(f) = r.feature(&p.feature_qname) else { continue };
+        if f.state == FeatureState::Deselected || p.derived_from.is_some() {
+            continue;
+        }
+        let Some(window) = p.window.filter(|w| w.contains(stage)) else { continue };
+        c.params.push(ParamEntry {
+            feature: p.feature.clone(),
+            feature_qname: p.feature_qname.clone(),
+            name: p.name.clone(),
+            ty: p.ty.clone(),
+            unit: p.unit.clone(),
+            range: p.range,
+            enum_values: p.enum_values.clone(),
+            is_array: p.is_array,
+            required: p.required,
+            fixed: p.fixed,
+            default: p.default.clone(),
+            fallback: p.fallback.clone(),
+            window,
+            consumed_by: p.consumed_by.clone(),
+            value: p.value.clone().map(|v| (v, p.decision.as_ref().map(|d| d.label.clone()).unwrap_or_default())),
+            open: p.open,
+        });
+    }
     c.toggles.sort_by(|a, b| a.feature.cmp(&b.feature));
     c.params.sort_by(|a, b| (&a.feature, &a.name).cmp(&(&b.feature, &b.name)));
-    Ok(c)
-}
-
-fn source_label(s: &Source, stage: Option<&str>) -> String {
-    match stage {
-        Some(st) => format!("{} ({st})", s.describe()),
-        None => s.describe(),
-    }
+    c
 }
 
 impl Contract {
@@ -182,15 +162,15 @@ impl Contract {
     pub fn hash(&self) -> String {
         let mut text = format!("configuration\u{1f}{}\nstage\u{1f}{}\n", self.configuration, self.stage.name());
         for t in &self.toggles {
-            text.push_str(&format!("toggle\u{1f}{}\u{1f}{}\n", t.feature, t.selected));
+            text.push_str(&format!("toggle\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}\n", t.feature, t.selected, t.state.name(), t.open));
         }
         for p in &self.params {
             let cell = |v: &Option<Value>| v.as_ref().map(scalar).unwrap_or_default();
             text.push_str(&format!(
-                "param\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{:?}\u{1f}{:?}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}\n",
+                "param\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{:?}\u{1f}{:?}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}\n",
                 p.feature, p.name, p.ty, p.unit.clone().unwrap_or_default(), p.range, p.enum_values,
                 p.is_array, p.required, p.fixed, cell(&p.default), cell(&p.fallback), p.window.describe(),
-                p.value.as_ref().map(|(v, _)| scalar(v)).unwrap_or_default(),
+                p.value.as_ref().map(|(v, _)| scalar(v)).unwrap_or_default(), p.open,
             ));
         }
         format!("blake3:{}", blake3::hash(text.as_bytes()).to_hex())
@@ -485,7 +465,7 @@ mod tests {
         ParamEntry {
             feature: "FEAT-X".into(), feature_qname: "F::X".into(), name: name.into(), ty: ty.into(), unit: None, range: None,
             enum_values: None, is_array: false, required: false, fixed: false, default: None, fallback: None,
-            window: BindingWindow::read(Some("compile"), None).0.unwrap(), consumed_by: vec![], value: None,
+            window: BindingWindow::read(Some("compile"), None).0.unwrap(), consumed_by: vec![], value: None, open: false,
         }
     }
 

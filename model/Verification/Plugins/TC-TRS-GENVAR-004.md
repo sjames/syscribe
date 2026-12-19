@@ -2,7 +2,7 @@
 type: TestCase
 id: TC-TRS-GENVAR-004
 name: "params export includes an undecided feature and tells it from a deselected one"
-status: draft
+status: active
 testLevel: L2
 sourceFile: repo:crates/syscribe/tests/generator_variability.rs
 verifies:

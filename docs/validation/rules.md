@@ -128,7 +128,7 @@ other — including an ingested SysML v2 `allocation` usage's `typedBy:`, now th
 |---|---|
 | <a id="e200"></a>E200 | Configuration `id` does not match `CONF-*` pattern |
 | <a id="e201"></a>E201 | Configuration missing `id`, `name`, `status`, or `featureModel`; **or** a `FeatureDef` missing its mandatory `FEAT-*` `id` |
-| <a id="e203"></a>E203 | `parameterBindings` binds a parameter of a feature that is not selected |
+| <a id="e203"></a>E203 | `parameterBindings` binds a parameter of a feature that is not selected. A staged Configuration may bind one of a feature that is still `undecided` — no Configuration of its chain names it and a later stage can still select it (GH #592, `REQ-TRS-GENVAR-005`); `E203` stays for a deselected feature and every unstaged Configuration |
 | <a id="e204"></a>E204 | `parameterBindings` binds a fixed parameter (`isFixed`/`value`/`derivedFrom`) |
 | <a id="e205"></a>E205 | A bound parameter value is outside the parameter's `range:` |
 | <a id="e206"></a>E206 | A bound parameter value is not in the parameter's `enumValues:` |

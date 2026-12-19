@@ -26,8 +26,21 @@ or changing what it means, bumps `schemaVersion` and is listed here. Clients ign
 | `children` | `children --json`, MCP `children`, LSP `syscribe/children` | 1.0 |
 | `explain-feature` | `explain-feature --json`, MCP `explain_feature`, LSP `syscribe/explainFeature` | 1.0 |
 | `model-changed` | LSP notification `syscribe/modelChanged` | 1.0 |
+| `generator-request` | what `generate <alias>` writes to a generator plugin's stdin (`--print-request` prints it) | 1.0 |
+| `generator-response` | what a generator plugin writes to its stdout | 1.0 |
+
+The two generator schemas are not hand-written: they are derived from the Rust types that serialise the request and
+parse the response (`ADR-SYS-GEN-002`, GH #592), so they cannot drift from the code. The request keeps
+`protocolVersion: 1`; the same compatibility rule applies.
 
 ## Additive changes within 1.0
+
+- `generator-request` and `generator-response` were published (GH #592). The request gained `variability` (the
+  Configuration's resolved features, parameters and constraints, with `--config`) and `options` (the
+  `[plugins.<alias>.options]` table); every earlier key is unchanged. The generator manifest
+  (`.syscribe-generated.json`) gained an optional `stage`, written only when `--stage` is given.
+- `residual` lists the parameters of a feature that is still `undecided` (a later stage can select it, so they can be
+  bound now: REQ-TRS-GENVAR-005). The shape is unchanged.
 
 - `matrix` gained `gaps` (GH #424): one entry per cell needing work, with the action to take, the linked tests and, for `create-test`, a suggested test id. Existing properties are unchanged.
 

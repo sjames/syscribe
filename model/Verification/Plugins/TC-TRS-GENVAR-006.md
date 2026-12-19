@@ -2,7 +2,7 @@
 type: TestCase
 id: TC-TRS-GENVAR-006
 name: "The options table reaches the generator unchanged"
-status: draft
+status: active
 testLevel: L2
 sourceFile: repo:crates/syscribe/tests/generator_variability.rs
 verifies:

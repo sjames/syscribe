@@ -1,0 +1,18 @@
+# The reference aconfig generator (GH #592, REQ-TRS-GENVAR-009, ADR-SYS-GEN-002).
+# `syscribe generate aconfig --config CONF-UAV-FLIGHT-001` writes an Android aconfig
+# declarations file and a flag values textproto into ../generated, from the request's
+# `variability` and `options` objects alone.
+[plugins.aconfig]
+kind = "generator"
+command = "python3"
+args = ["../aconfig_gen.py"]
+timeout_ms = 10000
+out = "../generated"
+validate = true          # W554 in `validate` when a generated file is stale or was edited by hand
+
+# Passed through unread as the request's `options` (REQ-TRS-GENVAR-006). Stored in the
+# repository: never put a secret here.
+[plugins.aconfig.options]
+package = "com.example.uav.flags"
+container = "system"
+namespace = "uav_flight"

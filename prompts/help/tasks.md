@@ -87,6 +87,8 @@ or `syscribe help --search <keyword>` to find a command by what it does.
     Require a syscribe version       .syscribe.toml: [syscribe] minVersion = ">=0.61.0"  ->  an older syscribe refuses the model; validate warns (W329) when a newer feature is used
     Fail CI on new untraced code     [traceCode] validate = true  ->  validate raises W326 (new) / W327 (stale); gate with --deny W326 --deny W327
     Fail CI on stale generated code  syscribe -m model/ generate <alias> --check   (exit 2: edited by hand, source changed, output differs; validate = true on the entry adds W554)
+    Generate a platform config file  syscribe -m model/ generate <alias> --config C [--stage S]   (the request's `variability` has every feature and parameter resolved; e.g. Android aconfig: examples/generators/aconfig/)
+    See what a generator receives    syscribe -m model/ generate <alias> --config C --print-request   (schemas: syscribe schema generator-request / generator-response)
 
 ## Understand a change
     What changed between revisions   syscribe -m model/ changes <revA> [<revB>]

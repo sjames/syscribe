@@ -15,6 +15,8 @@ thiserror = { workspace = true }
 toml = { workspace = true }
 serde_json = { workspace = true }
 quick-xml = { workspace = true }
+# The generator request/response JSON Schemas are derived from their Rust types (ADR-SYS-GEN-002).
+schemars = "1"
 # Pinned: feature-model SAT analysis engine (MIT, pure Rust, MiniSat lineage).
 batsat = "=0.6.0"
 # Content-baseline digest for suspect-link detection (§SuspectLinks; MIT/Apache, pure Rust).

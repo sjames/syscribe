@@ -9,8 +9,9 @@
 //! any later stage; it is listed apart as *closed*.
 //!
 //! Only a feature that is a real choice takes part (not an abstract or mandatory one,
-//! which no Configuration decides), and a parameter only when its feature is selected and
-//! the parameter is not fixed or derived. An item with no window is outside binding-time
+//! which no Configuration decides), and a parameter only when its feature is selected — or
+//! still `undecided`, so a later stage can select it (`REQ-TRS-GENVAR-005`) — and the
+//! parameter is not fixed or derived. An item with no window is outside binding-time
 //! analysis and is not listed.
 
 use std::collections::{BTreeMap, HashSet};
@@ -69,6 +70,7 @@ pub fn residual(elements: &[RawElement], cfg_idx: usize) -> Residual {
         _ => HashSet::new(),
     };
 
+    let undecided = crate::resolved_variability::undecided_at(&ctx, elements, cfg_idx, stage);
     let mut items: Vec<Item> = Vec::new();
     for fd in elements.iter().filter(|e| matches!(e.frontmatter.element_type, Some(ElementType::FeatureDef))) {
         let fm = &fd.frontmatter;
@@ -90,7 +92,7 @@ pub fn residual(elements: &[RawElement], cfg_idx: usize) -> Residual {
                 has_default: false,
             });
         }
-        if sel.get(q) != Some(&true) {
+        if sel.get(q) != Some(&true) && !undecided.contains(q) {
             continue;
         }
         for p in fm.parameters.iter().flatten() {

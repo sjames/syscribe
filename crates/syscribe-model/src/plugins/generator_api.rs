@@ -1,0 +1,500 @@
+//! The generator plugin interface as Rust types (`ADR-SYS-GEN-002`, `REQ-TRS-GENVAR-002`/`006`/`007`).
+//!
+//! [`GenerateRequest`] is what `generate` writes to a generator's stdin, [`GeneratorResponse`] what it
+//! reads back. They are the single definition of the protocol: the JSON Schemas `syscribe schema
+//! generator-request` / `generator-response` print are derived from them ([`request_schema`],
+//! [`response_schema`]), so the published contract cannot drift from the code. A compatible change adds
+//! an optional property; removing or retyping one bumps [`SCHEMA_VERSION`].
+//!
+//! With a Configuration the request carries [`Variability`]: every feature, parameter and constraint with
+//! its resolved state ([`crate::resolved_variability`]), so a generator formats values and never resolves
+//! them.
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+use crate::binding_time::{BindingTime, BindingWindow};
+use crate::element::RawElement;
+use crate::feature_model::Tri;
+use crate::resolved_variability::{resolve, FeatureState, Resolved};
+
+/// The published schemas' version (`syscribe schema`).
+pub const SCHEMA_VERSION: &str = "1.0";
+
+/// The request written to a generator's stdin.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+#[schemars(title = "Syscribe generator request", description = "The one JSON object `syscribe generate <alias>` writes to a generator plugin's stdin (ADR-SYS-GEN-001, ADR-SYS-GEN-002). Unknown properties may be added in later versions; ignore what you do not read.")]
+pub struct GenerateRequest {
+    /// The protocol version: 1. New optional keys keep it at 1.
+    pub protocol_version: u32,
+    /// The `[plugins.<alias>]` alias being run.
+    pub alias: String,
+    /// Absolute path of the model root.
+    pub model_root: String,
+    /// Absolute path of the output directory. Syscribe writes the files there; the plugin must not.
+    pub out_dir: String,
+    /// The `--config` Configuration, as given on the command line. Absent without one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config: Option<String>,
+    /// The `schemaVersion` of the `export` element objects in `elements` (`syscribe spec export`).
+    pub export_schema_version: String,
+    /// The element objects of `syscribe export --resolved`, projected onto `config` when one is given.
+    pub elements: Vec<serde_json::Value>,
+    /// The Configuration's effective parameters, as `export --resolved --config` gives them. Absent without a Configuration.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effective_parameters: Option<serde_json::Value>,
+    /// The Configuration's whole resolved variability (REQ-TRS-GENVAR-002). Absent without a Configuration.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub variability: Option<Variability>,
+    /// The `[plugins.<alias>.options]` table, converted to JSON and passed through unread (REQ-TRS-GENVAR-006). Absent when the table is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub options: Option<serde_json::Map<String, serde_json::Value>>,
+}
+
+/// The resolved variability of a Configuration at a stage.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Variability {
+    /// The Configuration's stable id (its qualified name when it has none).
+    pub configuration: String,
+    /// The Configuration's `derivedFrom:` ancestors (ids, else qualified names), nearest first.
+    pub derived_from: Vec<String>,
+    /// The stage the contract is taken at: `--stage`, else the Configuration's `bindingStage:`; null when neither names one (then nothing is undecided or open).
+    pub stage: Option<String>,
+    /// The effective binding-stage vocabulary, earliest first.
+    pub stages: Vec<StageInfo>,
+    /// `blake3:<hex>` of this object without `contractHash` itself: it changes exactly when the contract does.
+    pub contract_hash: String,
+    /// One entry per `FeatureDef`, sorted by `id` (the qualified name when there is none). Nothing is filtered.
+    pub features: Vec<VariabilityFeature>,
+    /// One entry per declared parameter, sorted by owning feature, then name. Nothing is filtered.
+    pub parameters: Vec<VariabilityParameter>,
+    /// One entry per well-formed `parameterConstraints:` entry, sorted by id.
+    pub constraints: Vec<VariabilityConstraint>,
+}
+
+/// One stage of the vocabulary.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct StageInfo {
+    /// The stage name.
+    pub name: String,
+    /// What happens at this stage.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// Who resolves values at this stage (`system` for `runtime`), when declared.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub binder: Option<String>,
+}
+
+/// A binding window: the earliest and latest stage at which the item may be bound.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Window {
+    /// The earliest stage (`bindingTime:`).
+    pub earliest: String,
+    /// The latest stage (`latestBindingTime:`, else `bindingTime:`).
+    pub latest: String,
+}
+
+/// An inclusive numeric range.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Range {
+    /// Lower bound (inclusive).
+    pub min: f64,
+    /// Upper bound (inclusive).
+    pub max: f64,
+}
+
+/// A feature's resolved selection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum State {
+    /// Selected by the effective selection.
+    Selected,
+    /// Not selected, and no later stage can change that (unless the feature is `open`).
+    Deselected,
+    /// No Configuration has decided it and a later stage can (REQ-TRS-GENVAR-003).
+    Undecided,
+}
+
+/// Where a decision came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum SourceKind {
+    /// The Configuration itself.
+    Own,
+    /// A `derivedFrom:` ancestor (named in `decidedBy`).
+    Inherited,
+    /// A `subConfigurations:` tier.
+    SubConfiguration,
+    /// Propagated from the system parameter named by `bindTo:`.
+    BindTo,
+    /// Computed from the parameter's `derivedFrom:` expression.
+    Derived,
+    /// The parameter's fixed `value:`.
+    Fixed,
+    /// The parameter's `default:`.
+    Default,
+    /// The parameter's `fallback:`.
+    Fallback,
+    /// An abstract feature, selected when one of its concrete features is.
+    Abstract,
+}
+
+impl SourceKind {
+    fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "own" => Self::Own,
+            "inherited" => Self::Inherited,
+            "subConfiguration" => Self::SubConfiguration,
+            "bindTo" => Self::BindTo,
+            "derived" => Self::Derived,
+            "fixed" => Self::Fixed,
+            "default" => Self::Default,
+            "fallback" => Self::Fallback,
+            "abstract" => Self::Abstract,
+            _ => return None,
+        })
+    }
+}
+
+/// One `FeatureDef`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct VariabilityFeature {
+    /// The stable `FEAT-*` id; null when the feature has none.
+    pub id: Option<String>,
+    /// The feature's qualified name (`Features::Telemetry`).
+    pub qualified_name: String,
+    /// The display name (`name:`, else the last qualified-name segment); for a parameter, its declared name.
+    pub name: String,
+    /// The feature's Markdown body.
+    pub description: String,
+    /// `extRef:` entries (an issue or tracker reference), in order.
+    pub ext_ref: Vec<String>,
+    /// The parent feature's qualified name; null for a root.
+    pub parent: Option<String>,
+    /// How this feature's children are grouped: `optional`, `alternative` or `or`.
+    pub group_kind: String,
+    /// A mandatory member of its parent's selection.
+    pub mandatory: bool,
+    /// `isAbstract: true`: selected when one of its concrete features is; never a choice.
+    pub is_abstract: bool,
+    /// Qualified names of the features it `requires:`.
+    pub requires: Vec<String>,
+    /// Qualified names of the features it `excludes:`.
+    pub excludes: Vec<String>,
+    /// The binding window; null when the feature declares none (outside binding-time analysis, never open).
+    pub window: Option<Window>,
+    /// `selected`, `deselected` or `undecided` (no Configuration in the chain decides it and a later stage still can).
+    pub state: State,
+    /// A later stage, or the running system, may still change the selection. A selection made by a `runtime`-stage Configuration is an initial value and stays open.
+    pub open: bool,
+    /// Where the selection came from; null when nothing decided it.
+    pub source: Option<SourceKind>,
+    /// The Configuration that decided it (`own` and `inherited`).
+    pub decided_by: Option<String>,
+    /// The `bindingStage:` of that Configuration.
+    pub stage: Option<String>,
+}
+
+/// One declared parameter of a `FeatureDef`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct VariabilityParameter {
+    /// The owning feature's `FEAT-*` id, else its qualified name.
+    pub feature: String,
+    /// The owning feature's qualified name.
+    pub feature_qualified_name: String,
+    /// The display name (`name:`, else the last qualified-name segment); for a parameter, its declared name.
+    pub name: String,
+    /// The declared type, e.g. `ScalarValues::Real`; empty when undeclared.
+    #[serde(rename = "type")]
+    pub ty: String,
+    /// The declared unit, e.g. `Hz`.
+    pub unit: Option<String>,
+    /// The declared `range:`.
+    pub range: Option<Range>,
+    /// The declared `enumValues:`.
+    pub enum_values: Option<Vec<String>>,
+    /// `isArray: true`: the value is a list.
+    pub is_array: bool,
+    /// The declared `default:`.
+    pub default: Option<serde_json::Value>,
+    /// The declared `fallback:` — the safe value when a late binding is missing or invalid.
+    pub fallback: Option<serde_json::Value>,
+    /// `isRequired: true` and not fixed.
+    pub required: bool,
+    /// `isFixed: true` or a fixed `value:`.
+    pub fixed: bool,
+    /// The `derivedFrom:` expression of a derived parameter.
+    pub derived_from: Option<String>,
+    /// The binding window; null when the parameter declares none.
+    pub window: Option<Window>,
+    /// The effective value: a binding of the chain, the fixed value, the derived value, `bindTo:`, the default, then the fallback. Null when nothing supplies one, and for a parameter of a deselected feature that is not open.
+    pub value: Option<serde_json::Value>,
+    /// A later stage, or the running system, may still change the value.
+    pub open: bool,
+    /// Where the value came from; null when there is none.
+    pub source: Option<SourceKind>,
+    /// The Configuration that bound it (`own` and `inherited`).
+    pub decided_by: Option<String>,
+    /// The `bindingStage:` of that Configuration.
+    pub stage: Option<String>,
+    /// Elements or source files that read the parameter (`consumedBy:`).
+    pub consumed_by: Vec<String>,
+}
+
+/// A constraint's state for this Configuration.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ConstraintStateName {
+    /// Holds whatever the open items become (also: it does not apply).
+    Satisfied,
+    /// Fails whatever the open items become.
+    Violated,
+    /// Depends on what is still open.
+    Undetermined,
+}
+
+/// A constraint's severity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Severity {
+    Error,
+    Warning,
+}
+
+/// One `parameterConstraints:` entry.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct VariabilityConstraint {
+    /// The constraint's `id:` (`(unnamed)` when it has none).
+    pub id: String,
+    /// The constraint's expression over parameter references.
+    pub expression: String,
+    /// The `appliesWhen:` feature expression as written (a list joined with `and`); null when absent.
+    pub applies_when: Option<String>,
+    /// Whether `appliesWhen:` holds; null while it reads an undecided feature.
+    pub applies: Option<bool>,
+    /// `error` (a violation is `E221`) or `warning` (`W025`).
+    pub severity: Severity,
+    /// As `residual` reports it; `satisfied` when the constraint does not apply.
+    pub state: ConstraintStateName,
+    /// Parameter references with no value yet.
+    pub open: Vec<String>,
+}
+
+/// A generator's stdout.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(title = "Syscribe generator response", description = "The one JSON object a generator plugin writes to its stdout (ADR-SYS-GEN-001). Unknown properties are rejected.")]
+pub struct GeneratorResponse {
+    /// The files to write; may be empty.
+    pub files: Vec<ResponseFile>,
+    /// Printed as `generator '<alias>': …`; never fails the run.
+    #[serde(default)]
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+/// One file a generator returns.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ResponseFile {
+    /// Relative to the output directory, `/`-separated, with no `.`, `..` or empty segment.
+    pub path: String,
+    /// The whole file.
+    pub content: String,
+    /// The elements (id or qualified name) the file was generated from; each must name an element that was sent.
+    #[serde(default)]
+    pub sources: Vec<String>,
+}
+
+/// A diagnostic: a message, or an object with a `message` and any other properties.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum Diagnostic {
+    Text(String),
+    Structured(StructuredDiagnostic),
+    /// Accepted for compatibility (printed as JSON); not part of the published contract.
+    #[schemars(skip)]
+    Other(serde_json::Value),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct StructuredDiagnostic {
+    pub message: String,
+    #[serde(flatten)]
+    pub other: serde_json::Map<String, serde_json::Value>,
+}
+
+impl Diagnostic {
+    /// The line printed for it.
+    pub fn text(&self) -> String {
+        match self {
+            Diagnostic::Text(s) => s.clone(),
+            Diagnostic::Structured(d) => d.message.clone(),
+            Diagnostic::Other(v) => v.to_string(),
+        }
+    }
+}
+
+fn schema_text(mut schema: schemars::Schema, id: &str) -> String {
+    if let Some(o) = schema.as_object_mut() {
+        o.insert("$id".into(), format!("https://syscribe.dev/schemas/{id}.schema.json").into());
+        o.insert("x-syscribe-schemaVersion".into(), SCHEMA_VERSION.into());
+    }
+    let mut t = serde_json::to_string_pretty(&schema).unwrap_or_default();
+    t.push('\n');
+    t
+}
+
+/// `syscribe schema generator-request`: JSON Schema (draft 2020-12) of [`GenerateRequest`], as Syscribe
+/// serialises it: a property that is always written is `required` (a nullable one stays nullable).
+pub fn request_schema() -> String {
+    let generator = schemars::generate::SchemaSettings::draft2020_12().for_serialize().into_generator();
+    schema_text(generator.into_root_schema_for::<GenerateRequest>(), "generator-request")
+}
+
+/// `syscribe schema generator-response`: JSON Schema (draft 2020-12) of [`GeneratorResponse`].
+pub fn response_schema() -> String {
+    schema_text(schemars::schema_for!(GeneratorResponse), "generator-response")
+}
+
+fn window(w: &Option<BindingWindow>) -> Option<Window> {
+    w.map(|w| Window { earliest: w.earliest.name(), latest: w.latest.name() })
+}
+
+fn json(v: &serde_yaml::Value) -> serde_json::Value {
+    serde_json::to_value(v).unwrap_or(serde_json::Value::Null)
+}
+
+/// The `variability` object of Configuration `elements[cfg_idx]` at `stage` (`None`: its own
+/// `bindingStage:`).
+pub fn variability(elements: &[RawElement], cfg_idx: usize, stage: Option<BindingTime>) -> Variability {
+    let stage = stage.or_else(|| crate::staging::stage_of(&elements[cfg_idx]).ok().flatten());
+    from_resolved(&resolve(elements, cfg_idx, stage))
+}
+
+/// The wire form of a resolved contract.
+pub fn from_resolved(r: &Resolved) -> Variability {
+    let stages = crate::binding_time::active()
+        .stages()
+        .iter()
+        .map(|s| StageInfo { name: s.name.clone(), description: s.description.clone(), binder: s.binder.clone() })
+        .collect();
+    let state = |s: FeatureState| match s {
+        FeatureState::Selected => State::Selected,
+        FeatureState::Deselected => State::Deselected,
+        FeatureState::Undecided => State::Undecided,
+    };
+    let features = r
+        .features
+        .iter()
+        .map(|f| VariabilityFeature {
+            id: f.id.clone(),
+            qualified_name: f.qname.clone(),
+            name: f.name.clone(),
+            description: f.description.clone(),
+            ext_ref: f.ext_ref.clone(),
+            parent: f.parent.clone(),
+            group_kind: f.group_kind.clone(),
+            mandatory: f.mandatory,
+            is_abstract: f.is_abstract,
+            requires: f.requires.clone(),
+            excludes: f.excludes.clone(),
+            window: window(&f.window),
+            state: state(f.state),
+            open: f.open,
+            source: f.decision.as_ref().and_then(|d| SourceKind::parse(&d.source)),
+            decided_by: f.decision.as_ref().and_then(|d| d.by.clone()),
+            stage: f.decision.as_ref().and_then(|d| d.stage.clone()),
+        })
+        .collect();
+    let parameters = r
+        .params
+        .iter()
+        .map(|p| VariabilityParameter {
+            feature: p.feature.clone(),
+            feature_qualified_name: p.feature_qname.clone(),
+            name: p.name.clone(),
+            ty: p.ty.clone(),
+            unit: p.unit.clone(),
+            range: p.range.map(|(min, max)| Range { min, max }),
+            enum_values: p.enum_values.clone(),
+            is_array: p.is_array,
+            default: p.default.as_ref().map(json),
+            fallback: p.fallback.as_ref().map(json),
+            required: p.required,
+            fixed: p.fixed,
+            derived_from: p.derived_from.clone(),
+            window: window(&p.window),
+            value: p.value.as_ref().map(json),
+            open: p.open,
+            source: p.decision.as_ref().and_then(|d| SourceKind::parse(&d.source)),
+            decided_by: p.decision.as_ref().and_then(|d| d.by.clone()),
+            stage: p.decision.as_ref().and_then(|d| d.stage.clone()),
+            consumed_by: p.consumed_by.clone(),
+        })
+        .collect();
+    let constraints = r
+        .constraints
+        .iter()
+        .map(|c| VariabilityConstraint {
+            id: c.id.clone(),
+            expression: c.expression.clone(),
+            applies_when: c.applies_when.clone(),
+            applies: c.applies,
+            severity: if c.warning { Severity::Warning } else { Severity::Error },
+            state: match c.state {
+                Tri::Satisfied => ConstraintStateName::Satisfied,
+                Tri::Violated => ConstraintStateName::Violated,
+                Tri::Undetermined => ConstraintStateName::Undetermined,
+            },
+            open: c.open.clone(),
+        })
+        .collect();
+    let mut v = Variability {
+        configuration: r.configuration.clone(),
+        derived_from: r.derived_from.clone(),
+        stage: r.stage.map(|s| s.name()),
+        stages,
+        contract_hash: String::new(),
+        features,
+        parameters,
+        constraints,
+    };
+    let text = serde_json::to_string(&v).unwrap_or_default();
+    v.contract_hash = format!("blake3:{}", blake3::hash(text.as_bytes()).to_hex());
+    v
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn schemas_are_2020_12_and_describe_every_variability_field() {
+        let req: serde_json::Value = serde_json::from_str(&request_schema()).unwrap();
+        assert_eq!(req["$schema"], "https://json-schema.org/draft/2020-12/schema");
+        let defs = req["$defs"].as_object().unwrap();
+        for def in ["Variability", "VariabilityFeature", "VariabilityParameter", "VariabilityConstraint"] {
+            let props = defs[def]["properties"].as_object().unwrap_or_else(|| panic!("{def}"));
+            assert!(!props.is_empty());
+            for (k, p) in props {
+                let described = p.get("description").is_some() || p.get("$ref").is_some() || p.get("anyOf").is_some();
+                assert!(described, "{def}.{k} has no description: {p}");
+            }
+        }
+        let resp: serde_json::Value = serde_json::from_str(&response_schema()).unwrap();
+        assert_eq!(resp["required"], serde_json::json!(["files"]));
+        assert_eq!(resp["additionalProperties"], false);
+    }
+
+    #[test]
+    fn diagnostics_stay_lenient() {
+        let r: GeneratorResponse = serde_json::from_str(r#"{"files":[],"diagnostics":["a",{"message":"b","x":1},{"no":"message"},3]}"#).unwrap();
+        assert_eq!(r.diagnostics.iter().map(Diagnostic::text).collect::<Vec<_>>(), ["a", "b", r#"{"no":"message"}"#, "3"]);
+    }
+}

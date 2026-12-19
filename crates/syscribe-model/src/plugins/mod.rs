@@ -16,6 +16,7 @@
 pub mod config;
 pub mod envelope;
 pub mod generate;
+pub mod generator_api;
 pub mod results;
 pub mod runtime;
 
