@@ -2,7 +2,7 @@
 type: ADR
 id: ADR-SYS-EVXFER-001
 name: "Evidence transfer across variants: a result counts for another Configuration only when its verification slice hashes identically there"
-status: proposed
+status: accepted
 tags:
   - results
   - variability
@@ -221,56 +221,28 @@ the same for every Configuration by construction. Transfer needs a hash taken on
 - **Hash `implementedBy:` file contents into the slice.** Gives no cross-variant information (rule 2)
   and duplicates a staleness check that direct evidence also lacks. Rejected; out of scope.
 
-## Open questions
+## Owner decisions (2026-12-19)
 
-These are policy choices for the owner. Each lists the options and a recommendation; nothing above
-depends on a particular answer except where the rule refers to the question.
+The owner answered the ten questions this ADR raised; each took the recommended option.
 
-1. **Mode and default.** (a) Off/on boolean, `[results] transfer = true`. (b) Three levels:
-   `transfer = "off" | "report" | "credit"`. `report` shows transferred verdicts in every reader but
-   gives them no credit in coverage (`W002`, `W300`, `W305`, `W310`, `W615`, matrix roll-ups,
-   `requirement-coverage` verdict); `credit` counts them. (c) Always on. *Recommendation:* (b),
-   default `off`. A project can look at what would transfer (`report`) before letting it close
-   coverage gaps.
-2. **Slice depth.** (a) Shallow: TestCase, verified requirements, direct satisfiers (the issue
-   text). (b) Rule 1 as written: plus derived descendants, the structural closure of satisfiers, the
-   rig, the unit's part and value-reference targets. (c) (b) plus the traceability neighbourhood
-   (ADRs, hazards, safety goals) of the requirements. *Recommendation:* (b). (a) misses child-file
-   variation, the most common way variants differ. (c) blocks transfer on edits that do not change
-   the product.
-3. **Build variables.** (a) The whole resolved build-variable set of the Configuration must match. (b)
-   Ignore build variables. (c) Only the variables a slice member declares it depends on (a new
-   `buildVars:` list on design elements or TestCases). *Recommendation:* (a) by default. It is sound,
-   and with no `buildExports:` in the model the set is empty and changes nothing. Offer (c) later as a
-   narrowing, if projects show that (a) blocks too much; (b) is unsound for single-image firmware.
-4. **Integrity threshold.** (a) No threshold. (b) Refuse ASIL D, SIL 4 and DAL A by default. (c)
-   Refuse ASIL C and above, SIL 3 and above, DAL B and above by default. (d) No default, project must
-   set it. In every case it is configurable (`[results] transfer_max_asil`, `transfer_max_sil`,
-   `transfer_max_dal`), and "requirement in the slice" means the verified requirements and their
-   derived descendants. *Recommendation:* (b), configurable down to `QM`/`0`. ISO 26262 and IEC 61508
-   expect evidence for the item as configured at the highest levels. Below them, transferred evidence
-   is still marked and auditable.
-5. **Waivers.** (a) A `waived` record never transfers: `B`'s owner waives for `B`. (b) It transfers
-   like a pass-class verdict, carrying its rationale. *Recommendation:* (a). A waiver is a decision
-   about one product's risk, and its rationale was written for `A`.
-6. **Non-pass verdicts in `report` mode.** (a) A transferred `fail` counts as a failure for `B` in
-   every mode, while a pass gets credit only under `credit` (asymmetric, conservative). (b) In `report`
-   mode no transferred verdict affects any gate. *Recommendation:* (a). A slice-identical failure is
-   strong evidence of a defect in `B`, and hiding it while showing it would be odd.
-7. **Provenance needed to transfer.** (a) Nothing beyond the slice hash. (b) Under `credit`, the
-   source record must carry `provenance.build.commit` (and `environment` when the target's plan has
-   `runsOn:`), so every credited transfer can be audited back to a build. *Recommendation:* (b).
-8. **Released baselines.** (a) A `released` baseline may rely on transferred evidence; the manifest
-   discloses it (rule 13). (b) `baseline create` refuses when a verdict in scope rests on transfer,
-   unless `--allow-transferred`. (c) Transferred evidence is ignored when a baseline's readiness is
-   computed. *Recommendation:* (a), with the disclosure, plus a `--no-transferred` switch for
-   assessors who want (c) on a given release.
-9. **Global evidence.** Records ingested without `--config` count for every Configuration with no
-   check (rule 14). (a) Leave as is. (b) When transfer is on, also check global records with a
-   base-model slice. (c) Deprecate config-less ingest in product-line models. *Recommendation:* (a)
-   for this ADR, with a separate issue to decide (b) or (c). Changing it moves existing verdicts in
-   projects that do not use transfer.
-10. **Per-TestCase control.** (a) Opt-out, `transferable: false`, under the project switch (rule 9).
-    (b) Opt-in, `transferable: true`, on each TestCase. *Recommendation:* (a). The slice check is the
-    safety mechanism, and an opt-in per test would leave most of the line untransferred while adding
-    nothing to soundness.
+1. **Mode and default:** `[results] transfer = "off" | "report" | "credit"`, default `off`. `report`
+   shows transferred verdicts in every reader without coverage credit; `credit` counts them.
+2. **Slice depth:** as rule 1 states: the TestCase, the verified requirements and their derived
+   descendants, the satisfiers with their structural closure, the rig and its unit's part, and
+   value-reference targets. The trace neighbourhood (ADRs, hazards, goals) is not in the slice.
+3. **Build variables:** the whole resolved build-variable set of the Configuration must match. A
+   per-element `buildVars:` narrowing may come later if this blocks too much; ignoring them is
+   rejected as unsound.
+4. **Integrity threshold:** transfer is refused by default when a requirement in the slice is
+   ASIL D, SIL 4 or DAL A; `transfer_max_asil`/`transfer_max_sil`/`transfer_max_dal` configure it,
+   down to `QM`/`0`.
+5. **Waivers:** a `waived` record never transfers.
+6. **Non-pass verdicts:** a transferred `fail` counts as a failure for the target in every mode; a
+   transferred pass earns credit only under `credit`.
+7. **Provenance:** under `credit` the source record must carry `provenance.build.commit`, and
+   `environment` when the target's plan has `runsOn:`.
+8. **Released baselines:** may rely on transferred evidence, disclosed in the manifest;
+   `baseline create --no-transferred` excludes it for a given release.
+9. **Global evidence:** left as is by this ADR; whether to slice-check or deprecate config-less
+   ingest in product-line models is a separate issue.
+10. **Per-TestCase control:** opt-out, `transferable: false`, under the project switch.
