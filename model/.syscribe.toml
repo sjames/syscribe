@@ -13,3 +13,7 @@ units = [
   { kind = "cargo-crate", under = "crates" },
   { kind = "build-dir", under = "editors" },
 ]
+
+[reqLint]
+# Requirement quality lint (ADR-SYS-REQLINT-001): default rules in validate, non-draft, warnings.
+validate = true

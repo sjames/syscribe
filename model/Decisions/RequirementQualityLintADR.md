@@ -7,6 +7,11 @@ tags:
   - requirements
   - research
   - validation
+amendments:
+  - date: 2026-12-19
+    by: sjames
+    reason: 'Items of a list introduced by an obligation ending in '':'' are read as obligation sentences, classified for EARS with their lead-in (owner decision, GH #586).'
+    kind: clarification
 ---
 
 ## Context
@@ -422,3 +427,10 @@ The owner answered the ten questions this ADR raised; each took the recommended 
 9. **Severity in `validate`:** warning.
 10. **EARS follow-ups** (feeding `scaffold-gherkin`, checking "Where …" requirements against
     `appliesWhen:`) are separate requirements after this ADR.
+
+## Addendum (2026-12-19): lead-in lists
+
+An item of a list introduced by an obligation sentence that ends in `:` ("The tool shall:") is read
+as an obligation sentence of its own, and is classified for EARS together with its lead-in. Without
+this, a requirement written as a lead-in plus items would escape every rule that reads obligation
+sentences. Specified in spec §8.11.7 and the requirement-lint guide.
