@@ -196,6 +196,8 @@ fn the_same_hash_is_resolved_separately_per_repository() {
 
 #[test]
 fn an_unusable_repo_is_e728_naming_the_path() {
+    // A `repo:` that does not exist is W334, not E728 (see `a_repo_not_checked_out_is_w334`); every
+    // other problem with it stays an error.
     let ws = Ws::sibling("");
     write(&ws.root.join("afile.txt"), "x\n");
     write(&ws.root.join("sys/plain/readme.txt"), "a plain directory of the model's repository\n");
@@ -209,18 +211,61 @@ fn an_unusable_repo_is_e728_naming_the_path() {
     );
     let fs = ws.codes();
     let e = with(&fs, "E728");
-    assert_eq!(e.len(), 6, "{fs:?}");
+    assert_eq!(e.len(), 5, "{fs:?}");
     let has = |needle: &str| e.iter().any(|m| m.contains(needle));
     assert!(has("absolute path"), "{e:?}");
     assert!(has("contains `..`"), "{e:?}");
     let ws_root = std::fs::canonicalize(&ws.root).unwrap();
-    assert!(has(&format!("`missing` at {} does not exist — is it checked out?", ws_root.join("missing").display())), "{e:?}");
+    assert!(!has("`missing`"), "a repository that is not checked out is not an error: {e:?}");
+    assert_eq!(with(&fs, "W334").len(), 1, "{fs:?}");
     assert!(has(&format!("`afile.txt` at {} is not a directory", ws_root.join("afile.txt").display())), "{e:?}");
     assert!(
         has(&format!("`sys/plain` at {} is not a git repository of its own", ws_root.join("sys/plain").display())),
         "a plain directory must not fall back to the enclosing repository: {e:?}"
     );
     assert!(has("has `repo: code` but no `commit:`"), "{e:?}");
+}
+
+#[test]
+fn a_repo_not_checked_out_is_w334() {
+    // Owner decision 2026-12-19: a `repo:` directory that does not exist (a partial checkout) is a
+    // warning naming the path; the commit cannot be checked and counts as evidence like an unchecked one.
+    let ws = Ws::sibling("\n[planning]\nrequire_commit_evidence = true\n");
+    ws.pi("PI-CR-001", "done", &format!("  - commit: \"{}\"\n    repo: missing/code\n", &ws.c1[..9]));
+    let fs = ws.codes();
+    assert!(with(&fs, "E728").is_empty(), "{fs:?}");
+    let w = with(&fs, "W334");
+    assert_eq!(w.len(), 1, "{fs:?}");
+    let ws_root = std::fs::canonicalize(&ws.root).unwrap();
+    assert!(
+        w[0].contains("(repo: missing/code)") && w[0].contains(&format!("`missing/code` at {} does not exist — is it checked out?", ws_root.join("missing/code").display())),
+        "{}",
+        w[0]
+    );
+    assert!(with(&fs, "E719").is_empty(), "it counts as evidence: {fs:?}");
+    assert!(with(&fs, "W321").is_empty(), "it counts as commit evidence: {fs:?}");
+
+    // Gateable.
+    let (_o, _e, c) = ws.run(&["validate"]);
+    assert_eq!(c, 0, "a warning alone does not fail validate");
+    let (o, e, c) = ws.run(&["validate", "--deny", "W334"]);
+    assert_ne!(c, 0, "{o}{e}");
+
+    // A waiving `rationale:` suppresses it, as it does E728.
+    ws.pi("PI-CR-001", "todo", &format!("  - commit: \"{}\"\n    repo: missing/code\n    rationale: \"code repo not in this checkout\"\n", &ws.c1[..9]));
+    assert!(with(&ws.codes(), "W334").is_empty());
+
+    // Everything else about the entry stays E728: a malformed hash, and `..`.
+    ws.pi("PI-CR-001", "todo", "  - commit: \"xyz\"\n    repo: missing/code\n  - commit: \"abcdef12\"\n    repo: ../missing\n");
+    let fs = ws.codes();
+    assert_eq!(with(&fs, "E728").len(), 2, "{fs:?}");
+    assert!(with(&fs, "W334").is_empty(), "{fs:?}");
+
+    // Once checked out, the commit is checked: an unknown hash is E728 again.
+    ws.pi("PI-CR-001", "todo", "  - commit: \"0123456789abcdef\"\n    repo: code\n");
+    let fs = ws.codes();
+    assert_eq!(with(&fs, "E728").len(), 1, "{fs:?}");
+    assert!(with(&fs, "W334").is_empty(), "{fs:?}");
 }
 
 #[test]
@@ -254,7 +299,8 @@ fn set_evidence_add_writes_repo_after_the_same_checks() {
     let before = ws.read_pi("PI-CR-001");
     let (_o, e, c) = ws.run(&["set", "PI-CR-001", "evidence.add", &format!("commit={}", &ws.c2[..8]), "repo=missing"]);
     assert_eq!(c, 1);
-    assert!(e.contains("does not exist") && e.contains("missing"), "{e}");
+    // `set` refuses a repository that is not checked out: it writes nothing it cannot check.
+    assert!(e.contains("does not exist") && e.contains("missing") && e.contains("Check the repository out"), "{e}");
     let (_o, e, c) = ws.run(&["set", "PI-CR-001", "evidence.add", "commit=0123456789abcdef", "repo=code"]);
     assert_eq!(c, 1);
     assert!(e.contains("(repo: code) is unknown"), "{e}");

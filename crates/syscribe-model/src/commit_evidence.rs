@@ -18,8 +18,10 @@
 //! `REQ-TRS-PICOMMIT-002`), a directory relative to the repository root `repo:` paths resolve
 //! against (`repo_root`, else the detected git root) — a git submodule, or a sibling checkout under
 //! a `repo_root` set to the common parent. Lookups are keyed by (repository, hash), one batch per
-//! repository. A named repository that is missing (not checked out), not a directory or not a git
-//! repository of its own is an `E728`, never a silent fall-back to the enclosing repository.
+//! repository. A named repository that does not exist (not checked out — normal in a partial
+//! `repo`-tool checkout) is the warning `W334`: the commit cannot be checked, and it counts as
+//! evidence like an unchecked one. A `repo:` that exists but is not a directory or not a git
+//! repository of its own is an `E728`; neither ever falls back to the enclosing repository.
 
 use std::collections::HashMap;
 use std::io::Write as _;
@@ -273,8 +275,17 @@ fn git_available() -> bool {
 #[derive(Debug)]
 struct NamedRepo {
     /// `Err` with why it cannot be used (missing, not a directory, not a git repository of its own).
-    repo: Result<Repo, String>,
+    repo: Result<Repo, RepoError>,
     lookups: HashMap<String, Lookup>,
+}
+
+/// Why a repository named by `repo:` cannot be used (GH #588).
+#[derive(Debug, Clone)]
+enum RepoError {
+    /// The directory does not exist: the repository is not checked out (`W334`).
+    Missing(String),
+    /// It exists but is not a directory or not a git repository of its own (`E728`).
+    Unusable(String),
 }
 
 /// The commit entries of a set of evidence lists, checked in one batch.
@@ -299,9 +310,13 @@ pub enum State {
     /// Well formed, but not checked (no git, or no repository).
     Unchecked,
     Resolved(Lookup),
-    /// The entry's `repo:` is malformed, missing, or not a git repository of its own (GH #588): the
-    /// commit cannot be checked. The text says why and names the path.
+    /// The entry's `repo:` is malformed, or exists but is not a directory or not a git repository of
+    /// its own (GH #588): the commit cannot be checked (`E728`). The text says why and names the path.
     RepoProblem(String),
+    /// The directory the entry's `repo:` names does not exist — the repository is not checked out
+    /// (GH #588, `W334`). The commit cannot be checked; like [`State::Unchecked`] it counts as
+    /// evidence. The text names the path.
+    RepoMissing(String),
 }
 
 impl CommitCheck {
@@ -384,7 +399,8 @@ impl CommitCheck {
             Some(r) => match self.named.get(r) {
                 // Not asked (git is missing): unchecked, like the model's repository without git.
                 None => return State::Unchecked,
-                Some(NamedRepo { repo: Err(why), .. }) => return State::RepoProblem(why.clone()),
+                Some(NamedRepo { repo: Err(RepoError::Unusable(why)), .. }) => return State::RepoProblem(why.clone()),
+                Some(NamedRepo { repo: Err(RepoError::Missing(why)), .. }) => return State::RepoMissing(why.clone()),
                 Some(n) => &n.lookups,
             },
         };
@@ -414,9 +430,10 @@ impl CommitCheck {
         matches!(self.state(raw), State::Unchecked | State::Resolved(Lookup::Found { .. }))
     }
 
-    /// [`Self::resolves`] for an evidence entry, in its own repository.
+    /// [`Self::resolves`] for an evidence entry, in its own repository. A commit of a repository that
+    /// is not checked out (`W334`) cannot be held against the item, so it counts, like an unchecked one.
     pub fn entry_resolves(&self, entry: &serde_yaml::Value) -> bool {
-        matches!(self.entry_state(entry), Some(State::Unchecked | State::Resolved(Lookup::Found { .. })))
+        matches!(self.entry_state(entry), Some(State::Unchecked | State::RepoMissing(_) | State::Resolved(Lookup::Found { .. })))
     }
 
     /// The `E728` message for a raw value in the model's repository, or `None` when it is fine (or
@@ -427,7 +444,8 @@ impl CommitCheck {
     }
 
     /// Every `E728` message for an evidence entry: its `commit:` in its own repository, and a
-    /// `repo:` on an entry that has no `commit:` (GH #588).
+    /// `repo:` on an entry that has no `commit:` (GH #588). A `repo:` that is not checked out is not
+    /// among them: see [`Self::entry_repo_missing`] (`W334`).
     pub fn entry_problems(&self, entry: &serde_yaml::Value) -> Vec<String> {
         let Some(raw) = commit_value(entry) else {
             return match entry.as_mapping().and_then(|m| m.get(serde_yaml::Value::String("repo".into()))) {
@@ -448,6 +466,25 @@ impl CommitCheck {
         };
         let Some(state) = self.entry_state(entry) else { return Vec::new() };
         message(display_value(&raw), repo.as_deref(), &top, state).into_iter().collect()
+    }
+
+    /// The `W334` message for an evidence entry whose `repo:` names a directory that does not exist —
+    /// the repository is not checked out (GH #588) — or `None`.
+    pub fn entry_repo_missing(&self, entry: &serde_yaml::Value) -> Option<String> {
+        let raw = commit_value(entry)?;
+        match self.entry_state(entry)? {
+            State::RepoMissing(why) => {
+                let repo = match repo_field(entry) {
+                    Some(Ok(r)) => r,
+                    _ => String::new(),
+                };
+                Some(format!(
+                    "PlanningItem evidence `commit` '{}' (repo: {repo}) is not checked: {why} It counts as evidence until the repository is present; check it out to have the commit verified, or waive the entry with a `rationale:`",
+                    display_value(&raw)
+                ))
+            }
+            _ => None,
+        }
     }
 
     /// The commit a raw value resolved to in the model's repository, if any.
@@ -493,22 +530,25 @@ fn base_for_dir(dir: &Path) -> PathBuf {
 /// Open the repository a `repo:` value names under `base`: it must exist, be a directory, and be the
 /// top of a git work tree of its own — a plain directory inside another repository (or an
 /// uninitialised submodule) must not fall back to the enclosing repository.
-fn open_named(base: Option<&Path>, rel: &str) -> Result<Repo, String> {
+fn open_named(base: Option<&Path>, rel: &str) -> Result<Repo, RepoError> {
     let base = base.map(crate::config::lenient_canonical).unwrap_or_default();
     let path = if rel == "." { base.clone() } else { crate::config::lenient_canonical(&base.join(rel)) };
     let shown = path.display();
     if !path.exists() {
-        return Err(format!("the repository `{rel}` at {shown} does not exist — is it checked out? (`repo:` is relative to the repository root {})", base.display()));
+        return Err(RepoError::Missing(format!(
+            "the repository `{rel}` at {shown} does not exist — is it checked out? (`repo:` is relative to the repository root {}).",
+            base.display()
+        )));
     }
     if !path.is_dir() {
-        return Err(format!("`{rel}` at {shown} is not a directory"));
+        return Err(RepoError::Unusable(format!("`{rel}` at {shown} is not a directory")));
     }
     match Repo::discover(&path) {
-        None => Err(format!("`{rel}` at {shown} is not a git repository")),
-        Some(repo) if repo.top() != std::fs::canonicalize(&path).unwrap_or(path.clone()) => Err(format!(
+        None => Err(RepoError::Unusable(format!("`{rel}` at {shown} is not a git repository"))),
+        Some(repo) if repo.top() != std::fs::canonicalize(&path).unwrap_or(path.clone()) => Err(RepoError::Unusable(format!(
             "`{rel}` at {shown} is not a git repository of its own (not checked out, or a plain directory of the repository at {})",
             repo.top().display()
-        )),
+        ))),
         Some(repo) => Ok(repo),
     }
 }
@@ -521,7 +561,8 @@ fn message(shown: &str, repo: Option<&str>, top: &str, state: State) -> Option<S
         State::Malformed(why) => Some(format!(
             "PlanningItem evidence `commit` '{shown}'{at} is malformed: {why} (expected {MIN_LEN}–{MAX_LEN} hexadecimal characters)"
         )),
-        State::Unchecked | State::Resolved(Lookup::Found { .. }) => None,
+        // A repository that is not checked out is `W334`, not `E728` (see `entry_repo_missing`).
+        State::Unchecked | State::RepoMissing(_) | State::Resolved(Lookup::Found { .. }) => None,
         State::Resolved(Lookup::Unknown) => Some(format!("PlanningItem evidence `commit` '{shown}'{at} is unknown: no commit of the repository at {top} has that name (a typo, or rebased or not fetched?)")),
         State::Resolved(Lookup::Ambiguous) => Some(format!("PlanningItem evidence `commit` '{shown}'{at} is ambiguous: it abbreviates more than one object in the repository at {top} — give more characters")),
         State::Resolved(Lookup::NotACommit(t)) => Some(format!("PlanningItem evidence `commit` '{shown}'{at} names a {t}, not a commit")),
@@ -532,7 +573,7 @@ fn message(shown: &str, repo: Option<&str>, top: &str, state: State) -> Option<S
 /// A JSON description of one commit entry for the read views (`steps`, `context`):
 /// `{commit, repo?, sha?, subject?, status, problem?}`, `status` one of `resolved`, `unknown`,
 /// `ambiguous`, `not-a-commit`, `malformed`, `unchecked`, `repo-unavailable` (the entry's `repo:` is
-/// malformed, missing or not a git repository of its own; `problem` says which).
+/// malformed, not checked out (`W334`) or not a git repository of its own; `problem` says which).
 pub fn describe(check: &CommitCheck, raw: &str) -> serde_json::Value {
     describe_state(raw, None, check.state(raw))
 }
@@ -564,7 +605,7 @@ fn describe_state(raw: &str, repo: Option<&str>, state: State) -> serde_json::Va
         State::Resolved(Lookup::Unknown) => "unknown",
         State::Resolved(Lookup::Ambiguous) => "ambiguous",
         State::Resolved(Lookup::NotACommit(_)) => "not-a-commit",
-        State::RepoProblem(why) => {
+        State::RepoProblem(why) | State::RepoMissing(why) => {
             m.insert("problem".into(), serde_json::Value::String(why));
             "repo-unavailable"
         }

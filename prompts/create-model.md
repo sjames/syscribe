@@ -830,6 +830,7 @@ A `PlanningItem` (id `PI-*`) is a durable work item — epic/story/task — on t
 `Requirement` to satisfied/verified. Items form a strict **single-parent tree** (`parent:`); a
 top-level item (no `parent:`) must name the Requirement(s) it `achieves:`.
 
+<!-- syscribe-example: expect W334 reason="the repo: entry names a repository that is not checked out in the example" -->
 ```yaml
 ---
 type: PlanningItem
@@ -856,7 +857,8 @@ If `.syscribe.toml` has `[planning] require_testcase_evidence = true`, every `ac
 deliver must be named by some item's `evidence: - ref:` (`W319`; `coverage --json` lists the
 unplanned ones as `testCasesWithoutPlanningEvidence`). Record the commit that delivered an item with
 `set <PI-id> evidence.add commit=<sha>` (never invent a hash: `E728` flags one git does not know; for code in
-another git repository add `repo=<dir>`, the directory of that repository relative to the repository root);
+another git repository add `repo=<dir>`, the directory of that repository relative to the repository root;
+a `repo:` that is not checked out is the warning `W334`, and `set` refuses it until it is);
 `[planning] require_commit_evidence = true` makes it required on a done leaf (`W321`) and
 `check_commit_paths = true` checks it touches the item's paths (`W320`). `log --item <PI-id>` lists them.
 When several agents share one model, `claim <PI-id> --by <agent-id>` before starting and

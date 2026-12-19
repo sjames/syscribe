@@ -28,8 +28,15 @@ Feature: commit evidence in another git repository
     Then a hash is resolved separately under each repo: value
 
   Scenario: unusable repo
-    Then a malformed repo:, a missing repository, a file, and a plain directory inside the model's repository are each E728 naming the path
+    Then a malformed repo:, a file, and a plain directory inside the model's repository are each E728 naming the path
     And repo: on an entry with no commit: is E728
+
+  Scenario: repository not checked out
+    Given a repo: naming a directory that does not exist
+    Then it is W334 naming the path, not E728, and validate --deny W334 fails
+    And the commit counts as evidence: neither E719 nor W321 is raised
+    And a waiving rationale: suppresses W334
+    And a malformed hash or a repo: with .. on such an entry stays E728
 
   Scenario: W320 and W321
     Then W320 reads the changed paths in the entry's own repository and W321 counts its commit

@@ -85,6 +85,34 @@ named by their resolved path (`src/…`).
 `syscribe owners <path>` on a path outside the repository root exits `1` with the same suggestion, in
 the CLI and the MCP `owners` tool.
 
+## Commit evidence in the other repository
+
+A PlanningItem's `evidence: - commit:` is resolved in the model's own git repository. When the commit
+that delivered the work lives in the code repository, name that repository with `repo:`, a directory
+relative to the same repository root (GH #588):
+
+```yaml
+# sys/model/Planning/PI-BRAKE-001.md
+evidence:
+  - commit: "8d41b0c2"
+    repo: code          # the submodule sys/code, or the sibling ws/code under repo_root = "../.."
+```
+
+The hash is looked up in that repository only — never in the enclosing one — so an unknown hash is
+`E728` naming the repository it was checked in, and `W320` reads the commit's changed paths there.
+`syscribe set PI-BRAKE-001 evidence.add commit=8d41b0c2 repo=code` writes the entry after the same
+check.
+
+The directory must be the top of a git work tree of its own. A `repo:` that is malformed (absolute, or
+containing `..`), names a file, or names a plain directory or an uninitialised submodule is `E728`.
+
+In a partial checkout — the `repo` tool syncing only some projects — the code repository may simply not
+be there. A `repo:` whose directory does not exist is the warning `W334`, naming the path: the commit
+cannot be checked, so it counts as evidence like one where git cannot be run, and `steps` shows it as
+`repo-unavailable`. Gate on it with `validate --deny W334` where every repository is checked out, such
+as CI. `set … evidence.add` refuses such a repository: it records only a commit it could verify, so
+check the repository out first.
+
 ## See also
 
 - `syscribe help trace-code`, `syscribe help owners`

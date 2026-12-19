@@ -401,6 +401,15 @@ fn cmd_evidence_add(
             eprintln!("Refusing to add evidence on {}: {problem}.", elem.qualified_name);
             std::process::exit(1);
         }
+        // A repository that is not checked out is only `W334` in `validate`, but `set` writes nothing
+        // it cannot check (owner decision 2026-12-19): check the repository out first.
+        if let Some(syscribe_model::commit_evidence::State::RepoMissing(why)) = check.entry_state(&entry) {
+            eprintln!(
+                "Refusing to add evidence on {}: commit '{c}' cannot be checked — {why} Check the repository out and run this again, so the commit is verified before it is recorded.",
+                elem.qualified_name
+            );
+            std::process::exit(1);
+        }
     }
 
     if let Some(r) = r#ref {

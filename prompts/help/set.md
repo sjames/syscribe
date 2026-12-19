@@ -66,7 +66,9 @@ unknown or ambiguous hash is refused with nothing written.
 submodule or a sibling checkout, as a directory relative to the repository root (`repo_root` in
 `.syscribe.toml`, else the model's git work tree) — and is written as the entry's `repo:` key. The
 commit is then checked in that repository, and a `repo` that is malformed, missing (not checked
-out), or not a git repository of its own is refused with nothing written.
+out), or not a git repository of its own is refused with nothing written: `set` records only a
+commit it could verify, so check the repository out first. (A hand-written entry whose repository
+is not checked out is the warning `W334` in `validate`, not `E728`.)
 An optional `rationale=<text>` marks the entry waived. If an entry naming the
 same target already exists (the same `ref:`, `path:`, or `commit:` in the same `repo:`), the command
 reports it and changes nothing — the existing entry, rationale included, is

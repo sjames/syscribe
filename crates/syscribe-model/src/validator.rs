@@ -6088,11 +6088,17 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
                     }
                     // E728 (GH #455): a `commit:` that is malformed, or unknown / ambiguous / not a
                     // commit in its repository — the model's, or the one its `repo:` names; and (GH
-                    // #588) a `repo:` that is malformed, missing or not a git repository of its own,
+                    // #588) a `repo:` that is malformed, not a directory or not a git repository of its own,
                     // or that sits on an entry with no `commit:`. Unchecked without git.
                     if !waived {
                         for problem in commit_check.entry_problems(entry) {
                             findings.push(error("E728", &elem.file_path, &problem));
+                        }
+                        // W334 (GH #588, owner decision 2026-12-19): the `repo:` directory does not
+                        // exist — the repository is not checked out, normal in a partial checkout.
+                        // The commit cannot be checked; it still counts as evidence (E719/W321).
+                        if let Some(msg) = commit_check.entry_repo_missing(entry) {
+                            findings.push(warning("W334", &elem.file_path, &msg));
                         }
                     }
                 }

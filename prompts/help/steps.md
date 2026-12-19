@@ -23,8 +23,8 @@ unaffected.
     --json        The tree, roll-up and notes as JSON (schemaVersion 1.0). Each node with commit
                   evidence carries `commits: [{commit, repo?, sha?, subject?, status, problem?}]`,
                   `status` one of resolved, unknown, ambiguous, not-a-commit, malformed, unchecked
-                  (no git), repo-unavailable (the entry's `repo:` is malformed, missing or not a git
-                  repository of its own; `problem` says which).
+                  (no git), repo-unavailable (the entry's `repo:` is malformed, not checked out
+                  (W334) or not a git repository of its own; `problem` says which).
 
 An unknown item, or one that is not a PlanningItem, exits 1.
 
