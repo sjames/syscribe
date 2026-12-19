@@ -841,7 +841,7 @@ A **suspect link** is a trace link whose target changed after the link was last 
 
 | Field | YAML type | Required | Default | Description |
 |---|---|---|---|---|
-| `traceBaselines` | map of string → string | optional | absent | Key: the link target exactly as authored on the link (stable id or qualified name). Value: `blake3:<hex>` of the target's **normative projection** — its Markdown body plus its frontmatter minus the editorial fields `name`, `displayOrder`, `extRef`, `title`, `traceBaselines`, `layout`, `shapes`, `edges`, `svgFile`, `pumlFile`, and the workflow fields `claimedBy`, `claimedAt`, `assignedTo` and `status` (`status` is excluded only while it is ordinary lifecycle progress; it stays in the projection once it is a retiring status — `deprecated`, `superseded`, `obsolete`, `rejected`, `withdrawn`, `wont_fix`, `false_positive`, `not_affected`), and the amendment record `amendments` (§8.17.5 — recording an amendment is not itself a change), and `linkProvenance` and `elementLinkProvenance` (§3.20), and `elementBaselines` (below), and the import provenance fields `origin` and `sourceStatus` of an imported base file (§8.24.2 — a re-import that only re-stamps them is no change). One map covers every link kind on the element. |
+| `traceBaselines` | map of string → string | optional | absent | Key: the link target exactly as authored on the link (stable id or qualified name). Value: `blake3:<hex>` of the target's **normative projection** — its Markdown body plus its frontmatter minus the editorial fields `name`, `displayOrder`, `extRef`, `title`, `traceBaselines`, `layout`, `shapes`, `edges`, `svgFile`, `pumlFile`, and the workflow fields `claimedBy`, `claimedAt`, `assignedTo` and `status` (`status` is excluded only while it is ordinary lifecycle progress; it stays in the projection once it is a retiring status — `deprecated`, `superseded`, `obsolete`, `rejected`, `withdrawn`, `wont_fix`, `false_positive`, `not_affected`), and the amendment record `amendments` (§8.17.5 — recording an amendment is not itself a change), and the requirement-lint waivers `lintWaivers` (§8.11.7), and `linkProvenance` and `elementLinkProvenance` (§3.20), and `elementBaselines` (below), and the import provenance fields `origin` and `sourceStatus` of an imported base file (§8.24.2 — a re-import that only re-stamps them is no change). One map covers every link kind on the element. |
 | `elementBaselines` | map of string → (map of string → string) | optional, only on an anchor (below) | absent | Key: the qualified name of an element that has no file of its own under this anchor. Value: that element's baselines, of the same shape as `traceBaselines`. |
 
 Frontmatter excerpt (the TestCase's Gherkin body is omitted; the hash is illustrative):
@@ -2992,6 +2992,8 @@ This is distinct from the SysML-usage `Requirement` (§8.11.3), which is typed b
 | `reqDomain` | enum | optional | Engineering domain of this requirement: `system`, `hardware`, or `software`. Leaf requirements at `implemented`/`verified` status should be refined to `hardware` or `software` (warning `W302`). |
 | `breakdownAdr` | string | optional | `ADR-*` id or qualified name of the ADR documenting the rationale for this requirement's derivation from its parent(s). Required when `derivedFrom:` is non-empty (error `E310`). Also required when the requirement's integrity level is lower than its source's (W808; see §12.7). |
 | `amendments` | list of mappings | optional | Changes made after the requirement was confirmed (`approved`/`implemented`/`verified`), each `{date, by, reason, ref?, kind}` — the same record as on an ADR (§8.17.5). |
+| `earsPattern` | enum | optional | The EARS class every obligation sentence has: `ubiquitous`, `event`, `state`, `unwanted`, `optional`, `complex` (§8.11.7; `W118`, `E132`). |
+| `lintWaivers` | list of mappings | optional | Requirement-lint findings judged acceptable, `{code, reason, match?, item?, by?}` (§8.11.7; `W119`). Excluded from the suspect projection. |
 
 **`reqClass` vs `requirementKind` vs `reqDomain`.** Three optional classification fields coexist; none replaces another. `reqClass` records where the requirement sits in the decomposition (stakeholder need, system requirement, derived requirement) and is unvalidated. `requirementKind` records what kind of requirement it is by subject (stakeholder, system, software, hardware, process, regulatory, deliverable) and is enum-checked (`E022`); the last three exempt a leaf from `W300`/`W302`. `reqDomain` (`system`/`hardware`/`software`) is the one the other traceability rules read (§12.5, `E313`, `W302`). **Precedence.** The three never override each other: `reqClass` is descriptive (and unvalidated), `requirementKind` (by subject) is enum-checked and only the non-allocatable kinds change a rule (`W300`/`W302`), `reqDomain` drives the domain rules. `stakeholder`/`system` appear in both `reqClass` and `requirementKind`; when they disagree, neither wins — prefer `requirementKind` for subject and `reqClass` for decomposition level, and keep them consistent.
 
@@ -3080,6 +3082,56 @@ The key server shall:
 The anchor names the item independently of its position, so citations survive insertions and reordering (§5.7). Display surfaces (`show`, the web detail panel, `export-html`) render the item without the `{#slug}` token and keep its number; `export-html` adds an HTML anchor `id="item-<slug>"`. A slug defined twice in one requirement, or a malformed `{#…}` token, is warning `W092`. Anchors are optional; a requirement without them behaves exactly as before.
 
 **Coexistence with SysML elements:** Native `Requirement` files live in the same directory tree as `RequirementDef`, `Part`, and all other SysML element types. The walker dispatches on `type: Requirement` with an `id:` field matching the REQ pattern; files with `type: Requirement` but no `id:` (or with `typedBy:`) are treated as SysML requirement usages (§8.11.3).
+
+#### 8.11.7 Requirement Quality Lint (GH #586, `ADR-SYS-REQLINT-001`)
+
+The **normative text** of a native `Requirement` (its body up to the first heading) is checked for the wording ISO/IEC/IEEE 29148 §5.2 asks a reviewer to question. The check is deterministic: fixed word lists and a sentence splitter, no statistical model.
+
+**Sentences.** The normative text is split into segments at each top-level item, each bullet, each blank line, table cell and fence; a segment is split into sentences at `.`, `!` or `?` followed by whitespace and a capital letter, a backtick, `**` or `[`. An **obligation sentence** contains `shall`, `must` or `should`. The items of a list introduced by an obligation sentence ending in `:` (`The server shall:`) are obligation sentences too; for EARS they are classified with that sentence. Before matching, the following are blanked (byte positions kept): inline and fenced code, value references `{{…}}`, HTML comments, link targets `](…)`, URLs, item anchors `{#…}`, double-quoted strings (straight or curly) and stable ids.
+
+**Rules** (all warnings; `syscribe explain <code>` gives each in full):
+
+| Code | Default | Condition |
+|---|---|---|
+| `W110` | on | A vague term in an obligation sentence |
+| `W111` | on | An escape or open-ended clause in an obligation sentence |
+| `W112` | on | A placeholder (`TBD`, `TBC`, `TBS`, `TBR`, `to be determined/defined/decided/confirmed`) in any sentence |
+| `W113` | on | `must` or `should` as the modal of an obligation |
+| `W114` | opt-in | Two or more `shall` in one sentence, not counting one after `otherwise`, `else`, `when absent` or `if not` |
+| `W115` | on | A bound (`at most`, `at least`, `no more than`, `within`, `less than`, `up to`, `≤`, …) whose number (or range) has no unit |
+| `W116` | opt-in | An acronym not defined by a `Term` and not expanded in the requirement |
+| `W117` | on | A word a `Term` lists under `avoid:`, or a deprecated `Term` with a `replacedBy:` |
+| `W118` | on | An obligation sentence whose EARS class differs from `earsPattern:` |
+| `W119` | — | A malformed `[reqLint]` table or `lintWaivers:` entry, or a stale waiver |
+
+A word within a glossary `Term` (§8.11.8) is not reported by `W110`, `W111`, `W115` or `W116`.
+
+**EARS.** `earsPattern:` (optional, Requirement only) is one of `ubiquitous` (`The X shall …`), `event` (`When …, the X shall …`), `state` (`While …, the X shall …`), `unwanted` (`If …, then the X shall …`), `optional` (`Where …, the X shall …`), `complex` (two or more keywords). Any other value is error `E132`. A sentence that matches no shape is *unclassified*, which differs from every pattern.
+
+**Waivers.** `lintWaivers:` (optional, Requirement only) is a list of `{code, reason, match?, item?, by?}`: `code` one of W110–W118, `reason` non-empty, `match` a word or phrase the finding's matched text contains (case-insensitive), `item` an item anchor or number (§8.11.6). A finding covered by a waiver is not reported. A malformed entry, or one that covers no finding while its rule is enabled (stale), is `W119`. `lintWaivers:` is excluded from the suspect projection (§3.19); with `[reqLint] human_waivers = true` an agent may not add or change an entry.
+
+**Where it runs.** `syscribe req-lint` checks every status, drafts included. `validate` raises W110–W118 only with `[reqLint] validate = true`, and only for `review`, `approved`, `implemented` and `verified` requirements (`[reqLint] imported = true` adds requirements of `importedFrom:` packages). `W119` and `E132` are raised by `validate` whenever there is something to report. The `[reqLint]` table (`validate`, `enable`, `disable` code → reason, `extra_vague_words`, `extra_escape_phrases`, `imported`, `human_waivers`) is described in `syscribe spec fields`.
+
+#### 8.11.8 Glossary: `Term` and `Glossary` (GH #586)
+
+A `Term` (`type: Term`, id-identified, id pattern `^TERM(-[A-Z0-9]{2,12})+$`, which need not end in a number) defines one word or phrase of the project. Its body is the definition.
+
+| Field | Required | Notes |
+|---|---|---|
+| `id` | yes | `TERM-*` |
+| `name` | yes | the term as written (free prose) |
+| `synonyms` | no | list of strings |
+| `acronym` | no | one word |
+| `avoid` | no | list of words not to use for this concept |
+| `status` | no | `draft` · `approved` (default) · `deprecated` |
+| `replacedBy` | no | the `Term` that replaces a deprecated one |
+| `terms` | `Glossary` only | the flat list of term entries the walker explodes into `Term`s (below) |
+
+A term's **phrases** are its name, synonyms and acronym. In a requirement's normative text a phrase matches case-insensitively, on word boundaries (a hyphen joined to a word is part of it), with an optional plural `s`/`es`; longer phrases are matched first and matches do not overlap. The glossary is every `Term` of the model plus those of `[repos]` peers mounted with `repoImports:` (§14).
+
+A `Glossary` sheet (`type: Glossary`, name-identified) carries a flat `terms:` list. The walker replaces each entry `{name, definition, id?, synonyms?, acronym?, avoid?, status?, replacedBy?}` with a `Term` element whose qualified name is `<sheet qname>::<id>`, whose body is `definition`, and which inherits the sheet's `tags`. An omitted `id` is derived from `name`: its alphanumeric words uppercased, a one-letter word joined to the next, each segment cut to 12 characters, joined with `-` and prefixed `TERM-`. An explicit `id` wins. `terms:` on another type is `W048`.
+
+Errors: `E130` a malformed Term (no name, an empty definition, `synonyms:`/`avoid:` not a list of strings, an acronym that is not one word, an unknown status, a `replacedBy:` that names no Term) or Glossary entry (not a mapping, no name; skipped); `E131` a phrase of two Terms, a phrase of one Term in another's `avoid:`, or a Glossary entry whose id another element has (skipped).
 
 ### 8.12 Case Elements (Analysis, Verification, Use Case)
 
@@ -7299,6 +7351,7 @@ A finding code's first letter is its severity: `E` = error, `W` = warning, `I` =
 | `W092`–`W094` | Item and question references in prose (`REQ-X#slug`, `PI-Y#Qn`) | §5.7, §8.11.6 |
 | `E331`, `W095`, `W096`, `W098` | Value references in prose and scenarios (`{{Elem.attr}}`, `[references] copied_values`), and in external documents (`W098`, `[documents]`) | §5.8 |
 | `W333` | Knockout screens of design values and feature parameters (`syscribe knockout`, `[references] knockout`) | §5.8.1 |
+| `W110`–`W119`, `E130`–`E132` | Requirement quality lint and the project glossary (`req-lint`, `[reqLint]`, `Term`, `Glossary`, `lintWaivers:`, `earsPattern:`) | §8.11.7, §8.11.8 |
 | `E330`, `W324`, `W325` | Amendment records on accepted ADRs and confirmed requirements (`amendments:`, `[traceability] require_amendments`) | §8.17.5 |
 | `E332`, `W330`–`W332` | Provenance and review of trace links (`linkProvenance:`, an anchor's `elementLinkProvenance:`, `[traceability] require_reviewed_links`) | §3.20 |
 | `W329` | Minimum syscribe version (`[syscribe] minVersion`, GH #496) | catalogue; `syscribe policy` |

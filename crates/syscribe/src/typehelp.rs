@@ -184,7 +184,34 @@ fn type_notes(ty: &str) -> Option<&'static str> {
              E330 malformed entry or unresolved ref; W325 a scope-change without an owner reference\n\
              (answered question, ReviewRecord, or a person's commit); W324 (opt-in, [traceability]\n\
              require_amendments = true) the normative content changed since approval with no amendment\n\
-             dated on or after the change. An amendment alone never makes links suspect.",
+             dated on or after the change. An amendment alone never makes links suspect.\n\n\
+             Requirement lint: `req-lint` checks the obligation sentences for vague terms (W110), escape\n\
+             clauses (W111), placeholders (W112), `must`/`should` (W113), a bound with no unit (W115) and, opt-in,\n\
+             two `shall` in a sentence (W114) and undefined acronyms (W116). A word defined as a `Term` is not\n\
+             vague there (`help Term`, `glossary candidates`). `earsPattern: event` declares the EARS class every\n\
+             obligation sentence must have (W118; E132 malformed). Waive a judged finding with `set REQ-X\n\
+             lintWaiver.add code=W110 match=<word> reason=\"…\" --by <you>`. validate raises them only with\n\
+             [reqLint] validate = true, past draft.",
+        ),
+        "Term" => Some(
+            "A Term is one word or phrase of the project glossary (ADR-SYS-REQLINT-001): its definition is the\n\
+             body. Requirements reference it by its plain words, no markup: wherever its name, a synonym or its\n\
+             acronym appears (case-insensitive, whole words, a trailing s/es accepted) the requirement lint does\n\
+             not report it as vague (W110), an escape clause (W111), a bound without a unit (W115) or an undefined\n\
+             acronym (W116). A word under `avoid:` is W117, naming this term. A deprecated term still quietens;\n\
+             with `replacedBy:` its use is W117 naming the successor. Terms are model-wide, plus the Terms of\n\
+             [repos] peers mounted with repoImports:. Write many at once on a `type: Glossary` sheet. E130\n\
+             malformed (no name, empty definition, bad synonyms/avoid/acronym/status/replacedBy); E131 a word\n\
+             defined twice. `glossary list|show|uses|candidates` reads them.",
+        ),
+        "Glossary" => Some(
+            "A Glossary sheet carries many Terms in one file: a flat `terms:` list of `{name, definition, id?,\n\
+             synonyms?, acronym?, avoid?, status?, replacedBy?}` entries, exploded by the walker into ordinary Term\n\
+             elements (qualified name `<sheet>::<id>`), exactly as a FeatureModel's featureTree: is. An omitted\n\
+             id is derived from the name: words uppercased, non-[A-Z0-9] dropped, a one-letter word joined to the\n\
+             next, each segment cut to 12 characters, joined with `-`, prefixed `TERM-` (\"normal band\" ->\n\
+             TERM-NORMAL-BAND); an explicit `id:` wins. Per-file Terms and sheets mix. E130 an entry with no\n\
+             name; E131 an entry whose id another element has; W048 `terms:` on another type.",
         ),
         "ADR" => Some(
             "Amendments: an accepted decision is amended, never silently edited. When implementation shows\n\

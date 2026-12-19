@@ -1,0 +1,6 @@
+# Requirement quality lint (GH #586, ADR-SYS-REQLINT-001).
+[reqLint]
+validate = true                 # W110–W118 in validate, for requirements past draft
+enable = ["W116"]               # undefined acronyms (opt-in)
+disable = { W114 = "the protection requirements name a primary and a fallback reaction in one sentence on purpose" }
+extra_vague_words = ["high quality"]

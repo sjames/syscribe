@@ -748,6 +748,22 @@ syscribe -m model/ owners <path | directory | path#symbol>... [--json]
 
 Before changing code, `owners` (GH #485, `ADR-SYS-HARNESS-001`) lists what it serves: the design elements whose `implementedBy:` names the path itself (`exact`), a path inside the queried directory (`inside`) or a directory above it (`above`); the requirements those elements `satisfies:`, with their status (and a requirement whose own `implementedBy:` names the path); and the TestCases that verify those requirements or elements, plus the TestCases whose `sourceFile:` names the path, with what they verify. For `path#symbol`, entries without a symbol and entries with the same symbol match, a different symbol of the same file does not. Entries are resolved exactly as `W023` and `trace-code` resolve them; the queried path may be relative to the working directory or the repository root, absolute, or `repo:`/`model:`-prefixed (outside the repository: exit `1`). Read-only; exit `0` also when nothing names the path. `--json` gives `{schemaVersion, results: [{query, path, symbol?, designElements, requirements, tests}]}`. MCP: `owners {path}`. It is the reverse of `trace-code` below; `impact --files` walks everything a change reaches.
 
+## Requirement quality lint (`req-lint`)
+
+```bash
+syscribe -m model/ req-lint [<id|qname|package>...] [--status <s,...>] [--enable <codes>] [--only <codes>] [--show-waived] [--ears] [--json] [--deny <codes>]
+```
+
+Checks the obligation sentences (`shall`, `must`, `should`) of native Requirements for the wording ISO/IEC/IEEE 29148 asks a reviewer to question (GH #586, `ADR-SYS-REQLINT-001`): **W110** vague term, **W111** escape clause, **W112** placeholder, **W113** `must`/`should`, **W115** a bound with no unit, **W117** a word a Term lists under `avoid:`, **W118** a sentence whose EARS class differs from `earsPattern:`, and the opt-in **W114** (two `shall` in a sentence) and **W116** (undefined acronym). Deterministic; every status, drafts included. A word inside a glossary `Term` is not reported as vague. Each finding is `file:line:col: CODE ID message` followed by the sentence; `--json` prints `{id, file, line, col, item, code, matched, sentence, message, waived, ears, status}` rows (with `--ears` an object `{findings, sentences, earsCounts}`). Exit `0`, `1` on a usage error or a malformed `[reqLint]` table, `2` when a `--deny` code is found. Waive a judged finding with `set <REQ> lintWaiver.add code=W110 match=<word> reason="…" --by <you>`. See [Requirement lint and glossary](../model-guide/requirement-lint.md).
+
+## Project glossary (`glossary`)
+
+```bash
+syscribe -m model/ glossary [list | show <term> | uses <term> | candidates] [--json]
+```
+
+Lists the `Term`s of the model and of `repoImports:`-mounted peers (`list`), one term by name, synonym, acronym, id or avoided word (`show`), the requirements whose normative text uses it (`uses`), and the undefined acronyms and vague words the lint flags with counts — what to define first (`candidates`). Read-only; MCP `glossary` and `req_lint` return the same data.
+
 ## Code no element names (`trace-code`)
 
 ```bash

@@ -1080,6 +1080,11 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
                 "E232" => "E232",
                 "E233" => "E233",
                 "W048" => "W048",
+                // ADR-SYS-REQLINT-001 D3: a `Glossary` sheet's `terms:` explosion
+                // (`walker::explode_glossary_sheets`) — a malformed entry (E130), an
+                // entry whose qualified name is taken (E131).
+                "E130" => "E130",
+                "E131" => "E131",
                 // Foreign-format ingestion via stdio-subprocess plugins
                 // (ADR-SYS-PLUGIN-002) — its own dedicated code range,
                 // distinct from the temporary SysMLv2 placeholder range
@@ -1620,6 +1625,22 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
             unknown_keys.retain(|k| *k != crate::evidence_transfer::TRANSFERABLE);
             if let Err(e) = crate::evidence_transfer::transferable(elem) {
                 findings.push(warning("W619", &file, &format!("{e}; it is read as false, so no result of this TestCase transfers")));
+            }
+        }
+        // `earsPattern:`/`lintWaivers:` belong to a Requirement; `synonyms:`/`acronym:`/`avoid:`/
+        // `replacedBy:` to a Term; `terms:` to a Glossary (ADR-SYS-REQLINT-001).
+        if !crate::req_lint::hosts(fm.element_type.as_ref()) {
+            for (set, name) in [(fm.ears_pattern.is_some(), "earsPattern"), (fm.lint_waivers.is_some(), "lintWaivers")] {
+                if set {
+                    unknown_keys.push(name);
+                }
+            }
+        }
+        if fm.element_type != Some(ElementType::Term) {
+            for (set, name) in [(fm.synonyms.is_some(), "synonyms"), (fm.acronym.is_some(), "acronym"), (fm.avoid.is_some(), "avoid"), (fm.replaced_by.is_some(), "replacedBy")] {
+                if set {
+                    unknown_keys.push(name);
+                }
             }
         }
         // `amendments:` is a schema field only on an ADR or a Requirement (GH #454).
@@ -9760,6 +9781,12 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
             limit,
         ));
     }
+
+    // Requirement quality lint and the glossary (GH #586, ADR-SYS-REQLINT-001): E130/E131 on
+    // `Term`s and E132 on `earsPattern:` always; W119 once `[reqLint]` or `lintWaivers:` is used;
+    // W110–W118 with `[reqLint] validate = true`, non-draft only.
+    findings.extend(crate::glossary::findings(elements, &resolver));
+    findings.extend(crate::req_lint::validate_findings(elements, config));
 
     // Knockout screen (GH #585, ADR-SYS-KNOCKOUT-001): W333, opt-in via `[references] knockout`, for a
     // cited or bound value that no in-process check notices (the cheap checks D1–D3, raised by a fresh

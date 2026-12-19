@@ -749,6 +749,29 @@ A Requirement body's top-level numbered items are citable: by position (`REQ-X#5
 | <a id="w093"></a>`W093` | An element past draft cites a question that is still `open`. Answer the question, or move the element back to `draft` |
 | <a id="w094"></a>`W094` | An `answered` question is cited with "to confirm"-style wording in the same sentence (phrases configurable via `[references] open_markers`); also a malformed `[references]` table (including `copied_values` not `true`/`false`). Rewrite the sentence to state the answer. Advisory in `lint-docs` |
 
+## Requirement quality lint and glossary (W110–W119, E130–E132, GH #586, ADR-SYS-REQLINT-001)
+
+`syscribe req-lint` checks the obligation sentences of native Requirements for the wording ISO/IEC/IEEE 29148
+asks a reviewer to question; a project glossary of `Term`s keeps defined words quiet. `validate` raises
+W110–W118 only with `[reqLint] validate = true`, for statuses past `draft`. See
+[Requirement lint and glossary](../model-guide/requirement-lint.md).
+
+| Code | Condition |
+|---|---|
+| <a id="w110"></a>`W110` | A vague term (`clear`, `sufficient`, `fast`, `optimal`, …) in an obligation sentence of a Requirement. Not inside a glossary `Term`. Fix: state the observable property, define a Term, or waive it with a reason |
+| <a id="w111"></a>`W111` | An escape or open-ended clause (`if possible`, `as appropriate`, `etc.`, `and/or`, …) in an obligation sentence |
+| <a id="w112"></a>`W112` | A placeholder (`TBD`, `TBC`, `TBS`, `TBR`, `to be confirmed`) anywhere in the normative text |
+| <a id="w113"></a>`W113` | `must`/`should` as the modal of an obligation — use `shall` (LSP quick fix) |
+| <a id="w114"></a>`W114` | Opt-in: two or more `shall` in one sentence (one after `otherwise`/`else` is not counted) |
+| <a id="w115"></a>`W115` | A bound (`at most`, `within`, `≤`, …) whose number has no unit |
+| <a id="w116"></a>`W116` | Opt-in: an acronym that is not a glossary Term and is not expanded in the requirement |
+| <a id="w117"></a>`W117` | A word a Term lists under `avoid:`, or a deprecated Term with a successor; the message names the preferred term |
+| <a id="w118"></a>`W118` | An obligation sentence whose EARS class differs from the requirement's `earsPattern:` |
+| <a id="w119"></a>`W119` | A malformed `[reqLint]` table or `lintWaivers:` entry, or a stale waiver that waives nothing |
+| <a id="e130"></a>`E130` | A malformed `Term` (no name, empty definition, bad synonyms/avoid/acronym/status/replacedBy) or `Glossary` entry |
+| <a id="e131"></a>`E131` | A word defined twice: two Terms share a name, synonym or acronym, or one Term's word is another's `avoid:`; a Glossary entry whose id is taken |
+| <a id="e132"></a>`E132` | A malformed `earsPattern:` (not ubiquitous, event, state, unwanted, optional or complex) |
+
 ## Value references (E331, W095, W096, W098, GH #452; W333, GH #585)
 
 An element body may state a design value by reference, `{{Elem.attr}}`, instead of copying the

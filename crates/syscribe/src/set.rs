@@ -18,6 +18,7 @@
 //!   syscribe set <id> evidence.add ref=<id> | path=<path> | commit=<sha> [rationale=<text>]
 //!   syscribe set <id> achieves.add <req-id>
 //!   syscribe set <ADR|REQ> amendment.add kind=clarification|scope-change reason=<text> [ref=<ref>] [by=<who>] [date=<YYYY-MM-DD>]
+//!   syscribe set <REQ> lintWaiver.add code=W110 reason=<text> [match=<word>] [item=<anchor|n>] [by=<who>]
 
 use std::path::Path;
 
@@ -599,6 +600,75 @@ fn cmd_amendment_add(
     }
 }
 
+/// `lintWaiver.add code=W1xx reason=<text> [match=<word>] [item=<anchor|n>] [by=<who>]` (GH #586,
+/// `ADR-SYS-REQLINT-001` D5) — appends one entry to a Requirement's `lintWaivers:`. `by` defaults
+/// to `--by`. Refused on a non-Requirement, a code outside W110–W118, or an empty reason. With
+/// `[reqLint] human_waivers = true` an agent's write is refused by the content guard.
+fn cmd_lint_waiver_add(model_root: &Path, elem: &RawElement, kv_args: &[&str], dry_run: bool) {
+    let label = elem.frontmatter.id.clone().unwrap_or_else(|| elem.qualified_name.clone());
+    if !syscribe_model::req_lint::hosts(elem.frontmatter.element_type.as_ref()) {
+        eprintln!("Refusing: {label} is not a Requirement — only a Requirement carries `lintWaivers:`.");
+        std::process::exit(1);
+    }
+    let (mut code, mut reason, mut matched, mut item, mut by): (Option<String>, Option<&str>, Option<&str>, Option<&str>, Option<String>) = (None, None, None, None, None);
+    for a in kv_args {
+        if let Some(v) = a.strip_prefix("code=") {
+            code = Some(v.trim().to_ascii_uppercase());
+        } else if let Some(v) = a.strip_prefix("reason=") {
+            reason = Some(v);
+        } else if let Some(v) = a.strip_prefix("match=") {
+            matched = Some(v);
+        } else if let Some(v) = a.strip_prefix("item=") {
+            item = Some(v);
+        } else if let Some(v) = a.strip_prefix("by=") {
+            by = Some(v.to_string());
+        } else {
+            eprintln!("lintWaiver.add: unrecognized argument '{a}' (expected code=, reason=, match=, item= or by=)");
+            std::process::exit(1);
+        }
+    }
+    let rules = syscribe_model::req_lint::RULES;
+    let Some(code) = code.filter(|c| rules.contains(&c.as_str())) else {
+        eprintln!("lintWaiver.add needs code=<one of {}>", rules.join(", "));
+        std::process::exit(1);
+    };
+    let Some(reason) = reason.map(str::trim).filter(|r| !r.is_empty()) else {
+        eprintln!("lintWaiver.add needs a non-empty reason=<why the wording is acceptable>");
+        std::process::exit(1);
+    };
+    let by = by.or_else(|| crate::provenance::get().by.clone()).filter(|b| !b.trim().is_empty());
+    let existing: Vec<Value> = match elem.frontmatter.lint_waivers.as_ref().map(yaml_to_json) {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(a)) => a,
+        Some(_) => {
+            eprintln!("Refusing: `lintWaivers:` on {label} is not a list; fix that (W119) before adding a waiver.");
+            std::process::exit(1);
+        }
+    };
+    let mut entry = serde_json::Map::new();
+    let mut lines = vec![format!("code: {code}")];
+    entry.insert("code".into(), json!(code));
+    for (k, v) in [("match", matched), ("item", item)] {
+        if let Some(v) = v.map(str::trim).filter(|v| !v.is_empty()) {
+            lines.push(format!("{k}: {}", line_scalar(v)));
+            entry.insert(k.into(), json!(v));
+        }
+    }
+    lines.push(format!("reason: {}", line_scalar(reason)));
+    entry.insert("reason".into(), json!(reason));
+    if let Some(b) = &by {
+        lines.push(format!("by: {}", line_scalar(b)));
+        entry.insert("by".into(), json!(b));
+    }
+    let mut list = existing;
+    list.push(Value::Object(entry));
+    let content = syscribe_model::overlay::read_for_edit(elem);
+    let new_content = append_to_list_field(&content, &elem.file_path, "lintWaivers", &[lines], json!(list));
+    if preview_or_write(model_root, elem, &new_content, dry_run) {
+        crate::say!("Added a {code} waiver on {label}{}", matched.map(|m| format!(" for '{m}'")).unwrap_or_default());
+    }
+}
+
 /// Scalar fields `set <id> <field>=<value>` may edit (GH #242).
 const SCALAR_FIELDS: &[&str] = &[
     "name",
@@ -612,6 +682,7 @@ const SCALAR_FIELDS: &[&str] = &[
     "verificationMethod",
     "testLevel",
     "itemType",
+    "earsPattern",
 ];
 
 /// List fields `set <id> <field>.add|.remove <value>` may change (GH #242; TestPlan lists GH #537).
@@ -1119,6 +1190,20 @@ pub fn cmd_set(
         cmd_amendment_add(model_root, elements, resolver, elem, &op_args[1..], dry_run);
         return;
     }
+    if op == "lintWaiver.add" {
+        cmd_lint_waiver_add(model_root, elem, &op_args[1..], dry_run);
+        return;
+    }
+    if let Some(v) = op.strip_prefix("earsPattern=") {
+        if !syscribe_model::req_lint::hosts(elem.frontmatter.element_type.as_ref()) {
+            eprintln!("Refusing: only a Requirement carries `earsPattern:`.");
+            std::process::exit(1);
+        }
+        if !syscribe_model::req_lint::EARS_PATTERNS.contains(&v) {
+            eprintln!("earsPattern must be one of {} (got '{v}')", syscribe_model::req_lint::EARS_PATTERNS.join(", "));
+            std::process::exit(1);
+        }
+    }
     if op == "evidence.add" {
         cmd_evidence_add(model_root, elements, resolver, elem, &op_args[1..], dry_run);
         return;
@@ -1168,11 +1253,11 @@ pub fn cmd_set(
         let stem = op.strip_suffix(".add").or_else(|| op.strip_suffix(".remove")).unwrap_or(op);
         let hint = crate::suggest::did_you_mean(
             stem,
-            ["evidence", "achieves", "amendment"].into_iter().chain(LIST_FIELDS.iter().copied()),
+            ["evidence", "achieves", "amendment", "lintWaiver"].into_iter().chain(LIST_FIELDS.iter().copied()),
         );
         let hint = if hint.is_empty() || !op.ends_with(".add") { hint } else { format!("{hint} (as '<field>.add')") };
         eprintln!(
-            "Unrecognized `set` operation '{op}'{hint} — expected status=<value>, <scalar>=<value>, evidence.add, achieves.add, amendment.add or <list>.add|<list>.remove <value>. Scalar fields: {}. List fields: {}.",
+            "Unrecognized `set` operation '{op}'{hint} — expected status=<value>, <scalar>=<value>, evidence.add, achieves.add, amendment.add, lintWaiver.add or <list>.add|<list>.remove <value>. Scalar fields: {}. List fields: {}.",
             SCALAR_FIELDS.join(", "),
             LIST_FIELDS.join(", ")
         );

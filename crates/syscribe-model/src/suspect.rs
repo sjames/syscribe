@@ -44,6 +44,9 @@ const EXCLUDED_KEYS: &[&str] = &[
     // GH #454: the amendment record documents a change; it is not itself one. Adding an entry
     // must not flip links to the amended ADR or requirement suspect — the edit it records does.
     "amendments",
+    // ADR-SYS-REQLINT-001 D5: a waiver of a lint finding is editorial; adding one must not
+    // flip the links to the requirement suspect.
+    "lintWaivers",
     // ADR-SYS-LINKPROV-001: who asserted or reviewed a link is not the content it links.
     "linkProvenance",
     // GH #575: an anchor's link provenance of its elements without a file of their own.

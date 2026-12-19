@@ -240,8 +240,14 @@ where
     // Nor may it review a trace link, or lift one's need for review (ADR-SYS-LINKPROV-001). `move_element` (the
     // only tool with a `dest`) renames owners and targets, so it is not compared by name; it edits no entry.
     let links_before = (!extra.contains_key("dest")).then(|| syscribe_model::link_provenance::collect(&store.elements));
+    // `[reqLint] human_waivers = true` (ADR-SYS-REQLINT-001, owner decision 5): nor may it write a lint waiver.
+    let waivers_before = (syscribe_model::req_lint::ReqLintConfig::load(&store.model_root).human_waivers && !extra.contains_key("dest"))
+        .then(|| syscribe_model::req_lint::collect_waivers(&store.elements));
     let check = move |elems: &[syscribe_model::element::RawElement]| {
         syscribe_model::agent_policy::check_answer_change(&before, &syscribe_model::questions::collect(elems), default_human).map_err(|r| ("human_only_answers", r.to_string()))?;
+        if let Some(b) = &waivers_before {
+            syscribe_model::req_lint::check_waiver_change(b, &syscribe_model::req_lint::collect_waivers(elems)).map_err(|r| ("human_waivers", r))?;
+        }
         match &links_before {
             Some(b) => syscribe_model::link_provenance::check_change(b, &syscribe_model::link_provenance::collect(elems)).map_err(|r| ("link review", r.to_string())),
             None => Ok(()),

@@ -298,6 +298,10 @@ pub enum ElementType {
     Document,         // a document built from a template and the model (GH #532); name-identified
     ResidualRisk,     // RISK-* — a recorded decision on a defeated fault set of an `inject` campaign (GH #341)
     SafetyMechanism,  // SM-* — a diagnostic/safety mechanism with coverage and reaction time
+    Term,             // TERM-* — a defined word of the project glossary (ADR-SYS-REQLINT-001)
+    // Single-file glossary (ADR-SYS-REQLINT-001) — a `terms:` sheet exploded by
+    // the walker into ordinary `Term` elements, as a `FeatureModel` is.
+    Glossary,
     // TARA container (ISO/SAE 21434) — exploded by walker into Tier-2 types
     TARASheet,
     // Single-file feature model (REQ-TRS-FM-005) — a `featureTree:` sheet
@@ -415,6 +419,8 @@ impl ElementType {
         ElementType::Document,
         ElementType::ResidualRisk,
         ElementType::SafetyMechanism,
+        ElementType::Term,
+        ElementType::Glossary,
         ElementType::TARASheet,
         ElementType::FeatureModel,
         ElementType::Package,
@@ -521,6 +527,8 @@ impl ElementType {
             ElementType::Document => "Document",
             ElementType::ResidualRisk => "ResidualRisk",
             ElementType::SafetyMechanism => "SafetyMechanism",
+            ElementType::Term => "Term",
+            ElementType::Glossary => "Glossary",
             ElementType::TARASheet => "TARASheet",
             ElementType::FeatureModel => "FeatureModel",
             ElementType::Package => "Package",
@@ -585,6 +593,7 @@ impl ElementType {
                 | ElementType::ResidualRisk
                 | ElementType::SafetyMechanism
                 | ElementType::Asset
+                | ElementType::Term
         )
     }
 }
@@ -1726,6 +1735,24 @@ pub struct ColdFrontmatter3 {
     /// [`crate::link_provenance`]). Raw YAML so a malformed map is reported (`E332`) rather than lost. On any other
     /// element it is `W047`.
     pub element_link_provenance: Option<serde_yaml::Value>,
+    /// `Requirement.earsPattern` — the EARS pattern every obligation sentence must have
+    /// (`ADR-SYS-REQLINT-001` D4): `ubiquitous | event | state | unwanted | optional | complex`.
+    /// Raw YAML so a malformed value is reported (`E132`); `W047` on any other type.
+    pub ears_pattern: Option<serde_yaml::Value>,
+    /// `Requirement.lintWaivers` — `{code, reason, match?, item?, by?}` waivers of requirement-lint
+    /// findings (`ADR-SYS-REQLINT-001` D5). Raw YAML so a malformed list is reported (`W119`);
+    /// editorial, excluded from the suspect projection; `W047` on any other type.
+    pub lint_waivers: Option<serde_yaml::Value>,
+    /// `Term.synonyms` — other spellings that mean the same (`ADR-SYS-REQLINT-001` D3). Raw YAML (`E130`).
+    pub synonyms: Option<serde_yaml::Value>,
+    /// `Term.acronym` — the short form, matched like a synonym. Raw YAML (`E130`).
+    pub acronym: Option<serde_yaml::Value>,
+    /// `Term.avoid` — words that should not be used for this concept (`W117`). Raw YAML (`E130`).
+    pub avoid: Option<serde_yaml::Value>,
+    /// `Term.replacedBy` — the preferred `Term` when this one is deprecated. Raw YAML (`E130`).
+    pub replaced_by: Option<serde_yaml::Value>,
+    /// `Glossary.terms` — the flat list of term entries the walker explodes into `Term`s.
+    pub terms: Option<serde_yaml::Value>,
 }
 
 /// `include:`: a list (the members of a derived diagram's subject, or an annotated package's globs), or, on a
@@ -2529,6 +2556,24 @@ struct ColdWire {
     /// [`crate::link_provenance`]). Raw YAML so a malformed map is reported (`E332`) rather than lost. On any other
     /// element it is `W047`.
     pub element_link_provenance: Option<serde_yaml::Value>,
+    /// `Requirement.earsPattern` — the EARS pattern every obligation sentence must have
+    /// (`ADR-SYS-REQLINT-001` D4): `ubiquitous | event | state | unwanted | optional | complex`.
+    /// Raw YAML so a malformed value is reported (`E132`); `W047` on any other type.
+    pub ears_pattern: Option<serde_yaml::Value>,
+    /// `Requirement.lintWaivers` — `{code, reason, match?, item?, by?}` waivers of requirement-lint
+    /// findings (`ADR-SYS-REQLINT-001` D5). Raw YAML so a malformed list is reported (`W119`);
+    /// editorial, excluded from the suspect projection; `W047` on any other type.
+    pub lint_waivers: Option<serde_yaml::Value>,
+    /// `Term.synonyms` — other spellings that mean the same (`ADR-SYS-REQLINT-001` D3). Raw YAML (`E130`).
+    pub synonyms: Option<serde_yaml::Value>,
+    /// `Term.acronym` — the short form, matched like a synonym. Raw YAML (`E130`).
+    pub acronym: Option<serde_yaml::Value>,
+    /// `Term.avoid` — words that should not be used for this concept (`W117`). Raw YAML (`E130`).
+    pub avoid: Option<serde_yaml::Value>,
+    /// `Term.replacedBy` — the preferred `Term` when this one is deprecated. Raw YAML (`E130`).
+    pub replaced_by: Option<serde_yaml::Value>,
+    /// `Glossary.terms` — the flat list of term entries the walker explodes into `Term`s.
+    pub terms: Option<serde_yaml::Value>,
 }
 
 impl ColdWire {
@@ -2858,6 +2903,13 @@ impl ColdWire {
                     link_provenance: w.link_provenance,
                     element_baselines: w.element_baselines,
                     element_link_provenance: w.element_link_provenance,
+                    ears_pattern: w.ears_pattern,
+                    lint_waivers: w.lint_waivers,
+                    synonyms: w.synonyms,
+                    acronym: w.acronym,
+                    avoid: w.avoid,
+                    replaced_by: w.replaced_by,
+                    terms: w.terms,
                 }),
             }),
         }

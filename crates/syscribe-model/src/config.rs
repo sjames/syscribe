@@ -188,6 +188,9 @@ pub struct ValidateConfig {
     /// GH #453 — the `[references]` table (`open_markers` for `W094`); malformed entries
     /// are reported as `W094` against `.syscribe.toml`.
     pub references: crate::req_items::ReferencesConfig,
+    /// GH #586 — the `[reqLint]` table (`ADR-SYS-REQLINT-001`): the requirement quality lint in
+    /// `validate` (opt-in), its rules, waivers policy; malformed entries are `W119`.
+    pub req_lint: crate::req_lint::ReqLintConfig,
 
     /// GH #222 — ISO/SAE 21434 risk/CAL configuration from the `[cyber]` table of
     /// `<model_root>/.syscribe.toml`. The default (no table) is the historical
@@ -900,6 +903,7 @@ impl ValidateConfig {
         let Traceability { breakdown_adr_optional, require_amendments, require_reviewed_links, uncount_unattributed_links, problems: traceability_problems } = load_traceability(&root);
         let planning = PlanningPolicy::load(&root);
         let references = crate::req_items::ReferencesConfig::load(&root);
+        let req_lint = crate::req_lint::ReqLintConfig::load(&root);
         let transfer = crate::evidence_transfer::TransferSettings::load(&root);
         crate::evidence_transfer::install(&transfer);
         Self {
@@ -912,6 +916,7 @@ impl ValidateConfig {
             traceability_problems,
             planning,
             references,
+            req_lint,
             model_root: Some(root),
             repo_root,
             matchers,

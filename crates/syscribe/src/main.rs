@@ -23,6 +23,7 @@ mod reqif_import;
 mod compliance;
 mod exec_cmd;
 mod knockout_cmd;
+mod reqlint;
 mod evidence_cmd;
 mod logcmd;
 mod mechanisms;
@@ -2424,6 +2425,15 @@ fn main() {
                 // GH #485: the design elements, requirements and tests a source path serves. Read-only.
                 let code = owners::cmd_owners(model_root, &elems, &vcfg, subcommand_args.get(1..).unwrap_or(&[]));
                 provenance::exit(code);
+            }
+            "req-lint" => {
+                // GH #586, ADR-SYS-REQLINT-001: the requirement quality lint as a report. Read-only.
+                // Exit 0 · 1 usage or configuration error · 2 a --deny code found.
+                std::process::exit(reqlint::cmd_req_lint(&elems, &vcfg, model_root, subcommand_args.get(1..).unwrap_or(&[])));
+            }
+            "glossary" => {
+                // GH #586, ADR-SYS-REQLINT-001: the project glossary of Terms. Read-only.
+                std::process::exit(reqlint::cmd_glossary(&elems, &vcfg, model_root, subcommand_args.get(1..).unwrap_or(&[])));
             }
             "trace-code" => {
                 // GH #451: code that no implementedBy:/sourceFile: names, against a shrink-only baseline.

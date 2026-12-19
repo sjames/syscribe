@@ -194,6 +194,7 @@ pub fn walk_model_with_overlay(model_root: &Path, overlay: &HashMap<PathBuf, Str
     explode_fmea_entries(&mut elements);
     explode_tara_entries(&mut elements);
     explode_feature_model_trees(&mut elements);
+    explode_glossary_sheets(&mut elements);
     // Native SysML v2/KerML submodel scoping (ADR-SYS-SYSMLV2-001): strip stray
     // nested `_index.md`s out of any `sysmlSubmodel: true` package's subtree.
     crate::sysmlv2::apply_sysmlv2_submodels(&mut elements, model_root);
@@ -303,6 +304,7 @@ pub fn parse_document(model_root: &Path, path: &Path, text: &str) -> Option<Pars
     explode_fmea_entries(&mut elements);
     explode_tara_entries(&mut elements);
     explode_feature_model_trees(&mut elements);
+    explode_glossary_sheets(&mut elements);
     for e in &mut elements {
         e.frontmatter.shrink();
     }
@@ -945,6 +947,121 @@ fn explode_feature_model_trees(elements: &mut Vec<RawElement>) {
         }
     }
 
+    for (idx, code, message) in findings {
+        let file = elements[idx].file_path.clone();
+        elements[idx].derive_findings.push((code.to_string(), file, message));
+    }
+    elements.extend(synthetic);
+}
+
+/// The `TERM-*` id derived from a glossary entry's `name` (`ADR-SYS-REQLINT-001` D3): words
+/// (runs of letters and digits) uppercased, a one-letter word joined to the next (the last to the
+/// one before), each segment cut to 12 characters, joined with `-`, prefixed `TERM-`
+/// ("normal band" → `TERM-NORMAL-BAND`). A result that is grammar-invalid or collides is left to
+/// `E006`/`E131`.
+pub fn derive_term_id(name: &str) -> String {
+    let words: Vec<String> = name
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(|w| w.to_ascii_uppercase())
+        .collect();
+    let mut segs: Vec<String> = Vec::new();
+    let mut carry = String::new();
+    for w in words {
+        if w.len() == 1 {
+            carry.push_str(&w);
+            continue;
+        }
+        segs.push(format!("{carry}{w}"));
+        carry.clear();
+    }
+    if !carry.is_empty() {
+        match segs.last_mut() {
+            Some(last) => last.push_str(&carry),
+            None => segs.push(carry),
+        }
+    }
+    let segs: Vec<String> = segs.into_iter().map(|s| s.chars().take(12).collect()).collect();
+    format!("TERM-{}", segs.join("-"))
+}
+
+/// Post-processing pass (`ADR-SYS-REQLINT-001` D3): each `type: Glossary` sheet's flat `terms:`
+/// list becomes ordinary `Term` elements, qualified name `<sheet>::<id>`, the entry's `definition:`
+/// their body. An entry that is not a mapping or has no `name:` is `E130` on the sheet and skipped;
+/// an entry whose qualified name is already taken is `E131` and skipped. `terms:` on any other type
+/// is `W048` and ignored. An omitted `id:` is [`derive_term_id`]; an explicit one wins.
+fn explode_glossary_sheets(elements: &mut Vec<RawElement>) {
+    let mut synthetic: Vec<RawElement> = Vec::new();
+    let mut findings: Vec<(usize, &'static str, String)> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    for (idx, sheet) in elements.iter().enumerate() {
+        let Some(terms) = sheet.frontmatter.terms.as_ref() else { continue };
+        if sheet.frontmatter.element_type != Some(ElementType::Glossary) {
+            findings.push((idx, "W048", "'terms:' is only recognized on a 'type: Glossary' element; ignored here".to_string()));
+            continue;
+        }
+        if seen.is_empty() {
+            seen = elements.iter().map(|e| e.qualified_name.clone()).collect();
+        }
+        let serde_yaml::Value::Sequence(list) = terms else {
+            findings.push((idx, "E130", format!("'terms:' on Glossary '{}' must be a list of term entries", sheet.qualified_name)));
+            continue;
+        };
+        for (n, entry) in list.iter().enumerate() {
+            let n = n + 1;
+            let serde_yaml::Value::Mapping(map) = entry else {
+                findings.push((idx, "E130", format!("terms: entry {n} of Glossary '{}' is not a mapping — skipped", sheet.qualified_name)));
+                continue;
+            };
+            let mut map = map.clone();
+            let name = map.get("name").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()).map(String::from);
+            let Some(name) = name else {
+                findings.push((idx, "E130", format!("terms: entry {n} of Glossary '{}' has no 'name:' — skipped", sheet.qualified_name)));
+                continue;
+            };
+            let doc = match map.remove("definition") {
+                Some(serde_yaml::Value::String(d)) => d,
+                Some(serde_yaml::Value::Null) | None => String::new(),
+                Some(other) => serde_yaml::to_string(&other).unwrap_or_default(),
+            };
+            let id_absent = match map.get("id") {
+                None | Some(serde_yaml::Value::Null) => true,
+                Some(serde_yaml::Value::String(s)) => s.trim().is_empty(),
+                Some(_) => false,
+            };
+            if id_absent {
+                map.insert("id".into(), derive_term_id(&name).into());
+            }
+            let id = map.get("id").and_then(|v| v.as_str()).unwrap_or_default().to_string();
+            let qname = join_under_sheet(&sheet.qualified_name, &id);
+            if !seen.insert(qname.clone()) {
+                findings.push((idx, "E131", format!("terms: entry '{name}' of Glossary '{}' has the id {id}, which another element already has — give it an explicit `id:`", sheet.qualified_name)));
+                continue;
+            }
+            let (frontmatter, parse_issue) = match serde_yaml::from_value::<RawFrontmatter>(serde_yaml::Value::Mapping(map)) {
+                Ok(mut fm) => {
+                    fm.element_type = Some(ElementType::Term);
+                    if fm.tags.is_none() {
+                        fm.tags = sheet.frontmatter.tags.clone();
+                    }
+                    (fm, None)
+                }
+                Err(e) => (RawFrontmatter::default(), Some(ParseIssue::YamlError(format!("terms: entry '{name}': {e}")))),
+            };
+            synthetic.push(RawElement {
+                qualified_name: qname,
+                file_path: sheet.file_path.clone(),
+                frontmatter,
+                doc,
+                parse_issue,
+                derived: Default::default(),
+                derive_findings: Vec::new(),
+                locale_docs: Default::default(),
+                about_notes: Default::default(),
+                imported: None,
+            });
+        }
+    }
     for (idx, code, message) in findings {
         let file = elements[idx].file_path.clone();
         elements[idx].derive_findings.push((code.to_string(), file, message));

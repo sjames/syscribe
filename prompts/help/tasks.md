@@ -47,6 +47,10 @@ or `syscribe help --search <keyword>` to find a command by what it does.
     Find copied values               [references] copied_values = true  ->  validate raises W095 for a literal equal to a linked attribute's value
     Find values nothing checks       syscribe -m model/ knockout [--config C | --all-configs] [--record]   (killed/loose/unnoticed per value; W333 with [references] knockout)
     Find stale copies of a value     validate raises W096 for a literal equal to a previous value (git history); refs <Elem>.<attr> lists them
+    Check requirement wording        syscribe -m model/ req-lint [REQ-X] [--status review,approved] [--deny W110]   (vague terms, escape clauses, TBD, must/should, unitless bounds)
+    Define a project word            syscribe template Term  (or a Glossary sheet); syscribe -m model/ glossary candidates lists what to define
+    Waive a judged lint finding      syscribe -m model/ set <REQ-id> lintWaiver.add code=W110 match=<word> reason="…" --by <you>
+    Lint requirements in validate    [reqLint] validate = true   (W110–W118 past draft; enable = ["W114", "W116"] for the opt-in rules)
     Amend an accepted decision       edit the ADR text, then: syscribe -m model/ set <ADR-id> amendment.add kind=clarification|scope-change reason="…" [ref=<PI-id>#Q2] --by <you>
     Amend a confirmed requirement    same, on the REQ: set <REQ-id> amendment.add …  (a scope-change needs ref= to the owner's decision, W325)
     Flag edits made without one      [traceability] require_amendments = true  ->  validate raises W324

@@ -16,6 +16,8 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("check-staged", include_str!("../../../prompts/help/check-staged.md")),
             ("audit", include_str!("../../../prompts/help/audit.md")),
             ("lint-docs", include_str!("../../../prompts/help/lint-docs.md")),
+            ("req-lint", include_str!("../../../prompts/help/req-lint.md")),
+            ("glossary", include_str!("../../../prompts/help/glossary.md")),
             ("coverage", include_str!("../../../prompts/help/coverage.md")),
             ("compliance", include_str!("../../../prompts/help/compliance.md")),
             ("changes", include_str!("../../../prompts/help/changes.md")),

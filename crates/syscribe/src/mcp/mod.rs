@@ -469,6 +469,33 @@ struct KnockoutArgs {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+struct ReqLintArgs {
+    /// Requirement ids, qualified names or packages; empty: every native Requirement.
+    targets: Option<Vec<String>>,
+    /// Only requirements with these statuses (default: every status, drafts included).
+    statuses: Option<Vec<String>>,
+    /// Rules to add for this run (the opt-in W114, W116).
+    enable: Option<Vec<String>>,
+    /// Run only these rules.
+    only: Option<Vec<String>>,
+    /// Include waived findings, with the waiver's reason.
+    show_waived: Option<bool>,
+    /// Also return the EARS class of every obligation sentence.
+    ears: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+struct GlossaryArgs {
+    /// A word to look up: the Term that defines it (by name, synonym, acronym, id) or lists it under
+    /// `avoid:`. Absent: every term.
+    word: Option<String>,
+    /// With `word`: also the requirements that use the term.
+    uses: Option<bool>,
+    /// The bootstrap list instead: undefined acronyms and vague words with counts.
+    candidates: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 struct ResultsTransferArgs {
     /// The Configuration (id or qualified name) whose received evidence to explain.
     config: String,
@@ -1338,6 +1365,22 @@ pub(crate) fn type_field_specs(type_name: &str) -> Vec<Value> {
             field_spec("verificationMethod", false, "string", None),
             field_spec("budgetChecks", false, "list<{element: ref (hardware part), resource: ram|flash|nvm|cpu, maxUtilisation?: percent}> (with verificationMethod: analysis, all passing verifies it by the budget roll-up)", None),
             field_spec("amendments", false, "list<{date: YYYY-MM-DD, by, reason, ref?, kind: clarification|scope-change}> (record each change after acceptance; add with `set <id> amendment.add`)", None),
+            field_spec("earsPattern", false, "enum (every obligation sentence must have this EARS class, W118)", Some(syscribe_model::req_lint::EARS_PATTERNS)),
+            field_spec("lintWaivers", false, "list<{code: W110–W118, reason, match?, item?, by?}> (a requirement-lint finding judged acceptable; add with `set <id> lintWaiver.add`)", None),
+        ],
+        "Term" => vec![
+            field_spec("id", true, "string (TERM-*)", None),
+            field_spec("name", true, "string (the term as written, free prose)", None),
+            field_spec("synonyms", false, "list<string>", None),
+            field_spec("acronym", false, "string (one word)", None),
+            field_spec("avoid", false, "list<string> (words not to use for this concept, W117)", None),
+            field_spec("status", false, "enum (default approved)", Some(syscribe_model::glossary::STATUSES)),
+            field_spec("replacedBy", false, "ref (a Term)", None),
+        ],
+        "Glossary" => vec![
+            field_spec("type", true, "string", Some(&["Glossary"])),
+            field_spec("name", true, "string", None),
+            field_spec("terms", true, "list<{name, definition, id?, synonyms?, acronym?, avoid?, status?, replacedBy?}> (each entry becomes a Term)", None),
         ],
         "PlanningItem" => vec![
             field_spec("id", true, "string", None),
@@ -1412,7 +1455,7 @@ pub(crate) fn known_type_names() -> Vec<&'static str> {
         "VerificationCaseDef", "VerificationCase", "AnalysisCaseDef", "AnalysisCase",
         "AllocationDef", "Allocation", "Diagram", "Document", "Package", "LibraryPackage", "Namespace",
         "Dependency", "FeatureDef", "FeatureModel", "Configuration", "Requirement", "TestCase", "TestPlan",
-        "ADR",
+        "ADR", "Glossary",
     ];
     for (ty, _, _) in STABLE_ID_KINDS {
         if !names.contains(ty) {
@@ -4495,6 +4538,86 @@ impl SyscribeMcp {
     }
 
     #[tool(
+        description = "Requirement quality lint (GH #586, ADR-SYS-REQLINT-001): ISO/IEC/IEEE 29148 checks of the \
+        obligation sentences (shall/must/should) of native Requirements — W110 vague term, W111 escape or open-ended \
+        clause, W112 placeholder, W113 must/should as the modal, W114 two shall in one sentence (opt-in), W115 a bound \
+        with no unit, W116 undefined acronym (opt-in), W117 a word a Term lists under avoid:, W118 EARS pattern \
+        mismatch, W119 waiver problems. A word inside a glossary Term is not reported as vague. Every status by \
+        default. Returns {findings: [{id, file, line, col, item, code, matched, sentence, message, waived, ears, \
+        status}], sentences?: [{id, line, sentence, ears}], enabled, configProblems}. Read-only; waive a finding \
+        with update_element on `lintWaivers:` (code, reason, match?, item?). Same data as `req-lint --json`.",
+        annotations(read_only_hint = true)
+    )]
+    async fn req_lint(&self, Parameters(args): Parameters<ReqLintArgs>) -> Result<CallToolResult, ErrorData> {
+        let store = self.store.read().await;
+        let codes = |v: Option<Vec<String>>| -> Result<Option<Vec<String>>, String> {
+            let Some(v) = v else { return Ok(None) };
+            let v: Vec<String> = v.into_iter().map(|c| c.trim().to_ascii_uppercase()).collect();
+            match v.iter().find(|c| !syscribe_model::req_lint::RULES.contains(&c.as_str())) {
+                Some(bad) => Err(format!("'{bad}' is not a lint rule (W110–W118)")),
+                None => Ok(Some(v)),
+            }
+        };
+        let (enable, only) = match (codes(args.enable), codes(args.only)) {
+            (Ok(e), Ok(o)) => (e.unwrap_or_default(), o),
+            (Err(m), _) | (_, Err(m)) => return tool_error(m),
+        };
+        let req = crate::reqlint::Request {
+            targets: args.targets.unwrap_or_default(),
+            statuses: args.statuses,
+            enable,
+            only,
+            show_waived: args.show_waived.unwrap_or(false),
+        };
+        let run = crate::reqlint::run(&store.elements, &store.config, &store.model_root, &req);
+        let mut out = serde_json::json!({
+            "findings": crate::reqlint::rows(&run, req.show_waived),
+            "enabled": run.enabled,
+            "configProblems": run.config_problems,
+            "requirements": run.total,
+        });
+        if args.ears.unwrap_or(false) {
+            let e = crate::reqlint::ears_rows(&run);
+            out["earsCounts"] = serde_json::json!(crate::reqlint::ears_counts(&e));
+            out["sentences"] = serde_json::Value::Array(e);
+        }
+        ok(out)
+    }
+
+    #[tool(
+        description = "The project glossary (GH #586, ADR-SYS-REQLINT-001): every Term (type: Term, or an entry of a \
+        type: Glossary sheet), with [repos] peer Terms mounted by repoImports:. With `word`: the Term that defines it \
+        (by name, synonym, acronym or id) or lists it under avoid:, with its role; with `uses`, the requirements whose \
+        normative text uses it. With `candidates`: the undefined acronyms and vague words the lint flags, with counts \
+        — what to define first. Read-only; create Terms with create_element. Same data as `glossary --json`.",
+        annotations(read_only_hint = true)
+    )]
+    async fn glossary(&self, Parameters(args): Parameters<GlossaryArgs>) -> Result<CallToolResult, ErrorData> {
+        let store = self.store.read().await;
+        if args.candidates.unwrap_or(false) {
+            return ok(crate::reqlint::candidates(&store.elements, &store.config, &store.model_root));
+        }
+        let g = syscribe_model::glossary::Glossary::build(&store.elements, Some(&store.config));
+        let Some(word) = args.word else {
+            return ok(serde_json::json!({"terms": g.terms.iter().map(|t| t.to_json()).collect::<Vec<_>>()}));
+        };
+        let hits: Vec<serde_json::Value> = g
+            .lookup(&word)
+            .into_iter()
+            .map(|(t, role)| {
+                let mut v = serde_json::json!({"role": role.as_str(), "term": t.to_json()});
+                if args.uses.unwrap_or(false) && role != syscribe_model::glossary::Role::Avoid {
+                    if let Some(i) = g.terms.iter().position(|x| std::ptr::eq(x, t)) {
+                        v["uses"] = serde_json::Value::Array(crate::reqlint::uses(&store.elements, &g, i, &store.model_root));
+                    }
+                }
+                v
+            })
+            .collect();
+        ok(serde_json::json!({"word": word, "matches": hits}))
+    }
+
+    #[tool(
         description = "Evidence transfer across variants (ADR-SYS-EVXFER-001): every result record of another \
         Configuration judged for `config` — `transferred` (credited, or shown without credit and why) or `refused` \
         with the reason (the first differing slice member by qualified name, a staged Configuration, an integrity \
@@ -5091,7 +5214,7 @@ impl SyscribeMcp {
     fn instructions(&self) -> String {
         let guide = match self.store.try_read() {
             Ok(s) => crate::agentguide::build(&s.model_root, &s.elements),
-            Err(_) => crate::agentguide::Guide { root: String::new(), ids: vec![], types: vec![], validate: vec![], gates: vec![], policy: vec![], imported: vec![], transfer: None },
+            Err(_) => crate::agentguide::Guide { root: String::new(), ids: vec![], types: vec![], validate: vec![], gates: vec![], policy: vec![], imported: vec![], transfer: None, req_lint: None },
         };
         crate::agentguide::mcp_instructions(&guide, self.read_only)
     }

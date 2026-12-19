@@ -108,6 +108,7 @@ Its shape:
 - [Start a project with an agent](new-project.md) — an empty model, the MCP connection, the `[agents]` policy, and the `next`/`claim`/`done` loop
 - [Requirements & Test Cases](requirements.md) — stable IDs, lifecycle, Gherkin
 - [Traceability](traceability.md) — the seven §12 rules, including `implementedBy:`/`W023`, plus suspect-link detection (`traceBaselines:`/`W090`, the `suspect` commands) and link provenance and review (`linkProvenance:`, `link-review`)
+- [Requirement Lint & Glossary](requirement-lint.md) — check requirement statements for vague, open-ended and unverifiable wording (`req-lint`, W110–W119); define project words as `Term`s or on a `Glossary` sheet
 - [Value References](value-references.md) — cite a design value as `{{Elem.attr}}` instead of copying it; `E331`, copied values (`W095`), stale copies from git history (`W096`), `refs Elem.attr`
 - [Architecture Decisions](adrs.md) — ADR lifecycle and breakdown rules
 - [State Machines](state-machines.md) — `StateDef` transitions, hierarchy/parallel regions, the `W070`–`W079` and `W929` completeness checks

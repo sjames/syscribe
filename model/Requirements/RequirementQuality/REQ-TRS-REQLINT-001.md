@@ -15,5 +15,5 @@ Syscribe shall offer opt-in checks of a requirement statement for the characteri
 
 ## Rationale
 
-Candidate from the research survey of 2026-12-16 (GH #552). A draft statement of intent: refine
-it, and break it down under an ADR, before implementation starts.
+Candidate from the research survey of 2026-12-16 (GH #552), taken up as GH #586. Decided in
+`ADR-SYS-REQLINT-001` and broken down into `REQ-TRS-REQLINT-002`..`010`.

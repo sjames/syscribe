@@ -130,6 +130,8 @@ Use these commands throughout the workflow. Run them in the project root.
 | `syscribe -m model/ export [--ndjson] [--config <C>]` | The structured model graph as JSON / NDJSON |
 | `syscribe -m model/ render <diagram-path>` | Print a hand-authored `Diagram` with element links injected |
 | `syscribe -m model/ render <file> [--out <file>]` | Write an external document (`.tex`, `.typ`, `.adoc`, `.html`) with its value references replaced; `--template` renders a template |
+| `syscribe -m model/ req-lint [<id>...] [--status <s>] [--enable W114,W116] [--json]` | Requirement wording lint (W110–W119): vague terms, escape clauses, TBD, `must`/`should`, unitless bounds; `glossary list\|show\|uses\|candidates` reads the Terms |
+| `syscribe -m model/ glossary [list\|show <term>\|uses <term>\|candidates] [--json]` | The project glossary: every `Term`, one term with its definition, the requirements that use it, or the undefined acronyms and vague words to define next |
 | `syscribe -m model/ links <qname\|id>` | All outbound and inbound relationships |
 | `syscribe -m model/ refs <qname\|id>` | What elements reference this element (for a `Configuration`: the TestCases that run in it); `refs REQ-X#slug` / `PI-X#Q3` lists who cites that item or question; `refs <Elem>.<attr>` lists the uses, literal copies and stale copies of an attribute value |
 | `syscribe -m model/ matrix [--json] [--tag <t>]` | Requirement × Configuration coverage grid (variant-aware; see Part 9b) |
@@ -658,6 +660,18 @@ A value you cite should also be **checked**: a constraint, a `budgetChecks:` ent
 scenario that states the number instead of reading the parameter. With `[references] knockout =
 true`, `W333` flags a cited value or bound parameter nothing checks; `knockout --config C --record`
 records a scenario kill for it.
+
+### Requirement wording and the glossary
+
+Write each obligation with `shall` (not `must`/`should`), state a measurable property instead of a
+vague word (`clear`, `sufficient`, `fast`, `appropriate`, `optimal`, …), avoid escape clauses (`if
+possible`, `as appropriate`, `etc.`, `and/or`), give every bound a unit, and never leave `TBD`.
+`syscribe -m model/ req-lint [REQ-X]` checks exactly this (W110–W119); run it on what you write.
+When a project word is precise in this domain, define it once as a `Term` (`syscribe template Term`,
+or many on a `Glossary` sheet) instead of rewording it everywhere: a word inside a Term is never
+reported as vague, and `glossary candidates` lists what to define first. A finding that is right
+where it is gets a waiver with a reason: `set REQ-X lintWaiver.add code=W110 match=<word>
+reason="…" --by <you>` — never waive to silence the tool.
 
 ### Requirement hierarchy
 
@@ -1492,6 +1506,16 @@ When you add a `satisfies:`, `verifies:`, `derivedFrom:` or `refines:`, it is yo
 | W095 | (opt-in `[references] copied_values`) A literal equals the current value of an attribute of a linked element | Replace the number with the suggested `{{Elem.attr}}` |
 | W096 | A literal equals a previous value of an attribute of a linked element (a stale copy, from git history) | Replace it with the suggested `{{Elem.attr}}`, or update it |
 | W333 | (opt-in `[references] knockout`) A cited value or bound parameter that no check notices when it changes (knockout screen) | Add a constraint, budget check, parameter constraint or scenario that reads it; or `knockout --config <C> --record` |
+| W110 | Vague term in a requirement statement (`req-lint`; in validate with `[reqLint] validate`) | State the observable property, define the word as a `Term`, or waive with a reason |
+| W111 | Escape or open-ended clause (`if possible`, `etc.`, `and/or`) | State the condition or list the cases |
+| W112 | Placeholder (`TBD`, `to be confirmed`) | Complete the statement |
+| W113 | `must`/`should` as the modal | Use `shall` |
+| W115 | A bound with no unit | Add the unit, or use a value reference `{{Elem.attr}}` |
+| W117 | A word a Term lists under `avoid:` | Use the preferred term the message names |
+| W118 | A sentence's EARS class differs from `earsPattern:` | Reword it to the declared pattern, or change `earsPattern:` |
+| W119 | Malformed `[reqLint]`/`lintWaivers:`, or a stale waiver | Fix the entry; drop a waiver that waives nothing |
+| E130 | Malformed `Term` or `Glossary` entry | Give it a name and a definition; fix the field the message names |
+| E131 | A word defined by two Terms | Keep one; make the other a synonym or drop it |
 | E633 | Element type not in the link type's `sourceTypes` | Hold the link on a permitted source type (see `link-types`) |
 | E634 | Target type not in the link type's `targetTypes` | Point at a permitted target type |
 | E635 | More targets than the `cardinality` upper bound | Remove targets or split across elements |

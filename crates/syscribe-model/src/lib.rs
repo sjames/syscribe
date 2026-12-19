@@ -87,6 +87,8 @@ pub mod questions;
 pub mod amendments;
 pub mod overlay;
 pub mod req_items;
+pub mod req_lint;
+pub mod glossary;
 pub mod value_refs;
 pub mod view_table;
 pub mod remote;

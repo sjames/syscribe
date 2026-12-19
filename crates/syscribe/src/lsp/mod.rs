@@ -46,6 +46,7 @@ mod preview;
 mod ple_tokens;
 mod rename;
 mod reqhover;
+mod reqlint;
 mod store;
 mod trace;
 mod variant;
@@ -574,10 +575,12 @@ impl Live {
         let root = store.model_root.clone();
         let texts: std::collections::HashMap<String, String> = dirty.iter().map(|(p, t)| (p.to_string_lossy().to_string(), t.clone())).collect();
         let selected = self.selected();
+        let open_keys: Vec<String> = self.open_docs.read().await.iter().chain(first.iter()).filter_map(|u| overlay::file_key(&root, u)).collect();
         let keys: Vec<String> = match &selected {
-            Some(_) => self.open_docs.read().await.iter().chain(first.iter()).filter_map(|u| overlay::file_key(&root, u)).collect(),
+            Some(_) => open_keys.clone(),
             None => Vec::new(),
         };
+        let docs_for_lint = self.docs();
         let pass = tokio::task::spawn_blocking(move || {
             let elements = overlay::elements(&store, &dirty);
             let unsaved: std::collections::HashMap<String, String> = dirty.iter().map(|(p, t)| (p.to_string_lossy().to_string(), t.clone())).collect();
@@ -590,6 +593,16 @@ impl Live {
                 variant::Pass::Projected { label, .. } => Some(label.clone()),
                 variant::Pass::Whole { .. } => None,
             };
+            // The requirement lint on the word (GH #586), for the open documents.
+            let mut lint: std::collections::HashMap<String, Vec<Diagnostic>> = std::collections::HashMap::new();
+            if store.config.req_lint.present {
+                for k in &open_keys {
+                    let text = unsaved.get(k).cloned().or_else(|| std::fs::read_to_string(k).ok());
+                    if let Some(d) = text.and_then(|t| reqlint::diagnostics(&store, &elements, k, &t, docs_for_lint.as_deref())) {
+                        lint.insert(k.clone(), d);
+                    }
+                }
+            }
             let related = explain::Related::new(&store, &elements, label, unsaved);
             let annotate = |fs: Vec<Finding>| -> Vec<(Finding, Vec<DiagnosticRelatedInformation>)> {
                 fs.into_iter().map(|f| {
@@ -598,14 +611,14 @@ impl Live {
                 }).collect()
             };
             match pass {
-                variant::Pass::Whole { findings } => (true, annotate(findings), Default::default(), Default::default()),
+                variant::Pass::Whole { findings } => (true, annotate(findings), Default::default(), Default::default(), lint),
                 variant::Pass::Projected { findings, inactive, other, .. } => {
                     let other: std::collections::HashMap<String, Vec<(Finding, Vec<DiagnosticRelatedInformation>)>> = other.into_iter().map(|(k, v)| (k, annotate(v))).collect();
-                    (false, annotate(findings), inactive, other)
+                    (false, annotate(findings), inactive, other, lint)
                 }
             }
         });
-        let Ok((whole, findings, inactive, other)) = pass.await else { return };
+        let Ok((whole, findings, inactive, other, lint)) = pass.await else { return };
         self.projecting.store(!whole, Ordering::SeqCst);
         let label = self.selected().unwrap_or_default();
         let docs = self.docs();
@@ -623,7 +636,19 @@ impl Live {
                 return vec![variant::inactive_diagnostic(message, text.or(disk.as_deref()), &label)];
             }
             let fs = other.get(&key).or_else(|| by_file.get(&key));
-            fs.map(|fs| fs.iter().map(|(f, r)| finding_to_diagnostic(f, text, docs.as_deref(), r.clone())).collect()).unwrap_or_default()
+            let linted = lint.get(&key);
+            let mut out: Vec<Diagnostic> = fs
+                .map(|fs| {
+                    fs.iter()
+                        .filter(|(f, _)| linted.is_none() || !(reqlint::is_lint_code(f.code) || f.code == "W119" && !f.file.ends_with(".syscribe.toml")))
+                        .map(|(f, r)| finding_to_diagnostic(f, text, docs.as_deref(), r.clone()))
+                        .collect()
+                })
+                .unwrap_or_default();
+            if let Some(l) = linted {
+                out.extend(l.iter().cloned());
+            }
+            out
         };
         let open: Vec<Url> = self.open_docs.read().await.iter().cloned().collect();
         let mut published = self.published.lock().await;
@@ -1152,7 +1177,18 @@ impl LanguageServer for Backend {
         let uri = params.text_document_position_params.text_document.uri;
         let position = params.text_document_position_params.position;
         let Ok(path) = uri.to_file_path() else { return Ok(None) };
-        let base = self.element_hover(&uri, &path, position).await;
+        let mut base = self.element_hover(&uri, &path, position).await;
+        // A glossary term in a requirement statement: its definition (GH #586).
+        if base.is_none() {
+            if let Some(text) = self.document_text(&uri, &path).await {
+                let store = self.store.clone().read_owned().await;
+                let dirty = self.live.dirty(&store.model_root).await;
+                let elements = overlay::elements(&store, &dirty);
+                if let Some(v) = reqlint::term_hover(&store, &elements, &path, &text, position) {
+                    base = Some(Hover { contents: HoverContents::Markup(MarkupContent { kind: MarkupKind::Markdown, value: v }), range: None });
+                }
+            }
+        }
         // On a published diagnostic's range: the explanation of its code (GH #386).
         let explained = self.diagnostic_hover(&uri, &path, position).await;
         Ok(match (base, explained) {
@@ -1411,8 +1447,18 @@ impl LanguageServer for Backend {
         if !wants(&CodeActionKind::QUICKFIX) && !wants(&CodeActionKind::REFACTOR_EXTRACT) {
             return Ok(Some(out));
         }
-        // The requirement quick fixes (GH #384) apply to the frontmatter, where every diagnostic is.
         let Some(text) = self.document_text(&uri, &path).await else { return Ok(Some(out)) };
+        // The requirement lint's fixes sit on the word in the body (GH #586).
+        if wants(&CodeActionKind::QUICKFIX) {
+            let store = self.store.clone().read_owned().await;
+            if store.config.req_lint.present {
+                let caps = self.caps.read().map(|c| *c).unwrap_or_default();
+                let dirty = self.live.dirty(&store.model_root).await;
+                let elements = overlay::elements(&store, &dirty);
+                out.extend(reqlint::actions(&store, &elements, &path, &text, &params.range, caps));
+            }
+        }
+        // The requirement quick fixes (GH #384) apply to the frontmatter, where every diagnostic is.
         let fm = frontmatter_range_in(&text);
         if !(params.range.start.line <= fm.end.line && fm.start.line <= params.range.end.line) {
             return Ok(Some(out));

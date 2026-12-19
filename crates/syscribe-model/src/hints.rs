@@ -18,6 +18,7 @@ pub fn status_vocabulary(et: &ElementType) -> Option<&'static [&'static str]> {
         ElementType::PlanningItem => Some(&["todo", "in_progress", "blocked", "done"]),
         ElementType::ReviewRecord => Some(&["open", "closed", "waived"]),
         ElementType::ResidualRisk => Some(crate::residual_risk::STATUSES),
+        ElementType::Term => Some(crate::glossary::STATUSES),
         _ => None,
     }
 }

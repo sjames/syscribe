@@ -262,6 +262,13 @@ These mirror the CLI corpus commands of the same name (`--json` output).
   knockout screen of design values and feature parameters (GH #585): grades, detectors, brackets, mentions,
   exported build variables and unwired copies, as `knockout --json`. Read-only (nothing recorded; plants not
   run); capped at `max_subjects` (200) and `timeout_s` (60), the rest `not-screened` with `truncated: true`.
+- `req_lint {targets?, statuses?, enable?, only?, show_waived?, ears?}` — requirement quality lint (GH #586):
+  `{findings, enabled, configProblems, requirements}` with the rows of `req-lint --json` (W110–W119: vague term,
+  escape clause, placeholder, must/should, two shall, unitless bound, undefined acronym, avoided word, EARS
+  mismatch); `ears: true` adds `sentences` and `earsCounts`. Read-only; waive with `update_element` on `lintWaivers:`.
+- `glossary {word?, uses?, candidates?}` — the project glossary (`Term` elements): every term, the Term that
+  defines or avoids `word` (with `uses: true`, the requirements using it), or the `candidates` (undefined
+  acronyms and vague words, counted). Read-only; create Terms with `create_element`.
 - `requirement_coverage {config?, only?, min_states?, min_transitions?, min_guards?, min_score?, mutate?, repos?}` —
   executable evidence per requirement: the active executable scenarios run in-process, each requirement graded
   `executable` | `executable-weak` | `descriptive-only` | `unverified` | `not-applicable` | `budget-pass` | `budget-fail` (matches

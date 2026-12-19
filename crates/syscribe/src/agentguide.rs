@@ -68,6 +68,9 @@ pub struct Guide {
     /// `[results] transfer` when it is on (`report`/`credit`, ADR-SYS-EVXFER-001); `None` when off, and then the
     /// guide says nothing about evidence transfer.
     pub transfer: Option<String>,
+    /// The `[reqLint]` table when the model has one (GH #586); `None` without, and then the guide says
+    /// nothing about the requirement lint.
+    pub req_lint: Option<syscribe_model::req_lint::ReqLintConfig>,
 }
 
 /// How a command line should name the model root: relative to the git root when the model is
@@ -160,6 +163,10 @@ pub fn build(model_root: &Path, elements: &[RawElement]) -> Guide {
         let also = if uncounted { " A link with no recorded provenance does not count either." } else { "" };
         gates.push(format!("traceability `require_reviewed_links` — a trace link you add gives no coverage credit until a person reviews it: add it with `syscribe -m {root} set <id> satisfies.add <REQ-id> --by <you>` (recorded as `method: agent`), or record a hand-written one with `link-review record <source> <target> --method agent --by <you>`; never write `reviewedBy`.{also}"));
     }
+    // `[reqLint] validate` (GH #586): W110–W118, warnings, past draft.
+    if syscribe_model::req_lint::ReqLintConfig::load(model_root).validate {
+        gates.push(format!("reqLint `validate` — a requirement past draft must state each obligation with `shall` and a measurable property: no vague term, escape clause, placeholder or unitless bound, or `W110`–`W118` are raised; `syscribe -m {root} req-lint <REQ-id>` lists them on the word"));
+    }
     // `[references] copied_values` (GH #452): a warning, so `validate` alone does not fail on it.
     if syscribe_model::req_items::ReferencesConfig::load(model_root).copied_values {
         gates.push("references `copied_values` — write a design value as `{{Elem.attr}}`, not as the number, in the body of an element that links to it, or `W095` is raised".to_string());
@@ -221,7 +228,9 @@ pub fn build(model_root: &Path, elements: &[RawElement]) -> Guide {
         .collect();
     let xfer = syscribe_model::evidence_transfer::TransferSettings::load(model_root);
     let transfer = xfer.on().then(|| xfer.mode.name().to_string());
-    Guide { root, ids, types, validate, gates, policy, imported, transfer }
+    let rl = syscribe_model::req_lint::ReqLintConfig::load(model_root);
+    let req_lint = rl.present.then_some(rl);
+    Guide { root, ids, types, validate, gates, policy, imported, transfer, req_lint }
 }
 
 /// The rule for a model with imported packages (ADR-SYS-OVERLAY-001); `None` without one.
@@ -236,6 +245,22 @@ fn imported_rule(g: &Guide) -> Option<String> {
          Annotate an imported requirement with `syscribe -m {root} set <id> <field>=<value>` or `applies-when <id> --set <expr>`, which write its overlay \
          (`syscribe help Overlay`); change its text or name in the source and re-import. A stale overlay (`W570`) means the source text changed: \
          re-review the local fields against `syscribe -m {root} overlay show <id>`, then run `overlay accept <id>`."
+    ))
+}
+
+/// The requirement-lint rule, only with a `[reqLint]` table (GH #586, ADR-SYS-REQLINT-001).
+fn req_lint_rule(g: &Guide) -> Option<String> {
+    let cfg = g.req_lint.as_ref()?;
+    let root = &g.root;
+    let human = if cfg.human_waivers {
+        " Here a lint waiver is a person's decision (`[reqLint] human_waivers`): never write `lintWaivers:`; leave the finding for a person."
+    } else {
+        " Waive a finding that is right where it is with `set <REQ-id> lintWaiver.add code=<W1xx> match=<word> reason=\"…\" --by <you>`, never to silence the tool."
+    };
+    Some(format!(
+        "Check the wording of a requirement you write with `syscribe -m {root} req-lint <REQ-id>`: `shall`, a measurable property, no vague term, escape clause, \
+         placeholder or unitless bound. When a word is precise in this project, define it once as a `Term` (`syscribe template Term`; \
+         `glossary candidates` lists what to define) instead of rewording it everywhere.{human}"
     ))
 }
 
@@ -271,7 +296,7 @@ fn rules(g: &Guide) -> Vec<String> {
         "Check a reference with `check-ref <ref>`; an unfamiliar finding with `syscribe explain <code>`; a type with `syscribe help <Type>`.".to_string(),
         "A task is not finished until every command under \"Before declaring work done\" exits 0.".to_string(),
     ];
-    for r in [imported_rule(g), transfer_rule(g)].into_iter().flatten() {
+    for r in [imported_rule(g), transfer_rule(g), req_lint_rule(g)].into_iter().flatten() {
         // Before the closing "a task is not finished" rule.
         out.insert(out.len() - 1, r);
     }

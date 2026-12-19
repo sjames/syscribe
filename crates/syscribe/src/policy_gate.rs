@@ -76,6 +76,7 @@ pub fn init(model_root: &Path, command: &str, args: &[String]) -> Result<(), Str
     if agent_active() {
         // A `move` carries an element's existing review to its new file; it changes none.
         let moving = command == "move";
+        let human_waivers = syscribe_model::req_lint::ReqLintConfig::load(model_root).human_waivers;
         syscribe_model::fsio::set_content_guard(move |path, new| {
             if path.extension().is_none_or(|e| e != "md") {
                 return Ok(());
@@ -84,6 +85,10 @@ pub fn init(model_root: &Path, command: &str, args: &[String]) -> Result<(), Str
             let new = String::from_utf8_lossy(new);
             if !moving {
                 syscribe_model::link_provenance::check_content(old.as_deref(), &new).map_err(|r| r.to_string())?;
+                // `[reqLint] human_waivers = true` (ADR-SYS-REQLINT-001, owner decision 5): a lint waiver is a person's.
+                if human_waivers {
+                    syscribe_model::req_lint::check_waiver_content(old.as_deref(), &new)?;
+                }
             }
             agent_policy::check_answer_content(policy_ref(), old.as_deref(), &new).map_err(|r| r.to_string())
         });

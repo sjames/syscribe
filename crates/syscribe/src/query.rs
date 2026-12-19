@@ -4371,6 +4371,12 @@ verificationMethod: test
 #     reason: "Also covers message B"
 #     kind: clarification       # clarification | scope-change (a scope-change needs ref: to the owner's decision, W325)
 #     ref: PI-PREFIX-001#Q1     # optional: answered question, ReviewRecord id or commit sha
+# earsPattern: event   # optional: ubiquitous | event | state | unwanted | optional | complex (W118 when a sentence differs)
+# lintWaivers:   # a requirement-lint finding judged acceptable (`syscribe help req-lint`)
+#   - code: W110                # W110–W118
+#     match: suitable           # optional: only this word or phrase
+#     reason: "IEC 61851 defines a suitable connector"
+#     by: alice
 ---
 
 The system shall ...
@@ -5789,6 +5795,37 @@ calibrationDue: 2027-01-01
 The rig a test runs on. Name it from a `TestCase` or `TestPlan` with `runsOn:`; list what
 the test needs with `requiresCapabilities:` (`W891` when the rig lacks one).
 "#,
+        "term" => r#"---
+type: Term
+id: TERM-PREFIX-WORD
+name: "rated power"            # the term as it is written in requirements
+# synonyms: [nameplate power]  # other spellings that mean the same
+# acronym: RP                  # the short form; counts as defined for W116
+# avoid: [nominal power]       # words not to use for this concept (W117 names this term)
+# status: approved             # draft | approved | deprecated
+# replacedBy: TERM-PREFIX-NEW  # the preferred Term when this one is deprecated
+---
+
+The definition: what the term means in this project, precisely enough that a reviewer can
+check a requirement that uses it. Where the word appears in a requirement the lint does not
+report it as vague (`syscribe help glossary`).
+"#,
+        "glossary" => r#"---
+type: Glossary
+name: ProjectGlossary
+terms:                         # each entry becomes a Term (id derived from name when omitted)
+  - name: maximum power point tracking
+    acronym: MPPT
+    definition: Adjusting the operating voltage of a PV string to the point of maximum power.
+  - name: normal band
+    id: TERM-PREFIX-NORMAL-BAND   # optional; an explicit id wins
+    synonyms: [normal operating band]
+    avoid: [nominal range]
+    definition: The voltage and frequency range inside which the unit stays connected.
+---
+
+What this glossary covers. Each `terms:` entry is a `Term`; `syscribe -m <root> glossary list` shows them.
+"#,
         "residualrisk" => r#"---
 type: ResidualRisk
 id: RISK-PREFIX-001
@@ -5957,7 +5994,7 @@ const TEMPLATE_GROUPS: &[&str] = &[
 fn template_group(name: &str) -> &'static str {
     match name {
         "Requirement" | "TestCase" | "TestPlan" | "ADR" | "Baseline" | "PlanningItem"
-        | "ReviewRecord" | "TradeStudy" | "TestEnvironment" | "ResidualRisk" => "Native elements",
+        | "ReviewRecord" | "TradeStudy" | "TestEnvironment" | "ResidualRisk" | "Term" | "Glossary" => "Native elements",
         "Package" | "LibraryPackage" | "Namespace" | "Dependency" | "Diagram" | "Document" => "Packages & views",
         "FeatureDef" | "FeatureModel" | "Configuration" => "PLE",
         "HazardousEvent" | "SafetyGoal" | "FaultTree" | "FaultTreeGate" | "FaultTreeEvent"

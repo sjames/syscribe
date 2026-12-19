@@ -209,6 +209,8 @@ Derived-diagram view fields (`type: Diagram`, spec §8.16.10): `include` (a map 
 | `decomposedFrom` | string | Original ASIL (A–D) before decomposition; the notation `asilLevel: B(D)` sets it implicitly. `asilLevel` also accepts `QM` (E878, E879) |
 | `tags` | list | Free-form tags |
 | `amendments` | list | Recorded changes after acceptance/approval (GH #454, §8.17.5): `{date: YYYY-MM-DD, by, reason, ref?, kind: clarification\|scope-change}`; `ref` names an answered question `PI-X#Qn`, an element id (e.g. a `ReviewRecord`) or a commit. Add with `syscribe set <id> amendment.add kind=… reason=… [ref=…] --by <you>`. `E330` malformed or unresolved `ref`; `W325` scope-change without an owner reference; `W324` (opt-in `[traceability] require_amendments`) normative change since acceptance with no amendment. ADR/Requirement only (`W047` elsewhere); excluded from the suspect projection |
+| `earsPattern` | string | `ubiquitous` · `event` · `state` · `unwanted` · `optional` · `complex` — the EARS class every obligation sentence must have (GH #586, §8.11.7); `W118` when a sentence differs, `E132` when malformed. Requirement only (`W047` elsewhere) |
+| `lintWaivers` | list | Requirement-lint findings judged acceptable (GH #586, §8.11.7): `{code: W110–W118, reason, match?, item?, by?}` — `match` limits it to one word or phrase (case-insensitive), `item` to one item (anchor or number). Add with `syscribe set <id> lintWaiver.add code=… reason=… [match=…] --by <you>`. `W119` malformed or stale; refused to an agent with `[reqLint] human_waivers = true`. Requirement only (`W047` elsewhere); excluded from the suspect projection |
 
 ## Native TestCase extra fields
 
@@ -245,6 +247,19 @@ Derived-diagram view fields (`type: Diagram`, spec §8.16.10): `include` (a map 
 | `deciders` | string or list | Decision-makers: stakeholder `PartDef` qnames or free-text names. Display metadata, not resolved; shown by `show`. ADR-only (`W047` on any other type) |
 | `supersedes` | string or list | The `ADR`(s) this one replaces (`E320` unresolved/non-ADR, `E321` cycle, `W313` target not `superseded`, `W314` a `breakdownAdr:` still cites a superseded ADR). `supersededBy` is computed and shown by `show`/`links` |
 | `amendments` | list | Recorded changes after acceptance/approval (GH #454, §8.17.5): `{date: YYYY-MM-DD, by, reason, ref?, kind: clarification\|scope-change}`; `ref` names an answered question `PI-X#Qn`, an element id (e.g. a `ReviewRecord`) or a commit. Add with `syscribe set <id> amendment.add kind=… reason=… [ref=…] --by <you>`. `E330` malformed or unresolved `ref`; `W325` scope-change without an owner reference; `W324` (opt-in `[traceability] require_amendments`) normative change since acceptance with no amendment. ADR/Requirement only (`W047` elsewhere); excluded from the suspect projection |
+
+## Glossary fields (`Term`, `Glossary`; §8.11.8)
+
+| Field | Type | Notes |
+|---|---|---|
+| `id` | string | `TERM-*` (`^TERM(-[A-Z0-9]{2,12})+$`, need not end in a number); required on a per-file `Term`, derived from `name` on a `Glossary` entry |
+| `name` | string | The term as written in requirements (free prose); referenced by its plain words — case-insensitive, whole words, a trailing s/es accepted |
+| `synonyms` | list | `Term`: other spellings that mean the same; each quietens the lint like the name |
+| `acronym` | string | `Term`: the short form, one word; counts as defined for `W116` |
+| `avoid` | list | `Term`: words not to use for this concept; each use is `W117`, naming the term |
+| `status` | string | `Term`: `draft` · `approved` (default) · `deprecated` |
+| `replacedBy` | string | `Term`: the preferred `Term` when this one is deprecated (`W117` names it) |
+| `terms` | list | `Glossary` sheet: flat list of `{name, definition, id?, synonyms?, acronym?, avoid?, status?, replacedBy?}`, each exploded into a `Term` with qualified name `<sheet>::<id>`; `definition` becomes the body (`E130`, `E131`; `W048` on another type) |
 
 ## PlanningItem fields (§23)
 
@@ -674,6 +689,12 @@ file at all) is always legal.
 | `[traceCode]` | `exclude` | No | list of globs | `[]` | Repository-relative globs not walked (`target/`, `node_modules/`, `.git/` always excluded). |
 | `[traceCode]` | `baseline` | No | string | `trace-code-baseline.toml` | Baseline file, relative to the model root: `[[untraced]]` tables of `path` + `reason`; it only shrinks (`trace-code --write-baseline` refreshes it). |
 | `[traceCode]` | `validate` | No | bool | `false` | `W326` (an untraced unit not in the baseline) and `W327` (a stale baseline entry) in `validate`. A malformed `[traceCode]` entry (unknown key, unknown unit kind, wrong type) is `W328` and ignored. |
+| `[reqLint]` | `validate` | No | bool | `false` | `validate` raises the enabled lint rules (W110–W118) for native Requirements past `draft`, as warnings (GH #586). `req-lint` runs them whatever this says. `W119` (malformed table, malformed or stale waiver) and `E132` are raised regardless |
+| `[reqLint]` | `enable` | No | list of codes | `[]` | Turn on the opt-in rules `W114` (two `shall` in a sentence) and `W116` (undefined acronym) |
+| `[reqLint]` | `disable` | No | table code → reason | `{}` | Turn a rule off, with a reason (`disable = { W115 = "bounds are value references" }`); a bare list or an empty reason is `W119` |
+| `[reqLint]` | `extra_vague_words` / `extra_escape_phrases` (camelCase accepted) | No | list of strings | `[]` | Project words added to `W110` / `W111` |
+| `[reqLint]` | `imported` | No | bool | `false` | `validate` also lints requirements of `importedFrom:` packages (their text belongs to the source tool) |
+| `[reqLint]` | `human_waivers` (alias `humanWaivers`) | No | bool | `false` | An agent's write of a `lintWaivers:` entry (CLI `--by` without `--as-human`, MCP write) is refused; removing one is allowed |
 | `[references]` | `open_markers` (alias `openMarkers`) | No | list of strings | `["to confirm", "to be confirmed", "TBC", "pending confirmation", "awaiting"]` | Phrases that mark a citation of an `answered` PlanningItem question (`PI-X#Q3`) as stale — `W094` when one occurs, case-insensitively as whole words, in the citing sentence. Replaces the defaults; `[]` disables `W094`. A malformed entry (unknown key, not a list of non-empty strings) is `W094` on `.syscribe.toml` and ignored. GH #453, spec §5.7. |
 | `[references]` | `copied_values` (alias `copiedValues`) | No | bool | `false` | `W095`: a numeric literal in an element body (prose or scenario) equal to the current value of an attribute of an element it links to, not written as a value reference `{{Elem.attr}}` (spec §5.8, GH #452). Whole tokens only; values below 10 and years (1900–2100) are ignored. Not a Boolean: `W094` against `.syscribe.toml`, and W095 stays off. `W096` (stale copies of previous values) does not need it. |
 | `[references]` | `knockout` | No | bool | `false` | `W333` (GH #585): a cited design value or a bound feature parameter that no in-process check notices when it changes (see `syscribe help knockout`). |

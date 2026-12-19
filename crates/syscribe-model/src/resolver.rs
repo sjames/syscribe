@@ -49,6 +49,8 @@ static BL_RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
 // PlanningItem stable-ID pattern (REQ/TC/ADR-style, requires trailing numeric suffix;
 // REQ-TRS-PLANITEM-001)
 static PI_RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+// Term stable-ID pattern (FEAT-style, no trailing numeric suffix; ADR-SYS-REQLINT-001)
+static TERM_RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
 
 fn req_re() -> &'static regex::Regex {
     // Category segment(s) before the numeric suffix are optional (`*`, not `+`):
@@ -174,6 +176,17 @@ pub fn is_pi_id(s: &str) -> bool {
     pi_re().is_match(s) || extra_matches("PI", s)
 }
 
+fn term_re() -> &'static regex::Regex {
+    // TERM ids need no trailing numeric segment (FEAT/BL-style, ADR-SYS-REQLINT-001 D3):
+    // `TERM-NORMAL-BAND`. Each segment is [A-Z0-9]{2,12}.
+    TERM_RE.get_or_init(|| regex::Regex::new(r"^TERM(-[A-Z0-9]{2,12})+$").unwrap())
+}
+
+/// Returns true for TERM-* IDs (Term, ADR-SYS-REQLINT-001).
+pub fn is_term_id(s: &str) -> bool {
+    term_re().is_match(s) || extra_matches("TERM", s)
+}
+
 // ── Configurable additional stable-ID prefixes (REQ-TRS-ID-007) ──────────────────
 //
 // Each id-identified type has a fixed built-in prefix; a project may declare *extra*
@@ -225,6 +238,7 @@ pub const STABLE_ID_KINDS: &[(&str, &str, bool)] = &[
     ("FeatureDef", "FEAT", false),
     ("Baseline", "BL", false),
     ("PlanningItem", "PI", true),
+    ("Term", "TERM", false),
 ];
 
 static PREFIX_RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
@@ -426,6 +440,7 @@ pub fn is_stable_id(s: &str) -> bool {
         || feat_re().is_match(s)
         || bl_re().is_match(s)
         || pi_re().is_match(s)
+        || term_re().is_match(s)
         || any_extra_matches(s)
 }
 
