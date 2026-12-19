@@ -59,6 +59,16 @@ table is checked against **its own** elements (an element of this model naming p
 not count) and reported separately; a peer without the table is listed as not checked.
 `--write-baseline` writes only this model's baseline — refresh a peer's in the peer.
 
+**Code in another git repository.** Roots are resolved, then compared with the repository root:
+a root that resolves outside it (`../code/src`) is a configuration error — exit 1, `W328` in
+`validate` — naming the root, and none of its files is listed, because no `implementedBy:` entry
+outside the root can name them. A root that passes through `..` but stays inside (`model/../src`) is
+fine. Code in a git submodule is inside the repository and needs nothing. For a sibling checkout,
+set `repo_root` in `.syscribe.toml` to the common parent and write roots and `repo:` paths relative
+to it (`repo_root = "../.."`, `roots = ["code/src"]`, `implementedBy: [repo:code/src/brake.c]`);
+`repo_root` moves the base of every `repo:` path in the model. Guide:
+docs/model-guide/code-in-other-repositories.md.
+
 **In `validate`.** `[traceCode] validate = true` makes `validate` raise `W326` for each new
 untraced unit and `W327` for each stale baseline entry, gateable with `--deny W326 --deny W327`.
 
@@ -75,7 +85,7 @@ untraced unit and `W327` for each stale baseline entry, gateable with `--deny W3
 ## EXIT CODES
     0  no new untraced unit and no stale baseline entry (or the baseline was written)
     1  usage or configuration error: no [traceCode] table, a malformed entry, a missing root,
-       an unreadable baseline
+       a root outside the repository root, an unreadable baseline
     2  a new untraced unit, or a stale baseline entry
 
 ## EXAMPLES

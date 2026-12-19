@@ -150,7 +150,13 @@ pub fn resolve_query(config: &ValidateConfig, repo_root: &Path, raw: &str, cwd: 
             None => repo_root.join(&path),
         }
     };
-    let rel = rel_to(repo_root, &abs).ok_or_else(|| format!("`{raw_t}` is outside the repository {}", repo_root.display()))?;
+    // GH #589: say what to do — code in another git repository needs `repo_root` set to a common parent.
+    let rel = rel_to(repo_root, &abs).ok_or_else(|| {
+        format!(
+            "`{raw_t}` is outside the repository {} — to own code in another git repository (a sibling checkout), set `repo_root` in .syscribe.toml to a common parent of both repositories and name the code relative to it (`repo:<repo>/<path>`), or make it a git submodule; see `syscribe help owners`",
+            repo_root.display()
+        )
+    })?;
     Ok(Query { raw: raw_t.to_string(), rel, symbol })
 }
 

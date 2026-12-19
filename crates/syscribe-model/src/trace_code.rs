@@ -1,4 +1,4 @@
-//! Code that no design element or TestCase names (GH #451, `REQ-TRS-TRACECODE-001..004`).
+//! Code that no design element or TestCase names (GH #451, `REQ-TRS-TRACECODE-001..005`).
 //!
 //! `implementedBy:` and `sourceFile:` say which code realises or verifies an element; this module
 //! answers the reverse question. A `[traceCode]` table in `<model_root>/.syscribe.toml` names the
@@ -288,18 +288,37 @@ fn excluded(globs: &[String], rel: &str, is_dir: bool) -> bool {
     })
 }
 
-/// Every code unit under the configured roots of `repo_root`. Roots that do not exist are returned as
-/// problems. Units do not nest: below a directory unit nothing else is a unit.
+/// The problem for a `[traceCode]` root that resolves to `dir`, outside `repo_root` (GH #589).
+fn outside_root_problem(root: &str, dir: &Path, repo_root: &Path) -> String {
+    format!(
+        "[traceCode] roots: '{root}' resolves to {}, outside the repository root {} — code there can never be traced, because \
+         implementedBy:/sourceFile: paths are read relative to that root; its files are not listed. For code in another git \
+         repository, set `repo_root` in .syscribe.toml to a common parent of both repositories and write the root (and every \
+         `repo:` path) relative to it, or make the code a git submodule — see `syscribe help trace-code`",
+        dir.display(),
+        repo_root.display()
+    )
+}
+
+/// Every code unit under the configured roots of `repo_root`. Roots that do not exist, or that resolve
+/// outside `repo_root` (GH #589, `REQ-TRS-TRACECODE-005`), are returned as problems and contribute no
+/// unit. A root is compared by its resolved path, so `a/../b` that stays inside is accepted and its
+/// units are named `b/…`. Units do not nest: below a directory unit nothing else is a unit.
 pub fn discover_units(repo_root: &Path, cfg: &TraceCodeConfig) -> (Vec<Unit>, Vec<String>) {
+    let repo_root = lenient_canonical(repo_root);
     let mut units = Vec::new();
     let mut problems = Vec::new();
     for root in &cfg.roots {
-        let dir = if root.is_empty() { repo_root.to_path_buf() } else { repo_root.join(root) };
+        let dir = if root.is_empty() { repo_root.clone() } else { lenient_canonical(&repo_root.join(root)) };
+        let Some(rel) = rel_to(&repo_root, &dir) else {
+            problems.push(outside_root_problem(root, &dir, &repo_root));
+            continue;
+        };
         if !dir.is_dir() {
             problems.push(format!("[traceCode] roots: '{root}' is not a directory under {}", repo_root.display()));
             continue;
         }
-        walk(&dir, root, cfg, &mut units);
+        walk(&dir, &rel, cfg, &mut units);
     }
     units.sort_by(|a, b| a.path.cmp(&b.path));
     units.dedup_by(|a, b| a.path == b.path);
@@ -658,6 +677,24 @@ mod tests {
         let c = TraceCodeConfig::from_value(&v);
         assert_eq!(c.problems.len(), 3, "{:?}", c.problems);
         assert_eq!(c.rules, [UnitRule { kind: UnitKind::File, under: Some("s".into()), extensions: vec!["sh".into()] }]);
+    }
+
+    #[test]
+    fn a_root_outside_the_repository_is_a_problem_and_contributes_no_unit() {
+        let base = std::env::temp_dir().join(format!("syscribe-tc-outside-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        for f in ["sys/src/a.c", "code/src/b.c"] {
+            let p = base.join(f);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, "int x;\n").unwrap();
+        }
+        let v: toml::Value = toml::from_str("roots = [\"../code/src\", \"x/../src\"]\nunits = [{ kind = \"file\", extensions = [\"c\"] }]\n").unwrap();
+        let c = TraceCodeConfig::from_value(&v);
+        let (units, problems) = discover_units(&base.join("sys"), &c);
+        assert_eq!(units.iter().map(|u| u.path.as_str()).collect::<Vec<_>>(), ["src/a.c"]);
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].contains("'../code/src'") && problems[0].contains("outside the repository root") && problems[0].contains("repo_root"), "{}", problems[0]);
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]

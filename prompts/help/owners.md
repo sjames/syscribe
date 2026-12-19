@@ -26,6 +26,12 @@ goes further and walks everything a change reaches.
 Exit `0` (also when nothing names the path), `1` on a usage error or a path outside the repository. The MCP
 tool `owners` returns the same data.
 
+**Code in another git repository.** A path is looked up relative to the repository root (`repo_root` in
+`.syscribe.toml`, else the model's git work tree). Code in a git submodule is inside it. For a sibling checkout
+(`ws/sys/model`, `ws/code`), set `repo_root = "../.."` (the common parent) and name the code
+`repo:code/src/…`; without it such a path is refused as outside the repository, with this hint. `repo_root`
+moves the base of every `repo:` path in the model. Guide: docs/model-guide/code-in-other-repositories.md.
+
 ## OPTIONS
     --json   `{schemaVersion, results: [{query, path, symbol?, designElements: [{id, qualifiedName, type,
              name?, status?, names: [{entry, via, relation}]}], requirements: [{…, satisfiedBy}],

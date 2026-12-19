@@ -77,6 +77,7 @@ nav:
       - Build System Integration: model-guide/build-export.md
       - User-Defined Link Types: model-guide/link-types.md
       - Multi-Repository Composition: model-guide/multi-repo.md
+      - Code in Other Git Repositories: model-guide/code-in-other-repositories.md
       - Native SysMLv2 Submodels: model-guide/sysmlv2-submodel.md
       - Foreign-Format Plugins (stdio): model-guide/stdio-plugins.md
       - Generators (stdio): model-guide/generators.md
