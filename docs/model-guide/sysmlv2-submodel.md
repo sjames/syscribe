@@ -775,15 +775,10 @@ fault}]` — the `enum` keyword prefix is optional per the grammar, both forms s
 inside `Vehicle`, an `Enumeration` (`armStatus`, `typedBy: ArmStatus`) — the existing hand-authored
 `EnumerationDef`/`Enumeration` schema, just never previously exercised by SysMLv2 ingestion.
 
-**A first for this mapping series, worth knowing**: `enum def`'s body (`EnumerationBody`) carries no
-`doc /* ... */` capability at all — every other mapped kind so far had at least *some* path to a
-`Doc` variant in its body type, even Flow's indirect one. A `doc` comment written inside an `enum
-def` has nowhere to land in this parser version; the synthesized `EnumerationDef`'s `doc` stays
-empty, unconditionally. Each literal also carries only its `name` — an initializer
-(`low = 0.25;`) is parsed and discarded by the vendored parser itself, so a `values:` entry is
-always just `{name: ...}`, never the spec's richer optional `value:`/`valueKind:`/`unit:`/
-`metadata:` sub-fields. `Enumeration` (the usage) has no documented schema of its own beyond
-`typedBy:`/`doc` — `multiplicity`/the rare `end enum` prefix form aren't lifted.
+Since GH #602 (`REQ-TRS-SYSMLV2-116`, §42) an `enum def`'s doc and `@T { … }` applications are its
+doc and `metadata:`, and each literal carries `value:`/`unit:`/`valueKind:` for an initializer
+(`low = 0.25 [SI::m];`) and `metadata:` for its `#T` prefixes and body applications. An `Enumeration`
+(the usage) keeps its `multiplicity:` and value.
 
 ## 19. Cases, analysis cases, verification cases — `REQ-TRS-SYSMLV2-026`/`-027`/`-028`
 
@@ -1865,3 +1860,39 @@ A variable or an initial effect that would not read back identically (an unknown
 `initialEffect:` that is not a map) is reported as `// dropped: variables[<name>] on <qname>` or
 `// dropped: initialEffect on <qname>`, never dropped silently, on a state def or an action alike. A
 case has no `variables:`; any there are reported as `// dropped: variables on <qname>`.
+
+## 42. Attribute multiplicities, attribute bodies, enumerations and string literals — `REQ-TRS-SYSMLV2-116`, `REQ-TRS-SYSMLV2-117` (GH #602)
+
+Before GH #602 the reader lost some members with no finding. Each is now read, or counted in `W543`:
+
+| SysML v2 | Read as |
+|---|---|
+| `attribute ports : Integer[1..4];`, `enum modes [0..2] : Mode;` | `multiplicity: "1..4"` / `"0..2"` |
+| `attribute codes : Integer[2] ordered nonunique;` (also `part`, `port`, a keyword-less feature) | `isOrdered: true`, `isNonunique: true` |
+| `attribute mode : Mode = Mode::off;`, `= a.b`, `= n * 2`, `= ("a", "b")` | `value:` as the expression text |
+| `attribute r = n;` (a bare name: the export would write it back as a string) | counted as `value expression` |
+| `attribute x := 0;`, `default = 0`, `default := 0` | `valueKind: initial` / `default-bound` / `default-initial` |
+| the usages in an `attribute def`, `attribute`, `item` or `enum` usage body | that element's children (as an `item def`'s); `connect`, `bind`, `succession`, KerML members, … counted under their own kinds |
+| `enum def L { low = 0.25 [SI::m]; }` | `values: [{name: low, value: 0.25, unit: SI::m}]` |
+| `doc` and `@T { … }` in an `enum def` body | the enumeration's doc and `metadata:` |
+| `#T on = 1;`, `enum standby { @T { k = "v"; } }` | the literal's `metadata:` (types resolved like an element's) |
+| a literal's typing, multiplicity, subsetting, redefinition, short name, doc or other body member | counted as `enumeration literal member` |
+
+A string literal is read with every KerML escape decoded (`\"`, `\'`, `\\`, `\n`, `\t`, `\r`, `\b`,
+`\f`); the parser itself decodes only `\"`.
+
+`sysml-v2-parser` 0.62.0 drops the multiplicity of `enum e : T [0..2];` (after the typing) with no
+diagnostic. `export-sysml` therefore writes an `Enumeration`'s multiplicity before its typing
+(`enum e [0..2] : T;`), which the parser reads.
+
+On export (`REQ-TRS-SYSMLV2-117`), a string `value:` is written unquoted, as an expression, only when it
+parses as one *and* every bare name in it is a name in the model: the last segment of an element's
+qualified name or the `name:` of an inline feature, enumeration literal, parameter, variable or other
+frontmatter list entry. A name inside a qualified name (`Mode::off`), a called function, a unit in
+`[…]` or an expression keyword is not checked. So `n * 2` next to a feature `n` stays an expression,
+and `Cdd_Gateway.h` and `include/Cdd_Gateway.h`, which parse as a feature chain and a division but name
+nothing, are written `"Cdd_Gateway.h"` and `"include/Cdd_Gateway.h"`. Every string literal escapes `\`,
+`"`, newline, tab, carriage return, backspace and form feed, and the reader decodes them back. An
+enumeration literal's `metadata:` is written as annotations in the literal's body
+(`enum on = 1 { @Tag { note = "x"; } }`) instead of a `// dropped:` line. The `@Syscribe…` annotations
+keep their single-quoted values (`@SyscribeStep { variable = 'true'; }`).

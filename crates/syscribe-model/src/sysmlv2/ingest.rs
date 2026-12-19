@@ -61,6 +61,40 @@ pub(crate) fn with_doc<R>(doc: &DocRef, f: impl FnOnce() -> R) -> R {
     out
 }
 
+/// GH #602 (`REQ-TRS-SYSMLV2-117`): the text of a string literal with every KerML escape decoded
+/// (`\"`, `\'`, `\\`, `\n`, `\t`, `\r`, `\b`, `\f`); the parser itself decodes only `\"`.
+fn string_literal_text(s: sysml_v2_parser::ast::StringLiteral) -> Option<String> {
+    with_cur(|d| d.string_literal(s).map(decode_kerml_string)).flatten()
+}
+
+/// Decode an authored KerML `STRING_VALUE` (quotes included). An unknown escape keeps its backslash.
+pub(crate) fn decode_kerml_string(authored: &str) -> String {
+    let inner = authored.strip_prefix('"').unwrap_or(authored);
+    let inner = inner.strip_suffix('"').unwrap_or(inner);
+    let mut out = String::with_capacity(inner.len());
+    let mut chars = inner.chars();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        match chars.next() {
+            Some('n') => out.push('\n'),
+            Some('t') => out.push('\t'),
+            Some('r') => out.push('\r'),
+            Some('b') => out.push('\u{8}'),
+            Some('f') => out.push('\u{c}'),
+            Some(e @ ('"' | '\'' | '\\')) => out.push(e),
+            Some(other) => {
+                out.push('\\');
+                out.push(other);
+            }
+            None => out.push('\\'),
+        }
+    }
+    out
+}
+
 fn with_cur<R>(f: impl FnOnce(&sysml_v2_parser::ParsedDocument) -> R) -> Option<R> {
     CUR_DOC.with(|c| c.borrow().as_ref().map(|d| f(d)))
 }
@@ -847,6 +881,14 @@ struct Spec {
     /// `REQ-TRS-SYSMLV2-055` -- an attribute usage's literal value and its unit.
     value: Option<serde_yaml::Value>,
     unit: Option<String>,
+    /// GH #602 (`REQ-TRS-SYSMLV2-116`) -- `:=` / `default =` / `default :=` on a mapped value.
+    value_kind: Option<String>,
+    /// GH #602 (`REQ-TRS-SYSMLV2-116`) -- `ordered` / `nonunique` after a usage's multiplicity.
+    is_ordered: Option<bool>,
+    is_nonunique: Option<bool>,
+    /// GH #602 (`REQ-TRS-SYSMLV2-116`) -- `derived` / `constant` on an attribute usage.
+    is_derived: Option<bool>,
+    is_constant: Option<bool>,
     /// `REQ-TRS-SYSMLV2-083` -- `individual` on an occurrence usage.
     is_individual: Option<bool>,
     /// `REQ-TRS-SYSMLV2-084` -- a `dependency`'s endpoints (raw text until resolved after the merge).
@@ -1080,6 +1122,11 @@ fn push_synth(
             fm.filter_condition = spec.filter_condition;
             fm.includes = spec.includes;
             fm.value = spec.value;
+            fm.value_kind = spec.value_kind;
+            fm.is_ordered = spec.is_ordered;
+            fm.is_derived = spec.is_derived;
+            fm.is_constant = spec.is_constant;
+            fm.is_nonunique = spec.is_nonunique;
             fm.is_individual = spec.is_individual;
             fm.clients = spec.clients;
             fm.suppliers = spec.suppliers;
@@ -1243,7 +1290,7 @@ fn verify_target(v: &sysml_v2_parser::ast::VerifyRequirementMember) -> Option<St
 /// no diagnostic at all before this fixed) would be a usability trap.
 fn attribute_body_string(body: &sysml_v2_parser::ast::MetadataBody, key: &str) -> Option<String> {
     metadata_body_value(body, key).and_then(|e| match &e.value {
-        sysml_v2_parser::Expression::LiteralString(s) => with_cur(|d| d.decoded_string_literal(*s).map(|c| c.into_owned())).flatten(),
+        sysml_v2_parser::Expression::LiteralString(s) => string_literal_text(*s),
         other => feature_ref_string(other),
     })
 }
@@ -1624,7 +1671,7 @@ fn metadata_literal(e: &sysml_v2_parser::Expression) -> serde_yaml::Value {
 /// The decoded text of a string literal or quoted/bare name expression.
 fn attribute_body_text(e: &sysml_v2_parser::Expression) -> Option<String> {
     match e {
-        sysml_v2_parser::Expression::LiteralString(s) => with_cur(|d| d.decoded_string_literal(*s).map(|c| c.into_owned())).flatten(),
+        sysml_v2_parser::Expression::LiteralString(s) => string_literal_text(*s),
         other => feature_ref_string(other),
     }
 }
@@ -1929,6 +1976,19 @@ fn resolve_metadata(out: &mut [RawElement]) -> BTreeMap<String, usize> {
     for (target, entry) in moved {
         if let Some(t) = out.iter_mut().find(|e| e.qualified_name == target) {
             t.frontmatter.metadata.get_or_insert_with(Vec::new).push(entry);
+        }
+    }
+    // GH #602: an enumeration literal's `metadata:` types resolve from the enumeration's scope.
+    for e in out.iter_mut() {
+        let holder = e.qualified_name.clone();
+        for v in e.frontmatter.values.iter_mut().flatten() {
+            let Some(entries) = v.get_mut("metadata").and_then(|m| m.as_sequence_mut()) else { continue };
+            for entry in entries.iter_mut().filter_map(|x| x.as_mapping_mut()) {
+                let Some(t) = entry.get(ykey("type")).and_then(|v| v.as_str()).map(str::to_string) else { continue };
+                if let Some(q) = super::lookup_scoped(&defs, &holder, &t) {
+                    entry.insert(ykey("type"), ykey(&q));
+                }
+            }
         }
     }
     unresolved
@@ -2373,9 +2433,8 @@ fn render_expression(e: &sysml_v2_parser::Expression) -> String {
         E::LiteralInteger(i) => i.to_string(),
         E::LiteralInfinity => "*".to_string(),
         E::LiteralReal(r) => with_cur(|d| d.real_literal(*r).map(str::to_string)).flatten().unwrap_or_default(),
-        E::LiteralString(s) => {
-            format!("\"{}\"", with_cur(|d| d.decoded_string_literal(*s).map(|c| c.into_owned())).flatten().unwrap_or_default())
-        }
+        // GH #602: the literal as authored, escapes included, so the text reads back as the same string.
+        E::LiteralString(s) => with_cur(|d| d.string_literal(*s).map(str::to_string)).flatten().unwrap_or_else(|| "\"\"".to_string()),
         E::LiteralBoolean(b) => b.to_string(),
         E::FeatureRef(id) => qr(*id),
         E::MemberAccess { base, member, separator } => {
@@ -5319,6 +5378,76 @@ fn feature_multiplicity<'a>(
         .map(|m| &m.value)
 }
 
+/// GH #602 (`REQ-TRS-SYSMLV2-116`): the `valueKind:` of a feature value (§3.6.1) -- absent for the
+/// plain `=` binding, which is the native default.
+fn feature_value_kind(v: &sysml_v2_parser::ast::FeatureValue) -> Option<String> {
+    use sysml_v2_parser::ast::FeatureValueKind as K;
+    match (v.kind, v.is_default) {
+        (K::Bind, false) => None,
+        (K::Assign, false) => Some("initial".to_string()),
+        (K::Bind, true) => Some("default-bound".to_string()),
+        (K::Assign, true) => Some("default-initial".to_string()),
+    }
+}
+
+/// The value fields of a feature: `value:`, `unit:` and `valueKind:`.
+#[derive(Default)]
+struct ValueFields {
+    value: Option<serde_yaml::Value>,
+    unit: Option<String>,
+    value_kind: Option<String>,
+}
+
+/// GH #602 (`REQ-TRS-SYSMLV2-116`): a feature value as `value:`/`unit:`/`valueKind:`. A literal (with
+/// its unit) is the literal; any other expression is its text when `export-sysml` writes that text
+/// back as an expression (`Mode::off`, `a.b`, `n * 2`, `("a", "b")`; the native `value:` is a literal
+/// or an expression). The rest -- a bare name, which the export would read as a string, or an
+/// expression form with no text -- is counted as `value expression` in `W543`, never dropped
+/// silently.
+fn feature_value_fields(
+    value: Option<&sysml_v2_parser::Node<sysml_v2_parser::ast::FeatureValue>>,
+    multiplicity: Option<&sysml_v2_parser::Node<sysml_v2_parser::ast::Multiplicity>>,
+    file_path: &str,
+) -> ValueFields {
+    let Some(v) = value else { return ValueFields::default() };
+    let (literal, unit) = feature_value_and_unit(value, multiplicity);
+    let value_kind = feature_value_kind(&v.value);
+    if literal.is_some() {
+        return ValueFields { value: literal, unit, value_kind };
+    }
+    match reference_value_text(&v.value.expression.value) {
+        Some(text) => ValueFields { value: Some(text), unit: None, value_kind },
+        None => {
+            note_unmapped(file_path, "value expression");
+            ValueFields::default()
+        }
+    }
+}
+
+/// GH #602 (`REQ-TRS-SYSMLV2-116`): `isOrdered:`/`isNonunique:` from a usage's `ordered`/`nonunique`
+/// keywords (only the non-default spellings are fields).
+fn multiplicity_flags(m: &sysml_v2_parser::ast::MultiplicityModifiers) -> (Option<bool>, Option<bool>) {
+    (m.is_ordered().then_some(true), (!m.is_unique()).then_some(true))
+}
+
+impl Spec {
+    /// GH #602: set `isOrdered`/`isNonunique` from a usage's multiplicity keywords.
+    fn with_multiplicity_flags(mut self, m: Option<&sysml_v2_parser::ast::MultiplicityModifiers>) -> Self {
+        if let Some(m) = m {
+            (self.is_ordered, self.is_nonunique) = multiplicity_flags(m);
+        }
+        self
+    }
+
+    /// GH #602: set `value:`/`unit:`/`valueKind:`.
+    fn with_value(mut self, v: ValueFields) -> Self {
+        self.value = v.value;
+        self.unit = v.unit;
+        self.value_kind = v.value_kind;
+        self
+    }
+}
+
 /// GH #555/#556 (`REQ-TRS-SYSMLV2-101`/`-102`): a keyword-less usage -- `out cmd : Cmd;` (a
 /// directed parameter), `:>> mass = 5;` or `redefines mass = 5;` (a default reference usage) -- as
 /// an `Attribute`: a keyword-less feature of a part, port or item is a reference to a value, and
@@ -5332,6 +5461,8 @@ struct BareFeature<'a> {
     subsets: Option<&'a sysml_v2_parser::ast::SubsettingRelationship>,
     redefines: Option<&'a sysml_v2_parser::ast::SubsettingRelationship>,
     value: Option<&'a sysml_v2_parser::Node<sysml_v2_parser::ast::FeatureValue>>,
+    /// GH #602: its `ordered`/`nonunique` keywords.
+    modifiers: Option<&'a sysml_v2_parser::ast::MultiplicityModifiers>,
     /// GH #580: its `references`/`crosses` clauses.
     ref_cross: RefCross,
 }
@@ -5342,15 +5473,14 @@ fn convert_bare_feature(f: BareFeature<'_>, qname: &str, file_path: &str, out: &
         f.ref_cross.count(file_path);
         return false;
     }
-    let (value, unit) = feature_value_and_unit(f.value, f.multiplicity);
     let spec = Spec {
         typed_by: f.typed_by.filter(|t| !t.is_empty()),
         direction: f.direction,
-        value,
-        unit,
         ..Default::default()
     }
+    .with_value(feature_value_fields(f.value, f.multiplicity, file_path))
     .with_usage_relations(feature_multiplicity(f.value, f.multiplicity), f.subsets, f.redefines)
+    .with_multiplicity_flags(f.modifiers)
     .with_ref_cross(f.ref_cross);
     push_synth(out, &format!("{qname}::{name}"), file_path, ElementType::Attribute, &name, spec);
     true
@@ -5369,6 +5499,7 @@ fn convert_inout_decl(d: &sysml_v2_parser::ast::InOutDecl, qname: &str, file_pat
                 subsets: d.subsets.as_ref().map(|r| &r.value),
                 redefines: d.redefines.as_ref().map(|r| &r.value),
                 value: d.value.as_ref(),
+                modifiers: None,
                 ref_cross: RefCross::default(),
             },
             qname,
@@ -5396,6 +5527,7 @@ fn convert_default_reference_usage(
             subsets: d.subsets.as_ref().map(|r| &r.value),
             redefines: d.redefines.as_ref().map(|r| &r.value),
             value: d.value.as_ref(),
+            modifiers: Some(&d.multiplicity_modifiers),
             ref_cross: RefCross::of(&d.references, &d.crosses),
         },
         qname,
@@ -6253,6 +6385,7 @@ fn convert_part_usage(
         part.subsets.as_ref().map(|(r, _)| &r.value),
         part.redefines.as_ref().map(|r| &r.value),
     )
+    .with_multiplicity_flags(Some(&part.multiplicity_modifiers))
     .with_syscribe_meta(part_usage_syscribe_meta(elements))
     .with_doc(part_usage_doc(elements))
     .with_metadata(with_prefix_keywords(&part.prefix, body_metadata(elements)))
@@ -6508,7 +6641,7 @@ fn literal_value(e: &sysml_v2_parser::Expression) -> Option<(serde_yaml::Value, 
                     .map(serde_yaml::Number::from)?,
             ),
             E::LiteralString(s) => serde_yaml::Value::String(
-                with_cur(|d| d.decoded_string_literal(*s).map(|c| c.into_owned())).flatten().unwrap_or_default(),
+                string_literal_text(*s).unwrap_or_default(),
             ),
             E::LiteralBoolean(b) => serde_yaml::Value::Bool(*b),
             _ => return None,
@@ -6565,6 +6698,8 @@ fn convert_attribute_def(
     .with_doc(attribute_body_doc(elements))
     .with_metadata(body_metadata(elements));
     push_synth(out, &elem_qname, file_path, ElementType::AttributeDef, &a.name.s(), spec);
+    // GH #602: the attributes of an attribute def are its children, as those of an item def are.
+    convert_body_with_prefixes(elements, out, |e, out| convert_attribute_body_element(e, &elem_qname, file_path, out));
 }
 
 fn convert_attribute_usage(
@@ -6585,19 +6720,36 @@ fn convert_attribute_usage(
         sysml_v2_parser::AttributeBody::Brace { elements, .. } => elements.as_slice(),
         sysml_v2_parser::AttributeBody::Semicolon { .. } => &[],
     };
-    let (value, unit) = feature_value_and_unit(a.value.as_ref(), a.multiplicity.as_ref());
+    // GH #602: an `end` attribute has no element field (`isEnd` is an inline-feature key).
+    if a.is_end {
+        note_unmapped(file_path, "end feature");
+    }
     let spec = Spec {
         typed_by: a.typing.as_ref().map(|t| refs_display(&t.value.target)),
         // GH #556: `in attribute ack : Cmd;` keeps its direction.
         direction: a.direction.map(|d| direction_str(d).to_string()),
-        value,
-        unit,
+        // GH #602 (`REQ-TRS-SYSMLV2-116`): the usage prefix keywords and short name.
+        is_derived: a.is_derived.then_some(true),
+        is_constant: a.is_constant.then_some(true),
+        is_reference: a.is_reference.then_some(true),
+        is_abstract: matches!(a.usage_prefix, Some(sysml_v2_parser::ast::DefinitionPrefix::Abstract)).then_some(true),
+        is_variation: matches!(a.usage_prefix, Some(sysml_v2_parser::ast::DefinitionPrefix::Variation)).then_some(true),
+        short_name: odn(a.short_name),
         ..Default::default()
     }
-    .with_usage_relations(None, a.subsets.as_ref().map(|r| &r.value), a.redefines.as_ref().map(|r| &r.value))
+    .with_value(feature_value_fields(a.value.as_ref(), a.multiplicity.as_ref(), file_path))
+    // GH #602: the multiplicity and its `ordered`/`nonunique` keywords.
+    .with_usage_relations(
+        feature_multiplicity(a.value.as_ref(), a.multiplicity.as_ref()),
+        a.subsets.as_ref().map(|r| &r.value),
+        a.redefines.as_ref().map(|r| &r.value),
+    )
+    .with_multiplicity_flags(Some(&a.multiplicity_modifiers))
     .with_doc(attribute_body_doc(elements))
     .with_metadata(body_metadata(elements));
     push_synth(out, &elem_qname, file_path, ElementType::Attribute, &name, spec.with_ref_cross(rc));
+    // GH #602: the members of an attribute usage's body are its children.
+    convert_body_with_prefixes(elements, out, |e, out| convert_attribute_body_element(e, &elem_qname, file_path, out));
 }
 
 fn convert_port_def(
@@ -6696,6 +6848,7 @@ fn convert_port_usage(
         p.subsets.as_ref().map(|(r, _)| &r.value),
         p.redefines.as_ref().map(|r| &r.value),
     )
+    .with_multiplicity_flags(Some(&p.multiplicity_modifiers))
     .with_doc(port_usage_doc(elements))
     .with_metadata(with_prefix_keywords(&p.prefix, body_metadata(elements)));
     push_synth(out, &elem_qname, file_path, ElementType::Port, &p_name, spec.with_ref_cross(rc));
@@ -7084,40 +7237,90 @@ fn convert_enum_def(e: &sysml_v2_parser::ast::EnumDef, qname: &str, file_path: &
         return; // anonymous enum def: no identity to qname against
     };
     let enum_qname = format!("{qname}::{name}");
-    let values = e
-        .body
-        .members()
-        .filter_map(|n| match &n.value {
-            sysml_v2_parser::ast::EnumerationBodyElement::Value(v) => {
-                // GH #577: a literal's `references`/`crosses` clause has no `values:` field.
-                note_ref_cross(file_path, &v.value.references, &v.value.crosses);
-                let mut m = serde_yaml::Mapping::new();
-                m.insert(
-                    serde_yaml::Value::from("name"),
-                    serde_yaml::Value::from(odn(v.value.identification.name).unwrap_or_default()),
-                );
-                Some(serde_yaml::Value::Mapping(m))
+    use sysml_v2_parser::ast::EnumerationBodyElement as B;
+    let mut values = Vec::new();
+    let mut docs = Vec::new();
+    let mut metadata = Vec::new();
+    for n in e.body.members() {
+        match &n.value {
+            B::Value(v) => values.push(enum_literal_entry(&v.value, file_path)),
+            // GH #602 (`REQ-TRS-SYSMLV2-116`): the doc and metadata of the enumeration itself.
+            B::Annotating(a) => {
+                docs.extend(annotating_doc(a).map(|d| d.trim().to_string()).filter(|d| !d.is_empty()));
+                if let Some(m) = annotating_meta(a) {
+                    metadata.extend(meta_member_entries(MetaMember::Annotation(m)));
+                }
             }
-            _ => None,
-        })
-        .collect();
+            B::Error(_) => {}
+        }
+    }
     let spec = Spec {
         supertype: e.specializes.as_ref().map(|t| refs_display(&t.value.target)),
         values: nonempty_vec(values),
         ..Default::default()
-    };
+    }
+    .with_doc(docs.join("\n\n"))
+    .with_metadata(metadata);
     push_synth(out, &enum_qname, file_path, ElementType::EnumerationDef, &name, spec);
+}
+
+/// GH #602 (`REQ-TRS-SYSMLV2-116`): one enumeration literal as its `values:` entry (§8.5.2) --
+/// `name`, and `value`/`unit`/`valueKind` for `low = 0.25 [m]`, and `metadata` for its `#T` prefixes
+/// and the `@T { … }` applications in its body. What an entry has no field for (a typing, a
+/// multiplicity, a subsetting or redefinition, a short name, a doc or another member of its body) is
+/// counted as `enumeration literal member`; its `references`/`crosses` clauses as GH #577 counts them.
+fn enum_literal_entry(v: &sysml_v2_parser::ast::EnumeratedValue, file_path: &str) -> serde_yaml::Value {
+    note_ref_cross(file_path, &v.references, &v.crosses);
+    let mut m = serde_yaml::Mapping::new();
+    m.insert(ykey("name"), serde_yaml::Value::from(odn(v.identification.name).unwrap_or_default()));
+    let vf = feature_value_fields(v.value.as_ref(), v.multiplicity.as_ref(), file_path);
+    if let Some(x) = vf.value {
+        m.insert(ykey("value"), x);
+    }
+    if let Some(u) = vf.unit {
+        m.insert(ykey("unit"), ykey(&u));
+    }
+    if let Some(k) = vf.value_kind {
+        m.insert(ykey("valueKind"), ykey(&k));
+    }
+    let elements = match &v.body {
+        sysml_v2_parser::PartUsageBody::Brace { elements, .. } => elements.as_slice(),
+        sysml_v2_parser::PartUsageBody::Semicolon { .. } => &[],
+    };
+    let mut metadata: Vec<serde_yaml::Value> = v
+        .extension_keywords
+        .iter()
+        .flat_map(|k| metadata_entries(qr(k.value.annotation), None, Vec::new(), Vec::new()))
+        .collect();
+    metadata.extend(body_metadata(elements));
+    if !metadata.is_empty() {
+        m.insert(ykey("metadata"), serde_yaml::Value::Sequence(metadata));
+    }
+    let header = [
+        v.typing.is_some(),
+        feature_multiplicity(v.value.as_ref(), v.multiplicity.as_ref()).is_some(),
+        v.multiplicity_modifiers.is_authored(),
+        v.subsets.is_some(),
+        v.redefines.is_some(),
+        v.intersects.is_some(),
+        v.identification.short_name.is_some(),
+    ];
+    let body = elements
+        .iter()
+        .filter(|n| n.value.meta_member().is_none() && !matches!(&n.value, sysml_v2_parser::PartUsageBodyElement::Error(_)))
+        .count();
+    for _ in 0..header.iter().filter(|x| **x).count() + body {
+        note_unmapped(file_path, "enumeration literal member");
+    }
+    serde_yaml::Value::Mapping(m)
 }
 
 /// `REQ-TRS-SYSMLV2-025` — an `enum` usage synthesizes a real `Enumeration`.
 /// `EnumerationUsage.body` is exactly `AttributeBody` — the same shared
 /// type `AttributeDef`/`AttributeUsage`/`ItemDef` already use — so
 /// `attribute_body_doc` is reused unchanged, no new doc helper needed.
-/// `Enumeration` has no documented frontmatter schema of its own at all
-/// (the spec only lists it as "usage of an EnumerationDef" in the usage
-/// summary table) — `multiplicity`/`is_end` have no obvious native field to
-/// land in and stay unmapped, the same class of descope as Flow's
-/// `payload.multiplicity`.
+/// GH #602 (`REQ-TRS-SYSMLV2-116`): its multiplicity, value and body members
+/// are read; `end enum` is counted as `end feature`.
 fn convert_enum_usage(e: &sysml_v2_parser::ast::EnumerationUsage, qname: &str, file_path: &str, out: &mut Vec<RawElement>) {
     let rc = RefCross::of(&e.references, &[]);
     if e.name.s().is_empty() {
@@ -7125,6 +7328,9 @@ fn convert_enum_usage(e: &sysml_v2_parser::ast::EnumerationUsage, qname: &str, f
         return; // anonymous enum usage: no identity to qname against
     }
     let enum_qname = format!("{qname}::{}", e.name.s());
+    if e.is_end {
+        note_unmapped(file_path, "end feature");
+    }
     let elements = match &e.body {
         sysml_v2_parser::AttributeBody::Brace { elements, .. } => elements.as_slice(),
         sysml_v2_parser::AttributeBody::Semicolon { .. } => &[],
@@ -7133,9 +7339,13 @@ fn convert_enum_usage(e: &sysml_v2_parser::ast::EnumerationUsage, qname: &str, f
         typed_by: typing_first(e.typing.as_ref()),
         ..Default::default()
     }
+    // GH #602: its value and multiplicity.
+    .with_value(feature_value_fields(e.value.as_ref(), e.multiplicity.as_ref(), file_path))
+    .with_usage_relations(feature_multiplicity(e.value.as_ref(), e.multiplicity.as_ref()), None, None)
     .with_doc(attribute_body_doc(elements))
     .with_metadata(body_metadata(elements));
     push_synth(out, &enum_qname, file_path, ElementType::Enumeration, &e.name.s(), spec.with_ref_cross(rc));
+    convert_body_with_prefixes(elements, out, |el, out| convert_attribute_body_element(el, &enum_qname, file_path, out));
 }
 
 /// The common fields shared by every `case`/`analysis`/`verification`
@@ -7668,8 +7878,29 @@ fn convert_attribute_body_element(
         E::AttributeUsage(node) => convert_attribute_usage(&node.value, qname, file_path, out),
         // GH #555: `redefines size = 3;` / `:>> size = 3;`.
         E::DefaultReferenceUsage(node) => convert_default_reference_usage(&node.value, qname, file_path, out),
+        // GH #602 (`REQ-TRS-SYSMLV2-116`): an attribute, item or enumeration body owns the same
+        // usages a part body does; each is a child, and what has no target is counted.
+        E::PartUsage(node) => convert_part_usage(&node.value, qname, file_path, out),
+        E::ItemUsage(node) => convert_item_usage(&node.value, qname, file_path, out),
+        E::OccurrenceUsage(node) if occurrence_usage_mappable(&node.value) => convert_occurrence_usage(&node.value, qname, file_path, out),
+        E::OccurrenceUsage(_) => note_unmapped(file_path, "occurrence"),
+        E::RefDecl(node) => convert_ref_decl(&node.value, qname, file_path, out),
+        E::AssertConstraint(node) => convert_assert_constraint(&node.value, qname, file_path, out),
+        E::ConstraintUsage(node) => convert_constraint_usage(&node.value, qname, file_path, out),
+        E::CalcDef(node) => convert_calc_def(&node.value, qname, file_path, out),
+        E::CalcUsage(node) => convert_calc_usage(&node.value, qname, file_path, out),
+        E::Connection(node) => convert_connection_usage(&node.value, qname, file_path, out),
+        E::VariantUsage(node) => convert_variant_usage(&node.value, qname, file_path, out),
         E::ExtendedDefinition(_) | E::ExtendedUsage(_) => note_unmapped(file_path, "extended usage"),
-        _ => {} // outside REQ-TRS-SYSMLV2-007's fixed set
+        E::Connect(_) => note_unmapped(file_path, "connect"),
+        E::Bind(_) => note_unmapped(file_path, "bind"),
+        E::SuccessionUsage(_) => note_unmapped(file_path, "succession"),
+        E::Unsupported(_) => note_unmapped(file_path, "unsupported member"),
+        E::KermlFeature(_) | E::Invariant(_) | E::KermlConnector(_) | E::KermlClassifier(_) => {
+            note_unmapped(file_path, "KerML declaration")
+        }
+        // Doc and metadata are the holder's own fields; a parse error is `W541`.
+        E::Annotating(_) | E::MetadataKeywordUsage(_) | E::Error(_) => {}
     }
 }
 
@@ -7711,6 +7942,8 @@ fn convert_item_usage(
     .with_doc(attribute_body_doc(elements))
     .with_metadata(with_prefix_keywords(&i.prefix, body_metadata(elements)));
     push_synth(out, &elem_qname, file_path, ElementType::Item, &i_name, spec.with_ref_cross(rc));
+    // GH #602: the members of an item usage's body are its children, as those of an item def are.
+    convert_body_with_prefixes(elements, out, |e, out| convert_attribute_body_element(e, &elem_qname, file_path, out));
 }
 
 /// `REQ-TRS-SYSMLV2-083` -- `occurrence def X :> S;` is a native `OccurrenceDef` (an `individual`

@@ -12,7 +12,7 @@ tags:
   - ingest
 ---
 
-`attribute a : T = 12.5 [kg];` shall synthesize an `Attribute` carrying `value: 12.5` and `unit: kg`; a boolean, integer, real or string literal value without a unit carries `value:` only (string literals as their unquoted text). Non-literal value expressions are not mapped. `unit:` is a recognised element-level frontmatter field (the spec already defines it on inline `features:` entries), so it never raises `W047`.
+`attribute a : T = 12.5 [kg];` shall synthesize an `Attribute` carrying `value: 12.5` and `unit: kg`; a boolean, integer, real or string literal value without a unit carries `value:` only (string literals as their unquoted text). Since GH #602 a non-literal value expression is `value:` as its text when `export-sysml` writes that text back as an expression, and is otherwise counted in `W543` (`REQ-TRS-SYSMLV2-116`). `unit:` is a recognised element-level frontmatter field (the spec already defines it on inline `features:` entries), so it never raises `W047`.
 
 ## Rationale
 

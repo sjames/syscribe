@@ -13,7 +13,9 @@ tags:
 
 An `enum def` shall be synthesized into a native `EnumerationDef` element carrying `supertype:`/
 `values:` (each entry `{name: ...}`). A named `enum` usage shall be synthesized into a native
-`Enumeration` element carrying `typedBy:`/`doc`.
+`Enumeration` element carrying `typedBy:`/`doc`. Since GH #602, a literal's value, unit and metadata,
+the enumeration's doc and metadata, and an `Enumeration`'s multiplicity and value are read as
+`REQ-TRS-SYSMLV2-116` states; the parser ceilings noted below were those of the 0.54 parser.
 
 ## Rationale
 
@@ -55,7 +57,7 @@ the base mapping, the same posture as `REQ-TRS-SYSMLV2-024`'s Flow mapping.
 
 **Acceptance criteria:** a package-wrapped `enum def` with both `enum`-prefixed and bare literals
 synthesizes a real `EnumerationDef` with `values:` in source order, `supertype:` set from its `:>`
-clause, and `doc` empty even when the source has a `doc /* ... */` member; a literal with an `=
-expr` initializer keeps only its `name:`; a named `enum` usage synthesizes a real `Enumeration` with
+clause, and `doc` set from a `doc /* ... */` member (GH #602); a literal with an `= expr`
+initializer keeps its `value:` (GH #602); a named `enum` usage synthesizes a real `Enumeration` with
 `typedBy:` and lifted `doc`; both kinds are reachable at package level and nested inside a `part
 def`/`part` usage body.

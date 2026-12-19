@@ -19,7 +19,7 @@
 //! counterpart (`status`, `tags`, `derivedFrom`, safety/security attributes, ...) is out of scope
 //! and is not reported.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use serde_yaml::Value as Y;
 
@@ -398,6 +398,10 @@ struct Writer {
     /// (REQ-TRS-FMT-004): whether by name (written `:>> name`), and the type it inherits when it
     /// states none (used only to pick the usage keyword; the type itself is implied).
     redefs: HashMap<(String, String), (bool, Option<String>)>,
+    /// GH #602 (`REQ-TRS-SYSMLV2-117`): every name an expression `value:` may use -- the last segment
+    /// of each qualified name and every `name:` inside a frontmatter list (inline features, enum
+    /// literals, parameters, variables, ...). A value whose bare names are not all here is text.
+    known_names: HashSet<String>,
     report: ExportReport,
 }
 
@@ -443,7 +447,17 @@ pub fn export_sysml(elements: &[RawElement], scope: Option<&str>) -> Result<Sysm
             redefs.insert((e.qualified_name.clone(), name.to_string()), (r.implicit, inherited));
         }
     }
-    let mut w = Writer { ids, types, qnames, conj_of, connect_override: HashMap::new(), redefs, report: ExportReport::default() };
+    let known_names = known_value_names(elements);
+    let mut w = Writer {
+        ids,
+        types,
+        qnames,
+        conj_of,
+        connect_override: HashMap::new(),
+        redefs,
+        known_names,
+        report: ExportReport::default(),
+    };
 
     let tops: Vec<(String, String, &Node)> = match scope.map(str::trim).filter(|s| !s.is_empty()) {
         Some(sc) => {
@@ -756,6 +770,14 @@ impl Writer {
             head.push_str(&sysml_ident(name));
         }
 
+        // GH #602: `sysml-v2-parser` 0.62.0 drops the multiplicity of `enum e : T [0..2];` with no
+        // diagnostic, and reads it in the equally valid `enum e [0..2] : T;`.
+        let mult_first = usage_like && matches!(ety, ElementType::Enumeration);
+        if mult_first {
+            if let Some(m) = fm.multiplicity.as_deref().map(str::trim).filter(|m| !m.is_empty() && *m != "1") {
+                head.push_str(&format!(" [{m}]"));
+            }
+        }
         let supers = ref_list(fm.supertype.as_ref());
         if !supers.is_empty() && def_like && f.take("supertype") {
             let r: Vec<String> = supers.iter().map(|s| self.reference(s)).collect();
@@ -779,7 +801,7 @@ impl Writer {
             head.push_str(&format!(" : {}", r.join(", ")));
         }
         if usage_like {
-            if let Some(m) = fm.multiplicity.as_deref().map(str::trim).filter(|m| !m.is_empty() && *m != "1") {
+            if let Some(m) = fm.multiplicity.as_deref().map(str::trim).filter(|m| !m.is_empty() && *m != "1" && !mult_first) {
                 head.push_str(&format!(" [{m}]"));
             }
             f.take("multiplicity");
@@ -839,7 +861,7 @@ impl Writer {
             }
         }
         if matches!(ety, ElementType::Attribute | ElementType::Enumeration) || usage_like {
-            if let Some(v) = fm.value.as_ref().and_then(render_value) {
+            if let Some(v) = fm.value.as_ref().and_then(|v| self.render_value(v)) {
                 if f.take("value") {
                     head.push_str(&format!("{}{v}", value_operator(fm.value_kind.as_deref())));
                     f.take("valueKind");
@@ -1129,7 +1151,7 @@ impl Writer {
             };
             let mut line = format!("enum {}", sysml_ident(&name));
             if let Some(m) = m {
-                if let Some(val) = m.get(ykey("value")).and_then(render_value) {
+                if let Some(val) = m.get(ykey("value")).and_then(|v| self.render_value(v)) {
                     line.push_str(&format!(" = {val}"));
                     if let Some(u) = mstr(m, "unit").filter(|_| val.parse::<f64>().is_ok()) {
                         line.push_str(&format!(" [{}]", sysml_unit(u)));
@@ -1139,8 +1161,16 @@ impl Writer {
                 } else if mstr(m, "unit").is_some() {
                     self.drop_field(qname, &format!("values[{name}].unit"), pad, body);
                 }
-                if m.get(ykey("metadata")).is_some() {
-                    self.drop_field(qname, &format!("values[{name}].metadata"), pad, body);
+                // GH #602 (`REQ-TRS-SYSMLV2-117`): a literal's metadata as annotations in its body.
+                match m.get(ykey("metadata")) {
+                    Some(Y::Sequence(entries)) if !entries.is_empty() => {
+                        let mut inner = String::new();
+                        self.push_metadata_entries(entries, &format!("{pad}    "), &mut inner);
+                        body.push_str(&format!("{pad}{line} {{\n{inner}{pad}}}\n"));
+                        continue;
+                    }
+                    Some(Y::Sequence(_)) | None => {}
+                    Some(_) => self.drop_field(qname, &format!("values[{name}].metadata"), pad, body),
                 }
             }
             body.push_str(&format!("{pad}{line};\n"));
@@ -1751,8 +1781,13 @@ impl Writer {
     /// `@T;`, `@T { k = v; }`, `@n : T { ... }`, or `@T about Y;` for an entry kept with `about:`.
     /// Strings are double-quoted and numbers/booleans bare, so ingestion reads the same entry back.
     fn push_metadata(&self, e: &RawElement, inner: &str, body: &mut String) {
+        self.push_metadata_entries(e.frontmatter.metadata.as_deref().unwrap_or(&[]), inner, body);
+    }
+
+    /// The metadata annotations of `entries` (see [`Self::push_metadata`]).
+    fn push_metadata_entries(&self, entries: &[Y], inner: &str, body: &mut String) {
         const RESERVED_KEYS: &[&str] = &["type", "apply", "def", "name", "about"];
-        for entry in e.frontmatter.metadata.iter().flatten() {
+        for entry in entries {
             let m = match entry {
                 Y::String(s) if !s.trim().is_empty() => {
                     body.push_str(&format!("{inner}@{};\n", self.reference(s.trim())));
@@ -1945,7 +1980,7 @@ impl Writer {
         let mut unit_used = false;
         keys.remove("value");
         keys.remove("valueKind");
-        if let Some(v) = m.get(ykey("value")).and_then(render_value) {
+        if let Some(v) = m.get(ykey("value")).and_then(|v| self.render_value(v)) {
             s.push_str(&format!("{}{v}", value_operator(mstr(m, "valueKind"))));
             // `REQ-TRS-SYSMLV2-050`: a numeric value carries its unit as a literal-with-unit.
             if let Some(u) = unit.filter(|_| v.parse::<f64>().is_ok()) {
@@ -2044,6 +2079,9 @@ pub(super) fn sysml_unit(u: &str) -> String {
     }
 }
 
+
+/// The body of a single-quoted SysML name (`'…'`): `\` and `'` escaped. The `@Syscribe…` annotation
+/// channels carry their values in this spelling, which ingestion reads as written.
 pub(super) fn esc_single(s: &str) -> String {
     s.replace('\\', "\\\\").replace('\'', "\\'")
 }
@@ -2064,7 +2102,7 @@ fn render_meta_value(v: &serde_yaml::Value) -> Option<String> {
     match v {
         serde_yaml::Value::Bool(b) => Some(b.to_string()),
         serde_yaml::Value::Number(n) => Some(n.to_string()),
-        serde_yaml::Value::String(s) => Some(format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))),
+        serde_yaml::Value::String(s) => Some(sysml_string(s)),
         _ => None,
     }
 }
@@ -2082,25 +2120,153 @@ pub(super) fn is_expression_text(t: &str) -> bool {
     has_op && super::ingest::canonical_expression(t).is_some()
 }
 
-/// A scalar `value:` as SysML: numbers/bools bare, an already-quoted string as is, an expression
-/// unquoted, any other text as a double-quoted string literal.
-fn render_value(v: &serde_yaml::Value) -> Option<String> {
-    match v {
-        serde_yaml::Value::Bool(b) => Some(b.to_string()),
-        serde_yaml::Value::Number(n) => Some(n.to_string()),
-        serde_yaml::Value::String(s) => {
-            let t = s.trim();
-            if t.parse::<f64>().is_ok() || t == "true" || t == "false" {
-                Some(t.to_string())
-            } else if t.len() >= 2 && t.starts_with('"') && t.ends_with('"') {
-                Some(t.to_string())
-            } else if is_expression_text(t) {
-                Some(t.to_string())
-            } else {
-                Some(format!("\"{}\"", t.replace('\\', "\\\\").replace('"', "\\\"")))
-            }
+/// GH #602 (`REQ-TRS-SYSMLV2-117`): `s` as a SysML v2 string literal -- double-quoted, with `\`,
+/// `"` and the control characters KerML names (`\n`, `\t`, `\r`, `\b`, `\f`) escaped, so the
+/// reader decodes the same text back.
+pub(super) fn sysml_string(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\t' => out.push_str("\\t"),
+            '\r' => out.push_str("\\r"),
+            '\u{8}' => out.push_str("\\b"),
+            '\u{c}' => out.push_str("\\f"),
+            other => out.push(other),
         }
-        _ => None,
+    }
+    out.push('"');
+    out
+}
+
+/// GH #602: the names an expression `value:` may use (see `Writer::known_names`).
+fn known_value_names(elements: &[RawElement]) -> HashSet<String> {
+    fn walk(v: &serde_json::Value, in_list: bool, out: &mut HashSet<String>) {
+        match v {
+            serde_json::Value::Array(a) => a.iter().for_each(|x| walk(x, true, out)),
+            serde_json::Value::Object(m) => {
+                if in_list {
+                    if let Some(n) = m.get("name").and_then(|n| n.as_str()) {
+                        out.insert(n.trim().to_string());
+                    }
+                }
+                m.values().for_each(|x| walk(x, false, out));
+            }
+            _ => {}
+        }
+    }
+    let mut out = HashSet::new();
+    for e in elements {
+        if let Some(last) = e.qualified_name.rsplit("::").next().filter(|s| !s.is_empty()) {
+            out.insert(last.to_string());
+        }
+        if let Ok(v) = serde_json::to_value(&e.frontmatter) {
+            walk(&v, false, &mut out);
+        }
+    }
+    out
+}
+
+/// Words of the expression grammar that are not names.
+const EXPRESSION_WORDS: &[&str] = &[
+    "and", "or", "not", "xor", "implies", "true", "false", "null", "new", "all", "if", "else", "as", "hastype", "istype",
+    "meta", "@",
+];
+
+/// GH #602: whether every bare name in expression `text` is one of `known`. A name in a qualified
+/// name (`Mode::off`), a called function (`sqrt(x)`), a unit in `[...]`, a quoted name or a string
+/// literal is not checked; every segment of a feature chain (`a.b`) is.
+fn bare_names_known(text: &str, known: &HashSet<String>) -> bool {
+    let chars: Vec<char> = text.chars().collect();
+    let mut i = 0;
+    let mut bracket = 0i32;
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '"' || c == '\'' {
+            i += 1;
+            while i < chars.len() && chars[i] != c {
+                i += if chars[i] == '\\' { 2 } else { 1 };
+            }
+            i += 1;
+            continue;
+        }
+        if c == '[' {
+            bracket += 1;
+        } else if c == ']' {
+            bracket -= 1;
+        }
+        if c.is_ascii_digit() {
+            while i < chars.len() && (chars[i].is_ascii_alphanumeric() || chars[i] == '_' || chars[i] == '.') {
+                i += 1;
+            }
+            continue;
+        }
+        if c.is_ascii_alphabetic() || c == '_' {
+            let start = i;
+            while i < chars.len() && (chars[i].is_ascii_alphanumeric() || chars[i] == '_') {
+                i += 1;
+            }
+            let word: String = chars[start..i].iter().collect();
+            let before: String = chars[..start].iter().collect();
+            let after: String = chars[i..].iter().collect();
+            let (before, after) = (before.trim_end(), after.trim_start());
+            let exempt = bracket > 0
+                || before.ends_with("::")
+                || after.starts_with("::")
+                || after.starts_with('(')
+                || EXPRESSION_WORDS.contains(&word.as_str());
+            if !exempt && !known.contains(&word) {
+                return false;
+            }
+            continue;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Whether `inner` (the text between two `"`) is the body of one string literal: no unescaped `"`.
+fn one_literal(inner: &str) -> bool {
+    let mut esc = false;
+    for c in inner.chars() {
+        match (esc, c) {
+            (true, _) => esc = false,
+            (false, '\\') => esc = true,
+            (false, '"') => return false,
+            _ => {}
+        }
+    }
+    !esc
+}
+
+impl Writer {
+    /// A scalar `value:` as SysML: numbers/bools bare, an already-quoted string as that string
+    /// literal, an expression unquoted, any other text as a string literal. GH #602
+    /// (`REQ-TRS-SYSMLV2-117`): text is an expression only when it parses as one *and* every bare
+    /// name in it is a name of the model ([`bare_names_known`]) -- `Cdd_Gateway.h` and
+    /// `include/Cdd_Gateway.h` parse as a feature chain and a division but name nothing, so they
+    /// are strings.
+    fn render_value(&self, v: &serde_yaml::Value) -> Option<String> {
+        match v {
+            serde_yaml::Value::Bool(b) => Some(b.to_string()),
+            serde_yaml::Value::Number(n) => Some(n.to_string()),
+            serde_yaml::Value::String(s) => {
+                let t = s.trim();
+                if t.parse::<f64>().is_ok() || t == "true" || t == "false" {
+                    Some(t.to_string())
+                } else if let Some(inner) = t.strip_prefix('"').and_then(|x| x.strip_suffix('"')).filter(|i| t.len() >= 2 && one_literal(i)) {
+                    Some(sysml_string(&super::ingest::decode_kerml_string(&format!("\"{inner}\""))))
+                } else if is_expression_text(t) && bare_names_known(t, &self.known_names) {
+                    Some(t.to_string())
+                } else {
+                    Some(sysml_string(t))
+                }
+            }
+            _ => None,
+        }
     }
 }
 

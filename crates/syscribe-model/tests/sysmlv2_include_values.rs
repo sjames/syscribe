@@ -111,9 +111,10 @@ fn attribute_literal_values_and_units_map_onto_the_attribute() {
     assert!(find(&els, "S::P::M::count").frontmatter.unit.is_none());
     assert_eq!(find(&els, "S::P::M::label").frontmatter.value.as_ref().and_then(|v| v.as_str()), Some("hi"));
     assert_eq!(find(&els, "S::P::M::on").frontmatter.value.as_ref().and_then(|v| v.as_bool()), Some(true));
-    // A non-literal expression and a value-less attribute map no value.
-    // (`derived` is a reserved word in the 0.62 grammar, so the attribute is named `computed`.)
-    assert!(find(&els, "S::P::M::computed").frontmatter.value.is_none());
+    // GH #602 (`REQ-TRS-SYSMLV2-116`): a non-literal expression is its text; a value-less attribute
+    // maps no value. (`derived` is a reserved word in the 0.62 grammar, so the attribute is named
+    // `computed`.)
+    assert_eq!(find(&els, "S::P::M::computed").frontmatter.value.as_ref().and_then(|v| v.as_str()), Some("mass + 1"));
     assert!(find(&els, "S::P::M::plain").frontmatter.value.is_none());
     // `unit:` is a recognised field: no W047 for it.
     let findings = validate(&els).findings;

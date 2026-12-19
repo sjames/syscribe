@@ -1,10 +1,9 @@
 //! Integration tests for mapping `enum def`/`enum` onto the native
 //! `EnumerationDef`/`Enumeration` schema (`REQ-TRS-SYSMLV2-025`).
 //!
-//! Mirrors `sysmlv2_flows.rs`. Covers the real, distinguishing fact of this
-//! increment: `EnumerationBody` carries no `Doc` variant at all, unlike
-//! every other body type mapped so far — confirmed empirically, not
-//! assumed.
+//! Mirrors `sysmlv2_flows.rs`. Since GH #602 (`REQ-TRS-SYSMLV2-116`) the doc
+//! and literal values of an `enum def` are read too (the 0.62 parser keeps
+//! them; the 0.54 one did not).
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -39,7 +38,7 @@ fn base_model(root: &Path) {
 }
 
 #[test]
-fn an_enum_def_lifts_values_and_supertype_with_no_doc() {
+fn an_enum_def_lifts_values_supertype_and_doc() {
     let root = tempdir();
     base_model(&root);
     write(
@@ -65,13 +64,13 @@ fn an_enum_def_lifts_values_and_supertype_with_no_doc() {
     let values = el.frontmatter.values.as_deref().expect("values present");
     let names: Vec<&str> = values.iter().filter_map(|v| v.get("name").and_then(|n| n.as_str())).collect();
     assert_eq!(names, vec!["disarmed", "armed"], "{values:#?}");
-    // EnumerationBody carries no Doc variant at all -- confirmed empirically,
-    // a doc member is structurally unreachable, so `doc` stays "".
-    assert_eq!(el.doc, "", "{:?}", el.doc);
+    // GH #602 (`REQ-TRS-SYSMLV2-116`): the 0.62 `EnumerationBody` keeps annotating members, so the
+    // doc is the enumeration's doc.
+    assert_eq!(el.doc, "Arming state.", "{:?}", el.doc);
 }
 
 #[test]
-fn an_enum_literal_with_an_initializer_keeps_only_its_name() {
+fn an_enum_literal_with_an_initializer_keeps_its_value() {
     let root = tempdir();
     base_model(&root);
     write(
@@ -86,10 +85,9 @@ fn an_enum_literal_with_an_initializer_keeps_only_its_name() {
     let el = elements.iter().find(|e| e.qualified_name == "SysML2Legacy::Enums::LevelEnum").unwrap();
     let values = el.frontmatter.values.as_deref().unwrap();
     assert_eq!(values.len(), 3, "{values:#?}");
-    for v in values {
-        let m = v.as_mapping().expect("each value is a map");
-        assert_eq!(m.len(), 1, "only `name:` should survive the initializer: {m:#?}");
-    }
+    // GH #602 (`REQ-TRS-SYSMLV2-116`): the initializer is the literal's `value:`.
+    let vals: Vec<f64> = values.iter().filter_map(|v| v.get("value").and_then(|x| x.as_f64())).collect();
+    assert_eq!(vals, vec![0.25, 0.5, 0.75], "{values:#?}");
     let names: Vec<&str> = values.iter().filter_map(|v| v.get("name").and_then(|n| n.as_str())).collect();
     assert_eq!(names, vec!["low", "medium", "high"]);
 }
