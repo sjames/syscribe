@@ -72,7 +72,7 @@ This page groups every finding code by feature area, with context. The same code
 | <a id="e110"></a>E110 | `supertype:` entry does not resolve |
 | <a id="e111"></a>E111 | `typedBy:` entry does not resolve — on the element, or on an inline `features:` entry (the message names the feature) |
 | <a id="e112"></a>E112 | `subsets:`, `references:` or `crosses:` entry does not resolve |
-| <a id="e113"></a>E113 | `redefines:` entry does not resolve, or names no feature the owner inherits through `supertype:`/`typedBy:`/`subsets:` (never the redefining feature itself or another feature of its owner; GH #598) |
+| <a id="e113"></a>E113 | `redefines:` entry does not resolve, or names no feature the owner inherits through `supertype:`/`typedBy:`/`subsets:` (never the redefining feature itself or another feature of its owner; GH #598). The message lists the features it may name, closest to the written name first, at most eight |
 | <a id="e114"></a>E114 | `satisfies:` entry does not resolve |
 | <a id="e115"></a>E115 | A behavior-field reference does not resolve: sub-action or parameter `typedBy`, `payload`, `includes`, `extends[].target`, `subject`, `result`, `returnType` |
 | <a id="e116"></a>E116 | A succession, binding or flow endpoint (`after`/`before`/`left`/`right`/`from`/`to`) names no sub-action, control node or parameter of the element (first segment of a feature chain is checked; `start`, `done` and a child element of the action or case are valid endpoints) |

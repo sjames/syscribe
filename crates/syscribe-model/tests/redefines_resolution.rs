@@ -74,6 +74,33 @@ fn the_issue_yaml_a_misspelt_parameter_redefining_itself_is_e113() {
     let m = e113(&els);
     assert_eq!(m.len(), 1, "{m:?}");
     assert!(m[0].contains("CanController::CanControllerIdTypo"), "{m:?}");
+    // The message names the features the reference may name, so the misspelling is obvious.
+    assert!(
+        m[0].contains("; 'Configuration::Definitions::Can::CanController' has CanControllerId"),
+        "{m:?}"
+    );
+}
+
+#[test]
+fn e113_lists_the_inherited_features_closest_first_capped_at_eight() {
+    // A definition with ten parameters; the misspelt one is listed first, two are elided.
+    let mut def = String::from("---\ntype: PartDef\nname: Big\nfeatures:\n");
+    for n in ["Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf", "Hotel", "India", "BaudRate"] {
+        def.push_str(&format!("  - name: {n}\n"));
+    }
+    def.push_str("---\n");
+    let els = model(&[
+        ("Configuration/Definitions/Big.md", def.as_str()),
+        (
+            "Configuration/Ecu/Uart0.md",
+            "---\ntype: Part\nname: Uart0\ntypedBy: Configuration::Definitions::Big\nfeatures:\n  - name: BaudRat\n    redefines: BaudRat\n    value: 9600\n---\n",
+        ),
+    ]);
+    let m = e113(&els);
+    assert_eq!(m.len(), 1, "{m:?}");
+    assert!(m[0].contains("; 'Configuration::Ecu::Uart0' inherits BaudRate, "), "{m:?}");
+    assert!(m[0].ends_with(" and 2 more"), "{m:?}");
+    assert!(!m[0].contains("BaudRat,") && !m[0].contains("inherits BaudRat "), "{m:?}");
 }
 
 #[test]
@@ -112,4 +139,6 @@ fn an_element_level_misspelt_redefinition_is_e113() {
     let m = e113(&els);
     assert_eq!(m.len(), 1, "{m:?}");
     assert!(m[0].contains("CanControllerIdTypo"), "{m:?}");
+    // The owner's own usages (the misspelt one included) are never offered.
+    assert!(m[0].ends_with("; 'Configuration::Definitions::Can::CanController' has CanControllerId"), "{m:?}");
 }

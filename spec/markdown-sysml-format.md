@@ -7240,7 +7240,9 @@ redefining feature itself, nor to another feature the owner itself declares: `re
 looks `x` up among the features of `A` (declared or inherited; when `A` is the owner, only among
 those it inherits, and `A` may name one of the owner's bases by its basic name), and a bare
 `redefines: x` among the features the owner inherits. A misspelt redefined feature is therefore
-`E113`. Where the inherited features cannot be enumerated — a library or unresolved base, or an
+`E113`, whose message lists the features the reference may name (those of `A`, else those the
+owner inherits), closest to the written name first by edit distance, at most eight and then
+"and N more". Where the inherited features cannot be enumerated — a library or unresolved base, or an
 owner with no base on a kind whose implicit library supertype (§11.4) carries features (a
 requirement, case, action, state, …) — the reference is accepted.
 

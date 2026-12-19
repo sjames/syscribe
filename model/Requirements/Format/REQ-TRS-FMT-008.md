@@ -23,6 +23,9 @@ that carries the `features:` entry, or the parent of a usage element whose own f
 3. A bare `redefines: x` shall look `x` up among the features the owner inherits.
 4. A reference that names no such feature shall be error `E113` (`E512` in a `[repos]` model),
    on a `features:` entry and on an element-level `redefines:` alike.
+   The message shall list the features the reference may name: those of `A` for `A::x`, otherwise
+   those the owner inherits. They shall be ordered by edit distance to the written name, closest
+   first, and capped at eight, followed by "and N more" when more remain.
 5. A feature redefined along a specialization chain shall resolve: a feature that a supertype
    itself redefines is a feature of that supertype.
 6. Where the inherited features cannot be listed, the reference shall be accepted: a library or

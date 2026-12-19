@@ -434,6 +434,97 @@ impl<'a> Ctx<'a> {
         }
     }
 
+    /// The names of the features `node` declares (owned usage elements and inline entries) or
+    /// inherits through `supertype:`/`typedBy:`, transitively; `seen` guards cycles.
+    fn member_names(&self, node: Node<'a>, seen: &mut HashSet<String>, out: &mut Vec<String>) {
+        if !seen.insert(node.key()) {
+            return;
+        }
+        let prefix = if node.elem.qualified_name.is_empty() { String::new() } else { format!("{}::", node.elem.qualified_name) };
+        let children: Vec<&RawElement> = match node.peer {
+            None => self.elements.iter().collect(),
+            Some(repo) => repo.model.elements.iter().collect(),
+        };
+        for e in children {
+            if let Some(rest) = e.qualified_name.strip_prefix(prefix.as_str()) {
+                if !rest.is_empty() && !rest.contains("::") {
+                    out.push(rest.to_string());
+                }
+            }
+        }
+        for v in node.elem.frontmatter.features.iter().flatten() {
+            if let serde_yaml::Value::Mapping(m) = v {
+                if let Some(n) = map_str(m, "name") {
+                    out.push(n.to_string());
+                }
+            }
+        }
+        self.inherited_names(node, seen, out);
+    }
+
+    /// The names of the features `node` inherits through its `supertype:`/`typedBy:`/`subsets:`
+    /// (its own declarations excluded).
+    fn inherited_names(&self, node: Node<'a>, seen: &mut HashSet<String>, out: &mut Vec<String>) {
+        seen.insert(node.key());
+        let fm = &node.elem.frontmatter;
+        let bases: Vec<&str> = [fm.supertype.as_ref(), fm.typed_by.as_ref()]
+            .into_iter()
+            .flatten()
+            .flat_map(yaml_strings)
+            .chain(fm.subsets.iter().flatten().map(String::as_str))
+            .collect();
+        for t in bases {
+            if let TypeRef::Found(b) = self.resolve_type(node, t) {
+                self.member_names(b, seen, out);
+            }
+        }
+    }
+
+    /// GH #598: the hint appended to an unresolved `redefines:` (`E113`): the features the
+    /// reference may name — those of `A` for `A::x`, else those `owner` inherits — closest to the
+    /// written name first by edit distance, at most eight.
+    fn redefinition_hint(&self, owner: Option<&'a RawElement>, feature: Option<&'a RawElement>, r: &str) -> String {
+        const SHOWN: usize = 8;
+        let r = r.trim();
+        let Some(scope) = feature.or(owner) else { return String::new() };
+        let is_owner = |e: &RawElement| owner.is_some_and(|o| o.qualified_name == e.qualified_name);
+        let is_self = |e: &RawElement| feature.is_some_and(|f| f.qualified_name == e.qualified_name);
+        let feat = r.rsplit("::").next().unwrap_or(r);
+        let mut names = Vec::new();
+        let mut seen = HashSet::new();
+        let target = r.rsplit_once("::").and_then(|(ns, _)| match self.scoped(&scope.qualified_name, ns) {
+            Some(o) if is_owner(o) || is_self(o) => None,
+            Some(o) => Some(Node::local(o)),
+            None => self.base_named(owner, ns),
+        });
+        let label = match (target, owner) {
+            (Some(t), _) => {
+                self.member_names(t, &mut seen, &mut names);
+                format!("'{}' has", t.elem.qualified_name)
+            }
+            (None, Some(o)) => {
+                self.inherited_names(Node::local(o), &mut seen, &mut names);
+                format!("'{}' inherits", o.qualified_name)
+            }
+            (None, None) => return String::new(),
+        };
+        names.sort();
+        names.dedup();
+        if names.is_empty() {
+            return format!("; {label} no features to redefine");
+        }
+        let fl = feat.to_lowercase();
+        names.sort_by_cached_key(|n| (crate::hints::edit_distance(&fl, &n.to_lowercase()), n.clone()));
+        let more = names.len().saturating_sub(SHOWN);
+        names.truncate(SHOWN);
+        let list = names.join(", ");
+        if more > 0 {
+            format!("; {label} {list} and {more} more")
+        } else {
+            format!("; {label} {list}")
+        }
+    }
+
     /// The element among `owner`'s bases (`supertype:`/`typedBy:`/`subsets:`, transitively)
     /// whose qualified name is `ns` or ends with `::ns`. Cycle-safe.
     fn base_named(&self, owner: Option<&'a RawElement>, ns: &str) -> Option<Node<'a>> {
@@ -777,7 +868,8 @@ pub fn unresolved_structural_ref_findings(
         let owner = parent_qname(&elem.qualified_name).and_then(|p| resolver.get(elements, p));
         for s in fm.redefines.iter().flat_map(yaml_strings) {
             if !ctx.redefinition_resolves(owner, Some(elem), s) {
-                out.push(report("E113", "redefines", file, s, String::new()));
+                let hint = ctx.redefinition_hint(owner, Some(elem), s);
+                out.push(report("E113", "redefines", file, s, hint));
             }
         }
         // GH #201 — inline-feature `redefines:`/`subsets:`, `dependsOn:`, `imports:`
@@ -790,7 +882,8 @@ pub fn unresolved_structural_ref_findings(
                 // or another entry of `elem`.
                 for s in yaml_strings(v) {
                     if !ctx.redefinition_resolves(Some(elem), None, s) {
-                        out.push(report("E113", "redefines", file, s, format!(" on inline feature '{fname}'")));
+                        let hint = ctx.redefinition_hint(Some(elem), None, s);
+                        out.push(report("E113", "redefines", file, s, format!(" on inline feature '{fname}'{hint}")));
                     }
                 }
             }

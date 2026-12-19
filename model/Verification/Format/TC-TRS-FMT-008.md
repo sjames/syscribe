@@ -10,6 +10,7 @@ testFunctions:
   - a_correctly_spelt_parameter_validates_clean
   - an_unqualified_misspelt_redefinition_is_e113
   - an_element_level_misspelt_redefinition_is_e113
+  - e113_lists_the_inherited_features_closest_first_capped_at_eight
 tags:
   - format
 verifies:
@@ -28,6 +29,7 @@ Feature: redefines: resolves among the features the owner inherits
     And the entry has "redefines: CanController::CanControllerIdTypo"
     When the model is validated
     Then E113 names "CanController::CanControllerIdTypo"
+    And the message lists "CanControllerId" as a feature of CanController
 
   Scenario: A correctly spelt parameter validates clean
     Given the entry "CanControllerId" with "redefines: CanController::CanControllerId"
@@ -45,6 +47,14 @@ Feature: redefines: resolves among the features the owner inherits
     And an Attribute file "CanControllerId" under it with "redefines: CanControllerId"
     When the model is validated
     Then there is exactly one E113 and it names "CanControllerIdTypo"
+
+  Scenario: E113 lists the inherited features closest first, at most eight
+    Given a part definition Big with ten features, one of them "BaudRate"
+    And a part Uart0 typed by Big with an entry "BaudRat" with "redefines: BaudRat"
+    When the model is validated
+    Then the E113 message lists the features Uart0 inherits starting with "BaudRate"
+    And it shows eight of them and ends with "and 2 more"
+    And it never offers the misspelt entry itself
 
   Scenario: A feature of the owner itself is not a redefinition target
     Given an owner with the entries "a", "b" with "redefines: a", and "c" with "redefines: Controller0::c"
