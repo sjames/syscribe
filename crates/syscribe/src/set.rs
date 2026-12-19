@@ -488,9 +488,18 @@ fn cmd_evidence_add(
 
     let content = syscribe_model::overlay::read_for_edit(elem);
     let new_content = append_to_list_field(&content, &elem.file_path, "evidence", &[entry_lines], json!(list));
+    // GH #593: a `rationale:` makes the entry a waiver, which never counts as proof that the item is done
+    // (`E719`). Said plainly — under `--dry-run` too — so it is not mistaken for a note on real evidence.
+    if rationale.is_some_and(|r| !r.trim().is_empty()) {
+        eprintln!(
+            "note: the entry {target_key}: {target} carries a `rationale:`, so it is a waived entry: it does not count as proof that {} is done (E719). To record it as proof, add it without rationale=.",
+            elem.frontmatter.id.as_deref().unwrap_or(&elem.qualified_name)
+        );
+    }
     let committed = preview_or_write(model_root, elem, &new_content, dry_run);
     if committed {
-        crate::say!("Added evidence entry on {}", elem.qualified_name);
+        let kind = if rationale.is_some_and(|r| !r.trim().is_empty()) { "waived evidence entry" } else { "evidence entry" };
+        crate::say!("Added {kind} on {}", elem.qualified_name);
     }
 }
 

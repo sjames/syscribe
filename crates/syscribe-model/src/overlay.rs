@@ -929,23 +929,29 @@ pub fn local_update_fields(e: &RawElement, fields: Option<&serde_json::Value>, d
 /// file written. Plain `std::fs` I/O: callers run it inside the guarded-write engine, whose `fsio` backstop
 /// sees every file it changes.
 pub fn apply_update_to(e: &RawElement, root: &Path, fields: Option<&serde_json::Value>, doc: Option<&str>) -> Result<PathBuf, String> {
+    let (path, new) = update_preview(e, root, fields, doc)?;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|err| err.to_string())?;
+    }
+    std::fs::write(&path, new).map_err(|err| err.to_string())?;
+    Ok(path)
+}
+
+/// What [`apply_update_to`] would write, without writing it: the file (the element's own, or an imported
+/// element's overlay) and its new text. The policy judges a write by it before it is made (GH #597).
+pub fn update_preview(e: &RawElement, root: &Path, fields: Option<&serde_json::Value>, doc: Option<&str>) -> Result<(PathBuf, String), String> {
     if e.imported.is_none() {
         let path = PathBuf::from(&e.file_path);
         let content = std::fs::read_to_string(&path).map_err(|err| err.to_string())?;
         let new = crate::mutate::apply_update_fields(&content, fields, doc).map_err(|err| err.to_string())?;
-        std::fs::write(&path, new).map_err(|err| err.to_string())?;
-        return Ok(path);
+        return Ok((path, new));
     }
     let local = local_update_fields(e, fields, doc)?;
     let view = write_view(e, root)?;
     let path = PathBuf::from(&view.file_path);
     let content = read_for_edit(&view);
     let new = crate::mutate::apply_update_fields(&content, local.as_ref(), None).map_err(|err| err.to_string())?;
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|err| err.to_string())?;
-    }
-    std::fs::write(&path, new).map_err(|err| err.to_string())?;
-    Ok(path)
+    Ok((path, new))
 }
 
 /// The refusal for creating an element file at `rel` (relative to `model_root`) inside an `importedFrom:`

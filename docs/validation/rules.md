@@ -523,7 +523,7 @@ A `PlanningItem` (`PI-*`) is the model's native representation of planning/track
 | <a id="e715"></a>E715 | An `achieves:` entry does not resolve to a native `Requirement`, `SafetyGoal`, `CybersecurityGoal`, `ADR`, `Argument`, `TestPlan` or `Baseline`. |
 | <a id="e716"></a>E716 | An `evidence[].ref` does not resolve (and is not waived by that entry's own `rationale:`). |
 | <a id="e717"></a>E717 | An `evidence[].path` does not exist on disk (and is not waived). |
-| <a id="e719"></a>E719 | A leaf item (empty computed `children`) at `status: done` has no non-waived, resolving `evidence:` entry — graded harder than the analogous `W300` (a warning), since claiming done with no proof is a correctness defect. |
+| <a id="e719"></a>E719 | A leaf item (empty computed `children`) at `status: done` has no non-waived, resolving `evidence:` entry — graded harder than the analogous `W300` (a warning), since claiming done with no proof is a correctness defect. A waived entry (one with a `rationale:`) never counts, even when its target resolves; the message says whether the item has no entry, only waived entries (named), or no unwaived entry that resolves (GH #593). |
 | <a id="e720"></a>E720 | A `blockedBy:` entry does not resolve to any model element. (under `--config` a target that exists but is gated out of the Configuration is not dangling) |
 | <a id="e721"></a>E721 | A `blockedBy:` chain forms a cycle (directly or through other `PlanningItem`s). |
 | <a id="w308"></a>W308 | A non-empty `blockedBy:` while `status` is not `blocked` — likely stale (the blocker was resolved and `status:` was never updated). |

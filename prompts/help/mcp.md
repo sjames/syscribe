@@ -356,7 +356,12 @@ Each error carries a `gating` flag. A commit is refused (`written: false`)
 unless `SYSCRIBE_MCP_ALLOW_NEW_ERRORS=1` is set only when it introduces a
 `gating: true` error — a new unresolved reference (`EREF`) or a new
 user-defined-link error (`E630`–`E636`, e.g. an undeclared link type, whose
-message names the declared ones). Every other new error (for example `E310`, a
+message names the declared ones). `EREF` covers the SysML cross-references
+(`supertype`, `typedBy`, `subsets`, `verifies`, `derivedFrom`, `satisfies`,
+`allocatedTo`, …), a `links:` target, and the PlanningItem `parent`, `achieves`
+and `blockedBy` and a requirement's `breakdownAdr` (GH #594); an element of a
+loaded `[repos]` peer resolves. The refusal's `reason` names the first gating
+error. Every other new error (for example `E310`, a
 derived requirement with no `breakdownAdr`) is reported with `gating: false`
 and does not block, so incomplete drafts stay creatable — read `newErrors` and
 fix them, or run `validate`. After a successful commit the in-memory store is
@@ -401,6 +406,10 @@ configuration, a sidecar, a companion file).
   the target unless `force:true`.
 - `apply_changes {operations:[…], dry_run?}` — an ordered create/update/move/delete
   batch applied atomically (all-or-nothing). A `create` op takes the same `qname`/`parent` as `create_element`.
+  The batch is judged as a whole: a reference to an element an earlier operation creates resolves. A refused
+  batch (a failing operation, a policy rule, or a gating error) comes back as `written: false` with a
+  `reason` that names why, not as a tool error, so read `written`. An `update` op that sets `evidence`
+  and `status: done` together is judged by `[agents] require_before_done` with that evidence (GH #597).
 - `ingest_results {format?, path?, content?, dry_run?}` — parse a `cargo-json` or
   `junit` report and merge it into the `.syscribe/results.json` verdict sidecar
   (replaces the function-level verdicts, keeps any session-log ones); dry-run

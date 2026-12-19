@@ -10,8 +10,9 @@
 //! write the same way (`TC-TRS-MCP-051`).
 //!
 //! The commit gate is **referential integrity**: a write is refused if it would
-//! leave a cross-reference (`supertype`, `typedBy`, `verifies`, …) that no longer
-//! resolves. The full validator's *warnings* are surfaced in the delta's warning
+//! leave a cross-reference (`supertype`, `typedBy`, `verifies`, …, and the
+//! PlanningItem `parent`/`achieves`/`blockedBy` and a requirement's `breakdownAdr`,
+//! GH #594; [`element_ref_strings`] lists them) that no longer resolves. The full validator's *warnings* are surfaced in the delta's warning
 //! channels for context, but only newly-unresolved references gate a commit — so
 //! e.g. creating a not-yet-fleshed-out draft requirement is allowed, while
 //! pointing a `supertype:` at a non-existent element is refused.
@@ -260,6 +261,15 @@ pub fn element_ref_strings(e: &RawElement) -> Vec<(&'static str, String)> {
             }
         }
     }
+    // The PlanningItem tree and the requirement breakdown (GH #594): a `parent:`, `achieves:` or
+    // `blockedBy:` entry, or a `breakdownAdr:`, that resolves to nothing is as broken a reference as a
+    // dangling `verifies:` — the validator reports it (`E710`/`E714`/`E720`/`E311`) and the commit gate
+    // refuses it, and an element they name is a referrer for `delete_element`.
+    for (field, val) in [("parent", &fm.parent), ("breakdownAdr", &fm.breakdown_adr)] {
+        if let Some(s) = val {
+            refs.push((field, s.clone()));
+        }
+    }
     for (field, list) in [
         ("subsets", &fm.subsets),
         ("references", &fm.references),
@@ -269,6 +279,8 @@ pub fn element_ref_strings(e: &RawElement) -> Vec<(&'static str, String)> {
         ("satisfies", &fm.satisfies),
         ("allocatedFrom", &fm.allocated_from),
         ("allocatedTo", &fm.allocated_to),
+        ("achieves", &fm.achieves),
+        ("blockedBy", &fm.blocked_by),
     ] {
         if let Some(l) = list {
             for s in l {
@@ -321,11 +333,17 @@ pub fn referrers(elements: &[RawElement], target_qname: &str) -> Vec<(String, Op
 /// Every cross-reference in the model that does not resolve, as error entries.
 /// Built-in standard-library type references (`ScalarValues::Real`, …) are exempt.
 pub fn ref_errors(elements: &[RawElement], root: &Path) -> Vec<Entry> {
+    ref_errors_in(elements, root, None)
+}
+
+/// [`ref_errors`], with a reference that names an element of a loaded `[repos]` peer (`config`) counted as
+/// resolving, as the validator counts it (a peer `breakdownAdr:`, `REQ-TRS-REPO-005`; a cross-repo `verifies:`).
+pub fn ref_errors_in(elements: &[RawElement], root: &Path, config: Option<&ValidateConfig>) -> Vec<Entry> {
     let resolver = Resolver::new(elements);
     let mut out = Vec::new();
     for e in elements {
         for (field, r) in element_ref_strings(e) {
-            if is_builtin_type(&r) {
+            if is_builtin_type(&r) || config.is_some_and(|c| c.peer_resolves(&r)) {
                 continue;
             }
             if resolver.resolve_ref(elements, &r).is_none() {
@@ -434,13 +452,13 @@ pub struct Baseline {
 
 /// The findings of the live model `elements`, to hand to [`guarded_write_cached`].
 pub fn compute_baseline(model_root: &Path, elements: &[RawElement], config: &ValidateConfig) -> Baseline {
-    baseline_from_findings(model_root, elements, &validate_with_config(elements, config).findings)
+    baseline_from_findings(model_root, elements, config, &validate_with_config(elements, config).findings)
 }
 
 /// [`compute_baseline`] from the findings of a validation of `elements` already run (a store's memoized one).
-pub fn baseline_from_findings(model_root: &Path, elements: &[RawElement], findings: &[crate::validator::Finding]) -> Baseline {
+pub fn baseline_from_findings(model_root: &Path, elements: &[RawElement], config: &ValidateConfig, findings: &[crate::validator::Finding]) -> Baseline {
     let (base_link_errs, warnings) = normalised(findings, model_root);
-    let mut errors = ref_errors(elements, model_root);
+    let mut errors = ref_errors_in(elements, model_root, Some(config));
     errors.extend(base_link_errs);
     Baseline { errors, warnings }
 }
@@ -649,7 +667,7 @@ where
                 // caller's (same content unless the write edits `.syscribe.toml`).
                 crate::link_types::install(&config.link_types);
                 crate::resolver::set_extra_id_prefixes_by_type(&config.id_extra_prefixes);
-                let mut errs = ref_errors(&elems, cand_root);
+                let mut errs = ref_errors_in(&elems, cand_root, Some(&cfg));
                 errs.extend(link_errs);
                 crate::stage_timer::mark("guard: ref errors");
                 (errs, warns, None)
@@ -669,7 +687,7 @@ where
             crate::stage_timer::mark("guard: validation tail");
             crate::link_types::install(&config.link_types);
             crate::resolver::set_extra_id_prefixes_by_type(&config.id_extra_prefixes);
-            let mut errs = ref_errors(&elems, model_root);
+            let mut errs = ref_errors_in(&elems, model_root, Some(&cfg));
             errs.extend(link_errs);
             crate::stage_timer::mark("guard: ref errors");
             (errs, warns, Some(elems))
@@ -735,7 +753,9 @@ where
             (true, true) => "an unresolved reference and a link-type error (see newErrors)",
             _ => "an unresolved reference",
         };
-        outcome.reason = Some(format!("refused: commit would introduce {why}"));
+        // Name the first one, so a client that reads only `reason` knows what to fix (GH #594).
+        let first = outcome.new_errors.iter().find(|(c, _, _)| is_gating_error(c)).map(|(c, f, m)| format!(": {c} {f}: {m}")).unwrap_or_default();
+        outcome.reason = Some(format!("refused: commit would introduce {why}{first}"));
         return (outcome, inspected, None, spliced);
     }
 
@@ -1104,6 +1124,31 @@ mod tests {
                 && msg.contains("Nonexistent::Ghost")),
             "expected an EREF for the dangling nested allocatedTo, got {errors:?}"
         );
+    }
+
+    /// GH #594 (TC-TRS-MCP-052): a PlanningItem `parent:`/`achieves:`/`blockedBy:` entry and a `breakdownAdr:` are
+    /// cross-references: dangling ones are `EREF`, and the element they name is a referrer.
+    #[test]
+    fn planning_and_breakdown_references_are_checked() {
+        let item = elem(
+            "Planning::PI-GT-002",
+            RawFrontmatter {
+                id: Some("PI-GT-002".into()),
+                parent: Some("PI-GT-001".into()),
+                achieves: Some(vec!["REQ-GONE-001".into()]),
+                blocked_by: Some(vec!["PI-GONE-002".into()]),
+                breakdown_adr: Some("Decisions::Gone".into()),
+                ..Default::default()
+            },
+        );
+        let fields: Vec<String> = ref_errors(std::slice::from_ref(&item), Path::new("/model")).into_iter().map(|(_, _, m)| m).collect();
+        for f in ["`parent` reference 'PI-GT-001'", "`achieves` reference 'REQ-GONE-001'", "`blockedBy` reference 'PI-GONE-002'", "`breakdownAdr` reference 'Decisions::Gone'"] {
+            assert!(fields.iter().any(|m| m.starts_with(f)), "{f}: {fields:?}");
+        }
+        let parent = elem("Planning::PI-GT-001", RawFrontmatter { id: Some("PI-GT-001".into()), ..Default::default() });
+        let elements = vec![parent, item];
+        assert_eq!(referrers(&elements, "Planning::PI-GT-001").len(), 1);
+        assert!(!ref_errors(&elements, Path::new("/model")).iter().any(|(_, _, m)| m.contains("`parent`")));
     }
 
     #[test]

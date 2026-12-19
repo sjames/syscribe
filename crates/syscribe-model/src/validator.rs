@@ -6185,10 +6185,14 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
             })
         });
         if !has_resolving_evidence {
+            // GH #593: say why — no entry, only waivers (named), or nothing unwaived resolves.
             findings.push(error(
                 "E719",
                 &elem.file_path,
-                "leaf PlanningItem is `status: done` but has no non-waived, resolving `evidence:` entry",
+                &format!(
+                    "leaf PlanningItem is `status: done` but has no non-waived, resolving `evidence:` entry: {}",
+                    crate::planning_evidence::missing_proof(elem)
+                ),
             ));
         }
         // W321 (GH #455): `[planning] require_commit_evidence = true` — a done leaf must also name

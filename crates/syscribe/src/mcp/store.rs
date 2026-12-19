@@ -117,7 +117,7 @@ impl McpStore {
     pub fn take_baseline(&mut self) -> syscribe_model::mutate::Baseline {
         match self.baseline.take() {
             Some(b) => b,
-            None => syscribe_model::mutate::baseline_from_findings(&self.model_root, &self.elements, &self.validation().findings),
+            None => syscribe_model::mutate::baseline_from_findings(&self.model_root, &self.elements, &self.config, &self.validation().findings),
         }
     }
 

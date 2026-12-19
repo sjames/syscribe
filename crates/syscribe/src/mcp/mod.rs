@@ -1627,10 +1627,25 @@ impl PolicyCtx {
         self.policy.check_status(element_type, status).map_err(|r| r.to_string())
     }
 
-    /// A new element created already `done` must carry the evidence `require_before_done` asks for.
-    fn check_created(&self, element_type: &str, status: &str, fields: Option<&Value>) -> Result<(), String> {
-        let has_evidence = fields.and_then(|f| f.get("evidence")).and_then(|e| e.as_array()).is_some_and(|a| !a.is_empty());
-        self.policy.check_created_done(element_type, status, has_evidence).map_err(|r| r.to_string())
+    /// `require_before_done` for a write that sets `status: done` on the element `qname` by leaving `path` with
+    /// `content` (an update, or a new element created `done`): judged on the model as the write leaves it, so the
+    /// evidence the same write supplies counts and waived evidence does not (GH #597).
+    #[allow(clippy::too_many_arguments)]
+    fn check_done_write(
+        &self,
+        root: &Path,
+        elements: &[syscribe_model::element::RawElement],
+        config: &syscribe_model::config::ValidateConfig,
+        qname: &str,
+        status: Option<&str>,
+        path: std::path::PathBuf,
+        content: String,
+    ) -> Result<(), String> {
+        if status != Some("done") || self.policy.require_before_done.is_empty() {
+            return Ok(());
+        }
+        let after = syscribe_model::mutate::elements_with(root, elements, &[(path, content)]);
+        self.policy.check_done_after(elements, &after, config, qname).map_err(|r| r.to_string())
     }
 }
 
@@ -1779,7 +1794,8 @@ fn apply_op(root: &Path, op: &BatchOp, policy: Option<&PolicyCtx>) -> Result<(),
                 ctx.check_rel(&plan.rel)?;
                 if let Some(st) = fields_status(op.fields.as_ref()) {
                     ctx.check_status(ty, &st)?;
-                    ctx.check_created(ty, &st, op.fields.as_ref())?;
+                    let config = syscribe_model::config::ValidateConfig::with_model_root(root);
+                    ctx.check_done_write(root, &elems, &config, &plan.qname, Some(&st), root.join(&plan.rel), plan.content.clone())?;
                 }
             }
             write_confined(root, &plan.rel, &plan.content).map_err(|e| e.to_string())
@@ -1804,8 +1820,10 @@ fn apply_op(root: &Path, op: &BatchOp, policy: Option<&PolicyCtx>) -> Result<(),
                 if let Some(st) = fields_status(op.fields.as_ref()) {
                     let ty = target.frontmatter.element_type.as_ref().map(syscribe_model::baseline::element_type_name).unwrap_or_default();
                     ctx.check_status(&ty, &st)?;
+                    // GH #597: judged with every field this operation sets, not only its status.
+                    let (path, content) = syscribe_model::overlay::update_preview(target, root, op.fields.as_ref(), op.doc.as_deref())?;
                     let config = syscribe_model::config::ValidateConfig::with_model_root(root);
-                    ctx.policy.check_before_done(&elems, &config, &target.qualified_name, &st).map_err(|e| e.to_string())?;
+                    ctx.check_done_write(root, &elems, &config, &target.qualified_name, Some(&st), path, content)?;
                 }
             }
             if target.imported.is_some() {
@@ -4160,7 +4178,9 @@ impl SyscribeMcp {
         }
         if let Some(ctx) = &policy {
             let checked = ctx.check_rel(&plan.rel).and_then(|_| match fields_status(args.fields.as_ref()) {
-                Some(st) => ctx.check_status(&args.r#type, &st).and_then(|_| ctx.check_created(&args.r#type, &st, args.fields.as_ref())),
+                Some(st) => ctx.check_status(&args.r#type, &st).and_then(|_| {
+                    ctx.check_done_write(&store.model_root, &store.elements, &store.config, &plan.qname, Some(&st), store.model_root.join(&plan.rel), plan.content.clone())
+                }),
                 None => Ok(()),
             });
             if let Err(m) = checked {
@@ -4236,7 +4256,14 @@ impl SyscribeMcp {
             let checked = ctx.check_rel(&rel).and_then(|_| match fields_status(args.fields.as_ref()) {
                 Some(st) => {
                     let ty = target.frontmatter.element_type.as_ref().map(syscribe_model::baseline::element_type_name).unwrap_or_default();
-                    ctx.check_status(&ty, &st).and_then(|_| ctx.policy.check_before_done(&store.elements, &store.config, &target.qualified_name, &st).map_err(|r| r.to_string()))
+                    ctx.check_status(&ty, &st)?;
+                    // GH #597: judged on the element as this update leaves it (its evidence included). A
+                    // `featureTree:` entry is never a PlanningItem, so it has nothing to check here.
+                    if entry.is_some() {
+                        return Ok(());
+                    }
+                    let (path, content) = syscribe_model::overlay::update_preview(&target, &store.model_root, args.fields.as_ref(), args.doc.as_deref())?;
+                    ctx.check_done_write(&store.model_root, &store.elements, &store.config, &target.qualified_name, Some(&st), path, content)
                 }
                 None => Ok(()),
             });
@@ -4427,7 +4454,10 @@ impl SyscribeMcp {
 
     #[tool(
         description = "Apply an ordered batch of create/update/move/delete operations \
-        atomically (all-or-nothing). dry_run defaults to true.",
+        atomically (all-or-nothing). dry_run defaults to true. Always read `written`: a batch that \
+        is refused (an operation fails, a policy rule refuses it, or it would introduce a gating \
+        error such as an unresolved reference) returns written:false with a `reason` naming why, \
+        not a tool error. An update keeps every byte of the fields it does not set.",
         annotations(read_only_hint = false, destructive_hint = true)
     )]
     async fn apply_changes(

@@ -69,7 +69,11 @@ commit is then checked in that repository, and a `repo` that is malformed, missi
 out), or not a git repository of its own is refused with nothing written: `set` records only a
 commit it could verify, so check the repository out first. (A hand-written entry whose repository
 is not checked out is the warning `W334` in `validate`, not `E728`.)
-An optional `rationale=<text>` marks the entry waived. If an entry naming the
+An optional `rationale=<text>` makes the entry a **waiver**: it is recorded, but a waived entry never
+counts as proof that the item is done (`E719`, `require_before_done`), even though its target
+resolves. `set` says so when it writes one ("Added waived evidence entry", with a note — under
+`--dry-run` too); leave `rationale=` out to record real proof (GH #593). The `E719` message and the
+`require_before_done` refusal name the waived entries when an item has only those. If an entry naming the
 same target already exists (the same `ref:`, `path:`, or `commit:` in the same `repo:`), the command
 reports it and changes nothing — the existing entry, rationale included, is
 kept as authored.

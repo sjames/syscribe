@@ -201,3 +201,41 @@ fn no_write_tool_answers_a_question_reserved_to_a_person() {
     let qs = mcp.call_tool("questions", json!({"item": "PI-SP-001"}));
     assert_eq!(qs["questions"][0]["answerBy"], "human", "{qs}");
 }
+
+/// TC-TRS-AGENTPOL-006 (GH #597): `require_before_done` judges the item as the write leaves it — an update that
+/// supplies the evidence and `status: done` together passes, in `update_element` and in one `apply_changes` operation;
+/// one whose only evidence is waived (or that drops the evidence) is still refused.
+#[test]
+fn evidence_and_done_in_one_update_are_judged_together() {
+    let (_root, model) = setup(POLICY);
+    let mut mcp = Mcp::start(&model);
+    mcp.initialize();
+    let done_with = |ev: Value| json!({"status": "done", "evidence": ev});
+
+    // Waived evidence is not proof: refused, and the refusal says the entries are waived.
+    let waived = mcp.call_tool_raw("update_element", json!({"ref": "PI-SP-001", "fields": done_with(json!([{"ref": "REQ-SP-001", "rationale": "later"}])), "dry_run": false}));
+    assert_eq!(waived["isError"], true, "{waived}");
+    let s = serde_json::to_string(&waived).unwrap();
+    assert!(s.contains("require_before_done") && s.contains("only evidence is waived"), "{s}");
+    let batch = mcp.call_tool("apply_changes", json!({"operations": [{"op": "update", "ref": "PI-SP-001", "fields": done_with(json!([]))}], "dry_run": false}));
+    assert!(refused(&batch).contains("require_before_done"));
+
+    // Real evidence in the same operation: accepted.
+    let ok = mcp.call_tool("apply_changes", json!({"operations": [{"op": "update", "ref": "PI-SP-001", "fields": done_with(json!([{"ref": "REQ-SP-001"}]))}], "dry_run": false}));
+    assert_eq!(ok["written"], true, "{ok}");
+    let f = std::fs::read_to_string(model.join("Planning/PI-SP-001.md")).unwrap();
+    assert!(f.contains("status: done") && f.contains("ref: REQ-SP-001"), "{f}");
+
+    // And through update_element, on a second item.
+    std::fs::write(model.join("Planning/PI-SP-002.md"), "---\nid: PI-SP-002\ntype: PlanningItem\nname: Q\nstatus: todo\nachieves: [REQ-SP-001]\n---\n\nx\n").unwrap();
+    mcp.call_tool("reload", json!({}));
+    let ok = mcp.call_tool("update_element", json!({"ref": "PI-SP-002", "fields": done_with(json!([{"ref": "REQ-SP-001"}])), "dry_run": false}));
+    assert_eq!(ok["written"], true, "{ok}");
+    // Creating an item already done with waived-only evidence is refused like the update.
+    let bad = mcp.call_tool_raw(
+        "create_element",
+        json!({"type": "PlanningItem", "parent": "Planning", "fields": {"id": "PI-SP-103", "name": "n", "status": "done", "achieves": ["REQ-SP-001"], "evidence": [{"ref": "REQ-SP-001", "rationale": "x"}]}, "doc": "x\n", "dry_run": false}),
+    );
+    assert_eq!(bad["isError"], true, "{bad}");
+    assert!(!model.join("Planning/PI-SP-103.md").exists());
+}

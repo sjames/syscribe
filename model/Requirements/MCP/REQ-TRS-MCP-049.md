@@ -25,7 +25,10 @@ The frontmatter field update shared by the MCP `update_element` tool, the `updat
   inline comment. A field whose new value equals the value already in the file is not rewritten.
 - **Removed key** (JSON `null`). The key's block is deleted. Comment lines and blank lines above it
   are kept.
-- **Added key.** Appended at the end of the frontmatter, in the order given.
+- **Added key.** Appended at the end of the frontmatter, in the order given. A list or map value
+  is indented the way the file indents an existing top-level value of the same kind (a file that
+  writes `  - item` lists gets an added list in that style, GH #596); with none to follow, the
+  serialiser's own layout is used.
 - **Everything else is byte-identical**: full-line and inline comments, blank lines, key order,
   quoting style, the blocks of keys that did not change, the delimiters and the body (unless `doc`
   is given, which replaces only the body).

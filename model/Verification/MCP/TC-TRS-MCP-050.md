@@ -42,6 +42,14 @@ Feature: Format-preserving frontmatter updates
     When a field that is not in the file is given
     Then it is appended at the end of the frontmatter
 
+  Scenario: an added list follows the file's list indentation
+    Given a frontmatter whose lists are written as indented `  - item` lines and a double-quoted name
+    When a list field that is not in the file is added
+    Then the added list is indented the same way and every other line is byte-identical
+    Given a frontmatter whose lists are written compactly at column 0
+    When a list field is added
+    Then the added list is compact too
+
   Scenario: the body is untouched unless doc is given
     When fields are updated without doc
     Then the body, including its leading blank lines, is byte-identical

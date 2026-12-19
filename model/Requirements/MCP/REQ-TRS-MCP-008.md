@@ -38,10 +38,16 @@ inspect its effect, and only then commit it.
   directory shall be removed after every call.
 - **Referential-integrity commit gate.** A commit (`dry_run: false`) shall be refused, returning
   the delta and `written: false`, if the change would break referential integrity — i.e. leave a
-  cross-reference (`supertype`, `typedBy`, `redefines`, `subsets`, `verifies`, `derivedFrom`,
-  `satisfies`, `allocatedFrom`/`allocatedTo`) that resolved before the change unresolved after it
-  (built-in stdlib types exempt) — reported as `newErrors`, unless an explicit override is
-  configured (`SYSCRIBE_MCP_ALLOW_NEW_ERRORS=1`). The gate intentionally targets graph corruption
+  cross-reference (`supertype`, `typedBy`, `redefines`, `subsets`, `references`, `crosses`,
+  `verifies`, `derivedFrom`, `satisfies`, `allocatedFrom`/`allocatedTo`, a `plant:` definition, a
+  user-defined `links:` target, a PlanningItem `parent`, `achieves` or `blockedBy` entry, a
+  requirement's `breakdownAdr`) resolving to no element, where no such dangling reference was there
+  before the change (built-in stdlib types and an element of a loaded `[repos]` peer count as
+  resolving) — reported as an `EREF` entry in `newErrors`, unless an explicit override is
+  configured (`SYSCRIBE_MCP_ALLOW_NEW_ERRORS=1`). The user-defined link-type errors
+  (`E630`–`E636`) gate the same way. The refusal's `reason` names the first gating error. A batch
+  (`apply_changes`) is judged as a whole, so a reference to an element an earlier operation of the
+  same batch creates resolves (GH #594). The gate intentionally targets graph corruption
   rather than every validator `Error`: incremental authoring of incomplete drafts (e.g. a stub
   requirement whose normative body is not yet written, which the full validator flags `E012`)
   must remain creatable; such errors are reported in the delta with `gating: false` but do not

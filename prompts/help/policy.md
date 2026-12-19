@@ -32,8 +32,10 @@ under `--dry-run`, so a dry run reports what a real run would be refused:
   protecting `.syscribe/**` (the recorded evidence) also stops `ingest-results`: see **Protecting recorded
   evidence** below for how to let an automated ingest through;
 - `human_only_status`: `set <id> status=<value>` and the MCP write tools refuse a listed status;
-- `require_before_done`: setting a PlanningItem `done` needs resolving `evidence` (no `E719`) and/or that the
-  change introduce no validation error;
+- `require_before_done`: setting a PlanningItem `done` needs resolving `evidence` (no `E719`; a waived entry, one with
+  a `rationale:`, does not count, and the refusal names it) and/or that the change introduce no validation error. The
+  item is judged as the write leaves it: an MCP update that sets `evidence` and `status: done` together counts that
+  evidence (GH #597);
 - `require_by`: a model-writing command with neither `--by` nor `--as-human` is refused.
 - `protected_paths` beyond syscribe's own writers: an agent harness's file tools (Claude Code's Write/Edit) do
   not go through them. `syscribe guard <path>` answers the same question for any path, and

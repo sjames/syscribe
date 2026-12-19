@@ -252,33 +252,47 @@ impl Policy {
     }
 
     /// `require_before_done`: setting a PlanningItem `done` needs the listed conditions to hold. Judged on a
-    /// candidate copy: `evidence` needs the item to raise no `E719`; `validate` needs the change to introduce
-    /// no error anywhere.
+    /// candidate copy of `elements` with only the status changed: `evidence` needs the item to raise no `E719`;
+    /// `validate` needs the change to introduce no error anywhere. A write that changes more than the status
+    /// (evidence and status together, GH #597) is judged with [`Self::check_done_after`] on the model it leaves.
     pub fn check_before_done(&self, elements: &[RawElement], config: &crate::config::ValidateConfig, qname: &str, new_status: &str) -> Result<(), Refusal> {
         if new_status != "done" || self.require_before_done.is_empty() {
-            return Ok(());
-        }
-        let Some(target) = elements.iter().find(|e| e.qualified_name == qname) else { return Ok(()) };
-        if target.frontmatter.element_type != Some(ElementType::PlanningItem) {
             return Ok(());
         }
         let mut candidate: Vec<RawElement> = elements.to_vec();
         if let Some(c) = candidate.iter_mut().find(|e| e.qualified_name == qname) {
             c.frontmatter.status = Some(new_status.to_string());
         }
-        let after = crate::validator::validate_with_config(&candidate, config).findings;
-        if self.require_before_done.iter().any(|r| r == "evidence") {
-            if let Some(f) = after.iter().find(|f| f.code == "E719" && f.file == target.file_path) {
-                return Err(Refusal {
-                    rule: "require_before_done",
-                    message: format!("`evidence` is required before an item is done, and {} has none (E719: {}).", label(target), f.message),
-                });
-            }
+        self.check_done_after(elements, &candidate, config, qname)
+    }
+
+    /// `require_before_done` judged on `after`, the model as the write leaves it (GH #597): the PlanningItem
+    /// `qname` there, with every field the write set — so an update that supplies the evidence and `status: done`
+    /// together is judged with that evidence. Nothing to check unless the item is a PlanningItem that is `done` in
+    /// `after`. `before` is the model the write starts from (for `validate`: only errors the write adds count).
+    pub fn check_done_after(&self, before: &[RawElement], after: &[RawElement], config: &crate::config::ValidateConfig, qname: &str) -> Result<(), Refusal> {
+        if self.require_before_done.is_empty() {
+            return Ok(());
+        }
+        let Some(target) = after.iter().find(|e| e.qualified_name == qname) else { return Ok(()) };
+        if target.frontmatter.element_type != Some(ElementType::PlanningItem) || target.frontmatter.status.as_deref() != Some("done") {
+            return Ok(());
+        }
+        let found = crate::validator::validate_with_config(after, config).findings;
+        if self.require_before_done.iter().any(|r| r == "evidence") && found.iter().any(|f| f.code == "E719" && f.file == target.file_path) {
+            return Err(Refusal {
+                rule: "require_before_done",
+                message: format!(
+                    "`evidence` is required before an item is done, and {} has no proof: {} (E719).",
+                    label(target),
+                    crate::planning_evidence::missing_proof(target)
+                ),
+            });
         }
         if self.require_before_done.iter().any(|r| r == "validate") {
-            let before = crate::validator::validate_with_config(elements, config).findings;
-            let known: std::collections::HashSet<(&str, &str, &str)> = before.iter().map(|f| (f.code, f.file.as_str(), f.message.as_str())).collect();
-            let new: Vec<&Finding> = after.iter().filter(|f| f.severity == Severity::Error && !known.contains(&(f.code, f.file.as_str(), f.message.as_str()))).collect();
+            let earlier = crate::validator::validate_with_config(before, config).findings;
+            let known: std::collections::HashSet<(&str, &str, &str)> = earlier.iter().map(|f| (f.code, f.file.as_str(), f.message.as_str())).collect();
+            let new: Vec<&Finding> = found.iter().filter(|f| f.severity == Severity::Error && !known.contains(&(f.code, f.file.as_str(), f.message.as_str()))).collect();
             if !new.is_empty() {
                 return Err(Refusal {
                     rule: "require_before_done",

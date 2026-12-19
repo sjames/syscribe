@@ -478,7 +478,7 @@ Level ranking: `asilLevel` A < B < C < D; `silLevel` 1 < 2 < 3 < 4.
 | `E715` | An `achieves:` entry does not resolve to a native Requirement, `SafetyGoal`, `CybersecurityGoal`, `ADR`, `Argument`, `TestPlan` or `Baseline` |
 | `E716` | An `evidence[].ref` does not resolve (and is not waived by that entry's own `rationale:`) |
 | `E717` | An `evidence[].path` does not exist on disk (and is not waived) |
-| `E719` | A leaf item (empty computed `children`) at `status: done` has no non-waived, resolving `evidence:` entry — graded harder than the analogous `W300` (a warning), since claiming done with no proof is a correctness defect |
+| `E719` | A leaf item (empty computed `children`) at `status: done` has no non-waived, resolving `evidence:` entry — graded harder than the analogous `W300` (a warning), since claiming done with no proof is a correctness defect. An entry with a `rationale:` is a waiver and never counts, even when its target resolves; the message says why there is no proof — no entry, only waived entries (named), or no unwaived entry that resolves (GH #593). Fix: add an entry without `rationale:` (`set <PI> evidence.add ref=…\|path=…\|commit=…`) |
 | `E720` | A `blockedBy:` entry does not resolve to any model element (under `--config` a target that exists but is gated out of the Configuration is not dangling) |
 | `E721` | A `blockedBy:` chain forms a cycle (directly or through other PlanningItems) |
 | `W308` | A non-empty `blockedBy:` while `status` is not `blocked` — likely stale. The converse (`status: blocked` with empty `blockedBy:`) raises nothing — being blocked needs no proof, unlike claiming done. |

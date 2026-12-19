@@ -145,12 +145,23 @@ fn apply_preserving(content: &str, fields: Option<&Value>, doc: Option<&str>) ->
         if v.is_null() || orig.contains_key(Yaml::String(k.clone())) {
             continue;
         }
-        let mut one = Mapping::new();
-        one.insert(Yaml::String(k.clone()), json_to_yaml(v));
+        let value = json_to_yaml(v);
         if !new_fm.is_empty() && !new_fm.ends_with('\n') {
             new_fm.push('\n');
         }
-        new_fm.push_str(&serde_yaml::to_string(&Yaml::Mapping(one)).ok()?);
+        // GH #596: a nested value is indented the way the file indents a value of the same kind (its
+        // `  - item` lists), so the added block does not stand out from the ones around it.
+        let template = blocks.iter().map(|b| &lines[b.start..b.end]).find(|old| {
+            old.len() > 1 && same_kind(orig.get(Yaml::String(plain_key(old[0].trim_end_matches('\n')).unwrap_or_default())), &value)
+        });
+        match template {
+            Some(old) => new_fm.push_str(&render_block(k, &value, old)?),
+            None => {
+                let mut one = Mapping::new();
+                one.insert(Yaml::String(k.clone()), value);
+                new_fm.push_str(&serde_yaml::to_string(&Yaml::Mapping(one)).ok()?);
+            }
+        }
     }
 
     // The frontmatter region ends without a newline unless the file had a blank
@@ -199,6 +210,16 @@ fn reassemble(content: &str, fm: &str, body: &str, new_fm: &str, doc: Option<&st
         serde_yaml::from_str(new_fm).ok()?
     };
     (reparsed == Yaml::Mapping(expected.clone())).then_some(out)
+}
+
+/// Whether `a` (an existing top-level value) and `b` are both non-empty sequences or both non-empty mappings: an
+/// existing block of the same kind is the indentation template for an added one.
+fn same_kind(a: Option<&Yaml>, b: &Yaml) -> bool {
+    match (a, b) {
+        (Some(Yaml::Sequence(x)), Yaml::Sequence(y)) => !x.is_empty() && !y.is_empty(),
+        (Some(Yaml::Mapping(x)), Yaml::Mapping(y)) => !x.is_empty() && !y.is_empty(),
+        _ => false,
+    }
 }
 
 /// Split the frontmatter lines into top-level key blocks, or `None` when a
@@ -430,6 +451,21 @@ mod tests {
         let fields = serde_json::json!({"isAbstract": true});
         let out = apply_update_fields(COMMENTED, Some(&fields), None).unwrap();
         assert_eq!(out, COMMENTED.replace("  - ecu\n---", "  - ecu\nisAbstract: true\n---"));
+    }
+
+    /// GH #596: an added list is indented like the file's lists; a file with compact lists gets compact ones.
+    #[test]
+    fn preserve_key_added_follows_the_list_indentation() {
+        let content = "---\nname: \"A: b\"\nachieves:\n  - REQ-X-001\n---\n\nBody.\n";
+        let fields = serde_json::json!({"questions": [{"id": "Q1", "text": "Which: one?"}]});
+        let out = apply_update_fields(content, Some(&fields), None).unwrap();
+        assert_eq!(out, "---\nname: \"A: b\"\nachieves:\n  - REQ-X-001\nquestions:\n  - id: Q1\n    text: 'Which: one?'\n---\n\nBody.\n");
+        let compact = "---\nname: x\nachieves:\n- REQ-X-001\n---\n";
+        let out = apply_update_fields(compact, Some(&serde_json::json!({"tags": ["a"]})), None).unwrap();
+        assert_eq!(out, "---\nname: x\nachieves:\n- REQ-X-001\ntags:\n- a\n---\n");
+        // No list to follow: serde_yaml's own layout.
+        let out = apply_update_fields("---\nname: x\n---\n", Some(&serde_json::json!({"tags": ["a"]})), None).unwrap();
+        assert_eq!(out, "---\nname: x\ntags:\n- a\n---\n");
     }
 
     #[test]
