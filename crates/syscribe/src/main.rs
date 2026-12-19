@@ -1054,8 +1054,9 @@ fn main() {
         Some("validate" | "audit" | "trace" | "why" | "who-verifies" | "safety-case" | "coverage" | "matrix" | "testplan" | "verification-depth" | "stats" | "digest" | "trace-export" | "hara")
     ) {
         if let Some(key) = subcommand_args.windows(2).find(|w| w[0] == "--config").and_then(|w| runhist::config_key(&elems, &w[1])) {
-            runhist::set_lens_config(&key);
-            vcfg.results = vcfg.results.take().map(runhist::lensed);
+            // With `[results] transfer` on, the lens also carries the evidence other Configurations transfer to it
+            // (ADR-SYS-EVXFER-001).
+            vcfg.results = runhist::install_lens(&key, vcfg.results.take(), &elems, &vcfg.transfer);
         }
     }
 
@@ -1824,7 +1825,7 @@ fn main() {
             }
             "results" => {
                 let rest = subcommand_args.get(1..).unwrap_or(&[]);
-                let code = runhist::cmd_results(model_root, rest);
+                let code = runhist::cmd_results(model_root, &elems, rest);
                 if code != 0 {
                     std::process::exit(code);
                 }

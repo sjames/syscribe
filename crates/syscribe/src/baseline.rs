@@ -154,7 +154,7 @@ struct BaselineDoc {
 
 fn cmd_create(elems: &[RawElement], resolver: &Resolver, model_root: &Path, rest: &[String]) -> i32 {
     let Some(tag) = flag_val(rest, "--tag") else {
-        eprintln!("Usage: syscribe -m <root> baseline create --tag <tag> [--name <n>] [--approver <a>] [--frozen-scope <sel>] [--id <BL-id>] [--allow-dirty] [--require-reviewed]");
+        eprintln!("Usage: syscribe -m <root> baseline create --tag <tag> [--name <n>] [--approver <a>] [--frozen-scope <sel>] [--id <BL-id>] [--allow-dirty] [--require-reviewed] [--no-transferred]");
         return 1;
     };
     let id = flag_val(rest, "--id").map(str::to_string).unwrap_or_else(|| derive_id(tag));
@@ -290,8 +290,15 @@ fn cmd_create(elems: &[RawElement], resolver: &Resolver, model_root: &Path, rest
         eprintln!("warning: {unreviewed} in-scope trace link(s) are suspect or unbaselined");
     }
 
-    // Validation counts for the readiness snapshot.
-    let vcfg = ValidateConfig::with_model_root(model_root);
+    // Validation counts for the readiness snapshot. `--no-transferred` (ADR-SYS-EVXFER-001, owner decision 8) takes it
+    // with evidence transfer off, so the release relies on direct evidence only; either way the manifest says so.
+    let mut vcfg = ValidateConfig::with_model_root(model_root);
+    let no_transferred = has_flag(rest, "--no-transferred");
+    let in_force = vcfg.transfer.clone();
+    if no_transferred {
+        vcfg.transfer.mode = syscribe_model::evidence_transfer::TransferMode::Off;
+    }
+    let disclosure = transfer_disclosure(elems, &vcfg, &in_force, no_transferred, scope.config.as_deref());
     let result = validator::validate_with_config(elems, &vcfg);
     let errors = result.errors().count();
     let warnings = result.warnings().count();
@@ -310,6 +317,7 @@ fn cmd_create(elems: &[RawElement], resolver: &Resolver, model_root: &Path, rest
         warnings,
     );
 
+    manifest.readiness.evidence_transfer = disclosure;
     if let Some(gr) = &git_root {
         manifest.relativize(gr);
     }
@@ -747,4 +755,31 @@ fn cmd_show(elems: &[RawElement], resolver: &Resolver, model_root: &Path, rest: 
     }
     let _ = PathBuf::new();
     0
+}
+
+/// The manifest's disclosure of transferred evidence (ADR-SYS-EVXFER-001 rule 13): the mode in force, whether
+/// `--no-transferred` excluded it and, for a `frozenScope.config` baseline, how many of that Configuration's records
+/// are transferred and from where. `None` when transfer is off and nothing was excluded.
+fn transfer_disclosure(
+    elems: &[RawElement],
+    vcfg: &ValidateConfig,
+    in_force: &syscribe_model::evidence_transfer::TransferSettings,
+    excluded: bool,
+    config: Option<&str>,
+) -> Option<baseline::TransferDisclosure> {
+    if !in_force.on() && !excluded {
+        return None;
+    }
+    let mut d = baseline::TransferDisclosure { mode: in_force.mode.name().to_string(), excluded, transferred_verdicts: None, sources: Vec::new() };
+    if let (Some(c), false) = (config, excluded) {
+        let key = crate::runhist::config_key(elems, c).unwrap_or_else(|| c.to_string());
+        let view = vcfg.results.as_ref().map(|r| syscribe_model::evidence_transfer::Transfer::new(elems, in_force).effective_for_config(r, &key));
+        let moved: Vec<_> = view.iter().flat_map(|v| v.records.iter()).filter(|r| !r.transferred_from.is_empty()).collect();
+        let mut sources: Vec<String> = moved.iter().flat_map(|r| r.transferred_from.iter().cloned()).collect();
+        sources.sort();
+        sources.dedup();
+        d.transferred_verdicts = Some(moved.len());
+        d.sources = sources;
+    }
+    Some(d)
 }

@@ -1389,6 +1389,53 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
         .collect();
     let mut flagged_dir_names: std::collections::HashSet<String> = std::collections::HashSet::new();
 
+    // ADR-SYS-EVXFER-001: evidence transfer across variants. One per validation, so each Configuration is projected
+    // at most once however many plans read its results.
+    let xfer = crate::evidence_transfer::Transfer::new(elements, &config.transfer);
+
+    // W619: malformed `[results]` transfer settings — entries ignored, defaults kept.
+    for problem in &config.transfer.problems {
+        let cfg_file = config
+            .model_root
+            .as_ref()
+            .map(|r| r.join(".syscribe.toml").display().to_string())
+            .unwrap_or_else(|| ".syscribe.toml".to_string());
+        findings.push(warning("W619", &cfg_file, problem));
+    }
+
+    // W618 (ADR-SYS-EVXFER-001 rule 11): two Configurations whose verification slices of a TestCase are identical hold
+    // direct records that disagree, pass against fail. Raised only when transfer is on; the base model only (a lensed
+    // view has no per-Configuration sections).
+    if let Some(results) = config.results.as_ref().filter(|r| config.transfer.on() && r.by_config.len() > 1) {
+        for d in xfer.divergences(results) {
+            let file = elements
+                .iter()
+                .find(|e| crate::result_join::canonical(e) == d.test_case)
+                .map(|e| e.file_path.clone())
+                .unwrap_or_default();
+            let mut key = d.test_case.clone();
+            if let Some(sc) = &d.scenario {
+                key.push_str(&format!(" / {sc}"));
+            }
+            if let Some(e) = &d.environment {
+                key.push_str(&format!(" @ {e}"));
+            }
+            findings.push(warning(
+                "W618",
+                &file,
+                &format!(
+                    "{key}: {} and {} have identical verification slices but {} records {} and {} records {}: the model misses something that differs between the two products, or the test is not deterministic. Model the difference, set `transferable: false` on the TestCase, or fix the test",
+                    d.source,
+                    d.target,
+                    d.source,
+                    crate::results::verdict_name(d.source_verdict),
+                    d.target,
+                    crate::results::verdict_name(d.target_verdict)
+                ),
+            ));
+        }
+    }
+
     // ── Parse-time checks (per-element) ──────────────────────────────────────
 
     for elem in elements {
@@ -1569,6 +1616,13 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
         // GH #531: a View's table declaration (`columns:`, `rows:`, `where:`, `sort:`, …).
         if crate::view_table::is_view(elem) {
             unknown_keys.retain(|k| !crate::view_table::KEYS.contains(k));
+        }
+        // `transferable:` is a schema field on a TestCase only (ADR-SYS-EVXFER-001 rule 9); elsewhere it is W047.
+        if fm.element_type == Some(ElementType::TestCase) {
+            unknown_keys.retain(|k| *k != crate::evidence_transfer::TRANSFERABLE);
+            if let Err(e) = crate::evidence_transfer::transferable(elem) {
+                findings.push(warning("W619", &file, &format!("{e}; it is read as false, so no result of this TestCase transfers")));
+            }
         }
         // `amendments:` is a schema field only on an ADR or a Requirement (GH #454).
         if fm.amendments.is_some() && !crate::amendments::hosts(fm.element_type.as_ref()) {
@@ -2475,9 +2529,9 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
                 if let Some(all_results) = &config.results {
                     use crate::results::FnVerdict;
                     let func_key = serde_yaml::Value::String("function".into());
-                    let mut bad: Vec<(String, String, &str)> = Vec::new();
+                    let mut bad: Vec<(String, String, String)> = Vec::new();
                     // GH #528: a plan that names its Configurations is judged on each one's own results.
-                    let views = crate::testplan::result_views(elem, &configs, all_results);
+                    let views = crate::testplan::result_views(elem, &configs, all_results, Some(&xfer));
                     let pkg = crate::variability::package_conditions(elements);
                     let feat_alias = crate::variability::feature_id_to_qname(elements);
                     for rv in &views {
@@ -2503,7 +2557,7 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
                                             FnVerdict::Flaky => "flaky",
                                             _ => "missing",
                                         };
-                                        bad.push((tc_id.to_string(), format!("{func}{in_cfg}"), what));
+                                        bad.push((tc_id.to_string(), format!("{func}{in_cfg}"), what.to_string()));
                                     }
                                 }
                             }
@@ -2524,6 +2578,11 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
                                     _ => continue,
                                 };
                                 let tc_id = tc.frontmatter.id.as_deref().unwrap_or(tc.qualified_name.as_str());
+                                // A verdict that rests on another Configuration's evidence says so (ADR-SYS-EVXFER-001).
+                                let what = match results.transfers.get(&crate::result_join::canonical(tc)) {
+                                    Some(n) if n.rests_on_transfer() || !n.uncredited.is_empty() => format!("{what}, {}", n.suffix()),
+                                    _ => what.to_string(),
+                                };
                                 bad.push((tc_id.to_string(), format!("@ {env}{in_cfg}"), what));
                             }
                         }

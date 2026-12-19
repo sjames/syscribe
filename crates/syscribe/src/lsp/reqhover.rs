@@ -42,7 +42,8 @@ impl Coverage {
         let resolver = Resolver::new(elements);
         let result = validate_with_config(elements, &store.config);
         let results = store.config.results.as_ref().map(|r| match view {
-            Some(v) => r.for_config(&v.label),
+            // ADR-SYS-EVXFER-001: as `coverage tree --config`, with transferred evidence when `[results] transfer` is on.
+            Some(v) => syscribe_model::evidence_transfer::Transfer::new(&store.elements, &store.config.transfer).effective_for_config(r, &v.label),
             None => r.clone(),
         });
         let states = crate::matrix::requirement_rollup(elements, results.as_ref());

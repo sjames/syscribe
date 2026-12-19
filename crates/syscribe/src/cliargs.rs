@@ -160,6 +160,7 @@ fn spec_for(cmd: &str) -> Option<Spec> {
             ("--date", Value),
             ("--allow-dirty", Switch),
             ("--require-reviewed", Switch),
+            ("--no-transferred", Switch),
             ("--all", Switch),
             ("--current", Switch),
             ("--detail", Switch),
@@ -248,7 +249,7 @@ fn spec_for(cmd: &str) -> Option<Spec> {
         "constraints" => &[("--json", Switch), ("--strict", Switch), ("--all-configs", Switch), LENS, ("--set", Value), ("--param", Value), ("--show", Value)],
         "mechanisms" => &[("--json", Switch), ("--uncovered", Switch)],
         "compliance" => &[("--standard", Value), LENS, ("--json", Switch), ("--fail-on-missing", Switch)],
-        "results" => &[("--json", Switch), ("--fail-on-regression", Switch), LENS],
+        "results" => &[("--json", Switch), ("--fail-on-regression", Switch), ("--test", Value), LENS],
         "digest" => &[
             ("--json", Switch),
             ("--status", Value),

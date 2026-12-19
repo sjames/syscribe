@@ -830,6 +830,15 @@ The `lint-docs` command scans external `.md`/`.svg` docs, and the other text fil
 
 A duplicate `TestPlan` `id` is the generic `E101` (duplicate stable id).
 
+## Evidence transfer (W618, W619, ADR-SYS-EVXFER-001)
+
+Dormant unless `[results] transfer` is set; see `docs/model-guide/evidence-transfer.md`.
+
+| Code | Severity | Condition |
+|---|---|---|
+| `W618` | warning | two Configurations hold direct records for the same key (test, scenario, environment) of a TestCase whose stored slices are identical (`ADR-SYS-EVXFER-001`, `[results] transfer` on), and one records `pass` while the other records `fail`: the model misses a difference between the products, or the test is not deterministic. One finding per key, on the TestCase, naming both Configurations. Not raised with transfer `off`, for a `transferable: false` TestCase, or for a staged Configuration (REQ-TRS-EVXFER-006) |
+| `W619` | warning | a malformed `[results] transfer` / `transfer_max_asil` / `transfer_max_sil` / `transfer_max_dal` entry in `.syscribe.toml` (the default applies), or a `transferable:` on a TestCase that is not `true`/`false` (read as false) (REQ-TRS-EVXFER-006) |
+
 ## User-defined link types (E630–E636, W630, W631, ADR-SYS-LINKTYPE-001)
 
 Dormant unless `.syscribe.toml` declares `[linkTypes]` or an element carries `links:`.

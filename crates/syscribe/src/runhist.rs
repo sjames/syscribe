@@ -53,12 +53,38 @@ pub fn as_of() -> Option<&'static syscribe_model::results::ResultsData> {
     AS_OF.get()
 }
 
+/// The lensed view with evidence transfer applied (ADR-SYS-EVXFER-001), computed once by [`install_lens`].
+static LENS_VIEW: std::sync::OnceLock<Option<syscribe_model::results::ResultsData>> = std::sync::OnceLock::new();
+
+/// Judge every later [`load_results`] as Configuration `config` sees the evidence, with evidence transfer applied when
+/// `[results] transfer` is on: the global results overlaid with `config`'s own and, for keys it has no record of, the
+/// slice-identical records of other Configurations (ADR-SYS-EVXFER-001). Returns the view.
+pub fn install_lens(
+    config: &str,
+    data: Option<syscribe_model::results::ResultsData>,
+    elems: &[syscribe_model::element::RawElement],
+    settings: &syscribe_model::evidence_transfer::TransferSettings,
+) -> Option<syscribe_model::results::ResultsData> {
+    set_lens_config(config);
+    let view = data.map(|d| syscribe_model::evidence_transfer::Transfer::new(elems, settings).effective_for_config(&d, config));
+    let _ = LENS_VIEW.set(view.clone());
+    view
+}
+
+/// The Configuration the `--config` lens judges, if one is set.
+pub fn lens_config() -> Option<&'static str> {
+    LENS_CONFIG.get().map(String::as_str)
+}
+
 /// The results the evidence-reading commands use: the selected retained run, else the sidecar.
 pub fn load_results(model_root: &Path) -> Option<syscribe_model::results::ResultsData> {
+    if let Some(v) = LENS_VIEW.get() {
+        return v.clone();
+    }
     as_of().cloned().or_else(|| syscribe_model::results::ResultsData::load_sidecar(model_root)).map(lensed)
 }
 
-const USAGE: &str = "Usage: syscribe --model <root> results runs [--json] | results failures [--json] | results diff <runA> <runB> [--json] [--fail-on-regression] | results campaigns [--json] | results campaigns diff <subject[@config]> [<runA> <runB>] [--json]";
+const USAGE: &str = "Usage: syscribe --model <root> results runs [--json] | results failures [--json] | results transfer --config <C> [--test <TC>] [--json] | results diff <runA> <runB> [--json] [--fail-on-regression] | results campaigns [--json] | results campaigns diff <subject[@config]> [<runA> <runB>] [--json]";
 
 fn v(x: Option<Verdict>) -> &'static str {
     match x {
@@ -95,7 +121,7 @@ fn change_json(c: &TestChange) -> serde_json::Value {
 }
 
 /// `results failures`: the non-passing functions of the latest ingest with retained message/time.
-fn failures(model_root: &Path, json_out: bool) -> i32 {
+fn failures(model_root: &Path, elems: &[syscribe_model::element::RawElement], json_out: bool) -> i32 {
     let Some(data) = load_results(model_root) else {
         eprintln!("results failures: no results sidecar (run `ingest-results` first).");
         return 1;
@@ -116,12 +142,43 @@ fn failures(model_root: &Path, json_out: bool) -> i32 {
     }
     rows.sort_by(|a, b| a.0.cmp(&b.0));
     // Recorded results that are not a pass, one per (test, scenario, environment) (REQ-TRS-RESENV-001).
-    let mut recs: Vec<(String, Verdict, Option<&str>)> = Vec::new();
+    let mut recs: Vec<(String, Verdict, Option<String>)> = Vec::new();
+    let name_of = |r: &syscribe_model::result_records::ResultRecord| {
+        let env = r.provenance.as_ref().and_then(|p| p.environment.as_deref());
+        format!("{}{}{}", r.test_case, r.scenario.as_deref().map(|s| format!(" / {s}")).unwrap_or_default(), env.map(|e| format!(" @ {e}")).unwrap_or_default())
+    };
+    let env_of = |r: &syscribe_model::result_records::ResultRecord| r.provenance.as_ref().and_then(|p| p.environment.clone());
     for layer in std::iter::once(&data).chain(data.by_config.values()) {
         for r in layer.records.iter().filter(|r| r.verdict != Verdict::Pass) {
-            let env = r.provenance.as_ref().and_then(|p| p.environment.as_deref());
-            let name = format!("{}{}{}", r.test_case, r.scenario.as_deref().map(|s| format!(" / {s}")).unwrap_or_default(), env.map(|e| format!(" @ {e}")).unwrap_or_default());
-            recs.push((name, r.verdict, env));
+            // A failure another Configuration transferred to the lensed one says so (ADR-SYS-EVXFER-001).
+            let name = match (lens_config(), r.transferred_from.is_empty()) {
+                (Some(c), false) => format!("{} @ {c} (transferred from {})", name_of(r), r.transferred_from.join(", ")),
+                _ => name_of(r),
+            };
+            recs.push((name, r.verdict, env_of(r)));
+        }
+    }
+    // Without a lens, the failures each Configuration receives from others when transfer is on: a transferred failure
+    // counts for the target in every mode.
+    let settings = syscribe_model::evidence_transfer::active();
+    if lens_config().is_none() && settings.on() && !data.by_config.is_empty() {
+        let xfer = syscribe_model::evidence_transfer::Transfer::new(elems, &settings);
+        let configs: Vec<String> = elems
+            .iter()
+            .filter(|e| e.frontmatter.element_type == Some(syscribe_model::element::ElementType::Configuration))
+            .map(syscribe_model::result_join::canonical)
+            .collect();
+        for c in configs {
+            let a = xfer.analyse(&data, &c);
+            let mut by_key: std::collections::BTreeMap<String, (Verdict, std::collections::BTreeSet<String>, Option<String>)> = Default::default();
+            for cand in a.candidates.iter().filter(|x| x.counts() && x.record.verdict != Verdict::Pass) {
+                let e = by_key.entry(name_of(&cand.record)).or_insert((cand.record.verdict, Default::default(), env_of(&cand.record)));
+                e.0 = syscribe_model::result_records::worst(e.0, cand.record.verdict);
+                e.1.insert(cand.source.clone());
+            }
+            for (n, (v, from, env)) in by_key {
+                recs.push((format!("{n} @ {c} (transferred from {})", from.into_iter().collect::<Vec<_>>().join(", ")), v, env));
+            }
         }
     }
     recs.sort_by(|a, b| a.0.cmp(&b.0));
@@ -168,7 +225,10 @@ fn failures(model_root: &Path, json_out: bool) -> i32 {
 }
 
 /// Entry point for `results …`. Returns the process exit code.
-pub fn cmd_results(model_root: &Path, args: &[String]) -> i32 {
+pub fn cmd_results(model_root: &Path, elems: &[syscribe_model::element::RawElement], args: &[String]) -> i32 {
+    if args.first().map(String::as_str) == Some("transfer") {
+        return transfer(model_root, elems, &args[1..]);
+    }
     let json_out = args.iter().any(|a| a == "--json");
     let gate = args.iter().any(|a| a == "--fail-on-regression");
     if let Some(bad) = args.iter().skip(1).find(|a| a.starts_with("--") && !["--json", "--fail-on-regression", "--config"].contains(&a.as_str())) {
@@ -193,7 +253,7 @@ pub fn cmd_results(model_root: &Path, args: &[String]) -> i32 {
         })
         .collect();
     if pos.as_slice() == ["failures"] {
-        return failures(model_root, json_out);
+        return failures(model_root, elems, json_out);
     }
     if pos.first() == Some(&"campaigns") {
         return campaigns(model_root, &pos[1..], json_out);
@@ -370,4 +430,63 @@ fn campaigns(model_root: &Path, pos: &[&str], json_out: bool) -> i32 {
             1
         }
     }
+}
+
+const TRANSFER_USAGE: &str = "Usage: syscribe -m <root> results transfer --config <C> [--test <TC>] [--json]";
+
+/// `results transfer --config <C>` (ADR-SYS-EVXFER-001): every record of another Configuration, judged for `C`:
+/// `transferred` (with whether it earns credit) or `refused: <reason>`. Read-only; computed from the sidecar and the
+/// model as they are now.
+fn transfer(model_root: &Path, elems: &[syscribe_model::element::RawElement], args: &[String]) -> i32 {
+    let (mut config, mut test, mut json_out) = (None, None, false);
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--json" => json_out = true,
+            "--config" | "--test" if i + 1 < args.len() => {
+                let v = args[i + 1].clone();
+                if args[i] == "--config" {
+                    config = Some(v);
+                } else {
+                    test = Some(v);
+                }
+                i += 1;
+            }
+            other => {
+                eprintln!("results transfer: unexpected argument '{other}'\n{TRANSFER_USAGE}");
+                return 1;
+            }
+        }
+        i += 1;
+    }
+    let Some(c) = config else {
+        eprintln!("results transfer: --config <C> names the Configuration to explain\n{TRANSFER_USAGE}");
+        return 1;
+    };
+    let Some(key) = config_key(elems, &c) else {
+        eprintln!("results transfer: --config '{c}' is not a Configuration of this model");
+        return 1;
+    };
+    let tc = match test {
+        None => None,
+        Some(t) => match syscribe_model::result_join::testcase_lookup(elems)(&t) {
+            Some(e) => Some(syscribe_model::result_join::canonical(e)),
+            None => {
+                eprintln!("results transfer: --test '{t}' is not a TestCase of this model");
+                return 1;
+            }
+        },
+    };
+    let Some(data) = as_of().cloned().or_else(|| syscribe_model::results::ResultsData::load_sidecar(model_root)) else {
+        eprintln!("results transfer: no results sidecar (run `ingest-results --config <C>` first).");
+        return 1;
+    };
+    let settings = syscribe_model::evidence_transfer::active();
+    let a = syscribe_model::evidence_transfer::Transfer::new(elems, &settings).analyse(&data, &key);
+    if json_out {
+        println!("{}", serde_json::to_string_pretty(&syscribe_model::evidence_transfer::to_json(&a, &settings, tc.as_deref())).unwrap_or_default());
+    } else {
+        print!("{}", syscribe_model::evidence_transfer::to_text(&a, &settings, tc.as_deref()));
+    }
+    0
 }

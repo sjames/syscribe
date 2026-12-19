@@ -444,6 +444,14 @@ struct TraceCodeArgs {
     all: Option<bool>,
 }
 
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+struct ResultsTransferArgs {
+    /// The Configuration (id or qualified name) whose received evidence to explain.
+    config: String,
+    /// Only the candidates of this TestCase (id, qualified name or extRef).
+    test: Option<String>,
+}
+
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 struct BindingTimesArgs {}
 
@@ -4400,6 +4408,36 @@ impl SyscribeMcp {
     }
 
     #[tool(
+        description = "Evidence transfer across variants (ADR-SYS-EVXFER-001): every result record of another \
+        Configuration judged for `config` — `transferred` (credited, or shown without credit and why) or `refused` \
+        with the reason (the first differing slice member by qualified name, a staged Configuration, an integrity \
+        level above [results] transfer_max_asil/sil/dal, `transferable: false`, a direct record present, a verdict \
+        that does not transfer). Each row carries `transferredFrom` (the source Configuration) and `direct: false`. \
+        `mode` is `[results] transfer` (off | report | credit); with `off` nothing counts. Read-only. Same data as \
+        `results transfer --config <C> --json`.",
+        annotations(read_only_hint = true)
+    )]
+    async fn results_transfer(&self, Parameters(args): Parameters<ResultsTransferArgs>) -> Result<CallToolResult, ErrorData> {
+        let store = self.store.read().await;
+        let Some(key) = crate::runhist::config_key(&store.elements, &args.config) else {
+            return tool_error(format!("'{}' is not a Configuration of this model", args.config));
+        };
+        let test = match args.test.as_deref() {
+            None => None,
+            Some(t) => match syscribe_model::result_join::testcase_lookup(&store.elements)(t) {
+                Some(e) => Some(syscribe_model::result_join::canonical(e)),
+                None => return tool_error(format!("'{t}' is not a TestCase of this model")),
+            },
+        };
+        let Some(data) = syscribe_model::results::ResultsData::load_sidecar(&store.model_root) else {
+            return tool_error("no results sidecar: ingest results with `ingest-results --config <C>` first".to_string());
+        };
+        let settings = syscribe_model::evidence_transfer::TransferSettings::load(&store.model_root);
+        let a = syscribe_model::evidence_transfer::Transfer::new(&store.elements, &settings).analyse(&data, &key);
+        ok(syscribe_model::evidence_transfer::to_json(&a, &settings, test.as_deref()))
+    }
+
+    #[tool(
         description = "Which design elements, requirements and tests a piece of code serves: given a source path, \
         a directory or `path#symbol`, the elements whose implementedBy: names it (the path itself, a path inside it, \
         or a directory above it), the requirements they satisfy with their status, and the TestCases that verify \
@@ -4966,7 +5004,7 @@ impl SyscribeMcp {
     fn instructions(&self) -> String {
         let guide = match self.store.try_read() {
             Ok(s) => crate::agentguide::build(&s.model_root, &s.elements),
-            Err(_) => crate::agentguide::Guide { root: String::new(), ids: vec![], types: vec![], validate: vec![], gates: vec![], policy: vec![], imported: vec![] },
+            Err(_) => crate::agentguide::Guide { root: String::new(), ids: vec![], types: vec![], validate: vec![], gates: vec![], policy: vec![], imported: vec![], transfer: None },
         };
         crate::agentguide::mcp_instructions(&guide, self.read_only)
     }

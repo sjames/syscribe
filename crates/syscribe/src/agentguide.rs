@@ -65,6 +65,9 @@ pub struct Guide {
     /// The `importedFrom:` labels of the model's imported packages (ADR-SYS-OVERLAY-001), sorted; empty when
     /// there are none, and then the guide says nothing about overlays.
     pub imported: Vec<String>,
+    /// `[results] transfer` when it is on (`report`/`credit`, ADR-SYS-EVXFER-001); `None` when off, and then the
+    /// guide says nothing about evidence transfer.
+    pub transfer: Option<String>,
 }
 
 /// How a command line should name the model root: relative to the git root when the model is
@@ -212,7 +215,9 @@ pub fn build(model_root: &Path, elements: &[RawElement]) -> Guide {
         .collect::<BTreeSet<String>>()
         .into_iter()
         .collect();
-    Guide { root, ids, types, validate, gates, policy, imported }
+    let xfer = syscribe_model::evidence_transfer::TransferSettings::load(model_root);
+    let transfer = xfer.on().then(|| xfer.mode.name().to_string());
+    Guide { root, ids, types, validate, gates, policy, imported, transfer }
 }
 
 /// The rule for a model with imported packages (ADR-SYS-OVERLAY-001); `None` without one.
@@ -227,6 +232,18 @@ fn imported_rule(g: &Guide) -> Option<String> {
          Annotate an imported requirement with `syscribe -m {root} set <id> <field>=<value>` or `applies-when <id> --set <expr>`, which write its overlay \
          (`syscribe help Overlay`); change its text or name in the source and re-import. A stale overlay (`W570`) means the source text changed: \
          re-review the local fields against `syscribe -m {root} overlay show <id>`, then run `overlay accept <id>`."
+    ))
+}
+
+/// The evidence-transfer rule, only when `[results] transfer` is on (ADR-SYS-EVXFER-001).
+fn transfer_rule(g: &Guide) -> Option<String> {
+    let mode = g.transfer.as_ref()?;
+    let root = &g.root;
+    Some(format!(
+        "Evidence transfer is on here (`[results] transfer = \"{mode}\"`): a verdict marked `transferred from CONF-A` was recorded on another product \
+         whose verification slice is identical, never run on this one. Ingest results with `--config <CONF>` so they carry a slice; \
+         `syscribe -m {root} results transfer --config <CONF>` explains why each record does or does not transfer. Set `transferable: false` on a TestCase \
+         whose outcome depends on something the model does not capture; treat `W618` (slice-identical records disagree) as a model gap or a flaky test, never silence it."
     ))
 }
 
@@ -250,7 +267,7 @@ fn rules(g: &Guide) -> Vec<String> {
         "Check a reference with `check-ref <ref>`; an unfamiliar finding with `syscribe explain <code>`; a type with `syscribe help <Type>`.".to_string(),
         "A task is not finished until every command under \"Before declaring work done\" exits 0.".to_string(),
     ];
-    if let Some(r) = imported_rule(g) {
+    for r in [imported_rule(g), transfer_rule(g)].into_iter().flatten() {
         // Before the closing "a task is not finished" rule.
         out.insert(out.len() - 1, r);
     }

@@ -94,6 +94,7 @@ pub mod residual_risk;
 pub mod residual;
 pub mod retention;
 pub mod resolver;
+pub mod evidence_transfer;
 pub mod result_cucumber;
 pub mod result_join;
 pub mod result_records;

@@ -198,6 +198,11 @@ pub struct ValidateConfig {
     /// GH #485 — `[agents] claim_ttl` in seconds: how long a PlanningItem claim holds (`W311` ignores an expired
     /// one). `None` (the default) is [`crate::claim_lease::DEFAULT_CLAIM_TTL_SECS`]; use [`Self::claim_ttl`].
     pub claim_ttl_secs: Option<i64>,
+
+    /// `ADR-SYS-EVXFER-001` — evidence transfer across variants, from `[results] transfer` /
+    /// `transfer_max_asil` / `transfer_max_sil` / `transfer_max_dal`. Off by default; problems are `W619`.
+    /// [`Self::with_model_root`] also installs it process-wide (`crate::evidence_transfer::install`).
+    pub transfer: crate::evidence_transfer::TransferSettings,
 }
 
 /// GH #216 — `[audit]` policy: which non-error finding codes fail the
@@ -895,7 +900,10 @@ impl ValidateConfig {
         let Traceability { breakdown_adr_optional, require_amendments, require_reviewed_links, uncount_unattributed_links, problems: traceability_problems } = load_traceability(&root);
         let planning = PlanningPolicy::load(&root);
         let references = crate::req_items::ReferencesConfig::load(&root);
+        let transfer = crate::evidence_transfer::TransferSettings::load(&root);
+        crate::evidence_transfer::install(&transfer);
         Self {
+            transfer,
             machine_config: None,
             breakdown_adr_optional,
             require_amendments,

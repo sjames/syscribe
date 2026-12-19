@@ -1421,6 +1421,15 @@ a `SafetyGoal`'s `ftti:` string counts as an `ftti` quantity.
 
 A duplicate `TestPlan` `id` is the generic `E101`.
 
+## Evidence transfer (W618, W619)
+
+Dormant unless `[results] transfer` is set in `.syscribe.toml` (`ADR-SYS-EVXFER-001`; see [Evidence transfer](../model-guide/evidence-transfer.md)).
+
+| Code | Condition |
+|---|---|
+| <a id="w618"></a>W618 | two Configurations hold direct records for the same key (test, scenario, environment) of a TestCase whose stored slices are identical (`ADR-SYS-EVXFER-001`, `[results] transfer` on), and one records `pass` while the other records `fail`: the model misses a difference between the products, or the test is not deterministic. One finding per key, on the TestCase, naming both Configurations. Not raised with transfer `off`, for a `transferable: false` TestCase, or for a staged Configuration (REQ-TRS-EVXFER-006) |
+| <a id="w619"></a>W619 | a malformed `[results] transfer` / `transfer_max_asil` / `transfer_max_sil` / `transfer_max_dal` entry in `.syscribe.toml` (the default applies), or a `transferable:` on a TestCase that is not `true`/`false` (read as false) (REQ-TRS-EVXFER-006) |
+
 ## Custom fields (W041)
 
 | Code | Condition |

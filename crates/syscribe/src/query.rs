@@ -613,6 +613,31 @@ fn review_suffix(
 
 // ── cmd: show ─────────────────────────────────────────────────────────────────
 
+/// `show <TestCase>` with `[results] transfer` on (ADR-SYS-EVXFER-001): its records' verdict in each Configuration
+/// that has one, direct or transferred — `CONF-A: pass · CONF-B: pass (transferred from CONF-A)`. `None` with transfer
+/// off or no per-Configuration records.
+fn transfer_results_cell(elements: &[RawElement], config: &syscribe_model::config::ValidateConfig, tc: &RawElement) -> Option<String> {
+    use syscribe_model::results::verdict_name;
+    let results = config.results.as_ref().filter(|r| config.transfer.on() && !r.by_config.is_empty())?;
+    let id = syscribe_model::result_join::canonical(tc);
+    let xfer = syscribe_model::evidence_transfer::Transfer::new(elements, &config.transfer);
+    let mut cells = Vec::new();
+    for cfg in elements.iter().filter(|e| matches!(e.frontmatter.element_type, Some(ElementType::Configuration))) {
+        let cid = syscribe_model::result_join::canonical(cfg);
+        let view = xfer.effective_for_config(results, &cid);
+        let worst = view.records.iter().filter(|r| r.test_case == id).map(|r| r.verdict).reduce(syscribe_model::result_records::worst);
+        let note = view.transfers.get(&id);
+        match (worst, note) {
+            (Some(v), Some(n)) if n.rests_on_transfer() => cells.push(format!("{cid}: {} ({})", verdict_name(v), n.suffix())),
+            (Some(v), Some(n)) if !n.uncredited.is_empty() => cells.push(format!("{cid}: {} ({})", verdict_name(v), n.suffix())),
+            (Some(v), _) => cells.push(format!("{cid}: {}", verdict_name(v))),
+            (None, Some(n)) => cells.push(format!("{cid}: — ({})", n.suffix())),
+            (None, None) => {}
+        }
+    }
+    (!cells.is_empty()).then(|| cells.join(" · "))
+}
+
 pub fn cmd_show(
     elements: &[RawElement],
     resolver: &Resolver,
@@ -718,6 +743,16 @@ pub fn cmd_show(
         println!("| **budgetChecks** | {}{}{} |", checks, if checks.is_empty() { "" } else { " — " }, rb.verdict_text());
     }
     if let Some(ref tl_) = fm.test_level { println!("| **testLevel** | {} |", tl_); }
+    // ADR-SYS-EVXFER-001: `transferable: false` and, with `[results] transfer` on, the TestCase's recorded verdict per
+    // Configuration, a transferred one marked with its source.
+    if matches!(fm.element_type, Some(ElementType::TestCase)) {
+        if let Ok(Some(b)) = syscribe_model::evidence_transfer::transferable(elem) {
+            println!("| **transferable** | {b} |");
+        }
+        if let Some(cell) = transfer_results_cell(elements, config, elem) {
+            println!("| **results by configuration** | {cell} |");
+        }
+    }
     if let Some(ref ct) = fm.coverage_target { println!("| **coverageTarget** | {} |", ct); }
     if let Some(ref mul) = fm.multiplicity { println!("| **multiplicity** | {} |", mul); }
     if let Some(ref dir) = fm.direction { println!("| **direction** | {} |", dir); }
@@ -2306,11 +2341,17 @@ pub fn cmd_trace(
                 // are present and not linked-only (issue #21).
                 let annotated = match evidence {
                     Some(res) => {
-                        let label = match tc_verdict(tc, evidence) {
-                            TcVerdict::Pass => format!("{tc_id} [pass]"),
-                            TcVerdict::Fail => format!("{tc_id} [fail]"),
-                            TcVerdict::Waived => format!("{tc_id} [waived]"),
-                            TcVerdict::Unknown => format!("{tc_id} [unknown]"),
+                        let word = match tc_verdict(tc, evidence) {
+                            TcVerdict::Pass => "pass",
+                            TcVerdict::Fail => "fail",
+                            TcVerdict::Waived => "waived",
+                            TcVerdict::Unknown => "unknown",
+                        };
+                        // A verdict that rests on another Configuration's evidence is never shown as a direct one
+                        // (ADR-SYS-EVXFER-001 rule 8): `TC-X [pass, transferred from CONF-A]`.
+                        let label = match res.transfers.get(&syscribe_model::result_join::canonical(tc)) {
+                            Some(n) => format!("{tc_id} [{word}, {}]", n.suffix()),
+                            None => format!("{tc_id} [{word}]"),
                         };
                         // A result older than a change to the test or to what it verifies says so (REQ-TRS-RESJOIN-001).
                         let canonical = syscribe_model::result_join::canonical(tc);
@@ -3892,7 +3933,8 @@ pub fn validate_all_configs_rows(
         let own;
         let config = if config.results.as_ref().is_some_and(|r| !r.by_config.is_empty()) {
             let mut c = config.clone();
-            c.results = c.results.as_ref().map(|r| r.for_config(&cfg_id(cfg)));
+            // ADR-SYS-EVXFER-001: with `[results] transfer` on, also the evidence other Configurations transfer.
+            c.results = c.results.as_ref().map(|r| syscribe_model::evidence_transfer::Transfer::new(elements, &config.transfer).effective_for_config(r, &cfg_id(cfg)));
             own = c;
             &own
         } else {
@@ -4307,6 +4349,8 @@ verifies:
 # sourceFile: tests/my_tests.rs
 # runsOn: [TE-PREFIX-001]    # judged on these rigs: results are kept per TestEnvironment (`ingest-results --environment`)
 # extRef: "RIG:SYS-012"    # the id your test tool uses; `ingest-results --format records` joins a result named by it
+# transferable: false      # never transfer this test's results to another Configuration ([results] transfer; its
+#                          # outcome depends on something the model does not capture, e.g. calibration data)
 ---
 
 ## Test Procedure

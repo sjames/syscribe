@@ -129,6 +129,29 @@ pub struct ResultsData {
     /// Set on a freshly parsed records ingest by `--replace`: drop the records it does not contain.
     #[serde(skip)]
     pub replace_records: bool,
+    /// The verification slices of this section's records (ADR-SYS-EVXFER-001 rule 3): TestCase id → slice hash →
+    /// members (canonical reference → projection hash), written at `ingest-results --config`, so a refused transfer can
+    /// name the member that differs. Absent in a sidecar written before evidence transfer.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub slices: std::collections::BTreeMap<String, std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>>,
+    /// In a read-time view only: the transferred evidence of each TestCase (ADR-SYS-EVXFER-001 rule 8), for readers to
+    /// mark. Never stored.
+    #[serde(skip)]
+    pub transfers: std::collections::BTreeMap<String, crate::evidence_transfer::TransferNote>,
+}
+
+/// The name a verdict is written with (`not-run`, `pass`, …).
+pub fn verdict_name(v: Verdict) -> &'static str {
+    match v {
+        Verdict::Pass => "pass",
+        Verdict::Fail => "fail",
+        Verdict::Ignored => "ignored",
+        Verdict::Flaky => "flaky",
+        Verdict::Blocked => "blocked",
+        Verdict::NotRun => "not-run",
+        Verdict::Inconclusive => "inconclusive",
+        Verdict::Waived => "waived",
+    }
 }
 
 /// Collapse whitespace and drop control characters (ESC, BEL, C1, …) of text taken from a test
@@ -460,6 +483,17 @@ impl ResultsData {
                 out.by_record = derive_by_record(&out.records);
             }
         }
+        // The verification slices (ADR-SYS-EVXFER-001) follow the records they describe.
+        let mut slices = existing.map(|o| o.slices.clone()).unwrap_or_default();
+        for (tc, m) in &self.slices {
+            slices.entry(tc.clone()).or_default().extend(m.iter().map(|(h, ms)| (h.clone(), ms.clone())));
+        }
+        let used: std::collections::HashSet<(&str, &str)> = out.records.iter().filter_map(|r| r.slice_hash.as_deref().map(|h| (r.test_case.as_str(), h))).collect();
+        slices.retain(|tc, m| {
+            m.retain(|h, _| used.contains(&(tc.as_str(), h.as_str())));
+            !m.is_empty()
+        });
+        out.slices = slices;
         out
     }
 
@@ -495,6 +529,7 @@ impl ResultsData {
             by_record: HashMap::new(),
             records_meta: None,
             unmatched: Vec::new(),
+            slices: Default::default(),
             ..self.clone()
         });
         let mut own = self.clone();

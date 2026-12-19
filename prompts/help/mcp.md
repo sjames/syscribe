@@ -255,6 +255,9 @@ These mirror the CLI corpus commands of the same name (`--json` output).
 - `coverage_gaps {config?, status?, class?}` — the actionable subset:
   `uncovered` / `failing` / `unverified-claim` (`W010`/`W015`/`W029`).
 - `evidence {ref}` — a requirement's verification chain with ingested verdicts.
+- `results_transfer {config, test?}` — evidence transfer across variants (ADR-SYS-EVXFER-001): every record of
+  another Configuration as a candidate for `config`, transferred (credited or not) or refused with the reason
+  (matches `results transfer --config <C> --json`). Read-only.
 - `requirement_coverage {config?, only?, min_states?, min_transitions?, min_guards?, min_score?, mutate?, repos?}` —
   executable evidence per requirement: the active executable scenarios run in-process, each requirement graded
   `executable` | `executable-weak` | `descriptive-only` | `unverified` | `not-applicable` | `budget-pass` | `budget-fail` (matches

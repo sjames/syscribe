@@ -104,6 +104,7 @@ or `syscribe help --search <keyword>` to find a command by what it does.
     Draw what runs on which node     deploymentKind: on hw parts, allocate software to them, then a Diagram with diagramKind: Deployment + subject: <package or node>  ->  syscribe -m model/ diagram export <Diagram> --format svg; W734 = software deployed nowhere
     Coverage incl. peer-repo reqs    syscribe -m model/ requirement-coverage --repos   (also coverage --repos, matrix --repos; peer requirements your elements reference, judged by your evidence)
     Compare two variants             syscribe -m model/ diff --config <A> --config <B>
+    Reuse a variant's evidence       [results] transfer = "report"|"credit" in .syscribe.toml, ingest with --config, then: syscribe -m model/ results transfer --config <B>   (why each record does or does not transfer; transferable: false opts a TestCase out; W618 = slice-identical records disagree)
     Validate every variant (CI)      syscribe -m model/ validate --all-configs
     Add a Configuration to a TestPlan  syscribe -m model/ set <TP> configurations.add <CONF> --by <you> --commit   (also testCases, runsOn; .remove)
     A table for a document           declare `columns:` (and `rows:`, `where:`, `sort:`) on a View, then: syscribe -m model/ view render <View> --format latex|markdown|csv|html   (syscribe help view)

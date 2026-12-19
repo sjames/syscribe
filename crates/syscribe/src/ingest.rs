@@ -308,6 +308,12 @@ pub fn cmd_ingest_results(model_root: &Path, format: Option<&str>, file: &str, r
             }
         },
     };
+    // ADR-SYS-EVXFER-001 rule 3: a record ingested for a Configuration carries the hash of its TestCase's verification
+    // slice in that Configuration's substituted projection, so another Configuration with an identical slice can use
+    // it. Taken whatever `[results] transfer` says, so turning transfer on later needs no re-ingest.
+    if let (true, Some(c)) = (records_like, &config_key) {
+        syscribe_model::evidence_transfer::stamp(&mut data, elems, c);
+    }
     // Load the history first so a corrupt one aborts before anything is written, then decide everything the history
     // will write (the run's records file, the index, the files the cap drops) and ask the write layer about every
     // path, so a protected one refuses before the sidecar is written and the two never fall out of step.

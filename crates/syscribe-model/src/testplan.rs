@@ -239,6 +239,7 @@ pub fn result_views<'a, 'r>(
     plan: &RawElement,
     configs: &[&'a RawElement],
     results: &'r crate::results::ResultsData,
+    xfer: Option<&crate::evidence_transfer::Transfer>,
 ) -> Vec<ResultView<'a, 'r>> {
     use std::borrow::Cow;
     let named = plan.frontmatter.configurations.as_ref().is_some_and(|c| !c.is_empty()) && !configs.is_empty();
@@ -246,12 +247,20 @@ pub fn result_views<'a, 'r>(
         return vec![ResultView { config: None, configs: configs.to_vec(), results: Cow::Borrowed(results) }];
     }
     let id = |c: &RawElement| c.frontmatter.id.clone().unwrap_or_else(|| c.qualified_name.clone());
-    if !configs.iter().any(|c| results.by_config.contains_key(&id(c))) {
+    // With evidence transfer on (ADR-SYS-EVXFER-001), another Configuration's evidence can reach the plan's.
+    let xfer = xfer.filter(|x| x.settings().on());
+    if xfer.is_none() && !configs.iter().any(|c| results.by_config.contains_key(&id(c))) {
         // Only other Configurations have evidence of their own: the plan's all read the global sections.
         return vec![ResultView { config: None, configs: configs.to_vec(), results: Cow::Owned(results.for_config("")) }];
     }
     configs
         .iter()
-        .map(|c| ResultView { config: Some(*c), configs: vec![*c], results: Cow::Owned(results.for_config(&id(c))) })
+        .map(|c| {
+            let own = match xfer {
+                Some(x) => x.effective_for_config(results, &id(c)),
+                None => results.for_config(&id(c)),
+            };
+            ResultView { config: Some(*c), configs: vec![*c], results: Cow::Owned(own) }
+        })
         .collect()
 }

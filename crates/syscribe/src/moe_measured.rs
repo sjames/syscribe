@@ -295,6 +295,8 @@ mod tests {
             provenance: finished.map(|f| Provenance { finished_at: Some(f.into()), ..Default::default() }),
             tc_hash: None,
             req_hashes: Default::default(),
+            slice_hash: None,
+            transferred_from: Vec::new(),
             condition: Default::default(),
         }
     }

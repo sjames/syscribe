@@ -145,6 +145,8 @@ pub fn slim_record(r: &ResultRecord) -> ResultRecord {
         provenance,
         tc_hash: r.tc_hash.clone(),
         req_hashes: r.req_hashes.clone(),
+        slice_hash: r.slice_hash.clone(),
+        transferred_from: Vec::new(),
         condition: r.condition.clone(),
     }
 }
@@ -217,7 +219,9 @@ impl ResultsSettings {
                     }
                     None => s.problems.push("[results] runs_dir must be a non-empty path (using .syscribe/runs)".to_string()),
                 },
-                other => s.problems.push(format!("[results] unknown key `{other}` (known: keep_run_records, runs_dir)")),
+                // evidence transfer (ADR-SYS-EVXFER-001): read and reported by `evidence_transfer::TransferSettings`
+                k if crate::evidence_transfer::KEYS.contains(&k) => {}
+                other => s.problems.push(format!("[results] unknown key `{other}` (known: keep_run_records, runs_dir, {})", crate::evidence_transfer::KEYS.join(", "))),
             }
         }
         s
@@ -464,6 +468,8 @@ impl RunRecord {
             records_meta: None,
             replace_records: false,
             unmatched: Vec::new(),
+            slices: Default::default(),
+            transfers: Default::default(),
             by_config: self
                 .by_config
                 .iter()
@@ -485,6 +491,8 @@ impl RunRecord {
                         records_meta: None,
                         replace_records: false,
                         unmatched: Vec::new(),
+                        slices: Default::default(),
+                        transfers: Default::default(),
                     };
                     r.count = r.by_leaf.len() + r.by_scenario.len();
                     (c.clone(), r)

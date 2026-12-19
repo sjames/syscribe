@@ -123,6 +123,12 @@ pub fn cmd_requirement_coverage(
             return 1;
         }
     };
+    // ADR-SYS-EVXFER-001: with `--config` and `[results] transfer` on, the recorded verdicts of each requirement's
+    // TestCases that rest on another Configuration's evidence, marked as transferred.
+    let transferred = transferred_verdicts(elems, a.config.as_deref(), model_root);
+    let xfer_of = |r: &exec_evidence::RequirementEvidence| -> Vec<(String, String, String)> {
+        transferred.iter().filter(|(_, verifies, _, _)| verifies.iter().any(|v| *v == r.id || *v == r.qualified_name)).map(|(tc, _, v, sfx)| (tc.clone(), v.clone(), sfx.clone())).collect()
+    };
     // GH #543: a peer requirement's repo, by its stand-in qualified name.
     let peer = |r: &exec_evidence::RequirementEvidence| composed.as_ref().and_then(|c| c.peer(&r.qualified_name));
     for r in a.positional.iter().chain(&a.require) {
@@ -154,6 +160,10 @@ pub fn cmd_requirement_coverage(
             },
             "requirements": shown.iter().map(|r| {
                 let mut v = serde_json::to_value(r).expect("serialises");
+                let moved = xfer_of(r);
+                if let (false, Some(o)) = (moved.is_empty(), v.as_object_mut()) {
+                    o.insert("transferred".into(), serde_json::Value::Array(moved.iter().map(|(tc, vd, sfx)| serde_json::json!({"testCase": tc, "verdict": vd, "note": sfx, "direct": false})).collect()));
+                }
                 if let (Some(p), Some(o)) = (peer(r), v.as_object_mut()) {
                     o.insert("qualifiedName".into(), serde_json::Value::String(p.display.clone()));
                     o.insert("repo".into(), serde_json::Value::String(p.alias.clone()));
@@ -173,6 +183,9 @@ pub fn cmd_requirement_coverage(
             match peer(r) {
                 Some(p) => println!("{} {}  {}  {}", r.id, crate::peercov::tag(&p.alias), r.verdict.label(), r.name),
                 None => println!("{}  {}  {}", r.id, r.verdict.label(), r.name),
+            }
+            for (tc, vd, sfx) in xfer_of(r) {
+                println!("    recorded  {tc} [{vd}, {sfx}]");
             }
             if !detail && r.verdict == ReqVerdict::Executable {
                 continue;
@@ -356,4 +369,22 @@ pub fn cmd_exec_coverage(elems: &[RawElement], args: &[String], lens: &dyn Fn(Op
         }
     }
     exit
+}
+
+/// The TestCases whose recorded verdict in Configuration `config` rests on transferred evidence (ADR-SYS-EVXFER-001), as
+/// `(id, verifies, verdict, suffix)`. Empty without `config`, with transfer off, or with no results.
+fn transferred_verdicts(elems: &[RawElement], config: Option<&str>, model_root: &std::path::Path) -> Vec<(String, Vec<String>, String, String)> {
+    let settings = syscribe_model::evidence_transfer::active();
+    let (Some(c), true) = (config, settings.on()) else { return Vec::new() };
+    let Some(data) = syscribe_model::results::ResultsData::load_sidecar(model_root) else { return Vec::new() };
+    let view = syscribe_model::evidence_transfer::Transfer::new(elems, &settings).effective_for_config(&data, c);
+    let mut out = Vec::new();
+    for tc in elems.iter().filter(|e| e.frontmatter.element_type == Some(syscribe_model::element::ElementType::TestCase)) {
+        let id = syscribe_model::result_join::canonical(tc);
+        let Some(note) = view.transfers.get(&id) else { continue };
+        let worst = view.records.iter().filter(|r| r.test_case == id).map(|r| r.verdict).reduce(syscribe_model::result_records::worst);
+        let vd = worst.map_or("none", syscribe_model::results::verdict_name).to_string();
+        out.push((id, tc.frontmatter.verifies.clone().unwrap_or_default(), vd, note.suffix()));
+    }
+    out
 }

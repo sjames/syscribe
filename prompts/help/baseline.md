@@ -4,7 +4,7 @@
     syscribe -m <root> baseline create --tag <tag> [--name <n>] [--approver <a>]
                                        [--frozen-scope <sel>] [--id <BL-id>]
                                        [--allow-dirty] [--require-reviewed]
-                                       [--date <YYYY-MM-DD>]
+                                       [--no-transferred] [--date <YYYY-MM-DD>]
     syscribe -m <root> baseline verify <BL-id> | --all [--detail]
     syscribe -m <root> baseline diff <BL-A> <BL-B> [--detail]
     syscribe -m <root> baseline diff <BL> --current [--detail]
@@ -28,6 +28,13 @@ and must match `^BL(-[A-Z0-9]{2,12})+$`, so `--tag REL-2026-07` gives `BL-2026-0
 `--tag REL-1` fails (give `--id BL-REL-01` or similar). A new baseline is created with status
 `draft` (drift is silent until promoted). `create` prints a stderr warning when in-scope trace
 links are suspect or unbaselined (see `suspect`).
+
+**Transferred evidence (ADR-SYS-EVXFER-001).** The seal covers model content, never results. With
+`[results] transfer` on, the manifest's `readiness` gains `evidenceTransfer: {mode, excluded,
+transferredVerdicts?, sources?}`: the mode, and for a `frozenScope.config` baseline how many
+transferred records that Configuration's verdicts rest on and their source Configurations.
+`--no-transferred` takes the readiness counts with transfer off for this release (`excluded: true`).
+With transfer off and no flag the manifest is unchanged.
 
 ## SCOPE SELECTOR
 `--frozen-scope` (and the `frozenScope:` field) select what is frozen. On the CLI it is a

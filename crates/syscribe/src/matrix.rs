@@ -67,6 +67,9 @@ thread_local! {
     /// The `--select` stereotype selectors of this `matrix` run (REQ-TRS-META-024). A run is one process,
     /// and the row filter sits several calls below the command, so the selectors are set once here.
     static SELECT: std::cell::RefCell<Vec<syscribe_model::tagged_values::Selector>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// The cells of the last grid whose verdict rests on transferred evidence (ADR-SYS-EVXFER-001):
+    /// (requirement, configuration) → source Configurations. Empty with transfer off.
+    static TRANSFERRED: std::cell::RefCell<BTreeMap<(String, String), BTreeSet<String>>> = const { std::cell::RefCell::new(BTreeMap::new()) };
     /// `matrix --repos` (GH #543): the rows that are peer requirements, display id → repo alias. Empty without it.
     static PEERS: std::cell::RefCell<std::collections::HashMap<String, String>> = std::cell::RefCell::new(std::collections::HashMap::new());
 }
@@ -217,6 +220,10 @@ pub fn cmd_matrix_features(elements: &[RawElement], json: bool) {
     println!("Legend: ✓ selected");
 }
 
+/// One participating TestCase of a column: `(effective appliesWhen, verifies, verdict, is_draft, transferred from)`. The last
+/// names the Configurations whose evidence the verdict rests on (ADR-SYS-EVXFER-001); empty for direct evidence.
+type ColTc = (Option<FeatureExpr>, Vec<String>, TcVerdict, bool, Vec<String>);
+
 /// Classify one (requirement, configuration-selection) cell as
 /// `"na" | "covered" | "passing" | "gap"`. Single definition shared by the
 /// `matrix` grid and the `audit` coverage rollup (REQ-TRS-OUT-013).
@@ -229,7 +236,7 @@ fn cell_state(
     sel: &BTreeMap<String, bool>,
     pkg: &std::collections::HashMap<String, serde_yaml::Value>,
     alias: &std::collections::HashMap<String, String>,
-    tcs: &[(Option<FeatureExpr>, Vec<String>, TcVerdict, bool)],
+    tcs: &[ColTc],
     evidence: Option<&ResultsData>,
     open: &std::collections::HashSet<String>,
     budget: &BTreeSet<String>,
@@ -249,8 +256,9 @@ fn cell_state(
     let mut draft_covered = false;
     let mut maybe_covered = false;
     let mut any_pass = false;
+    let mut any_direct_pass = false;
     let mut any_fail = false;
-    for (texpr, ver, verdict, is_draft) in tcs {
+    for (texpr, ver, verdict, is_draft, from) in tcs {
         if !ver.iter().any(|v| rkeys.iter().any(|k| k == v)) {
             continue;
         }
@@ -267,7 +275,10 @@ fn cell_state(
         } else {
             nondraft_covered = true;
             match verdict {
-                TcVerdict::Pass => any_pass = true,
+                TcVerdict::Pass => {
+                    any_pass = true;
+                    any_direct_pass |= from.is_empty();
+                }
                 TcVerdict::Fail => any_fail = true,
                 _ => {}
             }
@@ -279,7 +290,12 @@ fn cell_state(
         "budget"
     } else if nondraft_covered {
         if evidence.is_some() && any_pass {
-            "passing"
+            // Passing only on evidence another Configuration transferred (ADR-SYS-EVXFER-001): a distinct state.
+            if any_direct_pass {
+                "passing"
+            } else {
+                "passing*"
+            }
         } else if evidence.is_some() && any_fail {
             "failing"
         } else {
@@ -307,16 +323,22 @@ fn participating_tcs(
     pkg: &std::collections::HashMap<String, serde_yaml::Value>,
     feat_alias: &std::collections::HashMap<String, String>,
     evidence: Option<&ResultsData>,
-) -> Vec<(Option<FeatureExpr>, Vec<String>, TcVerdict, bool)> {
+) -> Vec<ColTc> {
     elements
         .iter()
         .filter(|e| is_type(e, ElementType::TestCase))
         .map(|e| {
+            let from = evidence
+                .and_then(|ev| ev.transfers.get(&syscribe_model::result_join::canonical(e)))
+                .filter(|n| n.rests_on_transfer())
+                .map(|n| n.counted.iter().cloned().collect())
+                .unwrap_or_default();
             (
                 variability::effective_expr_canon(e, pkg, feat_alias),
                 e.frontmatter.verifies.clone().unwrap_or_default(),
                 tc_verdict(e, evidence),
                 e.frontmatter.status.as_deref() == Some("draft"),
+                from,
             )
         })
         .collect()
@@ -331,12 +353,15 @@ fn column_tcs(
     alias: &std::collections::HashMap<String, String>,
     evidence: Option<&ResultsData>,
     ids: &[String],
-) -> Vec<Vec<(Option<FeatureExpr>, Vec<String>, TcVerdict, bool)>> {
+) -> Vec<Vec<ColTc>> {
     let per_config = evidence.is_some_and(|e| !e.by_config.is_empty());
+    // ADR-SYS-EVXFER-001: with `[results] transfer` on, a column also reads the evidence other Configurations transfer.
+    let settings = syscribe_model::evidence_transfer::active();
+    let xfer = syscribe_model::evidence_transfer::Transfer::new(elements, &settings);
     ids.iter()
         .map(|id| {
             if per_config {
-                let own = evidence.map(|e| e.for_config(id));
+                let own = evidence.map(|e| xfer.effective_for_config(e, id));
                 participating_tcs(elements, pkg, alias, own.as_ref())
             } else {
                 participating_tcs(elements, pkg, alias, evidence)
@@ -439,8 +464,27 @@ fn active_grid(
         .filter(|(_, cells)| !gaps_only || cells.contains(&"gap"))
         .collect();
 
+    // The sources of every evidenced cell that rests on transfer, for the footnote and `--json`.
+    let mut transferred: BTreeMap<(String, String), BTreeSet<String>> = BTreeMap::new();
+    for r in &reqs {
+        let rkeys = keys(r);
+        for ((cid, _), tcs) in cfg_sel.iter().zip(col_tcs.iter()) {
+            for (_, ver, _, is_draft, from) in tcs {
+                if !*is_draft && !from.is_empty() && ver.iter().any(|v| rkeys.iter().any(|k| k == v)) {
+                    transferred.entry((disp_id(r), cid.clone())).or_default().extend(from.iter().cloned());
+                }
+            }
+        }
+    }
+    TRANSFERRED.with(|t| *t.borrow_mut() = transferred);
+
     let coverage = Coverage::compute(&cfg_sel, &grid);
     (cfg_sel, grid, coverage)
+}
+
+/// The source Configurations of a cell whose verdict rests on transferred evidence, from the last grid.
+fn cell_transfers(req: &str, config: &str) -> Option<BTreeSet<String>> {
+    TRANSFERRED.with(|t| t.borrow().get(&(req.to_string(), config.to_string())).cloned())
 }
 
 /// The flat (no-feature-model) `matrix --json` document. Shared by the CLI
@@ -559,15 +603,26 @@ pub fn matrix_json(
         return dormant_json(elements, status, gaps_only);
     }
     let (cfg_sel, grid, coverage) = active_grid(elements, tag, status, gaps_only, evidence);
+    let xfer_on = evidence.is_some() && syscribe_model::evidence_transfer::active().on();
     let columns: Vec<String> = cfg_sel.iter().map(|(c, _)| c.clone()).collect();
     let rows: Vec<_> = grid
         .iter()
         .map(|(id, cells)| {
             let mut cell_map = serde_json::Map::new();
+            // ADR-SYS-EVXFER-001: with transfer on, every evidenced cell says whether its verdict is direct.
+            let mut verdicts = serde_json::Map::new();
             for ((cid, _), s) in cfg_sel.iter().zip(cells) {
                 cell_map.insert(cid.clone(), json!(*s));
+                if xfer_on && matches!(*s, "passing" | "passing*" | "failing") {
+                    let from: Vec<String> = cell_transfers(id, cid).map(|f| f.into_iter().collect()).unwrap_or_default();
+                    verdicts.insert(cid.clone(), json!({ "direct": *s == "passing" || (from.is_empty()), "transferredFrom": from }));
+                }
             }
-            with_repo(json!({ "id": id, "cells": cell_map }), id)
+            let mut row = json!({ "id": id, "cells": cell_map });
+            if !verdicts.is_empty() {
+                row["verdicts"] = serde_json::Value::Object(verdicts);
+            }
+            with_repo(row, id)
         })
         .collect();
     // Every cell that needs work, with what to do about it.
@@ -701,6 +756,8 @@ fn cmd_matrix_inner(
     // no executed evidence is in play, else ▣ (covered but not passing).
     let glyph = |s: &str| match s {
         "passing" => "✓",
+        // Passing on evidence transferred from another Configuration (ADR-SYS-EVXFER-001).
+        "passing*" => "✓*",
         "covered" => {
             if evidence.is_some() {
                 "▣"
@@ -743,7 +800,26 @@ fn cmd_matrix_inner(
     let open_note = if STAGE.with(|s| s.borrow().is_some()) { " · ? not yet decided at this stage" } else { "" };
     let budget_note = if grid.iter().any(|(_, cells)| cells.contains(&"budget")) { " · budget verified by budget analysis, not a TestCase" } else { "" };
     if evidence.is_some() {
-        println!("Legend: ✓ covered, passing · ▣ covered, not passing · ✗ gap · — N/A{budget_note}{open_note}");
+        let xfer_note = if grid.iter().any(|(_, cells)| cells.contains(&"passing*")) { " · ✓* passing on evidence transferred from another Configuration" } else { "" };
+        println!("Legend: ✓ covered, passing · ▣ covered, not passing · ✗ gap · — N/A{xfer_note}{budget_note}{open_note}");
+        // Name the sources of every cell that rests on transfer (ADR-SYS-EVXFER-001 rule 8).
+        let mut notes = Vec::new();
+        for (id, cells) in &grid {
+            for ((cid, _), s) in cfg_sel.iter().zip(cells) {
+                if *s == "passing*" {
+                    if let Some(from) = cell_transfers(id, cid) {
+                        notes.push(format!("{id} @ {cid}: transferred from {}", from.into_iter().collect::<Vec<_>>().join(", ")));
+                    }
+                }
+            }
+        }
+        if !notes.is_empty() {
+            println!();
+            println!("\\* Passing on transferred evidence (`results transfer --config <C>` explains each):");
+            for n in notes {
+                println!("- {n}");
+            }
+        }
     } else {
         println!("Legend: ✓ covered · ✗ gap · — N/A{budget_note}{open_note}");
     }
@@ -781,7 +857,7 @@ impl Coverage {
                     // Coverage counts linked coverage (issue #21 leaves the
                     // footer semantics unchanged): both "covered" and "passing"
                     // are covered/applicable.
-                    "covered" | "passing" | "budget" => {
+                    "covered" | "passing" | "passing*" | "budget" => {
                         covered += 1;
                         applicable += 1;
                     }

@@ -210,6 +210,26 @@ pub struct Readiness {
     pub warnings: usize,
     #[serde(rename = "elementCountsByType")]
     pub element_counts_by_type: BTreeMap<String, usize>,
+    /// Evidence transfer in force when the baseline was sealed (ADR-SYS-EVXFER-001 rule 13). Absent when transfer is
+    /// off and `--no-transferred` was not given; a baseline's seal never covers results either way.
+    #[serde(rename = "evidenceTransfer", default, skip_serializing_if = "Option::is_none")]
+    pub evidence_transfer: Option<TransferDisclosure>,
+}
+
+/// What a baseline manifest discloses about transferred evidence (ADR-SYS-EVXFER-001 rule 13, owner decision 8).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TransferDisclosure {
+    /// `[results] transfer` when sealed: `off`, `report` or `credit`.
+    pub mode: String,
+    /// `baseline create --no-transferred`: the readiness snapshot was taken with transfer off.
+    pub excluded: bool,
+    /// For a `frozenScope.config` baseline: the number of transferred records the Configuration's verdicts rest on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transferred_verdicts: Option<usize>,
+    /// Their source Configurations.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sources: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -280,7 +300,7 @@ impl Manifest {
             frozen_scope: scope.clone(),
             aggregate_hash,
             element_count,
-            readiness: Readiness { errors, warnings, element_counts_by_type: counts },
+            readiness: Readiness { errors, warnings, element_counts_by_type: counts, evidence_transfer: None },
             elements,
         }
     }

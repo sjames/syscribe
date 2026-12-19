@@ -40,6 +40,15 @@ pub struct ResultRecord {
     /// The same for each requirement the TestCase verifies, keyed by its canonical reference.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub req_hashes: std::collections::BTreeMap<String, String>,
+    /// Set by the tool at `ingest-results --config` (ADR-SYS-EVXFER-001): the verification-slice hash of the TestCase
+    /// in that Configuration's substituted projection, so the record can count for another Configuration whose slice
+    /// is identical. Whatever a report says here is discarded, as for `tcHash`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slice_hash: Option<String>,
+    /// In a read-time view only (never stored, never read from a report): the Configurations this record was
+    /// transferred from (ADR-SYS-EVXFER-001 rule 5). Empty for a direct record.
+    #[serde(skip)]
+    pub transferred_from: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -210,6 +219,8 @@ pub fn validate_all(records: &mut [ResultRecord]) -> Result<(), String> {
 fn validate(r: &mut ResultRecord) -> Result<(), String> {
     r.tc_hash = None;
     r.req_hashes.clear();
+    r.slice_hash = None;
+    r.transferred_from.clear();
     r.test_case = one_line(&r.test_case);
     if r.test_case.is_empty() {
         return Err("empty or missing testCase".to_string());

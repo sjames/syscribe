@@ -1,0 +1,6 @@
+[
+  {"testCase": "TC-ET-001", "scenario": "Request reaches the actuator in time", "verdict": "pass",
+   "provenance": {"environment": "TE-ET-HIL-001", "build": {"commit": "4f1c2e9"}}},
+  {"testCase": "TC-ET-002", "scenario": "Frames arrive at 30 per second", "verdict": "pass",
+   "provenance": {"environment": "TE-ET-HIL-001", "build": {"commit": "4f1c2e9"}}}
+]

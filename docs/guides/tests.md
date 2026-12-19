@@ -230,6 +230,12 @@ TestCase is reported and counts for nothing; `--strict` rejects the file. When t
 it verifies, is edited after the result was recorded, `validate` warns `W091` and `trace` shows `[stale]`:
 re-run the test and ingest again.
 
+**Results per product.** In a product line, ingest with `--config <CONF>` to keep a record as the evidence of
+one Configuration. With `[results] transfer = "report"` or `"credit"` in `.syscribe.toml`, such a record also
+counts for another Configuration whose verification slice of the TestCase is identical, always shown as
+`transferred from <CONF>`; `results transfer --config <CONF>` explains each candidate. See
+[Evidence transfer across variants](../model-guide/evidence-transfer.md).
+
 **Conditions of a Scenario Outline.** A test that must pass at several conditions (ambient temperatures, supply
 voltages) is a Scenario Outline with an `Examples:` table. Record each row as `scenario: "<title> [row N]"`
 (numbered across the outline's `Examples:` tables); each row keeps its own result, so a later pass at one condition

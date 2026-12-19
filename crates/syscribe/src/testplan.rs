@@ -270,6 +270,8 @@ pub(crate) struct ConfigStanding {
     /// `pass | fail | incomplete | empty`
     pub verdict: &'static str,
     pub gaps: Vec<syscribe_model::plan_coverage::Gap>,
+    /// Members whose evidence in this view rests on another Configuration's (ADR-SYS-EVXFER-001): id → suffix.
+    pub transferred: std::collections::BTreeMap<String, String>,
 }
 
 /// The plan judged once per result view (GH #528, REQ-TRS-PLANCFG-001): a plan that names its
@@ -296,11 +298,24 @@ pub(crate) fn plan_standings(
         } else {
             "incomplete"
         };
-        ConfigStanding { config, verdict, gaps }
+        ConfigStanding { config, verdict, gaps, transferred: Default::default() }
     };
     match results {
         None => vec![one(None, &configs, None)],
-        Some(r) => lib::result_views(plan, &configs, r).iter().map(|v| one(v.config_id(), &v.configs, Some(&*v.results))).collect(),
+        Some(r) => {
+            // ADR-SYS-EVXFER-001: a plan's Configurations may receive another Configuration's evidence.
+            let settings = syscribe_model::evidence_transfer::active();
+            let xfer = syscribe_model::evidence_transfer::Transfer::new(elements, &settings);
+            let members: BTreeSet<String> = lib::effective_testcases(plan, elements, resolver).iter().map(|t| syscribe_model::result_join::canonical(t)).collect();
+            lib::result_views(plan, &configs, r, Some(&xfer))
+                .iter()
+                .map(|v| {
+                    let mut st = one(v.config_id(), &v.configs, Some(&*v.results));
+                    st.transferred = v.results.transfers.iter().filter(|(t, _)| members.contains(*t)).map(|(t, n)| (t.clone(), n.suffix())).collect();
+                    st
+                })
+                .collect()
+        }
     }
 }
 
@@ -631,6 +646,8 @@ pub fn cmd_testplan_detail(
     let verdict = worst_verdict(standings.iter().map(|s| s.verdict));
     // Shown only when the plan is judged per Configuration.
     let per_config: Vec<(&String, &'static str)> = standings.iter().filter_map(|s| s.config.as_ref().map(|c| (c, s.verdict))).collect();
+    // Members whose verdict in a Configuration rests on another's evidence (ADR-SYS-EVXFER-001).
+    let transferred_of = |c: &String| standings.iter().find(|s| s.config.as_ref() == Some(c)).map(|s| s.transferred.clone()).unwrap_or_default();
 
     let demonstrates: Vec<String> =
         plan.frontmatter.demonstrates.clone().unwrap_or_default();
@@ -666,7 +683,14 @@ pub fn cmd_testplan_detail(
             "inScopeRequirements": in_scope,
             "coverage": cov_map,
             "verdict": verdict,
-            "verdictByConfiguration": (!per_config.is_empty()).then(|| per_config.iter().map(|(c, v)| json!({"configuration": c, "verdict": v})).collect::<Vec<_>>()),
+            "verdictByConfiguration": (!per_config.is_empty()).then(|| per_config.iter().map(|(c, v)| {
+                let mut row = json!({"configuration": c, "verdict": v});
+                let t = transferred_of(c);
+                if !t.is_empty() {
+                    row["transferred"] = json!(t.iter().map(|(tc, sfx)| json!({"testCase": tc, "note": sfx, "direct": false})).collect::<Vec<_>>());
+                }
+                row
+            }).collect::<Vec<_>>()),
             "requiredCoverage": declared.as_ref().map(|c| json!({
                 "minUnits": c.min_units,
                 "requiredPoints": c.required().iter().map(|k| k.iter().map(|(a, p)| json!({"axis": a, "point": p})).collect::<Vec<_>>()).collect::<Vec<_>>(),
@@ -702,9 +726,11 @@ pub fn cmd_testplan_detail(
         if demonstrates.is_empty() { "—".to_string() } else { demonstrates.join(", ") }
     );
     println!("- Verdict: {verdict}");
-    if per_config.len() > 1 {
+    if per_config.len() > 1 || per_config.iter().any(|(c, _)| !transferred_of(c).is_empty()) {
         for (c, v) in &per_config {
-            println!("  - {c}: {v}");
+            let t = transferred_of(c);
+            let note = if t.is_empty() { String::new() } else { format!(" ({})", t.iter().map(|(tc, sfx)| format!("{tc} {sfx}")).collect::<Vec<_>>().join("; ")) };
+            println!("  - {c}: {v}{note}");
         }
     }
     println!();

@@ -1,0 +1,4 @@
+# Evidence transfer across variants (ADR-SYS-EVXFER-001). Off by default; "report" shows transferred verdicts
+# without coverage credit, "credit" counts them.
+[results]
+transfer = "credit"

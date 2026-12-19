@@ -6,6 +6,7 @@
     syscribe -m <root> results diff <runA> <runB> [--json] [--fail-on-regression]
     syscribe -m <root> results campaigns [--json]
     syscribe -m <root> results campaigns diff <subject[@config]> [<runA> <runB>] [--json]
+    syscribe -m <root> results transfer --config <CONF-id> [--test <TC-id>] [--json]
 
 ## DESCRIPTION
 Retain a run with `syscribe -m <root> ingest-results --run <run-id> <file>`.
@@ -69,8 +70,40 @@ sidecar; an explicit `validate --results <file>` wins over the lens.
 
 `trace` and `safety-case` show the retained message and time of a failing verifier ("Failing tests" / "Failure details").
 
+## EVIDENCE TRANSFER
+Evidence transfer across variants (`ADR-SYS-EVXFER-001`) lets a record ingested for one Configuration
+(`ingest-results --config CONF-A`) count for another, CONF-B, when the TestCase's verification slice
+hashes identically in both products. It is opt-in: `[results] transfer = "off" | "report" | "credit"`
+in `.syscribe.toml` (default `off`, every reader exactly as before).
+
+- `report` shows transferred verdicts everywhere and gives a transferred pass no coverage credit;
+  `credit` counts it, provided the source record carries `provenance.build.commit` (and
+  `provenance.environment` when the TestCase or a plan of it has `runsOn:`).
+- A transferred `fail`, `flaky` or `inconclusive` always counts. `blocked`, `not-run`, `ignored` and
+  `waived` records never transfer. A direct record of CONF-B with the same key always wins.
+- Refused: no slice recorded (an older or global record), a staged Configuration with open features,
+  a TestCase not in CONF-B's projection, `transferable: false` on the TestCase, an integrity level
+  above `[results] transfer_max_asil` / `transfer_max_sil` / `transfer_max_dal` (default `C` / `3` /
+  `B`, so ASIL D, SIL 4 and DAL A are refused), or a slice that differs.
+- Several sources: the worst verdict, every source listed. Transfer is computed when read and never
+  written, so a model edit that breaks the equality removes it on the next read.
+- Global records (no `--config`) are unchanged: they count for every Configuration as before.
+
+Readers mark it: `trace` `TC-X [pass, transferred from CONF-A]` (`[unknown, transferred pass from
+CONF-A not credited: <reason>]` without credit), `matrix` `passing*` (`✓*`, with a footnote), `show
+<TestCase>` the verdict per Configuration, `testplan`, `requirement-coverage`, `results failures`
+(`<test> @ CONF-B (transferred from CONF-A)`) and `W615`; JSON carries `transferredFrom` and `direct:
+false`. `validate` raises `W618` when slice-identical records of two Configurations disagree (pass vs
+fail), and `W619` for a malformed setting or `transferable:`.
+
+`results transfer --config <C>` explains it read-only: every record of another Configuration as a
+candidate for `C`, `transferred` (credited or not, with the reason) or `refused: <reason>` (naming the
+first slice member that differs). `--test <TC>` narrows to one TestCase; `--json` gives `{configuration,
+mode, thresholds, candidates[]}`. MCP: `results_transfer {config, test?}`. A baseline manifest
+discloses what its readiness rests on (`help baseline`, `--no-transferred`).
+
 ## SEE ALSO
-    ingest-results, audit, matrix
+    ingest-results, audit, matrix, baseline
 
 ## FAULT-INJECTION CAMPAIGNS
 `results campaigns` lists the campaigns `inject --record` kept, per subject (and `@config`), latest first, with the

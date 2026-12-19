@@ -36,6 +36,16 @@ keeps the configuration sections; `results diff` names a changed test `<test> @ 
 A syscribe older than this feature ignores the configuration sections and drops them when it
 rewrites the sidecar (`ingest-results`), so keep tool versions consistent.
 
+**Evidence transfer (ADR-SYS-EVXFER-001).** A records-like ingest with `--config` also stamps each
+record with `sliceHash`, the hash of its TestCase's verification slice in that Configuration's
+projection (the TestCase, the requirements it verifies and their derived children, the elements
+satisfying them with their structure, the record's TestEnvironment and unit, and the resolved build
+variables), and keeps the slice's members under `slices` so a later refusal can name what differs.
+A `sliceHash` a report carries is discarded. Stamping happens whatever `[results] transfer` says, so
+turning transfer on later needs no re-ingest; with transfer on, another Configuration whose slice
+hashes identically may count the record (`help results`, "EVIDENCE TRANSFER"). Records ingested
+without `--config`, and sidecars written before this feature, carry no slice and never transfer.
+
 Two source shapes, feeding two different verdict axes:
 
 - **`cargo-json`/`junit`** — automated test output, reduced to a per-**function**
