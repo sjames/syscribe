@@ -196,6 +196,27 @@ async fn create_with_dangling_reference_is_refused() {
     let _ = std::fs::remove_dir_all(&model_root);
 }
 
+/// TC-TRS-MCP-053 (GH #603) — the web write routes share the widened commit gate: a reference to the wrong kind
+/// of element (`E711`, a `parent:` that is not a PlanningItem; `E104`, a `verifies:` that is not a Requirement) and
+/// an unwaived `evidence[].ref` that resolves to nothing (`E716`) are refused like a dangling reference.
+#[tokio::test]
+async fn create_with_wrong_kind_reference_is_refused() {
+    let model_root = temp_model();
+    let app = build_app(&model_root).await;
+    for (rel, ty, fields, code) in [
+        ("Basics/PI-WEB-001", "PlanningItem", json!({"id": "PI-WEB-001", "name": "n", "status": "todo", "parent": "Basics::Widget"}), "E711"),
+        ("Basics/TC-WEB-001", "TestCase", json!({"id": "TC-WEB-001", "name": "n", "status": "draft", "testLevel": "L2", "verifies": ["Basics::Widget"]}), "E104"),
+        ("Basics/PI-WEB-002", "PlanningItem", json!({"id": "PI-WEB-002", "name": "n", "status": "todo", "evidence": [{"ref": "Basics::Gone"}]}), "E716"),
+    ] {
+        let (status, resp) = call(&app, "POST", "/api/elements", Some(json!({"qname": rel, "type": ty, "fields": fields, "dryRun": false}))).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(resp["written"], json!(false), "{code}: expected refusal, got {resp:#?}");
+        assert!(resp["newErrors"].to_string().contains(code), "{code}: {resp:#?}");
+        assert!(!model_root.join(format!("{rel}.md")).exists(), "a refused write must never touch disk");
+    }
+    let _ = std::fs::remove_dir_all(&model_root);
+}
+
 /// `REQ-TRS-DE-002` — add and remove a `connections:` entry on the owning
 /// element, round-tripping through `/api/connections`.
 #[tokio::test]

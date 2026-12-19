@@ -1390,7 +1390,7 @@ pub(crate) fn type_field_specs(type_name: &str) -> Vec<Value> {
             field_spec("parent", false, "ref", None),
             field_spec("achieves", false, "list<ref>", None),
             field_spec("evidence", false, "list<{ref|path|commit, repo? (with commit), rationale?}>", None),
-            field_spec("blockedBy", false, "list<ref>", None),
+            field_spec("blockedBy", false, "list<ref | PI-X#Qn question>", None),
             field_spec("assignedTo", false, "string", None),
             field_spec("questions", false, "list<{id, text, recommended?, status: open|answered|deferred, answer?, answeredBy?, answeredAt?, answerBy?: human|any}> (edit with `question`; answerBy human = only a person answers it — an agent's answer is refused)", None),
             field_spec("claimedBy", false, "string (set by `claim`)", None),
@@ -1629,7 +1629,8 @@ impl PolicyCtx {
 
     /// `require_before_done` for a write that sets `status: done` on the element `qname` by leaving `path` with
     /// `content` (an update, or a new element created `done`): judged on the model as the write leaves it, so the
-    /// evidence the same write supplies counts and waived evidence does not (GH #597).
+    /// evidence the same write supplies counts and waived evidence does not (GH #597). A write to an item already
+    /// `done` that sets no status (or another one that keeps it done) is judged by `check_done_kept` (GH #603).
     #[allow(clippy::too_many_arguments)]
     fn check_done_write(
         &self,
@@ -1641,11 +1642,25 @@ impl PolicyCtx {
         path: std::path::PathBuf,
         content: String,
     ) -> Result<(), String> {
-        if status != Some("done") || self.policy.require_before_done.is_empty() {
+        if self.policy.require_before_done.is_empty() {
+            return Ok(());
+        }
+        // GH #603: a write to an item already `done` (that does not set the status again) may not remove or
+        // waive its proof.
+        let was_done = elements.iter().any(|e| {
+            e.qualified_name == qname
+                && e.frontmatter.element_type == Some(syscribe_model::element::ElementType::PlanningItem)
+                && e.frontmatter.status.as_deref() == Some("done")
+        });
+        if status != Some("done") && !was_done {
             return Ok(());
         }
         let after = syscribe_model::mutate::elements_with(root, elements, &[(path, content)]);
-        self.policy.check_done_after(elements, &after, config, qname).map_err(|r| r.to_string())
+        if status == Some("done") {
+            self.policy.check_done_after(elements, &after, config, qname).map_err(|r| r.to_string())
+        } else {
+            self.policy.check_done_kept(elements, &after, config, qname).map_err(|r| r.to_string())
+        }
     }
 }
 
@@ -1817,13 +1832,17 @@ fn apply_op(root: &Path, op: &BatchOp, policy: Option<&PolicyCtx>) -> Result<(),
             let file = syscribe_model::overlay::write_view(target, root)?.file_path.clone();
             if let Some(ctx) = policy {
                 ctx.check_rel(&rel_in(root, Path::new(&file)))?;
-                if let Some(st) = fields_status(op.fields.as_ref()) {
+                let st = fields_status(op.fields.as_ref());
+                if let Some(st) = &st {
                     let ty = target.frontmatter.element_type.as_ref().map(syscribe_model::baseline::element_type_name).unwrap_or_default();
-                    ctx.check_status(&ty, &st)?;
-                    // GH #597: judged with every field this operation sets, not only its status.
+                    ctx.check_status(&ty, st)?;
+                }
+                // GH #597: judged with every field this operation sets, not only its status; GH #603: also a
+                // write that leaves an item already done without its proof.
+                if st.is_some() || target.frontmatter.status.as_deref() == Some("done") {
                     let (path, content) = syscribe_model::overlay::update_preview(target, root, op.fields.as_ref(), op.doc.as_deref())?;
                     let config = syscribe_model::config::ValidateConfig::with_model_root(root);
-                    ctx.check_done_write(root, &elems, &config, &target.qualified_name, Some(&st), path, content)?;
+                    ctx.check_done_write(root, &elems, &config, &target.qualified_name, st.as_deref(), path, content)?;
                 }
             }
             if target.imported.is_some() {
@@ -4253,19 +4272,20 @@ impl SyscribeMcp {
             Err(m) => return tool_error(m),
         };
         if let Some(ctx) = PolicyCtx::load(&store.model_root) {
-            let checked = ctx.check_rel(&rel).and_then(|_| match fields_status(args.fields.as_ref()) {
-                Some(st) => {
+            let checked = ctx.check_rel(&rel).and_then(|_| {
+                let st = fields_status(args.fields.as_ref());
+                if let Some(st) = &st {
                     let ty = target.frontmatter.element_type.as_ref().map(syscribe_model::baseline::element_type_name).unwrap_or_default();
-                    ctx.check_status(&ty, &st)?;
-                    // GH #597: judged on the element as this update leaves it (its evidence included). A
-                    // `featureTree:` entry is never a PlanningItem, so it has nothing to check here.
-                    if entry.is_some() {
-                        return Ok(());
-                    }
-                    let (path, content) = syscribe_model::overlay::update_preview(&target, &store.model_root, args.fields.as_ref(), args.doc.as_deref())?;
-                    ctx.check_done_write(&store.model_root, &store.elements, &store.config, &target.qualified_name, Some(&st), path, content)
+                    ctx.check_status(&ty, st)?;
                 }
-                None => Ok(()),
+                // GH #597: judged on the element as this update leaves it (its evidence included); GH #603: a
+                // write to an item already done may not take its proof away. A `featureTree:` entry is never a
+                // PlanningItem, so it has nothing to check here.
+                if entry.is_some() || (st.is_none() && target.frontmatter.status.as_deref() != Some("done")) {
+                    return Ok(());
+                }
+                let (path, content) = syscribe_model::overlay::update_preview(&target, &store.model_root, args.fields.as_ref(), args.doc.as_deref())?;
+                ctx.check_done_write(&store.model_root, &store.elements, &store.config, &target.qualified_name, st.as_deref(), path, content)
             });
             if let Err(m) = checked {
                 return tool_error(m);

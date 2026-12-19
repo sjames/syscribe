@@ -61,10 +61,24 @@ pub fn blocker_met(e: &RawElement) -> bool {
     }
 }
 
-/// The `blockedBy:` entries of `item` that still hold it back, as `ref (why)`.
+/// The `blockedBy:` entries of `item` that still hold it back, as `ref (why)`. A cited question (`PI-X#Q1`,
+/// GH #595) holds it back while `open`; once `answered` or `deferred` it no longer does.
 pub fn unmet_blockers(elements: &[RawElement], resolver: &Resolver, item: &RawElement) -> Vec<String> {
     let mut out = Vec::new();
     for b in item.frontmatter.blocked_by.iter().flatten() {
+        // A cited question (GH #595) holds the item back until it is answered or deferred.
+        match crate::questions::resolve_cited(elements, resolver, b) {
+            Some(Ok((_, q))) if crate::questions::is_settled(&q) => continue,
+            Some(Ok(_)) => {
+                out.push(format!("{b} (open question)"));
+                continue;
+            }
+            Some(Err(_)) => {
+                out.push(format!("{b} (unresolved)"));
+                continue;
+            }
+            None => {}
+        }
         match resolver.resolve_ref(elements, b) {
             None => out.push(format!("{b} (unresolved)")),
             Some(t) if !blocker_met(t) => out.push(format!("{b} ({})", t.frontmatter.status.as_deref().unwrap_or("no status"))),

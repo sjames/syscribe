@@ -305,7 +305,7 @@ status: blocked              # required; todo | in_progress | blocked | done
 itemType: task                # optional; bug | task | feature
 parent: PI-RTH-IMPL-001       # optional; single scalar (strict single-parent tree, not a DAG)
 achieves: [REQ-RTH-002]       # required (non-empty) when parent: is absent (top-level)
-blockedBy: PI-RTH-DESIGN-001  # optional; any element, unrestricted by kind (like evidence.ref: below)
+blockedBy: PI-RTH-DESIGN-001  # optional; any element, unrestricted by kind (like evidence.ref: below), or a question PI-X#Qn
 assignedTo: alice             # optional; Unix-style username (^[a-z_][a-z0-9_-]{0,31}$), always format-checked
 evidence:
   - ref: TC-RTH-BATT-001                          # any resolvable element, unrestricted by kind
@@ -323,7 +323,9 @@ alice = "Alice Nakamura"
 A **leaf** item (empty computed `children` — no other `PlanningItem` names it via `parent:`) at
 `status: done` needs at least one non-waived, resolving `evidence:` entry (`E719`); a non-empty
 `blockedBy:` while `status` isn't `blocked` warns (likely stale), but `status: blocked` with no
-`blockedBy:` raises nothing — being blocked needs no proof, unlike claiming done. `assignedTo:`
+`blockedBy:` raises nothing — being blocked needs no proof, unlike claiming done. A `blockedBy:`
+entry citing a question (`PI-X#Q1`) holds the item back while the question is open and is met once
+it is answered or deferred; that warning never counts it. `assignedTo:`
 must be username-shaped regardless of `[users]` (`E723`), and additionally a declared roster
 member when `[users]` is non-empty (`E722`); `show` prints the resolved display name. A `done`
 item whose `achieves:` Requirement lacks the verification bar `W002`/`W305` apply (active TestCase

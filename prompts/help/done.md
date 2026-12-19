@@ -9,7 +9,7 @@ The one check every agent harness runs before it stops (GH #485). It judges the 
 
 - `steps` — a composite's child items are all done;
 - `questions` — none of the item's questions is open (one for a person is marked);
-- `blockers` — every `blockedBy:` is met;
+- `blockers` — every `blockedBy:` is met (a cited question `PI-X#Q1` when it is answered or deferred);
 - `evidence` — the item has the evidence a done leaf needs (`E719`) and the requirements it achieves have the
   verification `W310` asks for;
 - `validate` — the model has no errors;

@@ -141,7 +141,8 @@ A strict **single-parent tree** (`parent:`, at most one — not a DAG); a top-le
 deliberately a separate field from `satisfies:`, which stays scoped to architecture semantics).
 `status` (`todo`/`in_progress`/`blocked`/`done`) and `itemType` (`bug`/`task`/`feature`) reuse
 GitHub's own current vocabulary verbatim. `blockedBy:` names one or more elements it's waiting on —
-resolved permissively like `evidence.ref:` below, not restricted to `PlanningItem` — with dangling
+resolved permissively like `evidence.ref:` below, not restricted to `PlanningItem`, or a question
+`PI-X#Qn` the item waits to see answered or deferred (GH #595) — with dangling
 and cycle checks; a non-empty `blockedBy:` while `status` isn't `blocked` warns (likely stale), but
 `status: blocked` with an empty `blockedBy:` raises nothing — being blocked needs no proof, unlike
 claiming done. `evidence:` is a list of duck-typed entries — `ref:` (any

@@ -145,3 +145,103 @@ fn apply_changes_keeps_the_formatting_of_untouched_fields() {
     assert!(after.contains("questions:\n  - id: Q1\n    "), "the added list uses the file's two-space list indentation:\n{after}");
     assert!(after.ends_with("---\n\nTop.\n"), "{after}");
 }
+
+/// A refused commit whose gating finding is the validator code `code` (a wrong-kind target or a dangling
+/// evidence `ref`, GH #603): nothing written, the reason names the code.
+fn assert_refused_code(r: &Value, code: &str) {
+    assert_eq!(r["written"], false, "{r}");
+    assert!(r["reason"].as_str().unwrap_or_default().contains(code), "the reason names {code}: {r}");
+    let errs = r["validationDelta"]["newErrors"].as_array().unwrap();
+    assert!(errs.iter().any(|e| e["code"] == code && e["gating"] == true), "a gating {code}: {r}");
+}
+
+/// TC-TRS-MCP-053 (GH #603): a reference to the wrong kind of element refuses the commit like one that resolves
+/// to nothing — `parent:` on a non-PlanningItem (E711), `achieves:` on a non-achievable (E715), `verifies:` and
+/// `derivedFrom:` on a non-Requirement (E104/E105), `breakdownAdr:` on a non-ADR (E311).
+#[test]
+fn a_reference_to_the_wrong_kind_of_element_is_refused() {
+    let model = setup();
+    let mut mcp = Mcp::start(&model);
+    mcp.initialize();
+    let r = mcp.call_tool(
+        "create_element",
+        json!({"type": "PlanningItem", "parent": "Planning", "fields": item("PI-WG-030", json!({"parent": "REQ-FX-001"})), "dry_run": false}),
+    );
+    assert_refused_code(&r, "E711");
+    assert!(!exists(&model, "Planning/PI-WG-030.md"));
+    let r = mcp.call_tool(
+        "apply_changes",
+        json!({"operations": [{"op": "create", "type": "PlanningItem", "parent": "Planning", "fields": item("PI-WG-031", json!({"achieves": ["Parts::Base"]}))}], "dry_run": false}),
+    );
+    assert_refused_code(&r, "E715");
+    assert!(!exists(&model, "Planning/PI-WG-031.md"));
+
+    let tc = std::fs::read_to_string(model.join("Verification/TC-FX-001.md")).unwrap();
+    let r = mcp.call_tool("update_element", json!({"ref": "TC-FX-001", "fields": {"verifies": ["Parts::Base"]}, "dry_run": false}));
+    assert_refused_code(&r, "E104");
+    assert_eq!(std::fs::read_to_string(model.join("Verification/TC-FX-001.md")).unwrap(), tc);
+
+    let r = mcp.call_tool("update_element", json!({"ref": "REQ-FX-003", "fields": {"derivedFrom": ["Parts::Base"], "breakdownAdr": "ADR-FX-001"}, "dry_run": false}));
+    assert_refused_code(&r, "E105");
+    let r = mcp.call_tool("update_element", json!({"ref": "REQ-FX-003", "fields": {"breakdownAdr": "REQ-FX-001"}, "dry_run": false}));
+    assert_refused_code(&r, "E311");
+
+    // The dry run marks them gating too.
+    let dry = mcp.call_tool("update_element", json!({"ref": "TC-FX-001", "fields": {"verifies": ["Parts::Base"]}}));
+    assert!(dry["validationDelta"]["newErrors"].as_array().unwrap().iter().any(|e| e["code"] == "E104" && e["gating"] == true), "{dry}");
+}
+
+/// TC-TRS-MCP-053 (GH #603): a non-waived `evidence[].ref` that resolves to nothing refuses the commit (E716); a
+/// waived one (with a `rationale:`) does not; an incomplete draft stays creatable.
+#[test]
+fn a_dangling_unwaived_evidence_ref_is_refused_and_drafts_stay_creatable() {
+    let model = setup();
+    let mut mcp = Mcp::start(&model);
+    mcp.initialize();
+    let r = mcp.call_tool("update_element", json!({"ref": "PI-WG-001", "fields": {"evidence": [{"ref": "REQ-NOPE-009"}]}, "dry_run": false}));
+    assert_refused_code(&r, "E716");
+    let r = mcp.call_tool(
+        "update_element",
+        json!({"ref": "PI-WG-001", "fields": {"evidence": [{"ref": "REQ-NOPE-009", "rationale": "the requirement is written next sprint"}]}, "dry_run": false}),
+    );
+    assert_eq!(r["written"], true, "a waived entry keeps its E716 rules: {r}");
+    // An incomplete draft requirement (no reqDomain, no body): not a reference error, so it commits.
+    let r = mcp.call_tool("create_element", json!({"type": "Requirement", "parent": "Requirements", "fields": {"id": "REQ-FX-090", "name": "Draft", "status": "draft"}, "dry_run": false}));
+    assert_eq!(r["written"], true, "{r}");
+    // A wrong-kind reference already in the model does not block an unrelated write.
+    std::fs::write(
+        model.join("Planning/PI-WG-032.md"),
+        "---\nid: PI-WG-032\ntype: PlanningItem\nname: Wrong parent\nstatus: todo\nparent: REQ-FX-001\nachieves: [REQ-FX-001]\n---\n\nx\n",
+    )
+    .unwrap();
+    mcp.call_tool("reload", json!({}));
+    let r = mcp.call_tool("update_element", json!({"ref": "PI-WG-032", "fields": {"name": "Renamed"}, "dry_run": false}));
+    assert_eq!(r["written"], true, "{r}");
+}
+
+/// TC-TRS-PIBQ-001 (GH #595): a `blockedBy:` entry may cite a question (`PI-X#Q1`): it resolves when the item
+/// has that question, so the gate commits it; a question the item does not have is refused.
+#[test]
+fn blocked_by_may_cite_a_question() {
+    let model = setup();
+    std::fs::write(
+        model.join("Planning/PI-WG-001.md"),
+        "---\nid: PI-WG-001\ntype: PlanningItem\nname: Goal\nstatus: todo\nachieves:\n  - REQ-FX-001\nquestions:\n  - id: Q1\n    text: Approve the plan?\n    status: open\n---\n\nTop.\n",
+    )
+    .unwrap();
+    let mut mcp = Mcp::start(&model);
+    mcp.initialize();
+    let r = mcp.call_tool(
+        "create_element",
+        json!({"type": "PlanningItem", "parent": "Planning", "fields": item("PI-WG-040", json!({"achieves": ["REQ-FX-001"], "blockedBy": ["PI-WG-001#Q1"]})), "dry_run": false}),
+    );
+    assert_eq!(r["written"], true, "{r}");
+    let r = mcp.call_tool(
+        "create_element",
+        json!({"type": "PlanningItem", "parent": "Planning", "fields": item("PI-WG-041", json!({"parent": "PI-WG-001", "blockedBy": ["PI-WG-001#Q9"]})), "dry_run": false}),
+    );
+    assert_refused(&r, "blockedBy");
+    // The question's item is a referrer: deleting it is blocked.
+    let del = mcp.call_tool_raw("delete_element", json!({"ref": "PI-WG-001", "dry_run": false}));
+    assert!(serde_json::to_string(&del).unwrap().contains("inbound references"), "{del}");
+}

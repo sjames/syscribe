@@ -22,7 +22,10 @@
 //! as new errors and gate the commit like an unresolved reference — so an MCP
 //! write using an undeclared link type is refused with the `E630` message that
 //! names the declared types — while `W630`/`W631` ride the existing warning
-//! channel. Every other validator error stays out of the gate, unchanged.
+//! channel. A reference to the wrong kind of element (`E104`, `E105`, `E235`, `E311`,
+//! `E711`, `E715`) and an unwaived `evidence[].ref` that resolves to nothing (`E716`)
+//! gate the same way (GH #603, [`GATED_TARGET_ERRORS`]). Every other validator error
+//! stays out of the gate, unchanged.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -306,6 +309,32 @@ pub fn element_ref_strings(e: &RawElement) -> Vec<(&'static str, String)> {
     refs
 }
 
+/// Resolve one reference of `field`: a `blockedBy:` entry citing a question (`PI-X#Q1`, GH #595) resolves to
+/// the item that has that question (`Err` with why when it does not), any other reference as the resolver does.
+fn resolve_field<'a>(elements: &'a [RawElement], resolver: &Resolver, field: &str, r: &str) -> Result<&'a RawElement, Option<String>> {
+    if field == "blockedBy" {
+        if let Some(cited) = crate::questions::resolve_cited(elements, resolver, r) {
+            return cited.map(|(item, _)| item).map_err(Some);
+        }
+    }
+    resolver.resolve_ref(elements, r).ok_or(None)
+}
+
+/// The `ref:` of each unwaived PlanningItem `evidence:` entry: a referrer for `delete_element` (GH #603), since
+/// leaving one dangling is `E716`, which the commit gate refuses.
+fn unwaived_evidence_refs(e: &RawElement) -> Vec<String> {
+    if e.frontmatter.element_type != Some(crate::element::ElementType::PlanningItem) {
+        return Vec::new();
+    }
+    e.frontmatter
+        .evidence
+        .iter()
+        .flatten()
+        .filter(|v| !crate::validator::evidence_entry_is_waived(v))
+        .filter_map(|v| v.as_mapping()?.get(serde_yaml::Value::from("ref"))?.as_str().map(String::from))
+        .collect()
+}
+
 /// Elements (other than the target) that hold a cross-reference resolving to
 /// `target_qname` — used by `delete_element`'s reference-impact guard. Returns
 /// `(qname, id)` of each distinct referrer.
@@ -317,11 +346,10 @@ pub fn referrers(elements: &[RawElement], target_qname: &str) -> Vec<(String, Op
             continue;
         }
         // Reference-typed tagged values of a stereotype (REQ-TRS-META-013) are referrers too.
-        let tagged = crate::tagged_values::reference_values(elements, &resolver, e).into_iter().map(|(_, r)| r);
-        let hits = element_ref_strings(e).into_iter().map(|(_, r)| r).chain(tagged).any(|r| {
-            resolver
-                .resolve_ref(elements, &r)
-                .is_some_and(|t| t.qualified_name == target_qname)
+        let tagged = crate::tagged_values::reference_values(elements, &resolver, e).into_iter().map(|(_, r)| ("tagged", r));
+        let evidence = unwaived_evidence_refs(e).into_iter().map(|r| ("evidence", r));
+        let hits = element_ref_strings(e).into_iter().chain(tagged).chain(evidence).any(|(field, r)| {
+            resolve_field(elements, &resolver, field, &r).is_ok_and(|t| t.qualified_name == target_qname)
         });
         if hits {
             out.push((e.qualified_name.clone(), e.frontmatter.id.clone()));
@@ -346,11 +374,12 @@ pub fn ref_errors_in(elements: &[RawElement], root: &Path, config: Option<&Valid
             if is_builtin_type(&r) || config.is_some_and(|c| c.peer_resolves(&r)) {
                 continue;
             }
-            if resolver.resolve_ref(elements, &r).is_none() {
+            if let Err(why) = resolve_field(elements, &resolver, field, &r) {
+                let why = why.map(|w| format!(" ({w})")).unwrap_or_default();
                 out.push((
                     "EREF".to_string(),
                     rel_file(&e.file_path, root),
-                    format!("`{field}` reference '{r}' does not resolve to any model element"),
+                    format!("`{field}` reference '{r}' does not resolve to any model element{why}"),
                 ));
             }
         }
@@ -367,12 +396,25 @@ pub fn validator_warnings(elements: &[RawElement], config: &ValidateConfig, root
 /// user-defined link-type errors (REQ-TRS-LINKTYPE-002..005).
 const GATED_VALIDATOR_ERRORS: &[&str] = &["E630", "E631", "E632", "E633", "E634", "E635", "E636"];
 
-/// Whether an error code can refuse a guarded commit: an unresolved reference (`EREF`)
-/// or a user-defined link-type error (`E630`–`E636`). Every other validator error is
-/// still reported in the delta (GH #187) but never blocks — incremental authoring of
-/// incomplete drafts must stay possible (`REQ-TRS-MCP-008`).
+/// Validator error codes that say a reference on a gated field points at the wrong
+/// kind of element, or (`E716`) that an unwaived `evidence[].ref` points at nothing
+/// (GH #603, `REQ-TRS-MCP-008`). Each one is about the target of a reference, never
+/// about a missing or incomplete field, so a draft stays creatable:
+/// - `E104` `verifies:` / `E105` `derivedFrom:` not a native Requirement;
+/// - `E235` a Configuration's `derivedFrom:` base not a Configuration;
+/// - `E311` `breakdownAdr:` not an ADR (its dangling half is also `EREF`);
+/// - `E711` `parent:` not a PlanningItem; `E715` `achieves:` not an achievable kind;
+/// - `E716` an unwaived `evidence[].ref` that resolves to nothing (a waived entry,
+///   with a `rationale:`, raises nothing).
+const GATED_TARGET_ERRORS: &[&str] = &["E104", "E105", "E235", "E311", "E711", "E715", "E716"];
+
+/// Whether an error code can refuse a guarded commit: an unresolved reference (`EREF`),
+/// a reference to the wrong kind of element or an unwaived dangling evidence `ref`
+/// ([`GATED_TARGET_ERRORS`]), or a user-defined link-type error (`E630`–`E636`). Every
+/// other validator error is still reported in the delta (GH #187) but never blocks —
+/// incremental authoring of incomplete drafts must stay possible (`REQ-TRS-MCP-008`).
 pub fn is_gating_error(code: &str) -> bool {
-    code == "EREF" || GATED_VALIDATOR_ERRORS.contains(&code)
+    code == "EREF" || GATED_VALIDATOR_ERRORS.contains(&code) || GATED_TARGET_ERRORS.contains(&code)
 }
 
 /// One validator run, normalised: `(all errors, all warnings)`.
@@ -746,13 +788,21 @@ where
     }
 
     if gate && new_error_count > 0 && !allow_new_errors {
-        let link_type = outcome.new_errors.iter().any(|(c, _, _)| GATED_VALIDATOR_ERRORS.contains(&c.as_str()));
-        let eref = outcome.new_errors.iter().any(|(c, _, _)| c == "EREF");
-        let why = match (eref, link_type) {
-            (false, true) => "a link-type error (E630–E636; see newErrors)",
-            (true, true) => "an unresolved reference and a link-type error (see newErrors)",
-            _ => "an unresolved reference",
-        };
+        let has = |codes: &[&str]| outcome.new_errors.iter().any(|(c, _, _)| codes.contains(&c.as_str()));
+        let mut kinds: Vec<&str> = Vec::new();
+        if has(&["EREF"]) {
+            kinds.push("an unresolved reference");
+        }
+        if has(GATED_TARGET_ERRORS) {
+            kinds.push("a reference to the wrong kind of element or an unwaived evidence ref that resolves to nothing");
+        }
+        if has(GATED_VALIDATOR_ERRORS) {
+            kinds.push(if kinds.is_empty() { "a link-type error (E630–E636; see newErrors)" } else { "a link-type error" });
+        }
+        let mut why = kinds.join(" and ");
+        if kinds.len() > 1 {
+            why.push_str(" (see newErrors)");
+        }
         // Name the first one, so a client that reads only `reason` knows what to fix (GH #594).
         let first = outcome.new_errors.iter().find(|(c, _, _)| is_gating_error(c)).map(|(c, f, m)| format!(": {c} {f}: {m}")).unwrap_or_default();
         outcome.reason = Some(format!("refused: commit would introduce {why}{first}"));
@@ -1149,6 +1199,41 @@ mod tests {
         let elements = vec![parent, item];
         assert_eq!(referrers(&elements, "Planning::PI-GT-001").len(), 1);
         assert!(!ref_errors(&elements, Path::new("/model")).iter().any(|(_, _, m)| m.contains("`parent`")));
+    }
+
+    /// GH #595/#603 (TC-TRS-PIBQ-001, TC-TRS-MCP-053): a `blockedBy:` entry citing a question resolves to the item
+    /// that has it (else an `EREF` saying why), and an unwaived evidence `ref` makes its target a referrer.
+    #[test]
+    fn question_blockers_and_evidence_refs_are_references() {
+        use crate::element::ElementType;
+        let questions: serde_yaml::Value = serde_yaml::from_str("[{id: Q1, text: ok?, status: open}]").unwrap();
+        let goal = elem(
+            "Planning::PI-GT-010",
+            RawFrontmatter { id: Some("PI-GT-010".into()), element_type: Some(ElementType::PlanningItem), questions: Some(questions), ..Default::default() },
+        );
+        let step = |id: &str, blocked: &str, evidence: Option<&str>| {
+            elem(
+                &format!("Planning::{id}"),
+                RawFrontmatter {
+                    id: Some(id.into()),
+                    element_type: Some(ElementType::PlanningItem),
+                    blocked_by: Some(vec![blocked.into()]),
+                    evidence: evidence.map(|e| serde_yaml::from_str(e).unwrap()),
+                    ..Default::default()
+                },
+            )
+        };
+        let ok = vec![goal.clone(), step("PI-GT-011", "PI-GT-010#Q1", None)];
+        assert!(ref_errors(&ok, Path::new("/model")).is_empty(), "{:?}", ref_errors(&ok, Path::new("/model")));
+        assert_eq!(referrers(&ok, "Planning::PI-GT-010").len(), 1);
+        let bad = vec![goal.clone(), step("PI-GT-012", "PI-GT-010#Q9", None)];
+        let errs = ref_errors(&bad, Path::new("/model"));
+        assert!(errs.iter().any(|(c, _, m)| c == "EREF" && m.contains("has no question Q9")), "{errs:?}");
+        // Evidence: an unwaived ref names a referrer, a waived one does not.
+        let cited = vec![goal.clone(), step("PI-GT-013", "PI-GT-099", Some("[{ref: PI-GT-010}]"))];
+        assert_eq!(referrers(&cited, "Planning::PI-GT-010").len(), 1);
+        let waived = vec![goal, step("PI-GT-014", "PI-GT-099", Some("[{ref: PI-GT-010, rationale: later}]"))];
+        assert!(referrers(&waived, "Planning::PI-GT-010").is_empty());
     }
 
     #[test]

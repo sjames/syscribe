@@ -354,14 +354,22 @@ The delta (`validationDelta`) lists every finding the change introduces or
 resolves: `newErrors` / `resolvedErrors` / `newWarnings` / `resolvedWarnings`.
 Each error carries a `gating` flag. A commit is refused (`written: false`)
 unless `SYSCRIBE_MCP_ALLOW_NEW_ERRORS=1` is set only when it introduces a
-`gating: true` error — a new unresolved reference (`EREF`) or a new
+`gating: true` error — a new unresolved reference (`EREF`), a new
 user-defined-link error (`E630`–`E636`, e.g. an undeclared link type, whose
-message names the declared ones). `EREF` covers the SysML cross-references
-(`supertype`, `typedBy`, `subsets`, `verifies`, `derivedFrom`, `satisfies`,
-`allocatedTo`, …), a `links:` target, and the PlanningItem `parent`, `achieves`
-and `blockedBy` and a requirement's `breakdownAdr` (GH #594); an element of a
-loaded `[repos]` peer resolves. The refusal's `reason` names the first gating
-error. Every other new error (for example `E310`, a
+message names the declared ones), or (GH #603) a reference to the wrong kind of
+element or an unwaived evidence `ref` that resolves to nothing. `EREF` covers the
+SysML cross-references (`supertype`, `typedBy`, `subsets`, `verifies`,
+`derivedFrom`, `satisfies`, `allocatedTo`, …), a `links:` target, and the
+PlanningItem `parent`, `achieves` and `blockedBy` and a requirement's
+`breakdownAdr` (GH #594); an element of a loaded `[repos]` peer resolves, and a
+`blockedBy` entry citing a question (`PI-X#Q1`) resolves when the item has that
+question. The wrong-kind codes are `E104`/`E105` (`verifies`/`derivedFrom` not a
+native Requirement), `E235` (a Configuration's `derivedFrom` base not a
+Configuration), `E311` (`breakdownAdr` not an ADR), `E711` (`parent` not a
+PlanningItem) and `E715` (`achieves` not an achievable kind); `E716` is a
+PlanningItem `evidence[].ref` with no `rationale:` that resolves to nothing (a
+waived entry commits). An element an unwaived evidence `ref` names is a referrer
+for `delete_element`. The refusal's `reason` names the first gating error. Every other new error (for example `E310`, a
 derived requirement with no `breakdownAdr`) is reported with `gating: false`
 and does not block, so incomplete drafts stay creatable — read `newErrors` and
 fix them, or run `validate`. After a successful commit the in-memory store is

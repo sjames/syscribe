@@ -251,8 +251,14 @@ fn project_raw_with(elements: &[RawElement], sel: &Selection, resolver: &Resolve
                 .chain(fm.blocked_by.iter().flatten())
                 .cloned()
                 .collect();
-            let gated: Vec<String> =
-                refs.into_iter().filter(|r| resolver.resolve_ref(elements, r).is_some_and(|t| !kept.contains(&t.qualified_name))).collect();
+            // A cited question (`PI-X#Q1`, GH #595) is gated out with its item.
+            let gated: Vec<String> = refs
+                .into_iter()
+                .filter(|r| {
+                    let key = crate::questions::cited(r).map_or(r.as_str(), |(item, _)| item);
+                    resolver.resolve_ref(elements, key).is_some_and(|t| !kept.contains(&t.qualified_name))
+                })
+                .collect();
             e.frontmatter.gated_refs = gated;
         }
     }

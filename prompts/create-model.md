@@ -864,7 +864,7 @@ evidence:                    # a leaf claiming status: done needs ≥1 resolving
 
 Validation: `E708`/`E709` (status / itemType enums), `E712` (parent cycle), `E713`–`E715`
 (`achieves:` missing / unresolved / not a Requirement), `E719` (done leaf without evidence),
-`E720`/`E721` (`blockedBy:` dangling / cycle), `W308` (`blockedBy:` set but not `blocked`),
+`E720`/`E721` (`blockedBy:` dangling / cycle; an entry may cite a question `PI-X#Q1`), `W308` (an element `blockedBy:` entry set but not `blocked`; a cited question never raises it),
 `W310` (done, but the achieved Requirement lacks the required TestCase), `W311` (two active items
 overlap). Mark progress with `set <PI-id> status=done` / `set <PI-id> evidence.add ref=<TC-id>`.
 If `.syscribe.toml` has `[planning] require_testcase_evidence = true`, every `active` TestCase you

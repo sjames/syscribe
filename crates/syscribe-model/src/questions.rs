@@ -2,7 +2,8 @@
 //! `REQ-TRS-PIQ-001`): the decisions awaiting an answer, kept on the item they block.
 //!
 //! A question is `{id, text, recommended?, status, answer?, answeredBy?, answeredAt?, answerBy?}`. It is
-//! private to its item (`PI-X#Q1` in messages), never a cross-reference target, and detected
+//! private to its item (`PI-X#Q1` in messages), cited from prose and from a `blockedBy:` entry
+//! (GH #595, [`resolve_cited`]) but never any other cross-reference target, and detected
 //! structurally — from the field, never from prose.
 
 use crate::element::{ElementType, RawElement};
@@ -179,6 +180,33 @@ pub fn parse_value(item: &str, qualified_name: &str, raw: &Value) -> (Vec<Questi
         });
     }
     (qs, problems)
+}
+
+/// A reference that cites a question, `PI-X#Q1` (GH #595): the item part and the question id, or `None` when
+/// `r` is not of that form.
+pub fn cited(r: &str) -> Option<(&str, &str)> {
+    let (elem, q) = r.trim().split_once('#')?;
+    (!elem.is_empty() && is_question_id(q)).then_some((elem, q))
+}
+
+/// Resolve a question citation `PI-X#Q1` (GH #595, `REQ-TRS-PLANITEM-007`): `None` when `r` cites no question;
+/// otherwise the owning PlanningItem (by stable id or exact qualified name, like `check-ref`) and the question, or
+/// why the citation does not resolve.
+pub fn resolve_cited<'a>(elements: &'a [RawElement], resolver: &crate::resolver::Resolver, r: &str) -> Option<Result<(&'a RawElement, Question), String>> {
+    let (elem, qid) = cited(r)?;
+    Some(match crate::req_items::resolve_elem(elements, resolver, elem) {
+        None => Err(format!("'{elem}' does not resolve to any model element")),
+        Some(t) if t.frontmatter.element_type != Some(ElementType::PlanningItem) => Err(format!("'{elem}' is not a PlanningItem, so it has no questions")),
+        Some(t) => match parse(t).0.into_iter().find(|q| q.id == qid) {
+            Some(q) => Ok((t, q)),
+            None => Err(format!("{} has no question {qid}", label(t))),
+        },
+    })
+}
+
+/// Whether a question no longer holds anything back: it is `answered` or `deferred` (GH #595).
+pub fn is_settled(q: &Question) -> bool {
+    matches!(q.status.as_str(), "answered" | "deferred")
 }
 
 /// Every well-formed question in the model, in element then entry order.

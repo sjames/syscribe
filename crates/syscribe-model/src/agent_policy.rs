@@ -307,6 +307,36 @@ impl Policy {
         Ok(())
     }
 
+    /// `require_before_done` for a write to an item that is already `done` and stays `done` (GH #603): the write
+    /// may not remove or waive the proof the item was accepted with. Refused when the PlanningItem `qname` is `done`
+    /// in both `before` and `after` and `after` raises an `E719` on it that `before` did not — under `evidence`, and
+    /// under `validate` (the new `E719` is an error the change introduces). An item that already had no proof is not
+    /// refused for an unrelated write: that write is not what lost it.
+    pub fn check_done_kept(&self, before: &[RawElement], after: &[RawElement], config: &crate::config::ValidateConfig, qname: &str) -> Result<(), Refusal> {
+        if self.require_before_done.is_empty() {
+            return Ok(());
+        }
+        let done = |els: &[RawElement]| -> Option<RawElement> {
+            els.iter()
+                .find(|e| e.qualified_name == qname && e.frontmatter.element_type == Some(ElementType::PlanningItem) && e.frontmatter.status.as_deref() == Some("done"))
+                .cloned()
+        };
+        let (Some(_), Some(target)) = (done(before), done(after)) else { return Ok(()) };
+        let e719 = |els: &[RawElement], file: &str| crate::validator::validate_with_config(els, config).findings.iter().any(|f| f.code == "E719" && f.file == file);
+        if !e719(after, &target.file_path) || e719(before, &target.file_path) {
+            return Ok(());
+        }
+        let rule = if self.require_before_done.iter().any(|r| r == "evidence") { "`evidence`" } else { "`validate`" };
+        Err(Refusal {
+            rule: "require_before_done",
+            message: format!(
+                "{} is already done, and {rule} is required of a done item: this change would leave it with no proof: {} (E719). Keep a non-waived, resolving `evidence:` entry, or set another status first.",
+                label(&target),
+                crate::planning_evidence::missing_proof(&target)
+            ),
+        })
+    }
+
     /// The rules in plain words, for `agent-guide`, the MCP instructions and `syscribe policy`.
     pub fn describe(&self) -> Vec<String> {
         let mut out = Vec::new();
@@ -337,6 +367,7 @@ impl Policy {
                 "validate" => "the change must introduce no validation error",
                 _ => "it must have resolving evidence",
             }).collect::<Vec<_>>().join(" and ")));
+            out.push("A PlanningItem already `done` must keep that proof: a change that removes or waives its evidence is refused.".to_string());
         }
         // Unless every change must name its actor, an agent that forgets `--by` is simply not bound.
         if !out.is_empty() && !self.require_by {

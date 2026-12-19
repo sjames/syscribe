@@ -6,7 +6,8 @@
 ## DESCRIPTION
 A step is a child `PlanningItem` (`parent: <PI>`), so this adds a *view*, not a field. It renders
 the item's children recursively with each node's status, `assignedTo`, `claimedBy`, what it is
-`blockedBy`, the number of open questions (`?N`) and, for a `done` leaf, whether it has any
+`blockedBy` (a cited question `PI-X#Q1` with its status, GH #595; `--json` adds `waitingOn`, the entries that
+still hold the item back), the number of open questions (`?N`) and, for a `done` leaf, whether it has any
 evidence, and the commits it names as evidence (`commit <sha>`, GH #455, `commit <sha> in <repo>` for a
 commit of another git repository, GH #588; `(unknown)`, `(ambiguous)`, `(malformed)` or `(repo-unavailable)`
 when one does not resolve). The header gives the roll-up: `N of M leaves done` and the counts still in progress,

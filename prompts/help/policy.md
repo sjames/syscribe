@@ -35,7 +35,9 @@ under `--dry-run`, so a dry run reports what a real run would be refused:
 - `require_before_done`: setting a PlanningItem `done` needs resolving `evidence` (no `E719`; a waived entry, one with
   a `rationale:`, does not count, and the refusal names it) and/or that the change introduce no validation error. The
   item is judged as the write leaves it: an MCP update that sets `evidence` and `status: done` together counts that
-  evidence (GH #597);
+  evidence (GH #597). An item already `done` keeps its proof: a write that removes or waives the evidence it was done
+  with (so the item raises an `E719` it did not raise before) is refused too; a write to a done item that already
+  had no proof is not (GH #603);
 - `require_by`: a model-writing command with neither `--by` nor `--as-human` is refused.
 - `protected_paths` beyond syscribe's own writers: an agent harness's file tools (Claude Code's Write/Edit) do
   not go through them. `syscribe guard <path>` answers the same question for any path, and

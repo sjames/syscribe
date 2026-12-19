@@ -22,7 +22,10 @@ Reserved questions are marked *(for a person)* in the table. Record and resolve 
 `list PlanningItem --open-questions` keeps the items with an open question; `show <PI>` prints
 its questions. `validate` checks them (`E724`–`E727`) and warns when an item is `done` with an
 open one (`W317`); `deferred` is the explicit way to leave one unanswered. An open question does
-not make an item `blocked` — `blockedBy:` stays for dependencies.
+not make an item `blocked` — `blockedBy:` stays for dependencies. To hold *other* items until a
+question is answered (a plan awaiting approval, say), cite it from theirs: `blockedBy: [PI-X#Q1]`
+(GH #595). `next` skips them while the question is open and offers them once it is answered or
+deferred; the entry then raises nothing and stays as the record of why they waited.
 
 ## OPTIONS
     --open            Only open questions (same as --status open).

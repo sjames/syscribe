@@ -239,3 +239,38 @@ fn evidence_and_done_in_one_update_are_judged_together() {
     assert_eq!(bad["isError"], true, "{bad}");
     assert!(!model.join("Planning/PI-SP-103.md").exists());
 }
+
+/// TC-TRS-AGENTPOL-007 (GH #603): `require_before_done` also judges a write that removes or waives the evidence of an
+/// item that is already `done`; an unrelated write to a done item whose proof is already missing is not refused.
+#[test]
+fn a_done_item_cannot_lose_its_evidence_over_mcp() {
+    let (_root, model) = setup(POLICY);
+    std::fs::write(
+        model.join("Planning/PI-SP-003.md"),
+        "---\nid: PI-SP-003\ntype: PlanningItem\nname: Done\nstatus: done\nachieves: [REQ-SP-001]\nevidence:\n  - ref: REQ-SP-001\n---\n\nx\n",
+    )
+    .unwrap();
+    let mut mcp = Mcp::start(&model);
+    mcp.initialize();
+    let file = model.join("Planning/PI-SP-003.md");
+    let before = std::fs::read_to_string(&file).unwrap();
+    for (tool, args) in [
+        ("update_element", json!({"ref": "PI-SP-003", "fields": {"evidence": null}, "dry_run": false})),
+        ("update_element", json!({"ref": "PI-SP-003", "fields": {"evidence": [{"ref": "REQ-SP-001", "rationale": "later"}]}, "dry_run": false})),
+        ("apply_changes", json!({"operations": [{"op": "update", "ref": "PI-SP-003", "fields": {"evidence": []}}], "dry_run": false})),
+    ] {
+        // A tool error for the single-element tools; a refused batch (`written: false`) for apply_changes.
+        let r = if tool == "apply_changes" { mcp.call_tool(tool, args) } else { mcp.call_tool_raw(tool, args) };
+        let s = refused(&r);
+        assert!(s.contains("require_before_done") && s.contains("PI-SP-003"), "{tool}: {s}");
+    }
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), before, "nothing was written");
+    // Replacing the evidence with other proof is fine.
+    let ok = mcp.call_tool("update_element", json!({"ref": "PI-SP-003", "fields": {"evidence": [{"ref": "REQ-SP-002"}]}, "dry_run": false}));
+    assert_eq!(ok["written"], true, "{ok}");
+    // A done item already without proof: an unrelated write is not the write that lost it.
+    std::fs::write(model.join("Planning/PI-SP-004.md"), "---\nid: PI-SP-004\ntype: PlanningItem\nname: Old\nstatus: done\nachieves: [REQ-SP-001]\n---\n\nx\n").unwrap();
+    mcp.call_tool("reload", json!({}));
+    let ok = mcp.call_tool("update_element", json!({"ref": "PI-SP-004", "fields": {"name": "Renamed"}, "dry_run": false}));
+    assert_eq!(ok["written"], true, "{ok}");
+}

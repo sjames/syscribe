@@ -154,3 +154,37 @@ fn done_rejects_an_unknown_item_and_a_non_planning_item() {
     let (_, code) = m.run(&["done"]);
     assert_eq!(code, 1);
 }
+
+/// TC-TRS-PIBQ-001 (GH #595): a `blockedBy:` entry may cite a question. The item waits (`next` skips it, `steps`
+/// shows the question open) until the question is answered or deferred, when it is met silently. A cited question
+/// never raises `W308`, open or settled; a question the item does not have is `E720`.
+#[test]
+fn blocked_by_a_question_waits_for_its_answer() {
+    let m = M::new("");
+    let goal = |status: &str| {
+        format!("status: todo\nachieves: [REQ-TST-001]\nquestions:\n  - {{ id: Q1, text: \"Approve the plan?\", status: {status}{} }}\n", if status == "answered" { ", answer: \"yes\"" } else { "" })
+    };
+    m.pi("PI-BQ-001", &goal("open"));
+    m.pi("PI-BQ-002", "status: todo\nparent: PI-BQ-001\nblockedBy: [PI-BQ-001#Q1]\n");
+    m.pi("PI-BQ-003", "status: todo\nparent: PI-BQ-001\nblockedBy: [PI-BQ-001#Q7]\n");
+
+    let (out, _) = m.run(&["validate"]);
+    assert!(!out.contains("PI-BQ-001#Q1'"), "a cited question resolves: {out}");
+    assert!(out.contains("E720") && out.contains("PI-BQ-001#Q7") && out.contains("has no question Q7"), "{out}");
+    assert!(!out.contains("W308"), "an open question on a todo item is the intended wait: {out}");
+
+    let (v, _) = m.json(&["next", "--json", "--limit", "20"]);
+    let skipped = |v: &serde_json::Value, id: &str| v["skipped"].as_array().unwrap().iter().find(|s| s["id"] == id).map(|s| s["reason"].as_str().unwrap().to_string()).unwrap_or_default();
+    assert!(skipped(&v, "PI-BQ-002").contains("blocked by PI-BQ-001#Q1 (open question)"), "{v}");
+    let (steps, _) = m.run(&["steps", "PI-BQ-001"]);
+    assert!(steps.contains("blocked by PI-BQ-001#Q1 (open)"), "{steps}");
+
+    // Answered or deferred: the item is offered and the entry is met silently (no W308).
+    for settled in ["answered", "deferred"] {
+        m.pi("PI-BQ-001", &goal(settled));
+        let (v, _) = m.json(&["next", "--json", "--limit", "20"]);
+        assert!(v["candidates"].as_array().unwrap().iter().any(|c| c["id"] == "PI-BQ-002"), "{settled}: {v}");
+        let (out, _) = m.run(&["validate"]);
+        assert!(!out.contains("W308"), "{settled}: {out}");
+    }
+}

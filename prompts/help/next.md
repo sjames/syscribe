@@ -14,8 +14,9 @@ by what, waiting on a person, composite, or a status such as `blocked`.
 A claim holds an item only for `[agents] claim_ttl` (default `24h`) after its `claimedAt`: an item whose claim
 expired is offered again, with `expiredClaim: {by, at}` and a hazard saying `claim` takes it over.
 
-A blocker is met when a PlanningItem is `done`, an ADR is `accepted`, a Requirement is `implemented` or `verified`;
-an unresolved `blockedBy:` entry holds the item back.
+A blocker is met when a PlanningItem is `done`, an ADR is `accepted`, a Requirement is `implemented` or `verified`,
+and a cited question (`blockedBy: [PI-X#Q1]`, GH #595) is `answered` or `deferred` — an open one is reported as
+`blocked by PI-X#Q1 (open question)`; an unresolved `blockedBy:` entry holds the item back.
 
 The command only reads. To take the item: `claim <PI> --by <agent>`; for its briefing: `context <PI>`.
 

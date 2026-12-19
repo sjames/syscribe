@@ -277,7 +277,7 @@ fn evidence_entry_target_resolves(
 /// True when an evidence: entry's own `rationale:` is a non-empty string,
 /// mirroring `ffi_rationale`'s co-located waiver pattern (documents *and*
 /// waives that one entry).
-fn evidence_entry_is_waived(entry: &serde_yaml::Value) -> bool {
+pub(crate) fn evidence_entry_is_waived(entry: &serde_yaml::Value) -> bool {
     entry
         .as_mapping()
         .and_then(|m| yaml_field(m, "rationale"))
@@ -6003,23 +6003,46 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
         // blocker as another PlanningItem, so there is no "must resolve to a
         // PlanningItem" analogue of E715 here. Cycle detection is a separate,
         // graph-wide pass below (E721), mirroring parent:'s E712.
+        //
+        // GH #595: an entry may cite a question, `PI-X#Q1` — the item waits until the
+        // question is answered or deferred. It resolves when PI-X is a PlanningItem
+        // with that question (else E720, saying why); it adds no cycle edge (a
+        // question is not blocked by anything).
         if matches!(fm.element_type, Some(ElementType::PlanningItem)) {
             if let Some(ref bs) = fm.blocked_by {
+                // Entries that are not questions (W308's status rule judges only these).
+                let mut element_entries = 0usize;
                 for b in bs {
-                    if resolver.resolve_ref(elements, b).is_none() && !fm.gated_refs.contains(b) {
-                        findings.push(error(
+                    match crate::questions::resolve_cited(elements, &resolver, b) {
+                        Some(Err(why)) if !fm.gated_refs.contains(b) => findings.push(error(
                             "E720",
                             &elem.file_path,
-                            &format!("unresolved PlanningItem blockedBy reference '{}'", b),
-                        ));
+                            &format!("unresolved PlanningItem blockedBy reference '{}': {}", b, why),
+                        )),
+                        // A resolving cited question raises nothing (owner decision, GH #595): open,
+                        // it is the intended wait; answered or deferred, it is met silently, like a
+                        // done PlanningItem blocker, and the entry stays as the record of the wait.
+                        Some(Err(_)) | Some(Ok(_)) => {}
+                        None => {
+                            element_entries += 1;
+                            if resolver.resolve_ref(elements, b).is_none() && !fm.gated_refs.contains(b) {
+                                findings.push(error(
+                                    "E720",
+                                    &elem.file_path,
+                                    &format!("unresolved PlanningItem blockedBy reference '{}'", b),
+                                ));
+                            }
+                        }
                     }
                 }
                 // W308: a non-empty blockedBy: on an item whose status isn't
                 // `blocked` is likely stale (the blocker was resolved and
                 // `status:` was never updated) — a warning, not an error, since
                 // the two fields are independently author-maintained and neither
-                // is computed from the other.
-                if !bs.is_empty() && fm.status.as_deref() != Some("blocked") {
+                // is computed from the other. A cited question is not counted (GH
+                // #595): open, it is the intended "wait for the answer" on a `todo`
+                // item (`next` skips it until it is settled); settled, it is met.
+                if element_entries > 0 && fm.status.as_deref() != Some("blocked") {
                     findings.push(warning(
                         "W308",
                         &elem.file_path,

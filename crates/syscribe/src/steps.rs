@@ -21,6 +21,13 @@ pub struct Node {
     pub assigned_to: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub blocked_by: Vec<String>,
+    /// The `blockedBy:` entries that still hold the item back, as `ref (why)` (`next`'s rule: a cited question
+    /// while it is open, GH #595).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub waiting_on: Vec<String>,
+    /// `blocked_by` for the text view, a cited question followed by its status (GH #595).
+    #[serde(skip)]
+    pub blocked_by_shown: Vec<String>,
     pub evidence: usize,
     /// `evidence: - commit:` entries (GH #455): `{commit, sha?, subject?, status}`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -71,13 +78,34 @@ pub fn tree(elements: &[RawElement], root: &str) -> Result<Node, String> {
         dir,
         elements.iter().filter(|e| is_pi(e)).flat_map(|e| e.frontmatter.evidence.iter().flatten()),
     );
-    fn build(e: &RawElement, kids: &HashMap<&str, Vec<&RawElement>>, seen: &mut Vec<String>, cc: &syscribe_model::commit_evidence::CommitCheck) -> Node {
+    // What each item's `blockedBy:` says (GH #595): the entries still holding it back, and the entries with a
+    // cited question's status shown.
+    let blocking: HashMap<&str, (Vec<String>, Vec<String>)> = elements
+        .iter()
+        .filter(|e| is_pi(e) && e.frontmatter.blocked_by.is_some())
+        .map(|e| {
+            let shown = e
+                .frontmatter
+                .blocked_by
+                .iter()
+                .flatten()
+                .map(|b| match questions::resolve_cited(elements, &resolver, b) {
+                    Some(Ok((_, q))) => format!("{b} ({})", q.status),
+                    Some(Err(_)) => format!("{b} (unresolved)"),
+                    None => b.clone(),
+                })
+                .collect();
+            (e.qualified_name.as_str(), (syscribe_model::workflow::unmet_blockers(elements, &resolver, e), shown))
+        })
+        .collect();
+    type Blocking<'a> = HashMap<&'a str, (Vec<String>, Vec<String>)>;
+    fn build(e: &RawElement, kids: &HashMap<&str, Vec<&RawElement>>, seen: &mut Vec<String>, cc: &syscribe_model::commit_evidence::CommitCheck, blocking: &Blocking) -> Node {
         seen.push(e.qualified_name.clone());
         // `seen` guards against a `parent:` cycle (E712), which must not hang the view.
         let mut children: Vec<Node> = Vec::new();
         for c in kids.get(e.qualified_name.as_str()).into_iter().flatten() {
             if !seen.contains(&c.qualified_name) {
-                children.push(build(c, kids, seen, cc));
+                children.push(build(c, kids, seen, cc, blocking));
             }
         }
         let commits = e
@@ -100,13 +128,15 @@ pub fn tree(elements: &[RawElement], root: &str) -> Result<Node, String> {
             claimed_by: e.frontmatter.claimed_by.clone(),
             assigned_to: e.frontmatter.assigned_to.clone(),
             blocked_by: e.frontmatter.blocked_by.clone().unwrap_or_default(),
+            waiting_on: blocking.get(e.qualified_name.as_str()).map(|b| b.0.clone()).unwrap_or_default(),
+            blocked_by_shown: blocking.get(e.qualified_name.as_str()).map(|b| b.1.clone()).unwrap_or_default(),
             evidence,
             commits,
             open_questions: questions::parse(e).0.iter().filter(|q| q.status == "open").count(),
             children,
         }
     }
-    Ok(build(r, &kids, &mut Vec::new(), &commits))
+    Ok(build(r, &kids, &mut Vec::new(), &commits, &blocking))
 }
 
 /// Leaves of the tree (a childless root is its own only leaf).
@@ -164,8 +194,8 @@ fn suffix(n: &Node) -> String {
     if let Some(c) = &n.claimed_by {
         s.push_str(&format!("  claimed by {c}"));
     }
-    if !n.blocked_by.is_empty() {
-        s.push_str(&format!("  blocked by {}", n.blocked_by.join(", ")));
+    if !n.blocked_by_shown.is_empty() {
+        s.push_str(&format!("  blocked by {}", n.blocked_by_shown.join(", ")));
     }
     if n.open_questions > 0 {
         s.push_str(&format!("  ?{}", n.open_questions));
