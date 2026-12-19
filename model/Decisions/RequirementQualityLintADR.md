@@ -2,7 +2,7 @@
 type: ADR
 id: ADR-SYS-REQLINT-001
 name: "Requirement quality lint: measured 29148 and EARS checks of Requirement statements, quietened by a project glossary of Term elements"
-status: proposed
+status: accepted
 tags:
   - requirements
   - research
@@ -402,36 +402,23 @@ time UL 1699B defines, and **shall** not restart until a person clears the fault
   dependency or model weights per language, for rules the measurements say not to ship.
 - **A quality score per requirement.** Rejected: a number gives no action; a finding names a word.
 
-## Open questions
+## Owner decisions (2026-12-19)
 
-1. **Non-singular (`W114`) by default?** Options: on; opt-in; on as `Information`. It is the most
-   precise rule (77–87 % true) but hits 22 % of requirements (26 of 155 non-draft). Recommended:
-   opt-in through `enable`, so turning the lint on does not start with a rewrite of a fifth of the
-   specification.
-2. **Glossary forms.** Options: `Term` per file only; `Glossary` sheet only; both. Recommended:
-   both, the sheet exploded like `featureTree:` — a glossary is a table, but a term with a long
-   definition deserves its own file.
-3. **`W115` with no measured true positive.** Options: ship the narrow form; leave it out until a
-   model shows a need. It found 0 hits with the `W095` filter (0 true positives either way) because
-   these models write units. Recommended: ship it; it costs nothing on clean text and catches
-   "within 200." Seed its tests with synthetic statements.
-4. **LSP on drafts.** Options: nothing on drafts (match `validate`); `Information` on drafts;
-   full severity. Recommended: `Information` — drafting is when the feedback helps.
-5. **Who may waive.** Options: anyone, attributed by `by:`; people only, enforced like link reviews
-   (`ADR-SYS-LINKPROV-001`); people only when `[reqLint] human_waivers = true`. Recommended:
-   anyone, attributed, with the opt-in `human_waivers` gate for projects whose agent policy needs
-   it.
-6. **Built-in known acronyms for `W116`.** Options: none (Terms only); a short built-in list of
-   standards bodies (ISO, IEC, IEEE, SAE, UL, EN); `[reqLint] known_acronyms`. Recommended: none
-   beyond unit symbols — one mechanism, and `glossary candidates` makes the first glossary quick.
-7. **Term scope.** Options: model-wide; package-scoped (a term applies under its package); plus
-   `[repos]` peers. Recommended: model-wide plus peers through `repoImports:`; package scoping
-   waits for a model with conflicting definitions.
-8. **Imported (overlay) requirements.** Options: lint them like native ones; `req-lint` only; never.
-   Their text is owned by the external tool, so a finding cannot be fixed here. Recommended:
-   `req-lint` reports them; `validate` only with `[reqLint] imported = true`.
-9. **Severity in `validate`.** Options: warning; information. Recommended: warning — it is opt-in
-   already, and `--deny` makes it a gate where a project wants one.
-10. **EARS follow-ups.** Whether `scaffold-gherkin` should use the classification, and whether an
-    `optional` requirement should be checked against `appliesWhen:`. Recommended: separate
-    requirements after this ADR is accepted; not part of the first delivery.
+The owner answered the ten questions this ADR raised; each took the recommended option.
+
+1. **`W114`** (more than one obligation in a sentence) is opt-in.
+2. **Glossary:** both forms — per-file `type: Term` elements and a single-file `type: Glossary`
+   sheet whose `terms:` list is exploded into Terms; every consumer sees Terms either way.
+3. **`W115`** ships in its narrow form, with `W095`'s number filter, tested on constructed statements.
+4. **Editor:** the LSP shows lint findings on draft requirements as Information; `validate` stays
+   draft-suppressed.
+5. **Waivers:** anyone may waive, recorded with `by:`; `[reqLint] human_waivers = true` refuses
+   waivers written by an agent.
+6. **Acronyms:** no built-in list; only Terms define them, bootstrapped with `glossary candidates`.
+7. **Term scope:** model-wide plus peer repositories reached through `repoImports:`; per-package
+   scoping may come later.
+8. **Imported requirements:** `req-lint` reports them; `validate` lints them only with
+   `[reqLint] imported = true`.
+9. **Severity in `validate`:** warning.
+10. **EARS follow-ups** (feeding `scaffold-gherkin`, checking "Where …" requirements against
+    `appliesWhen:`) are separate requirements after this ADR.
