@@ -8,6 +8,11 @@ tags:
   - diagnostics
   - performance
   - validator
+amendments:
+  - date: 2026-12-19
+    by: sjames
+    reason: 'The guarded-write engine (MCP, web, CLI) revalidates through the same splice, with guarded_write_cached as the reference (owner decision, GH #583).'
+    kind: clarification
 ---
 
 ## Context
@@ -75,3 +80,15 @@ property test can only sample the edits that would show it.
   that is not linear, reopens point 4. The benchmark is the guard.
 - `ADR-SYS-LSP-001` chose full reload over incremental parsing until latency mattered; this decision
   keeps full reload on save and narrows "incremental" to parsing and memoization, not validation.
+
+## Addendum (2026-12-19): guarded writes (GH #583)
+
+The guarded-write engine (MCP write tools, the web server's write routes, CLI `set`/preview and
+change-impact) revalidates through the same splice: the edit still runs in a candidate copy, the
+files it changed are found by a stat pass and spliced into the loaded model
+(`mutate::guarded_write_live`, `Revalidator::splice`), and anything a splice cannot reproduce
+walks the copy. `guarded_write_cached` stays the reference path, sharing one judge core, and a
+property test holds the two to equal outcomes. Because the spliced candidate carries the real
+paths, checks that read git history (`W096`, `W324`) see the real repository rather than the
+untracked copy. A copy-free path for writes that declare what they touch was considered and
+deferred. Requirement: `REQ-TRS-MCP-050`.
