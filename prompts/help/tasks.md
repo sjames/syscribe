@@ -44,6 +44,7 @@ or `syscribe help --search <keyword>` to find a command by what it does.
     Use a value in a LaTeX/Typst doc write <<Elem.attr>> in the .tex file ([documents.delimiters] tex = ["<<", ">>"]) and build with: syscribe -m model/ render ch.tex --out build/ch.tex
     Check an external document       syscribe -m model/ lint-docs doc/      (.md .svg .tex .typ .adoc .html .txt: stale ids, item refs, value references W098)
     Find copied values               [references] copied_values = true  ->  validate raises W095 for a literal equal to a linked attribute's value
+    Find values nothing checks       syscribe -m model/ knockout [--config C | --all-configs] [--record]   (killed/loose/unnoticed per value; W333 with [references] knockout)
     Find stale copies of a value     validate raises W096 for a literal equal to a previous value (git history); refs <Elem>.<attr> lists them
     Amend an accepted decision       edit the ADR text, then: syscribe -m model/ set <ADR-id> amendment.add kind=clarification|scope-change reason="…" [ref=<PI-id>#Q2] --by <you>
     Amend a confirmed requirement    same, on the REQ: set <REQ-id> amendment.add …  (a scope-change needs ref= to the owner's decision, W325)

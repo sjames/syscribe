@@ -444,6 +444,30 @@ struct TraceCodeArgs {
     all: Option<bool>,
 }
 
+#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
+struct KnockoutArgs {
+    /// `<Elem>.<attr>` design values or `<Feature>.<param>` feature parameters; empty screens the whole lens.
+    subjects: Option<Vec<String>>,
+    /// Whole-lens screen: only holders under this package.
+    under: Option<String>,
+    /// Screen the projection of this Configuration (id or qualified name).
+    config: Option<String>,
+    /// Screen every Configuration (staged ones with open features are skipped).
+    all_configs: Option<bool>,
+    /// Comma-separated subset of constraints,budgets,params,scenarios (default all four).
+    detectors: Option<String>,
+    /// Also judge by the validation findings (slower).
+    findings: Option<bool>,
+    /// Outermost ring: near, far or all (default all).
+    rings: Option<String>,
+    /// Bisect each bracket to the value at which a check first flips.
+    slack: Option<bool>,
+    /// Most subjects screened per lens (default 200); the rest are not-screened and `truncated` is set.
+    max_subjects: Option<usize>,
+    /// Wall-clock budget in seconds (default 60); subjects not reached are not-screened.
+    timeout_s: Option<u64>,
+}
+
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 struct ResultsTransferArgs {
     /// The Configuration (id or qualified name) whose received evidence to explain.
@@ -4404,6 +4428,69 @@ impl SyscribeMcp {
                 ok(crate::tracecode::to_json(&local, &peers, args.all.unwrap_or(false)))
             }
             Err(e) => tool_error(e),
+        }
+    }
+
+    #[tool(
+        description = "Knockout screen of design values (GH #585, ADR-SYS-KNOCKOUT-001): change one value at a \
+        time in memory (near ±10 %, far ×2/×0.5 and range bounds, knockout 0/−v; booleans negated, enumerations \
+        every other literal) and grade it by which in-process checks notice — constraints, budgets, the \
+        Configuration's parameterConstraints, executable scenarios (plants are not run here), optionally \
+        validation findings. Grades: killed, loose, exported, mentioned-only, unnoticed, not-screened; each \
+        subject lists the detectors with the first probe that flipped them, the bracket, mentions, exported build \
+        variables and unwired literal copies in machines, scenario steps and linked constraints. Read-only (the \
+        model is never written, nothing is recorded; recording is `knockout --record` on the CLI). Capped by \
+        max_subjects (200) and timeout_s (60): the rest are not-screened and `truncated` is true. Same data as \
+        `knockout --json`.",
+        annotations(read_only_hint = true)
+    )]
+    async fn knockout(&self, Parameters(args): Parameters<KnockoutArgs>) -> Result<CallToolResult, ErrorData> {
+        use syscribe_model::knockout as ko;
+        let store = self.store.read().await;
+        let mut req = ko::Request::new(&store.model_root);
+        req.config = args.config.clone();
+        req.subjects = args.subjects.clone().unwrap_or_default();
+        req.under = args.under.clone();
+        if let Some(d) = args.detectors.as_deref() {
+            match ko::Detectors::parse(d) {
+                Ok(d) => req.detectors = d,
+                Err(e) => return tool_error(e),
+            }
+        }
+        req.detectors.findings = args.findings.unwrap_or(false);
+        if let Some(r) = args.rings.as_deref() {
+            match ko::Ring::parse_outermost(r) {
+                Ok(r) => req.rings = r,
+                Err(e) => return tool_error(e),
+            }
+        }
+        req.slack = args.slack.unwrap_or(false);
+        req.near_only = syscribe_model::req_items::ReferencesConfig::load(&store.model_root).knockout_ring_near;
+        req.max_subjects = Some(args.max_subjects.unwrap_or(200));
+        req.deadline = Some(std::time::Instant::now() + std::time::Duration::from_secs(args.timeout_s.unwrap_or(60)));
+        req.validate_config = Some(store.config.clone());
+        if args.all_configs.unwrap_or(false) {
+            if req.config.is_some() {
+                return tool_error("config and all_configs are mutually exclusive".to_string());
+            }
+            let res = ko::screen_all_configs(&store.elements, &req);
+            syscribe_model::projection::set_current_config(None);
+            match res {
+                Ok(all) => {
+                    let overall: serde_json::Map<String, serde_json::Value> =
+                        all.overall().into_iter().map(|(k, (g, c))| (k, serde_json::json!({"grade": g, "counted": c}))).collect();
+                    let truncated = all.reports.iter().any(|r| r.truncated);
+                    ok(serde_json::json!({"configurations": all.reports, "overall": overall, "skipped": all.skipped, "score": all.score(req.near_only).0, "truncated": truncated}))
+                }
+                Err(e) => tool_error(e),
+            }
+        } else {
+            let res = ko::screen(&store.elements, &req);
+            syscribe_model::projection::set_current_config(None);
+            match res {
+                Ok(r) => ok(serde_json::to_value(&r).unwrap_or_default()),
+                Err(e) => tool_error(e),
+            }
         }
     }
 

@@ -1,0 +1,5 @@
+# Knockout screens for design values (ADR-SYS-KNOCKOUT-001). `knockout = true` makes `validate` raise W333
+# for a cited or bound value that no in-process check notices; `knockout_ring = "near"` would also count a
+# value checked only loosely (by a far or knockout probe) as unchecked.
+[references]
+knockout = true

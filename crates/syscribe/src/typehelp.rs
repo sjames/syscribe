@@ -264,7 +264,9 @@ fn value_ref_notes(ty: &str) -> Option<&'static str> {
              unresolvable reference (lists the attributes); W096 a literal equal to a previous value of an\n\
              attribute of a linked element (a stale copy, from git history); W095 (opt-in, [references]\n\
              copied_values = true) a literal equal to its current value. `refs Elem.attr` lists the uses,\n\
-             literal copies and stale copies.\n\n\
+             literal copies and stale copies. `knockout Elem.attr` changes the value in memory and grades it by\n\
+             what notices (killed, loose, exported, mentioned-only, unnoticed); W333 (opt-in, [references]\n\
+             knockout = true) flags a cited value nothing checks.\n\n\
              Link provenance: `linkProvenance: {REQ-X-001: {method: agent, by: agent-7, date: 2026-01-31}}`\n\
              records how a `verifies:` link was asserted; `link-review list` shows the links no person has\n\
              reviewed. Under [traceability] require_reviewed_links = true those give no coverage credit.",

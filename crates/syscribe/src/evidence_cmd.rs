@@ -101,6 +101,42 @@ fn find_req<'a>(ev: &'a Evidence, r: &str) -> Option<&'a exec_evidence::Requirem
     ev.requirements.iter().find(|x| x.id == r || x.qualified_name == r)
 }
 
+/// The knockout grades of the values each requirement and its verifying TestCases cite (GH #585).
+fn knockout_by_requirement(
+    elems: &[RawElement],
+    shown: &[&exec_evidence::RequirementEvidence],
+    config: Option<&str>,
+    model_root: &std::path::Path,
+) -> std::collections::BTreeMap<String, Vec<syscribe_model::knockout::GradeLine>> {
+    use syscribe_model::element::ElementType;
+    let resolver = syscribe_model::resolver::Resolver::new(elems);
+    let mut per: std::collections::BTreeMap<String, Vec<String>> = Default::default();
+    for r in shown {
+        let Some(req) = resolver.resolve_ref(elems, &r.qualified_name) else { continue };
+        let mut keys = syscribe_model::knockout::cited_keys(elems, &resolver, req);
+        for tc in elems.iter().filter(|e| e.frontmatter.element_type == Some(ElementType::TestCase)) {
+            if tc.frontmatter.verifies.iter().flatten().any(|v| *v == r.id || *v == r.qualified_name) {
+                for k in syscribe_model::knockout::cited_keys(elems, &resolver, tc) {
+                    if !keys.contains(&k) {
+                        keys.push(k);
+                    }
+                }
+            }
+        }
+        if !keys.is_empty() {
+            per.insert(r.id.clone(), keys);
+        }
+    }
+    let mut all: Vec<String> = per.values().flatten().cloned().collect();
+    all.sort();
+    all.dedup();
+    let near = syscribe_model::req_items::ReferencesConfig::load(model_root).knockout_ring_near;
+    let lines = syscribe_model::knockout::grades(elems, model_root, config, &all, near);
+    per.into_iter()
+        .map(|(id, keys)| (id, keys.iter().filter_map(|k| lines.iter().find(|l| &l.subject == k).cloned()).collect()))
+        .collect()
+}
+
 /// `requirement-coverage` (GH #344).
 pub fn cmd_requirement_coverage(
     elems: &[RawElement],
@@ -138,6 +174,13 @@ pub fn cmd_requirement_coverage(
         }
     }
     let shown: Vec<&exec_evidence::RequirementEvidence> = if a.positional.is_empty() { ev.requirements.iter().collect() } else { a.positional.iter().filter_map(|r| find_req(&ev, r)).collect() };
+    // GH #585 (REQ-TRS-KNOCKOUT-010): the knockout grades of the values each requirement and its verifying
+    // TestCases cite — shown, never a change of verdict. Detail view and JSON only (one screen for all).
+    let ko: std::collections::BTreeMap<String, Vec<syscribe_model::knockout::GradeLine>> = if a.json || !a.positional.is_empty() {
+        knockout_by_requirement(elems, &shown, a.config.as_deref(), model_root)
+    } else {
+        Default::default()
+    };
     let count = |v: ReqVerdict| shown.iter().filter(|r| r.verdict == v).count();
     // a requirement graded by the budget roll-up (REQ-TRS-BUD-007) is analysis, not executable evidence
     let applicable = shown.len() - count(ReqVerdict::NotApplicable) - count(ReqVerdict::BudgetPass) - count(ReqVerdict::BudgetFail);
@@ -163,6 +206,9 @@ pub fn cmd_requirement_coverage(
                 let moved = xfer_of(r);
                 if let (false, Some(o)) = (moved.is_empty(), v.as_object_mut()) {
                     o.insert("transferred".into(), serde_json::Value::Array(moved.iter().map(|(tc, vd, sfx)| serde_json::json!({"testCase": tc, "verdict": vd, "note": sfx, "direct": false})).collect()));
+                }
+                if let (Some(lines), Some(o)) = (ko.get(&r.id), v.as_object_mut()) {
+                    o.insert("knockout".into(), serde_json::Value::Array(lines.iter().map(|l| serde_json::json!({"value": l.subject, "lens": l.lens, "grade": l.grade, "source": l.source})).collect()));
                 }
                 if let (Some(p), Some(o)) = (peer(r), v.as_object_mut()) {
                     o.insert("qualifiedName".into(), serde_json::Value::String(p.display.clone()));
@@ -228,6 +274,9 @@ pub fn cmd_requirement_coverage(
                 }
                 if !r.satisfiers.is_empty() {
                     println!("    satisfied by {}", r.satisfiers.join(", "));
+                }
+                for l in ko.get(&r.id).into_iter().flatten() {
+                    println!("    knockout  {}: {}{}", l.subject, l.grade.label(), if l.source == "record" { " (fresh record)" } else { "" });
                 }
             }
             for s in &r.claimed_not_exercised {

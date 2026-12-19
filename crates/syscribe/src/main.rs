@@ -22,6 +22,7 @@ mod runhist;
 mod reqif_import;
 mod compliance;
 mod exec_cmd;
+mod knockout_cmd;
 mod evidence_cmd;
 mod logcmd;
 mod mechanisms;
@@ -1229,7 +1230,7 @@ fn main() {
                 };
                 let view = lensed_for_key(&elems, config, lens_key);
                 let vres = Resolver::new(&view);
-                if !query::refs_value(&view, &vres, model_root, key, json) {
+                if !query::refs_value(&view, &vres, model_root, key, json, &elems) {
                     if json {
                         eprintln!("refs --json is supported for an attribute value reference (`refs <Elem>.<attr> --json`); `{key}` is not one");
                         std::process::exit(1);
@@ -1710,6 +1711,15 @@ fn main() {
                 let (rest, projected) = with_config_lens(rest, &elems);
                 let elems = projected.as_deref().unwrap_or(&elems);
                 let code = exec_cmd::cmd_mutate(elems, &rest, &model_root);
+                if code != 0 {
+                    std::process::exit(code);
+                }
+            }
+            "knockout" => {
+                // Knockout screens for design values (GH #585, ADR-SYS-KNOCKOUT-001). Read-only except --record.
+                // Exit 0 · 1 usage or an unreadable record · 2 below --min-score.
+                let rest = subcommand_args.get(1..).unwrap_or(&[]);
+                let code = knockout_cmd::cmd_knockout(&elems, rest, &model_root);
                 if code != 0 {
                     std::process::exit(code);
                 }
@@ -2790,6 +2800,7 @@ fn main() {
             "trace" | "why" | "who-verifies" => {
                 // --config lens (REQ-TRS-PROJ-001, GH #139): the query, its
                 // resolver and the reverse indices all read the projected view.
+                let full_elems = &elems;
                 let config = subcommand_args.windows(2).find(|w| w[0] == "--config").map(|w| w[1].as_str());
                 let elems = lensed_for_key(&elems, config, key);
                 let resolver = Resolver::new(&elems);
@@ -2821,6 +2832,7 @@ fn main() {
                             linked_only,
                             Some(model_root),
                         );
+                        query::trace_knockout(&elems, &full_elems, &result, key, model_root);
                     }
                     "why" => query::cmd_why(&elems, &resolver, &result, key),
                     "who-verifies" => query::cmd_who_verifies(&elems, &resolver, &result, key),

@@ -50,6 +50,12 @@ pub struct ReferencesConfig {
     /// `copied_values = true` (GH #452): `W095` for a literal copy of a linked element's
     /// attribute value. Off by default.
     pub copied_values: bool,
+    /// `knockout = true` (GH #585, `ADR-SYS-KNOCKOUT-001`): `validate` raises `W333` for a cited or bound
+    /// value that no in-process check notices. Off by default.
+    pub knockout: bool,
+    /// `knockout_ring = "near"`: a `loose` value (only a far or knockout probe is noticed) does not count
+    /// as verified, for the score and `W333`. The default, `"all"`, counts it.
+    pub knockout_ring_near: bool,
     /// Malformed entries (reported as `W094` against `.syscribe.toml`; the entry is ignored).
     pub problems: Vec<String>,
 }
@@ -85,7 +91,18 @@ impl ReferencesConfig {
                         "[references] {k} must be true or false, got {v}; W095 stays off"
                     )),
                 },
-                other => cfg.problems.push(format!("[references] unknown key '{other}' (expected open_markers, copied_values)")),
+                "knockout" => match v.as_bool() {
+                    Some(b) => cfg.knockout = b,
+                    None => cfg.problems.push(format!("[references] knockout must be true or false, got {v}; W333 stays off")),
+                },
+                "knockout_ring" | "knockoutRing" => match v.as_str() {
+                    Some("near") => cfg.knockout_ring_near = true,
+                    Some("all") => cfg.knockout_ring_near = false,
+                    _ => cfg.problems.push(format!(
+                        "[references] {k} must be \"near\" or \"all\", got {v}; the default \"all\" (a loose value counts as verified) applies"
+                    )),
+                },
+                other => cfg.problems.push(format!("[references] unknown key '{other}' (expected open_markers, copied_values, knockout, knockout_ring)")),
             }
         }
         cfg

@@ -651,6 +651,14 @@ and unit, so the text follows the design when it changes; a copied number goes s
 it with the reference); `W095` (opt-in `[references] copied_values = true`) a literal equals its
 current value. `refs Elem.attr` lists every use and copy.
 
+A value you cite should also be **checked**: a constraint, a `budgetChecks:` entry, a
+`parameterConstraints:` entry or an executable scenario that reads it. `syscribe knockout
+[Elem.attr] [--config C]` changes each value in memory and grades it by what notices (`killed`,
+`loose`, `exported`, `mentioned-only`, `unnoticed`); it also lists *unwired copies* — a machine or
+scenario that states the number instead of reading the parameter. With `[references] knockout =
+true`, `W333` flags a cited value or bound parameter nothing checks; `knockout --config C --record`
+records a scenario kill for it.
+
 ### Requirement hierarchy
 
 ```
@@ -1478,6 +1486,7 @@ When you add a `satisfies:`, `verifies:`, `derivedFrom:` or `refines:`, it is yo
 | E331 | A value reference `{{Elem.attr}}` does not resolve (unknown element or attribute, or no scalar value) | Pick an attribute from the list in the message; name the element by id or full qualified name |
 | W095 | (opt-in `[references] copied_values`) A literal equals the current value of an attribute of a linked element | Replace the number with the suggested `{{Elem.attr}}` |
 | W096 | A literal equals a previous value of an attribute of a linked element (a stale copy, from git history) | Replace it with the suggested `{{Elem.attr}}`, or update it |
+| W333 | (opt-in `[references] knockout`) A cited value or bound parameter that no check notices when it changes (knockout screen) | Add a constraint, budget check, parameter constraint or scenario that reads it; or `knockout --config <C> --record` |
 | E633 | Element type not in the link type's `sourceTypes` | Hold the link on a permitted source type (see `link-types`) |
 | E634 | Target type not in the link type's `targetTypes` | Point at a permitted target type |
 | E635 | More targets than the `cardinality` upper bound | Remove targets or split across elements |

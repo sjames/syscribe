@@ -1234,6 +1234,44 @@ version, a date, a time or a word; a unit directly after it (`10ms`) is allowed;
 compared. An attribute value is compared when it is a plain number, optionally followed by a unit
 word; magnitudes are compared as written, without unit conversion.
 
+#### 5.8.1 Knockout screens (GH #585, `ADR-SYS-KNOCKOUT-001`)
+
+A **knockout screen** (`syscribe knockout`) changes one value at a time, in memory, and records which
+in-process checks change their outcome; the model files are never written. Its subjects are the
+scalars a value reference can name — every attribute of §5.8 — and every feature parameter
+`<Feature>.<param>` (its binding under a Configuration, else its fixed value, else its default; a
+`derivedFrom:` or `bindTo:` parameter is not a subject). Numbers, booleans and enumeration literals are
+screened; any other value is `not-screened` with the reason.
+
+Each subject is probed on a fixed ladder computed in decimal on the written text: *near* ×1.1 and ×0.9
+(rounded to one more decimal than written; an integer stays an integer and moves by at least 1; 0 moves
+by one unit of its last digit), *far* ×2 and ×0.5 and the bounds of a declared `range:`, *knockout* 0
+and −v (no sign flip for an affine temperature, whose factors apply in kelvin, or a non-negative
+range). A boolean is negated and an enumeration takes every other literal, both in the near ring.
+Probes are clamped to a declared range and keep the unit.
+
+A probe is judged by the decisive detectors: the constraint checks (pass ↔ fail/error), the budget
+roll-up (each row's over-limit state and each `budgetChecks:` outcome), the Configuration's
+`parameterConstraints:`, the executable scenarios of active TestCases whose subject reads the value
+(re-run per probe; a scenario failing before any probe is excluded) and, on request, the validation
+findings, excluding the codes that react to any edit (`W090`, `W091`, `W095`, `W096`, `W324`, `W520`,
+`E520`, `E331`, `W333`). Indicators are recorded but never count: mentions as `{{X.y}}`, a change of
+the Configuration's build variables, and unwired literal copies of the value in any machine or action,
+any scenario step, or a constraint expression of an element the holder links to.
+
+The grade, best to worst: `killed` (a near probe noticed), `loose` (only far or knockout probes),
+`exported` (a build variable changed), `mentioned-only` (a Requirement or TestCase cites it),
+`unnoticed`, `not-screened`. The score is (killed + loose) ÷ (counted − not-screened) over the values
+cited as `{{X.y}}` and the feature parameters; `[references] knockout_ring = "near"` stops counting
+`loose`. `knockout --record` keeps each grade in `<model>/.syscribe/knockout.json` with a BLAKE3 hash
+over the normative projection of every element it rests on (the holder, the elements whose checks
+noticed it, the machines and TestCases that read it); an edit to any of them makes it stale.
+
+`W333` (opt-in, `[references] knockout = true`): a value cited by a non-draft Requirement or TestCase,
+or a parameter bound by a non-draft Configuration, that the constraint, budget and parameter-constraint
+checks — raised by a fresh record — leave `unnoticed` or `mentioned-only`. `refs`, `trace` and
+`requirement-coverage` show the grades; no verdict changes.
+
 ```toml
 [references]
 copied_values = true   # W095; must be true or false (anything else is W094 on .syscribe.toml)
@@ -7260,6 +7298,7 @@ A finding code's first letter is its severity: `E` = error, `W` = warning, `I` =
 | `W090`, `W097` | Suspect links (trace links and `implementedBy:` code symbols); `elementBaselines:`/`elementLinkProvenance:` entries of an anchor package (`W097`) | §3.19, §12.8, §12.10.6; `ADR-SYS-SUSLINK-001` |
 | `W092`–`W094` | Item and question references in prose (`REQ-X#slug`, `PI-Y#Qn`) | §5.7, §8.11.6 |
 | `E331`, `W095`, `W096`, `W098` | Value references in prose and scenarios (`{{Elem.attr}}`, `[references] copied_values`), and in external documents (`W098`, `[documents]`) | §5.8 |
+| `W333` | Knockout screens of design values and feature parameters (`syscribe knockout`, `[references] knockout`) | §5.8.1 |
 | `E330`, `W324`, `W325` | Amendment records on accepted ADRs and confirmed requirements (`amendments:`, `[traceability] require_amendments`) | §8.17.5 |
 | `E332`, `W330`–`W332` | Provenance and review of trace links (`linkProvenance:`, an anchor's `elementLinkProvenance:`, `[traceability] require_reviewed_links`) | §3.20 |
 | `W329` | Minimum syscribe version (`[syscribe] minVersion`, GH #496) | catalogue; `syscribe policy` |
@@ -7446,6 +7485,7 @@ The remaining subsections tabulate the core codes; a few families (`W060`, `E865
 | `W330` | A `linkProvenance:` entry (or an anchor's `elementLinkProvenance:` entry for one of its elements) names a target the element does not link to: the link was removed, or the key is not written as on the link. Remove or correct the entry; gate with `--deny W330` |
 | `W331` | A recorded review of a trace link does not count: `reviewedBy:` matches `[agents] actors`, or names the actor that asserted the link. A person reviews it with `link-review accept <src> <tgt> --by <name> --as-human`; gate with `--deny W331` |
 | `W332` | An external check rejected a trace link (`linkProvenance.<target>.check.verdict: rejected`) and no person has reviewed it. Correct or remove the link, or review it with `link-review accept`; gate with `--deny W332` |
+| `W333` | Opt-in, `[references] knockout = true` (GH #585, `ADR-SYS-KNOCKOUT-001`): a design value cited as `{{Elem.attr}}` by a non-draft `Requirement` or `TestCase`, or a feature parameter bound by a non-draft `Configuration`, that no in-process check notices when it changes: graded `unnoticed` or `mentioned-only` by the constraint, budget and `parameterConstraints:` checks of a knockout screen, raised by a fresh `knockout --record` entry when one is better (with `knockout_ring = "near"` also `loose`). Reported on the holder's file (a parameter: on the Configuration's), with the lens, the mentions and any unwired literal copies in machines, scenario steps or linked constraints. Add a check that reads the value, or record a screen that includes the scenarios (`knockout --config <C> --record`); see `syscribe help knockout`. |
 | `W315` | A `done` `PlanningItem` achieves a non-Requirement work product (`SafetyGoal`, `CybersecurityGoal`, `ADR`, `Argument`, `TestPlan`, `Baseline`) whose status is still `draft`/`review`/`proposed` |
 | `W316` | `[metadata] profiles` names an element that is not a package with `profile: true` (or does not exist) |
 | `W650` | A `MetadataDef` `checks:` entry with `severity: warning` fails on an element that carries the stereotype. Draft-suppressed; gate with `--deny W650`. |

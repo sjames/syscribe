@@ -258,6 +258,10 @@ These mirror the CLI corpus commands of the same name (`--json` output).
 - `results_transfer {config, test?}` — evidence transfer across variants (ADR-SYS-EVXFER-001): every record of
   another Configuration as a candidate for `config`, transferred (credited or not) or refused with the reason
   (matches `results transfer --config <C> --json`). Read-only.
+- `knockout {subjects?, under?, config?, all_configs?, detectors?, findings?, rings?, slack?, max_subjects?, timeout_s?}` —
+  knockout screen of design values and feature parameters (GH #585): grades, detectors, brackets, mentions,
+  exported build variables and unwired copies, as `knockout --json`. Read-only (nothing recorded; plants not
+  run); capped at `max_subjects` (200) and `timeout_s` (60), the rest `not-screened` with `truncated: true`.
 - `requirement_coverage {config?, only?, min_states?, min_transitions?, min_guards?, min_score?, mutate?, repos?}` —
   executable evidence per requirement: the active executable scenarios run in-process, each requirement graded
   `executable` | `executable-weak` | `descriptive-only` | `unverified` | `not-applicable` | `budget-pass` | `budget-fail` (matches

@@ -2787,7 +2787,7 @@ fn print_citers(cs: &[syscribe_model::req_items::Citer<'_>]) {
 /// literal copy of the current value and every stale copy of a previous value in the elements
 /// that link to `Elem`. `false` when `key` is not such a reference (the caller falls back to the
 /// element listing).
-pub fn refs_value(elements: &[RawElement], resolver: &Resolver, model_root: &std::path::Path, key: &str, json: bool) -> bool {
+pub fn refs_value(elements: &[RawElement], resolver: &Resolver, model_root: &std::path::Path, key: &str, json: bool, full_model: &[RawElement]) -> bool {
     use syscribe_model::value_refs as vr;
     let key = key.trim().trim_start_matches("{{").trim_end_matches("}}").trim();
     // Only an `<elem>.<attr>` shape (no path separators) is a value key; an exact id / qualified
@@ -2826,7 +2826,8 @@ pub fn refs_value(elements: &[RawElement], resolver: &Resolver, model_root: &std
         std::process::exit(1);
     };
     let tlabel = vr::label(t);
-    let full = format!("{tlabel}.{}", attr.path);
+    let full_key = format!("{tlabel}.{}", attr.path);
+    let full = full_key.clone();
 
     // Uses: `{{…}}` references resolving to this attribute.
     let mut uses: Vec<(&RawElement, usize, String)> = Vec::new();
@@ -2859,8 +2860,11 @@ pub fn refs_value(elements: &[RawElement], resolver: &Resolver, model_root: &std
     let who = |e: &RawElement| vr::label(e);
     // GH #530: uses in the external documents `[documents] paths` names.
     let doc_uses = crate::docrender::uses_in_documents(elements, model_root, &tlabel, &attr.path);
+    // GH #585: the knockout grade (the cheap checks, raised by a fresh `knockout --record` entry).
+    let ko_line = knockout_line(full_model, model_root, &full_key);
     if json {
         let v = serde_json::json!({
+            "knockout": ko_line.as_ref().map(|l| serde_json::json!({"grade": l.grade, "lens": l.lens, "source": l.source})),
             "documentUses": doc_uses.iter().map(|u| serde_json::json!({"file": u.file, "line": u.line, "raw": u.raw})).collect::<Vec<_>>(),
             "attribute": full,
             "element": tlabel,
@@ -2881,6 +2885,14 @@ pub fn refs_value(elements: &[RawElement], resolver: &Resolver, model_root: &std
     println!("# Value references to: {full}");
     println!();
     println!("Value: {} ({})", attr.rendered().unwrap_or_else(|| "(no scalar value)".into()), attr.file);
+    if let Some(l) = &ko_line {
+        println!(
+            "Knockout: {} in {} ({})",
+            l.grade.label(),
+            if l.lens == syscribe_model::knockout::BASE_LENS { "the base model".to_string() } else { l.lens.clone() },
+            if l.source == "record" { "recorded by `knockout --record`, still fresh" } else { "constraint, budget and parameter-constraint checks; run `knockout` for scenarios" }
+        );
+    }
     if attr.number().is_none() {
         println!();
         println!("Note: the value is not a plain number, so literal copies are not searched.");
@@ -2947,6 +2959,57 @@ pub fn refs_value(elements: &[RawElement], resolver: &Resolver, model_root: &std
     }
     println!();
     true
+}
+
+/// The values a requirement and its verifying TestCases cite as `{{X.y}}`, with their knockout grades in
+/// the current lens (GH #585, REQ-TRS-KNOCKOUT-010). Shown, never a change of verdict.
+pub(crate) fn knockout_grades_for(view: &[RawElement], full: &[RawElement], model_root: &std::path::Path, req: &RawElement, verifiers: &[String]) -> Vec<syscribe_model::knockout::GradeLine> {
+    let vres = Resolver::new(view);
+    let mut keys = syscribe_model::knockout::cited_keys(view, &vres, req);
+    for v in verifiers {
+        if let Some(tc) = vres.resolve_ref(view, v) {
+            for k in syscribe_model::knockout::cited_keys(view, &vres, tc) {
+                if !keys.contains(&k) {
+                    keys.push(k);
+                }
+            }
+        }
+    }
+    let near = syscribe_model::req_items::ReferencesConfig::load(model_root).knockout_ring_near;
+    let cfg = syscribe_model::projection::current_config();
+    syscribe_model::knockout::grades(full, model_root, cfg.as_deref(), &keys, near)
+}
+
+/// `trace`'s knockout section (GH #585).
+pub fn trace_knockout(view: &[RawElement], full: &[RawElement], val: &ValidationResult, key: &str, model_root: &std::path::Path) {
+    let resolver = Resolver::new(view);
+    let Some(e) = resolve(view, &resolver, key) else { return };
+    if e.frontmatter.element_type != Some(ElementType::Requirement) {
+        return;
+    }
+    let id = e.frontmatter.id.as_deref().unwrap_or(&e.qualified_name);
+    let verifiers = val.verified_by.get(id).cloned().unwrap_or_default();
+    let lines = knockout_grades_for(view, full, model_root, e, &verifiers);
+    if lines.is_empty() {
+        return;
+    }
+    println!("## Knockout grades of cited values");
+    println!();
+    println!("Values this requirement and its verifying TestCases cite as `{{{{X.y}}}}`, graded by `syscribe knockout`. Shown for information; they do not change the verdict.");
+    println!();
+    println!("| Value | Lens | Grade | Source |");
+    println!("|---|---|---|---|");
+    for l in &lines {
+        println!("| {} | {} | {} | {} |", l.subject, l.lens, l.grade.label(), if l.source == "record" { "fresh record" } else { "checks" });
+    }
+    println!();
+}
+
+/// The knockout grade of one subject in the current lens (GH #585).
+pub(crate) fn knockout_line(elements: &[RawElement], model_root: &std::path::Path, key: &str) -> Option<syscribe_model::knockout::GradeLine> {
+    let near = syscribe_model::req_items::ReferencesConfig::load(model_root).knockout_ring_near;
+    let cfg = syscribe_model::projection::current_config();
+    syscribe_model::knockout::grades(elements, model_root, cfg.as_deref(), &[key.to_string()], near).into_iter().next()
 }
 
 pub fn cmd_refs(elements: &[RawElement], resolver: &Resolver, key: &str) {

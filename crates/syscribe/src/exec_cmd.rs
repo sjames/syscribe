@@ -1577,12 +1577,12 @@ fn simulate_action_script(elems: &[RawElement], args: &[String]) -> i32 {
     0
 }
 
-type PlantFactoryBox = Box<dyn Fn() -> Result<syscribe_model::plant::CoSim, Vec<String>>>;
+pub(crate) type PlantFactoryBox = Box<dyn Fn() -> Result<syscribe_model::plant::CoSim, Vec<String>>>;
 
 /// The plants of a TestCase (REQ-TRS-FMI-001): `Ok(None)` when it declares none; otherwise a factory that
 /// instantiates fresh plants for each scenario. `Err((exit code, message))` when they cannot be built; exit
 /// `1` when this build has no FMI support.
-fn plant_factory(elems: &[RawElement], tc: &RawElement, machine: &syscribe_model::ir::Machine, model_root: &std::path::Path) -> Result<Option<PlantFactoryBox>, (i32, String)> {
+pub(crate) fn plant_factory(elems: &[RawElement], tc: &RawElement, machine: &syscribe_model::ir::Machine, model_root: &std::path::Path) -> Result<Option<PlantFactoryBox>, (i32, String)> {
     use syscribe_model::config::{SourceLocation, ValidateConfig};
     use syscribe_model::plant::{backend, CoSim};
     use syscribe_model::plant_cfg::{declares_plants, parse_fmu, parse_wiring};

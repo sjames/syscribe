@@ -9740,6 +9740,13 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
         ));
     }
 
+    // Knockout screen (GH #585, ADR-SYS-KNOCKOUT-001): W333, opt-in via `[references] knockout`, for a
+    // cited or bound value that no in-process check notices (the cheap checks D1–D3, raised by a fresh
+    // `knockout --record` entry).
+    if config.references.knockout {
+        findings.extend(crate::knockout::w333_findings(elements, config));
+    }
+
     // OPT-IN: workflow hints (GH #439) — informational, only under `validate --hints`.
     if config.hints {
         findings.extend(crate::hints::hint_findings(elements));

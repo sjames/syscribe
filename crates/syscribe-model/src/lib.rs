@@ -45,6 +45,7 @@ pub mod feature_tree;
 pub mod frontmatter;
 pub mod graph;
 pub mod ir;
+pub mod knockout;
 pub mod heat;
 pub mod late_safety;
 pub mod link_provenance;

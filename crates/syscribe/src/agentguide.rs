@@ -164,6 +164,10 @@ pub fn build(model_root: &Path, elements: &[RawElement]) -> Guide {
     if syscribe_model::req_items::ReferencesConfig::load(model_root).copied_values {
         gates.push("references `copied_values` — write a design value as `{{Elem.attr}}`, not as the number, in the body of an element that links to it, or `W095` is raised".to_string());
     }
+    // `[references] knockout` (GH #585): W333, a warning.
+    if syscribe_model::req_items::ReferencesConfig::load(model_root).knockout {
+        gates.push(format!("references `knockout` — a value you cite as `{{{{Elem.attr}}}}` in a Requirement or TestCase, or a parameter a Configuration binds, must be read by a check (a constraint, a `budgetChecks:` entry, a `parameterConstraints:` entry or an executable scenario), or `W333` is raised; `syscribe -m {root} knockout <Elem>.<attr>` shows what notices it, and `knockout --config <C> --record` records a scenario kill"));
+    }
     // `[traceCode]` (GH #451): code no element names. `validate = true` makes it W326/W327 (warnings).
     let trace_code = syscribe_model::trace_code::TraceCodeConfig::load(model_root);
     if trace_code.as_ref().is_some_and(|c| c.validate) {
