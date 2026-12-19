@@ -2,7 +2,7 @@
 type: ADR
 id: ADR-SYS-KNOCKOUT-001
 name: "Knockout screens for design values: perturb one value in memory and grade the model by which in-process checks notice"
-status: proposed
+status: accepted
 tags:
   - verification
   - research
@@ -283,60 +283,22 @@ checks.
 - **Run external tests as detectors.** See rule 10. Rejected for this ADR, to be reconsidered as a
   `knockout plan` campaign.
 
-## Open questions
+## Owner decisions (2026-12-19)
 
-1. **Screen population (the no-argument run).**
-   (a) every numeric or boolean subject of a non-draft holder;
-   (b) only subjects some element cites as `{{X.y}}`, plus feature parameters;
-   (c) (a) for the report, (b) for the warning and the score.
-   *Recommendation: (c).* The report should show everything, including port widths and limits
-   inside a `ConstraintDef`, but a score and a gate over every number in the model would be mostly
-   noise.
-2. **Which unnoticed values raise the warning.**
-   (a) any `unnoticed`/`mentioned-only` subject of a non-draft holder;
-   (b) only claimed design values: cited from a non-draft Requirement or TestCase, or a feature
-   parameter bound by a non-draft Configuration;
-   (c) only subjects that some element marks with a new `designValue: true`.
-   *Recommendation: (b).* No new field, and it targets exactly the values the model says matter.
-3. **Does `exported` satisfy the warning?**
-   (a) yes, code tests may check it;
-   (b) no, it raises the warning with the export named;
-   (c) it raises a separate, weaker informational finding.
-   *Recommendation: (a)* for now. syscribe cannot judge code tests, and (b) would fire on every
-   build parameter of a product line. Revisit if `knockout plan` lands.
-4. **How `validate` gets the verdicts behind the warning.**
-   (a) compute everything in `validate` when opted in;
-   (b) read only a fresh `.syscribe/knockout.json` and stay silent without one;
-   (c) a hybrid: compute D1–D3 and the indicators in `validate` (cheap), and take D4/D5 kills from a
-   fresh record. A subject whose only possible killers are scenarios and that has no fresh record
-   is graded on D1–D3 alone.
-   *Recommendation: (c).* It keeps `validate` fast and does not hide a whole-model scenario run
-   inside it. A CI gate runs `knockout --record` and then `validate --deny W333`.
-5. **Executable consumption of design values.**
-   (a) out of scope: D4 covers feature parameters only, and design values get D1–D3 and D5;
-   (b) in scope: render `{{Elem.attr}}` in scenario steps and substitute it in machine expressions
-   before lowering, so that D4 applies to design values too.
-   *Recommendation: (a)* for this ADR, with (b) as its own requirement next. It changes what
-   machines mean and deserves its own review, and the screen is already useful without it.
-6. **Coverage interaction.**
-   (a) none: knockout is a separate report;
-   (b) `requirement-coverage` and `trace` show the knockout grade of each value that a requirement
-   cites, without changing the verdict;
-   (c) a requirement whose cited values are all `unnoticed` cannot be `executable`.
-   *Recommendation: (b).* Visible, and no coverage number moves on a new heuristic.
-7. **Is `loose` verified?**
-   (a) yes, any decisive kill counts;
-   (b) no, only a near-ring kill counts, and `loose` raises the warning too;
-   (c) yes by default, with `[references] knockout_ring = "near"` to require tight checks.
-   *Recommendation: (c).* A one-sided limit with slack is a real check, and a project that wants
-   tight bounds can ask for them.
-8. **Ring factors.** 10 % / ×2 / 0 and sign, fixed, or configurable per project (for example
-   `[references] knockout_near = 0.05`)?
-   *Recommendation:* fixed in the first version. Comparable records matter more than tuning;
-   revisit with data.
-9. **Enumerations.** Screen enum-typed subjects (feature parameters with `enumValues`, attributes
-   typed by an `EnumerationDef`) by probing every other literal in the near ring, or leave them
-   `not-screened`?
-   *Recommendation:* screen them. A profile `region` value that no scenario distinguishes is
-   exactly the kind of unchecked value this screen is for, and the probe set is finite and
-   deterministic.
+The owner answered the nine questions this ADR raised; each took the recommended option.
+
+1. **Screen scope:** the whole-model screen reports every numeric and boolean value; the score and
+   the warning are computed only over values cited as `{{X.y}}` and feature parameters.
+2. **Warning set:** `W333` (opt-in, `--deny`-gateable) is raised for an `unnoticed` or
+   `mentioned-only` value cited by a non-draft Requirement or TestCase or bound by a non-draft
+   Configuration. No new field.
+3. **Build variables:** a value that reaches the build as a build variable counts as checked for the
+   warning, for now; syscribe cannot judge code tests.
+4. **Verdicts in `validate`:** a mix. `validate` computes the cheap in-process checks; scenario kills
+   come from a fresh `knockout --record` (hash-checked). CI runs `knockout --record`, then
+   `validate --deny W333`.
+5. **Machines reading `{{Elem.attr}}`:** not in this ADR; a separate requirement follows.
+6. **Coverage:** grades are shown in `requirement-coverage` and `trace` without changing verdicts.
+7. **`loose`:** counts as verified by default; `[references] knockout_ring = "near"` tightens it.
+8. **Ring factors:** fixed in the first version.
+9. **Enumerations:** screened by probing every other value.
