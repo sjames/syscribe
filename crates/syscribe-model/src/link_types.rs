@@ -90,6 +90,7 @@ pub const RESERVED_LINK_NAMES: &[&str] = &[
     "refinedBy",
     "specializedBy",
     "subsettedBy",
+    "typedUsages",
     "safetyGoalChildren",
     // the instance field
     "links",
@@ -1072,6 +1073,7 @@ enum BuiltinField {
     DerivedFrom,
     Refines,
     Supertype,
+    /// `typedBy:` of the element and of its inline `features:` entries (GH #605).
     TypedBy,
     AllocatedTo,
     Models,
@@ -1079,14 +1081,14 @@ enum BuiltinField {
     Subsets,
 }
 
-/// Built-in forward names and their reverse-index names (`typedBy` has none).
+/// Built-in forward names and their reverse-index names.
 const BUILTIN_FOLLOW: &[(&str, Option<&str>, BuiltinField)] = &[
     ("satisfies", Some("satisfiedBy"), BuiltinField::Satisfies),
     ("verifies", Some("verifiedBy"), BuiltinField::Verifies),
     ("derivedFrom", Some("derivedChildren"), BuiltinField::DerivedFrom),
     ("refines", Some("refinedBy"), BuiltinField::Refines),
     ("supertype", Some("specializedBy"), BuiltinField::Supertype),
-    ("typedBy", None, BuiltinField::TypedBy),
+    ("typedBy", Some("typedUsages"), BuiltinField::TypedBy),
     ("allocatedTo", Some("allocatedFrom"), BuiltinField::AllocatedTo),
     ("models", Some("modeledBy"), BuiltinField::Models),
     ("subsets", Some("subsettedBy"), BuiltinField::Subsets),
@@ -1164,8 +1166,15 @@ fn forward_targets(
         LinkSelector::Builtin(BuiltinField::Refines) => fm.refines.clone().unwrap_or_default(),
         LinkSelector::Builtin(BuiltinField::Supertype) => yaml_refs(&fm.supertype),
         LinkSelector::Builtin(BuiltinField::TypedBy) => {
-            // typedBy is resolved through the enclosing-package scope chain.
-            return yaml_refs(&fm.typed_by)
+            // typedBy is resolved through the enclosing-package scope chain; an inline
+            // `features:` entry's `typedBy:` is its owner's reference (GH #605).
+            let mut refs = yaml_refs(&fm.typed_by);
+            for feat in fm.features.iter().flatten().filter_map(|f| f.as_mapping()) {
+                for key in ["typedBy", "typed_by"] {
+                    refs.extend(yaml_refs(&feat.get(key).cloned()));
+                }
+            }
+            return refs
                 .iter()
                 .filter_map(|r| resolver.resolve_scoped_ref(elements, &e.qualified_name, r))
                 .filter_map(|t| resolver.by_qname.get(&t.qualified_name).copied())

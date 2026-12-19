@@ -8747,7 +8747,7 @@ coverage    = false
 
 **Name grammar.** The table key (the link-type name) and any `inverse` name must match `^[a-z][A-Za-z0-9]*$` (lowerCamel) and must not collide with:
 
-- a built-in link, field or reverse-index name — `satisfies`, `verifies`, `derivedFrom`, `refines`, `supertype`, `typedBy`, `subsets`, `redefines`, `allocatedTo`, `allocatedFrom`, `satisfiedBy`, `verifiedBy`, `derivedChildren`, `refinedBy`, `specializedBy`, `links`, and the other built-in relationship names;
+- a built-in link, field or reverse-index name — `satisfies`, `verifies`, `derivedFrom`, `refines`, `supertype`, `typedBy`, `subsets`, `redefines`, `allocatedTo`, `allocatedFrom`, `satisfiedBy`, `verifiedBy`, `derivedChildren`, `refinedBy`, `specializedBy`, `subsettedBy`, `typedUsages`, `links`, and the other built-in relationship names;
 - another declared link-type name; or
 - another declared type's `inverse`.
 
@@ -8855,7 +8855,7 @@ links:
 
 | Command | Behaviour |
 |---|---|
-| `follow <elem> <link> [--reverse] [--transitive] [--depth N] [--format text\|json\|dot]` | Walks one named link from `<elem>` (id or qname). `<link>` is a declared type (forward), its declared `inverse` (reverse), a built-in link (`satisfies`, `verifies`, `derivedFrom`, `refines`, `supertype`, `typedBy`, `allocatedTo`) or a built-in reverse name (`satisfiedBy`, `verifiedBy`, `derivedChildren`, `refinedBy`, `specializedBy`, `allocatedFrom`). `--reverse` flips the direction. One hop by default; `--transitive` follows to a fixed point (terminating on cycles); `--depth N` bounds the hops and implies transitive. Each reached element is reported once with its hop depth, id/qname, type and name. `json` emits `{start, link, direction, results: [{qname, id, type, name, depth, from}]}`; `dot` emits a Graphviz digraph. An unknown element or link name exits non-zero; an unknown link name prints the available link names. |
+| `follow <elem> <link> [--reverse] [--transitive] [--depth N] [--format text\|json\|dot]` | Walks one named link from `<elem>` (id or qname). `<link>` is a declared type (forward), its declared `inverse` (reverse), a built-in link (`satisfies`, `verifies`, `derivedFrom`, `refines`, `supertype`, `typedBy`, `allocatedTo`, `models`, `subsets`; `typedBy` and `subsets` include the element's inline `features:` entries) or a built-in reverse name (`satisfiedBy`, `verifiedBy`, `derivedChildren`, `refinedBy`, `specializedBy`, `allocatedFrom`, `modeledBy`, `subsettedBy`, `typedUsages`). `--reverse` flips the direction. One hop by default; `--transitive` follows to a fixed point (terminating on cycles); `--depth N` bounds the hops and implies transitive. Each reached element is reported once with its hop depth, id/qname, type and name. `json` emits `{start, link, direction, results: [{qname, id, type, name, depth, from}]}`; `dot` emits a Graphviz digraph. An unknown element or link name exits non-zero; an unknown link name prints the available link names. |
 | `link-types [--json]` | Lists every **valid** declared type with its description, inverse, `extends` base, relaxed codes, coverage, source/target types, cardinality, `acyclic`, `suspect`, and the number of instances in the model. An entry ignored under `W630` is not listed as usable. With none declared, says so, shows how to declare one, and exits zero. |
 
 Existing relationship commands include custom links: `links` lists outbound instances under the type name and inbound ones under the `inverse` (or `<type> (inbound)` when no inverse is declared); `refs` includes inbound custom links; `impact` traverses them (upstream along the link, downstream against it) and accepts custom type names in `--kinds`; `trace` lists the custom links touching the requirement; `show` displays the element's `links:`.
@@ -9559,13 +9559,15 @@ This is a read-only analysis command. It does not modify the model.
 | `--direction` | `downstream` | Traversal direction: `downstream` follows links from the element outward; `upstream` follows them back to root; `both` does both |
 | `--depth N` | unlimited | Maximum hop distance to report |
 | `--format` | `text` | Output: `text` (indented tree), `json`, `dot` (Graphviz) |
-| `--kinds csv` | all | Restrict to specific edge kinds: `verifies`, `derivedFrom`, `satisfies`, `supertype`, `appliesWhen`, `allocatedTo`, `refines`, `derivedFromSafetyGoal`, or a declared link-type name |
+| `--kinds csv` | all | Restrict to specific edge kinds: `verifies`, `derivedFrom`, `satisfies`, `supertype`, `subsets`, `typedBy`, `appliesWhen`, `allocatedTo`, `refines`, `derivedFromSafetyGoal`, or a declared link-type name |
 
 **Downstream traversal** follows these outgoing edge kinds from the named element:
 
 | Edge kind | Follows |
 |---|---|
 | `specializedBy` | Elements that have `supertype:` pointing here |
+| `subsettedBy` | Elements that have `subsets:` pointing here, on the element or one of its inline `features:` entries |
+| `typedUsages` | Usages typed by this definition: elements that have `typedBy:` pointing here, on the element or one of its inline `features:` entries |
 | `derivedChildren` | Requirements with `derivedFrom:` pointing here |
 | `verifiedBy` | TestCases with `verifies:` pointing here |
 | `satisfiedBy` | Architecture elements with `satisfies:` pointing here (reverse of `satisfies:`) |
@@ -9579,6 +9581,8 @@ This is a read-only analysis command. It does not modify the model.
 | Edge kind | Follows |
 |---|---|
 | `supertype` | The definition this element specialises |
+| `subsets` | Features this element (or one of its inline `features:` entries) subsets |
+| `typedBy` | Definitions typing this element or one of its inline `features:` entries |
 | `derivedFrom` | Parent requirements |
 | `verifies` | Requirements this TestCase verifies |
 | `derivedFromSafetyGoal` | Safety goal tracing |

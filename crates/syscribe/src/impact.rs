@@ -33,7 +33,10 @@ fn upstream_targets<'a>(
     let mut out: Vec<(String, &'static str, &'static str, &'static str)> = Vec::new();
     for (refs, base, up, down) in field_refs(e) {
         for r in &refs {
-            if let Some(t) = resolver.resolve_ref(elements, r) {
+            // typedBy is resolved through the enclosing-package scope chain, as the graph does
+            // (REQ-TRS-SYSMLV2-017): an ingested `typedBy:` is often relative to the usage.
+            let t = if base == "typedBy" { resolver.resolve_scoped_ref(elements, &e.qualified_name, r) } else { resolver.resolve_ref(elements, r) };
+            if let Some(t) = t {
                 out.push((t.qualified_name.clone(), base, up, down));
             }
         }
@@ -74,17 +77,34 @@ fn field_refs(e: &RawElement) -> Vec<(Vec<String>, &'static str, &'static str, &
     };
     out.push((supers, "supertype", "supertype", "specializedBy"));
     let list = |v: &Option<Vec<String>>| v.clone().unwrap_or_default();
+    // The values of `keys` on each inline `features:` entry (a string or a list).
+    let inline = |keys: &[&str]| -> Vec<String> {
+        let mut out = Vec::new();
+        for m in fm.features.iter().flatten().filter_map(|f| f.as_mapping()) {
+            for v in keys.iter().filter_map(|k| m.get(*k)) {
+                match v {
+                    serde_yaml::Value::String(s) => out.push(s.clone()),
+                    serde_yaml::Value::Sequence(seq) => out.extend(seq.iter().filter_map(|v| v.as_str().map(String::from))),
+                    _ => {}
+                }
+            }
+        }
+        out
+    };
     // subsets (GH #600): the element's own and those of its inline `features:` entries, so a change to
     // a subsetted feature reaches every container that subsets it.
     let mut subsets = list(&fm.subsets);
-    for feat in fm.features.iter().flatten() {
-        match feat.as_mapping().and_then(|m| m.get("subsets")) {
-            Some(serde_yaml::Value::String(s)) => subsets.push(s.clone()),
-            Some(serde_yaml::Value::Sequence(seq)) => subsets.extend(seq.iter().filter_map(|v| v.as_str().map(String::from))),
-            _ => {}
-        }
-    }
+    subsets.extend(inline(&["subsets"]));
     out.push((subsets, "subsets", "subsets", "subsettedBy"));
+    // typedBy (GH #605): the element's own and those of its inline `features:` entries, so a change to
+    // a definition reaches every usage it types.
+    let mut typed: Vec<String> = match &fm.typed_by {
+        Some(serde_yaml::Value::String(s)) => vec![s.clone()],
+        Some(serde_yaml::Value::Sequence(seq)) => seq.iter().filter_map(|v| v.as_str().map(String::from)).collect(),
+        _ => Vec::new(),
+    };
+    typed.extend(inline(&["typedBy", "typed_by"]));
+    out.push((typed, "typedBy", "typedBy", "typedUsages"));
     out.push((list(&fm.derived_from), "derivedFrom", "derivedFrom", "derivedChildren"));
     out.push((list(&fm.verifies), "verifies", "verifies", "verifiedBy"));
     out.push((list(&fm.satisfies), "satisfies", "satisfies", "satisfiedBy"));
@@ -182,6 +202,7 @@ fn build_adjacency(
 const BUILTIN_BASES: &[&str] = &[
     "supertype",
     "subsets",
+    "typedBy",
     "derivedFrom",
     "verifies",
     "satisfies",

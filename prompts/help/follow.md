@@ -16,10 +16,10 @@ reached from. Read-only.
   the source);
 - that type's declared **`inverse`** (followed target → source);
 - a **built-in link**: `satisfies`, `verifies`, `derivedFrom`, `refines`,
-  `supertype`, `typedBy`, `allocatedTo`, `models`, `subsets` (the element's own and its
-  inline `features:` entries);
+  `supertype`, `typedBy`, `allocatedTo`, `models`, `subsets` (`typedBy` and `subsets` cover the
+  element's own and its inline `features:` entries);
 - a **built-in reverse index**: `satisfiedBy`, `verifiedBy`, `derivedChildren`,
-  `refinedBy`, `specializedBy`, `allocatedFrom`, `modeledBy`, `subsettedBy`.
+  `refinedBy`, `specializedBy`, `allocatedFrom`, `modeledBy`, `subsettedBy`, `typedUsages`.
 
 A built-in name follows only the built-in field itself — never the user-defined
 types that `extends` it (use the custom type's own name for those).

@@ -21,7 +21,7 @@ element-type names; omitted = any type), `cardinality` (`N`, `N..M` or `N..*`; d
 A link-type name and an `inverse` name **shall** match `^[a-z][A-Za-z0-9]*$` and **shall not**
 collide with a built-in link or reverse-index name (`satisfies`, `verifies`, `derivedFrom`,
 `refines`, `supertype`, `typedBy`, `subsets`, `redefines`, `allocatedTo`, `allocatedFrom`,
-`satisfiedBy`, `verifiedBy`, `derivedChildren`, `refinedBy`, `specializedBy`, `subsettedBy`, `links`, …),
+`satisfiedBy`, `verifiedBy`, `derivedChildren`, `refinedBy`, `specializedBy`, `subsettedBy`, `typedUsages`, `links`, …),
 with another declared type name, or with another declared `inverse`.
 
 An entry that is structurally invalid — bad or colliding name/inverse, unparseable

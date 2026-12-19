@@ -43,7 +43,7 @@ acyclic     = false
 suspect     = true
 ```
 
-The table key (`mitigates`) is the **link-type name**. Names and `inverse` names are lowerCamel (`^[a-z][A-Za-z0-9]*$`) and must not collide with a built-in link or reverse-index name (`satisfies`, `verifies`, `derivedFrom`, `refines`, `supertype`, `typedBy`, `subsets`, `redefines`, `allocatedTo`, `allocatedFrom`, `satisfiedBy`, `verifiedBy`, `derivedChildren`, `refinedBy`, `specializedBy`, `subsettedBy`, `links`, …), another declared type, or another type's `inverse`.
+The table key (`mitigates`) is the **link-type name**. Names and `inverse` names are lowerCamel (`^[a-z][A-Za-z0-9]*$`) and must not collide with a built-in link or reverse-index name (`satisfies`, `verifies`, `derivedFrom`, `refines`, `supertype`, `typedBy`, `subsets`, `redefines`, `allocatedTo`, `allocatedFrom`, `satisfiedBy`, `verifiedBy`, `derivedChildren`, `refinedBy`, `specializedBy`, `subsettedBy`, `typedUsages`, `links`, …), another declared type, or another type's `inverse`.
 
 Every key is optional, and each may be written camelCase or snake_case (`sourceTypes` or `source_types`):
 
@@ -209,7 +209,7 @@ syscribe -m <root> follow <elem> <link> [--reverse] [--transitive] [--depth N] [
 - a declared link type (walks forward, source to target);
 - a declared `inverse` (walks backward);
 - a built-in link: `satisfies`, `verifies`, `derivedFrom`, `refines`, `supertype`, `typedBy`, `allocatedTo`, `models`, `subsets`;
-- a built-in reverse index: `satisfiedBy`, `verifiedBy`, `derivedChildren`, `refinedBy`, `specializedBy`, `allocatedFrom`, `modeledBy`, `subsettedBy`.
+- a built-in reverse index: `satisfiedBy`, `verifiedBy`, `derivedChildren`, `refinedBy`, `specializedBy`, `allocatedFrom`, `modeledBy`, `subsettedBy`, `typedUsages`.
 
 `--reverse` flips the direction, so `follow REQ-BRK-003 mitigates --reverse` is the same walk as `follow REQ-BRK-003 mitigatedBy`. One hop is followed by default. `--transitive` follows to a fixed point and stops on cycles. `--depth N` bounds the hops and implies `--transitive`. Each reached element is listed once, with its hop depth, id/qname, type and name.
 
