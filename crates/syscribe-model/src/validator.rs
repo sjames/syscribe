@@ -7545,6 +7545,11 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
         }
     }
 
+    // E209 on an inline entry's own `appliesWhen:` (GH #601, REQ-TRS-VARVAL-002), and the alternative-group
+    // findings E252/W252 (REQ-TRS-VARVAL-003): same-name `features:` entries active together.
+    findings.extend(crate::variant_values::gate_findings(elements, &resolver));
+    findings.extend(crate::variant_values::clash_findings(elements));
+
     // W016: a Configuration that parsed no feature selections while a feature
     // model exists. Catches the legacy `selections:` footgun (issue #12) — an
     // ignored selection block silently yields an all-N/A matrix — by surfacing

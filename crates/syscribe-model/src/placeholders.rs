@@ -75,17 +75,26 @@ pub fn feature_placeholder_prefix(s: &str) -> Option<String> {
 /// "reads feature parameter <param>: run with --config <CONF>", naming the model's Configurations when there are at
 /// most five, else pointing to `list Configuration`.
 pub fn unbound_message(param: &str) -> String {
+    match config_hint() {
+        None => format!("reads feature parameter {param}, to which the Configuration gives no value"),
+        Some(hint) => format!("reads feature parameter {param}: {hint}"),
+    }
+}
+
+/// `run with --config <CONF>`, naming the model's Configurations as [`unbound_message`] does; `None` when the run
+/// executes under a Configuration. Shared with a variant-dependent value reference (GH #601).
+pub fn config_hint() -> Option<String> {
     let state = EXEC_CONFIG.read().ok().and_then(|g| g.clone());
     match state {
-        Some(ExecConfig::Configured) => format!("reads feature parameter {param}, to which the Configuration gives no value"),
-        None => format!("reads feature parameter {param}: run with --config <CONF>"),
+        Some(ExecConfig::Configured) => None,
+        None => Some("run with --config <CONF>".to_string()),
         Some(ExecConfig::Unconfigured(ids)) => {
             let which = match ids.len() {
                 0 => " (the model has no Configuration)".to_string(),
                 n if n <= LISTED_CONFIGS => format!(" ({})", ids.join(", ")),
                 n => format!(" ({n} Configurations: `syscribe list Configuration` lists them)"),
             };
-            format!("reads feature parameter {param}: run with --config <CONF>{which}")
+            Some(format!("run with --config <CONF>{which}"))
         }
     }
 }
@@ -514,8 +523,9 @@ pub fn metadata_any(elements: &[RawElement]) -> bool {
     elements.iter().any(|e| metadata_placeholder_texts(e).iter().any(|t| !find(t).is_empty()))
 }
 
-/// Placeholders in an element's body and name.
-pub fn of_element(e: &RawElement) -> Vec<Placeholder> {
+/// Placeholders in an element's body and name, typed fields, tagged values and scenario steps — every use but the
+/// bound attribute values ([`value_uses`]).
+fn of_text(e: &RawElement) -> Vec<Placeholder> {
     let mut v: Vec<Placeholder> = texts(e).iter().copied().chain(metadata_placeholder_texts(e)).flat_map(|t| find(t)).collect();
     v.extend(e.frontmatter.placeholder_fields.values().filter_map(|raw| parse_whole(raw)));
     // GH #609: the executable scenario steps of a TestCase read feature parameters too
@@ -523,9 +533,172 @@ pub fn of_element(e: &RawElement) -> Vec<Placeholder> {
     v
 }
 
+/// Every placeholder an element uses: [`of_text`] and the values bound to a parameter ([`value_uses`], GH #601).
+pub fn of_element(e: &RawElement) -> Vec<Placeholder> {
+    let mut v = of_text(e);
+    v.extend(value_uses(e).into_iter().map(|u| u.ph));
+    v
+}
+
 /// Whether any element uses a placeholder (cheap pre-check).
 pub fn any(elements: &[RawElement]) -> bool {
-    elements.iter().any(|e| !e.frontmatter.placeholder_fields.is_empty() || texts(e).iter().any(|t| t.contains("{{") && !find(t).is_empty()) || metadata_placeholder_texts(e).iter().any(|t| !find(t).is_empty()) || machine_has_placeholder(e) || steps_have_placeholder(e))
+    elements.iter().any(|e| !e.frontmatter.placeholder_fields.is_empty() || texts(e).iter().any(|t| t.contains("{{") && !find(t).is_empty()) || metadata_placeholder_texts(e).iter().any(|t| !find(t).is_empty()) || machine_has_placeholder(e) || steps_have_placeholder(e) || has_value_uses(e))
+}
+
+// ── values bound to a parameter (GH #601, REQ-TRS-VARVAL-004) ───────────────────────────────────────────────
+
+/// A `value:`/`default:` that is a whole-value placeholder: of a `features:` entry (nested ones included), of an
+/// `Attribute` (`value:`) or of an `AttributeDef` (`default:`).
+#[derive(Debug, Clone)]
+pub struct ValueUse {
+    /// The entry's path (`limit`, `outer.inner`); `""` for the element's own `value:`/`default:`.
+    pub path: String,
+    /// `value` or `default`.
+    pub key: &'static str,
+    pub ph: Placeholder,
+    /// The `unit:` written beside it.
+    pub unit: Option<String>,
+    /// The `appliesWhen:` of the entry and of every entry that holds it, outermost first.
+    pub gates: Vec<serde_yaml::Value>,
+}
+
+impl ValueUse {
+    /// How it is named in a message: ``features entry `limit` `` or `` `value` ``.
+    pub fn describe(&self) -> String {
+        if self.path.is_empty() {
+            format!("`{}`", self.key)
+        } else {
+            format!("features entry `{}` ({})", self.path, self.key)
+        }
+    }
+}
+
+fn whole(v: &serde_yaml::Value) -> Option<Placeholder> {
+    v.as_str().filter(|s| s.contains("{{")).and_then(parse_whole)
+}
+
+fn entry_uses(list: &[serde_yaml::Value], parent: &str, gates: &[serde_yaml::Value], out: &mut Vec<ValueUse>) {
+    for (i, f) in list.iter().enumerate() {
+        let Some(m) = f.as_mapping() else { continue };
+        let seg = m.get("name").and_then(|n| n.as_str()).map(str::to_string).unwrap_or_else(|| format!("#{i}"));
+        let path = if parent.is_empty() { seg } else { format!("{parent}.{seg}") };
+        let mut g = gates.to_vec();
+        g.extend(m.get("appliesWhen").filter(|a| !a.is_null()).cloned());
+        for key in ["value", "default"] {
+            if let Some(ph) = m.get(key).and_then(whole) {
+                out.push(ValueUse { path: path.clone(), key, ph, unit: m.get("unit").and_then(scalar), gates: g.clone() });
+            }
+        }
+        if let Some(serde_yaml::Value::Sequence(sub)) = m.get("features") {
+            entry_uses(sub, &path, &g, out);
+        }
+    }
+}
+
+/// The values of `e` bound to a feature parameter.
+pub fn value_uses(e: &RawElement) -> Vec<ValueUse> {
+    let fm = &e.frontmatter;
+    let mut out = Vec::new();
+    if let Some(l) = fm.features.as_deref() {
+        entry_uses(l, "", &[], &mut out);
+    }
+    let own = match fm.element_type {
+        Some(ElementType::Attribute) => Some(("value", fm.value.as_ref())),
+        Some(ElementType::AttributeDef) => Some(("default", fm.default.as_ref())),
+        _ => None,
+    };
+    if let Some((key, Some(ph))) = own.map(|(k, v)| (k, v.and_then(whole))) {
+        out.push(ValueUse { path: String::new(), key, ph, unit: fm.unit.clone(), gates: Vec::new() });
+    }
+    out
+}
+
+/// Whether any element has a value bound to a parameter (cheap pre-check).
+pub fn values_any(elements: &[RawElement]) -> bool {
+    elements.iter().any(has_value_uses)
+}
+
+/// Whether `e` has a value bound to a parameter (cheap pre-check).
+fn has_value_uses(e: &RawElement) -> bool {
+    fn nested(list: &[serde_yaml::Value]) -> bool {
+        list.iter().any(|f| {
+            ["value", "default"].iter().any(|k| f.get(*k).and_then(|v| v.as_str()).is_some_and(|s| s.contains("{{")))
+                || matches!(f.get("features"), Some(serde_yaml::Value::Sequence(sub)) if nested(sub))
+        })
+    }
+    let fm = &e.frontmatter;
+    fm.features.as_deref().is_some_and(nested)
+        || match fm.element_type {
+            Some(ElementType::Attribute) => fm.value.as_ref().and_then(|v| v.as_str()).is_some_and(|s| s.contains("{{")),
+            Some(ElementType::AttributeDef) => fm.default.as_ref().and_then(|v| v.as_str()).is_some_and(|s| s.contains("{{")),
+            _ => false,
+        }
+}
+
+/// A substituted value, typed as a tagged value is: an integer, a number, a Boolean, else the text.
+fn typed(done: &str) -> serde_yaml::Value {
+    match (done.trim().parse::<i64>(), done.trim().parse::<f64>(), done.trim()) {
+        (Ok(i), _, _) => serde_yaml::Value::from(i),
+        (_, Ok(x), _) => serde_yaml::Value::from(x),
+        (_, _, "true") => serde_yaml::Value::Bool(true),
+        (_, _, "false") => serde_yaml::Value::Bool(false),
+        _ => serde_yaml::Value::String(done.to_string()),
+    }
+}
+
+/// Substitute the bound values of `e` with `f`; an entry with no `unit:` takes the parameter's (`unit_of`). One
+/// `f` cannot resolve stays as written.
+fn substitute_values(e: &mut RawElement, f: &dyn Fn(&Placeholder) -> Option<String>, unit_of: &dyn Fn(&Placeholder) -> Option<String>) {
+    fn walk(list: &mut [serde_yaml::Value], f: &dyn Fn(&Placeholder) -> Option<String>, unit_of: &dyn Fn(&Placeholder) -> Option<String>) {
+        for x in list.iter_mut() {
+            let Some(m) = x.as_mapping_mut() else { continue };
+            for key in ["value", "default"] {
+                let Some(ph) = m.get(key).and_then(whole) else { continue };
+                let Some(v) = f(&ph) else { continue };
+                m.insert(serde_yaml::Value::from(key), typed(&v));
+                if m.get("unit").is_none() {
+                    if let Some(u) = unit_of(&ph) {
+                        m.insert(serde_yaml::Value::from("unit"), serde_yaml::Value::from(u));
+                    }
+                }
+            }
+            if let Some(serde_yaml::Value::Sequence(sub)) = m.get_mut("features") {
+                walk(sub, f, unit_of);
+            }
+        }
+    }
+    if !has_value_uses(e) {
+        return;
+    }
+    let fm = &mut e.frontmatter;
+    if let Some(l) = fm.features.as_mut() {
+        walk(l, f, unit_of);
+    }
+    let attribute = fm.element_type == Some(ElementType::Attribute);
+    let attribute_def = fm.element_type == Some(ElementType::AttributeDef);
+    let slot = if attribute {
+        fm.value.as_mut()
+    } else if attribute_def {
+        fm.default.as_mut()
+    } else {
+        None
+    };
+    if let Some(slot) = slot {
+        if let Some(ph) = whole(slot) {
+            if let Some(v) = f(&ph) {
+                *slot = typed(&v);
+                if fm.unit.is_none() {
+                    fm.unit = unit_of(&ph);
+                }
+            }
+        }
+    }
+}
+
+/// Units compared as written, `SI::` ignored.
+fn same_unit(a: &str, b: &str) -> bool {
+    let n = |u: &str| u.trim().strip_prefix("SI::").unwrap_or(u.trim()).to_string();
+    n(a) == n(b)
 }
 
 /// A parameter declared on a `FeatureDef`.
@@ -665,6 +838,8 @@ pub fn substitute(view: &mut [RawElement], full: &[RawElement], sel: &crate::pro
             substitute_machine(&mut e.frontmatter, &f);
         }
         substitute_metadata(e, &f);
+        // GH #601: a features entry, Attribute or AttributeDef value bound to a parameter takes the variant's value
+        substitute_values(e, &f, &|ph: &Placeholder| decl(full, &resolver, &ph.feature, &ph.param).ok().and_then(|d| unit_of(&d)));
         // GH #609: executable scenario steps read the variant's value, as the machine does; titles never do
         substitute_steps(e, &f);
         if e.doc.contains("{{") {
@@ -684,7 +859,9 @@ pub fn substitute(view: &mut [RawElement], full: &[RawElement], sel: &crate::pro
 /// when nothing uses either.
 pub fn machines_at_defaults(elements: &[RawElement], cfg: Option<&RawElement>) -> Option<MachinesAtDefaults> {
     let has_values = |e: &RawElement| crate::value_refs::machine_has_refs(&e.frontmatter);
-    if !elements.iter().any(|e| machine_has_placeholder(e) || has_values(e) || steps_have_placeholder(e)) {
+    // GH #601: a step's design value may hold a placeholder (a value bound to a parameter)
+    let step_values = |e: &RawElement| runs_steps(e) && !crate::value_refs::scan(&crate::value_refs::step_lines(&e.doc)).is_empty();
+    if !elements.iter().any(|e| machine_has_placeholder(e) || has_values(e) || steps_have_placeholder(e) || step_values(e)) {
         return None;
     }
     let resolver = Resolver::new(elements);
@@ -719,6 +896,20 @@ pub fn machines_at_defaults(elements: &[RawElement], cfg: Option<&RawElement>) -
         })
     };
     let mut out = elements.to_vec();
+    // Design values `{{Elem.attr}}` first (GH #590): one bound to a parameter reads as its placeholder (GH #601),
+    // which the substitution below then fills like any other. One that cannot be substituted is E331
+    // (`value_refs::findings`) and stands in as `0`, so no parse error points at the braces.
+    if elements.iter().any(|e| has_values(e) || step_values(e)) {
+        let children = crate::value_refs::ChildIndex::new(elements);
+        for e in out.iter_mut().filter(|e| has_values(e)) {
+            crate::value_refs::substitute_machine(elements, &resolver, &children, &mut e.frontmatter, true);
+        }
+        for e in out.iter_mut().filter(|e| step_values(e)) {
+            if let std::borrow::Cow::Owned(d) = crate::value_refs::scenario_text(elements, &resolver, &e.doc, true).0 {
+                e.doc = d;
+            }
+        }
+    }
     for e in out.iter_mut().filter(|e| machine_has_placeholder(e)) {
         *current.borrow_mut() = e.qualified_name.clone();
         substitute_machine(&mut e.frontmatter, &f);
@@ -730,14 +921,6 @@ pub fn machines_at_defaults(elements: &[RawElement], cfg: Option<&RawElement>) -
     for e in out.iter_mut().filter(|e| steps_have_placeholder(e)) {
         *current.borrow_mut() = e.qualified_name.clone();
         substitute_steps(e, &g);
-    }
-    // Design values `{{Elem.attr}}` take their value too (GH #590); one that cannot be substituted is E331
-    // (`value_refs::findings`) and stands in as `0`, so no parse error points at the braces.
-    if elements.iter().any(has_values) {
-        let children = crate::value_refs::ChildIndex::new(elements);
-        for e in out.iter_mut().filter(|e| has_values(e)) {
-            crate::value_refs::substitute_machine(elements, &resolver, &children, &mut e.frontmatter, true);
-        }
     }
     let without_default = no_default
         .into_inner()
@@ -832,8 +1015,10 @@ pub fn findings(elements: &[RawElement], resolver: &Resolver) -> Vec<(bool, &'st
         configs.iter().map(|c| variability::canon_selection(&c.frontmatter.feature_selections(), &alias)).collect();
     for e in elements {
         // A `{{Elem.attr}}` whose element resolves to a non-FeatureDef is a value reference (GH #452).
-        let phs: Vec<Placeholder> =
-            of_element(e).into_iter().filter(|ph| !crate::value_refs::is_value_target(elements, resolver, &ph.feature)).collect();
+        let ours = |ph: &Placeholder| !crate::value_refs::is_value_target(elements, resolver, &ph.feature);
+        let mut phs: Vec<(Placeholder, Option<ValueUse>)> = of_text(e).into_iter().filter(|ph| ours(ph)).map(|ph| (ph, None)).collect();
+        // GH #601: a value bound to a parameter, checked under its entry's condition too (REQ-TRS-VARVAL-004)
+        phs.extend(value_uses(e).into_iter().filter(|u| ours(&u.ph)).map(|u| (u.ph.clone(), Some(u))));
         if phs.is_empty() {
             continue;
         }
@@ -870,15 +1055,18 @@ pub fn findings(elements: &[RawElement], resolver: &Resolver) -> Vec<(bool, &'st
             }
         }
         let mut seen: Vec<String> = Vec::new();
-        for ph in &phs {
-            if seen.contains(&ph.raw) {
+        for (ph, used) in &phs {
+            let key = format!("{}|{}", ph.raw, used.as_ref().map(|u| format!("{}.{}", u.path, u.key)).unwrap_or_default());
+            if seen.contains(&key) {
                 continue;
             }
-            seen.push(ph.raw.clone());
+            seen.push(key);
+            // `features entry `limit` (value): ` before a bound value's messages
+            let at = used.as_ref().map(|u| format!("{}: ", u.describe())).unwrap_or_default();
             let d = match decl(elements, resolver, &ph.feature, &ph.param) {
                 Ok(d) => d,
                 Err(m) => {
-                    out.push((true, "E241", e.file_path.clone(), format!("placeholder '{}': {m}", ph.raw)));
+                    out.push((true, "E241", e.file_path.clone(), format!("{at}placeholder '{}': {m}", ph.raw)));
                     continue;
                 }
             };
@@ -887,13 +1075,42 @@ pub fn findings(elements: &[RawElement], resolver: &Resolver) -> Vec<(bool, &'st
                     false,
                     "W246",
                     e.file_path.clone(),
-                    format!("placeholder '{}' references a runtime binding-time parameter, which has no value at projection time", ph.raw),
+                    format!("{at}placeholder '{}' references a runtime binding-time parameter, which has no value at projection time", ph.raw),
                 ));
             }
+            // E254: a bound value's unit is the parameter's (owner decision 6); an entry with none takes it.
+            if let Some(u) = used.as_ref().and_then(|u| u.unit.as_deref()) {
+                let pu = unit_of(&d);
+                if !pu.as_deref().is_some_and(|pu| same_unit(u, pu)) {
+                    out.push((
+                        true,
+                        "E254",
+                        e.file_path.clone(),
+                        match pu {
+                            Some(pu) => format!(
+                                "{at}unit `{u}` differs from the unit `{pu}` of parameter {}.{} — write `unit: {pu}`, or omit `unit:` to take the parameter's",
+                                d.feature_qname, ph.param
+                            ),
+                            None => format!(
+                                "{at}unit `{u}` is given, but parameter {}.{} declares no unit — declare `unit: {u}` on the parameter, or omit `unit:` here",
+                                d.feature_qname, ph.param
+                            ),
+                        },
+                    ));
+                }
+            }
+            // A bound value's own condition: its entry's and every enclosing entry's appliesWhen (REQ-TRS-VARVAL-002).
+            let gate = used.as_ref().and_then(|u| {
+                let g: Vec<&serde_yaml::Value> = u.gates.iter().collect();
+                crate::variant_values::gates_expr(&g, &alias).ok().flatten()
+            });
+            let active = |sel: &crate::projection::Selection| {
+                crate::projection::is_active_canon(e, sel, &pkg, &alias) && gate.as_ref().is_none_or(|x| x.eval(&|q: &str| sel.get(q).copied().unwrap_or(false)))
+            };
             let mut escapes: Vec<String> = Vec::new();
             let mut unbound: Vec<String> = Vec::new();
             for (c, sel) in configs.iter().zip(&sels) {
-                if !crate::projection::is_active_canon(e, sel, &pkg, &alias) {
+                if !active(sel) {
                     continue;
                 }
                 let cid = c.frontmatter.id.clone().unwrap_or_else(|| c.qualified_name.clone());
@@ -904,6 +1121,18 @@ pub fn findings(elements: &[RawElement], resolver: &Resolver) -> Vec<(bool, &'st
                     && value_for(elements, resolver, Some(c), ph).is_none()
                 {
                     unbound.push(cid);
+                } else if used.is_some() {
+                    // E247 widened to bound values: the parameter's own range / enumValues.
+                    if let Some(v) = value_for(elements, resolver, Some(c), ph) {
+                        if let Err(expect) = check_param(&d, &v) {
+                            out.push((
+                                true,
+                                "E247",
+                                e.file_path.clone(),
+                                format!("{at}placeholder '{}' is '{v}' in configuration {cid}, but the value must lie within {expect}", ph.raw),
+                            ));
+                        }
+                    }
                 }
             }
             if !escapes.is_empty() {
@@ -912,8 +1141,9 @@ pub fn findings(elements: &[RawElement], resolver: &Resolver) -> Vec<(bool, &'st
                     "E242",
                     e.file_path.clone(),
                     format!(
-                        "placeholder '{}': the element is active in configuration(s) that do not select '{}': {} — gate it with appliesWhen",
+                        "{at}placeholder '{}': the {} is active in configuration(s) that do not select '{}': {} — gate it with appliesWhen",
                         ph.raw,
+                        if used.as_ref().is_some_and(|u| !u.path.is_empty()) { "entry" } else { "element" },
                         d.feature_qname,
                         escapes.join(", ")
                     ),
@@ -925,7 +1155,7 @@ pub fn findings(elements: &[RawElement], resolver: &Resolver) -> Vec<(bool, &'st
                     if firm { "E243" } else { "W245" },
                     e.file_path.clone(),
                     format!(
-                        "placeholder '{}' has no binding, fixed value or default in configuration(s): {}",
+                        "{at}placeholder '{}' has no binding, fixed value or default in configuration(s): {}",
                         ph.raw,
                         unbound.join(", ")
                     ),

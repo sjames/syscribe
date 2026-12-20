@@ -426,7 +426,11 @@ fn lex(src: &str) -> Result<Vec<Tok>, ExprError> {
                         let rest: String = cs[i..].iter().collect();
                         return Err(match crate::placeholders::feature_placeholder_prefix(&rest) {
                             Some(p) => ExprError::Unconfigured(p),
-                            None => ExprError::Parse("unexpected character '{'".to_string()),
+                            // GH #601: a variant-dependent value reference left in place without `--config`
+                            None => match crate::value_refs::left_in_expression(&rest) {
+                                Some(why) => ExprError::Calc(format!("value reference {why}")),
+                                None => ExprError::Parse("unexpected character '{'".to_string()),
+                            },
                         });
                     }
                     other => return Err(ExprError::Parse(format!("unexpected character '{other}'"))),

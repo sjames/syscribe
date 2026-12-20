@@ -122,8 +122,11 @@ Scenario: trips at the clearing time
   machine, so a step and the machine read the parameter alike.
 - **Product lines.** Under `--config` the reference reads the projected model, so a
   `features:` entry or element gated by `appliesWhen:` gives the value of that product. An
-  attribute whose value is itself a placeholder (`value: "{{Features::F.p}}"`) is `E331`: write
-  the placeholder in the machine instead.
+  attribute bound to a parameter (`value: "{{Features::F.p}}"`, GH #601) reads as the placeholder
+  it holds — `({{Features::F.p}} V)` with the entry's unit, else `({{Features::F.p|unit}})` — so
+  it is substituted like the placeholder: the product's value under `--config`, the default in
+  `validate`, and without `--config` a run asks for one. See
+  [variant-dependent attributes](#variant-dependent-attributes).
 - **Errors.** A reference that does not resolve, or cannot be read as an expression, is `E331`
   in `validate`, which then checks the machine with `0` (`0 s` in an `after:`) in its place, so
   no parse error points at the braces. `simulate`, `requirement-coverage` and `knockout` report
@@ -143,7 +146,7 @@ element is a `FeatureDef`, or a `::` path / `FEAT-` id that resolves to nothing,
 
 | Code | When |
 |---|---|
-| `E331` | A value reference does not resolve: the element is unknown, the attribute is unknown (the message lists the attributes that have a value), or the attribute has no single scalar value. In a state machine or a scenario step, also a reference that cannot be read as an expression (a unit written after it, a value that is itself a placeholder) |
+| `E331` | A value reference does not resolve: the element is unknown, the attribute is unknown (the message lists the attributes that have a value), or the attribute has no single scalar value. In a state machine or a scenario step, also a reference that cannot be read as an expression (a unit written after it) |
 | `W095` | Opt-in. A numeric literal in the body equals the **current** value of an attribute of an element the holder links to |
 | `W096` | A non-draft element's body holds a numeric literal equal to a **previous** value of such an attribute — a stale copy, found in git history |
 
@@ -181,6 +184,28 @@ committed versions of the file that holds it — one `git log --follow` and one
 per file — and collects the values it held before. A literal equal to one of them, and to no
 current value, is a stale copy: `46 852` left in a TestCase after the budget became `47 244`.
 Draft elements are exempt; without git nothing is reported.
+
+## Variant-dependent attributes
+
+An attribute held by an **alternative group** (same-name `features:` entries gated by
+`appliesWhen:`, see [variability](variability.md)) or **bound** to a feature parameter has a
+value per product (GH #601, `REQ-TRS-VARVAL-006`):
+
+- **With `--config`** every reader (`export --config`, `export --resolved --config`, the generator
+  request, `simulate`/`compile` under `--config`) reads the projected, substituted entry:
+  `Trips at {{Inverter.maxV}}` renders `Trips at 132 V` for the US product.
+- **Without `--config`** a reference in a body is left as written (`show`, `export`, the web
+  panel, MCP `docRendered`) rather than rendering an arbitrary alternative. In a machine or a
+  step, `validate` checks a gated one at its first alternative and a bound one at the
+  parameter's default; a run is refused with
+  ``… is variant-dependent — `maxV` is 253 V when Features::Grid::EU, 132 V when Features::Grid::US: run with --config <CONF>``
+  (a bound one with the feature parameter's own `reads feature parameter …` message).
+- **`refs Elem.attr`** lists every alternative with its condition, and the parameter a bound one
+  reads (`alternatives` in `--json`).
+- **Copies.** `W095` and `W096` compare a literal with every alternative's value.
+
+A plain duplicate (same-name entries, none gated, `W252`) is not variant-dependent: readers take
+the first, as before.
 
 ## Finding every use: `refs Elem.attr`
 

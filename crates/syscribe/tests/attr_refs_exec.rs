@@ -157,11 +157,11 @@ fn unresolvable_references_in_machines_are_e331_never_a_crash() {
     let m = Model::new("600");
     m.write(
         "Design/Bad.md",
-        "---\ntype: PartDef\nname: Bad\nfeatures:\n  - {name: viaParam, value: \"{{Features::Fast.holdMs}}\"}\n---\n\nA value that is itself a placeholder.\n",
+        "---\ntype: PartDef\nname: Bad\nfeatures:\n  - {name: viaParam, value: \"{{Features::Fast.holdMs}}\"}\n---\n\nA value bound to a feature parameter.\n",
     );
     m.write(
         "Behavior/Broken.md",
-        "---\ntype: StateDef\nname: Broken\nsubStates:\n  - name: A\n    isInitial: true\n    transitions:\n      - {target: B, accept: {payload: Go, as: g}, guard: \"g.x > {{Grid.noSuchAttr}}\"}\n      - {target: B, accept: {after: \"{{Grid.clearingMs}} ms\"}}\n      - {target: B, accept: {after: \"{{Bad.viaParam}}\"}}\n  - name: B\n---\n\nBroken references.\n",
+        "---\ntype: StateDef\nname: Broken\nsubStates:\n  - name: A\n    isInitial: true\n    transitions:\n      - {target: B, accept: {payload: Go, as: g}, guard: \"g.x > {{Grid.noSuchAttr}}\"}\n      - {target: B, accept: {after: \"{{Grid.clearingMs}} ms\"}}\n      - {target: B, accept: {payload: Stop, as: s}, guard: \"s.x > {{Bad.viaParam}}\"}\n  - name: B\n---\n\nBroken references.\n",
     );
     m.write(
         "Verification/TC-X-004.md",
@@ -172,7 +172,8 @@ fn unresolvable_references_in_machines_are_e331_never_a_crash() {
     let e331 = codes(&out, "E331");
     assert!(e331.iter().any(|l| l.contains("Grid.noSuchAttr") && l.contains("Broken")), "{out}");
     assert!(e331.iter().any(|l| l.contains("Grid.clearingMs") && l.contains("ms")), "{out}");
-    assert!(e331.iter().any(|l| l.contains("Bad.viaParam") && l.contains("Features::Fast.holdMs")), "{out}");
+    // GH #601 (REQ-TRS-VARVAL-006 #bound): an attribute bound to a parameter reads as its placeholder, not E331
+    assert!(e331.iter().all(|l| !l.contains("Bad.viaParam")), "{out}");
     // the machine is checked with a stand-in: no parse error points at the braces
     for code in ["E882", "E935"] {
         assert!(codes(&out, code).iter().all(|l| !l.contains("Broken")), "{code}: {out}");

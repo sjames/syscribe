@@ -144,8 +144,12 @@ fn text_of(v: &Yaml) -> String {
     }
 }
 
-/// Why `v` violates `eff`, if it does.
+/// Why `v` violates `eff`, if it does. A value bound to a feature parameter (`"{{Features::F.p}}"`, GH #601) is
+/// checked in each product, where the projection has substituted it (`projection::validate_projected`).
 fn violation(v: &Yaml, eff: &Effective) -> Option<String> {
+    if v.as_str().is_some_and(|t| crate::placeholders::parse_whole(t).is_some()) {
+        return None;
+    }
     if let Some((range, owner, raw)) = &eff.range {
         match number_of(v, eff.unit.as_deref()) {
             Ok(x) if range.contains(x) => {}

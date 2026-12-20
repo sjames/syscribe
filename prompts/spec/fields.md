@@ -46,7 +46,7 @@ computed by the tool and never authored.
 | `isDeploymentPackage` | PartDef/Part | bool | `false` |
 | `range` | AttributeDef | string | absent | Numeric interval of the type's values: `lo..hi`, `[lo, hi)`, … (GH #366); also bounds a literal event payload value of an `ItemDef` field it types (`E935`, GH #571) |
 | `pattern` | AttributeDef | string | absent | Regular expression a string value must match in full (GH #366) |
-| `default` | AttributeDef | any | absent | Value taken when none is given; must satisfy `range`/`pattern` (GH #366) |
+| `default` | AttributeDef | any | absent | Value taken when none is given; must satisfy `range`/`pattern` (GH #366). May be bound to a feature parameter, `"{{Features::F.p}}"` (§9.10, GH #601) |
 | `ram`, `flash`, `nvm`, `stack` | PartDef/Part | size | absent | Static memory a software part uses; `stack` counts toward RAM (GH #368) |
 | `ramCapacity`, `flashCapacity`, `nvmCapacity` | PartDef/Part | size | absent | Memory a hardware part offers (GH #368) |
 | `period`, `deadline` | PartDef/Part | duration | absent | Timing of a software part, e.g. `10 ms`; with `wcet` it is a task (GH #368) |
@@ -436,7 +436,7 @@ links:
 
 | Field | Applies to | Type |
 |---|---|---|
-| `appliesWhen` | Any element (incl. TestCase), or a Package | string/list | Boolean expression over FeatureDef QNames: `and`/`or`/`not`/parentheses; a bare QName or a list (AND) also work. Element/TestCase is included only in variants where it holds. A TestCase with no `appliesWhen` runs in every Configuration. On a Package it gates the whole subtree transitively; one declaration per path (`E228`), empty gated package `W026`. |
+| `appliesWhen` | Any element (incl. TestCase), or a Package | string/list | Boolean expression over FeatureDef QNames: `and`/`or`/`not`/parentheses; a bare QName or a list (AND) also work. Element/TestCase is included only in variants where it holds. A TestCase with no `appliesWhen` runs in every Configuration. On a Package it gates the whole subtree transitively; one declaration per path (`E228`), empty gated package `W026`. Also on an inline `features:`/`connections:`/`flowConnections:`/`bindingConnections:`/`successionConnections:` entry, conjoined with the element's condition and every enclosing entry's (`E209` checks it; `E228` does not apply); same-name `features:` entries so gated are alternatives (`E252`, `W252`, `W253`) (§9.10, GH #601). |
 | `featureModel` | FeatureDef/Configuration | string | QName of the system FeatureDef model root |
 | `features` | Configuration | map | Feature selections: `<FeatureDef QName>: true/false` (§9.8) |
 | `subConfigurations` | Configuration | string/list | **Optional** (§14.7, `ADR-SYS-HPLE-001`). One or more other `Configuration`s this one consolidates — reachable locally or via `[repos]` (peer-native qname, stable id, or `repoImports:` mount path), at any depth. Each entry must resolve to a real, internally-valid `Configuration` (`E516` dangling, `E517` wrong-type, `E518` not internally valid). A leaf tier with no lower tiers to consolidate simply omits it. |
@@ -586,7 +586,7 @@ Fields defined in the full specification (`spec/markdown-sysml-format.md`) that 
 | `target` | spec §3.7.1, §8.7.6 | Qualified name, optionally suffixed `::*` or `::**` / Feature chain identifying the occurrence whose feature is being assigned (e.g., `self`, `engine`) |
 | `text` | `metadata:` entry | free text of an applied metadata entry, e.g. a `ModelingMetadata::Rationale` |
 | `unit` | spec §3.6.1, §8.3.4 | Shorthand: qualified name of the unit for quantity attributes / Unit (for scalar quantities) |
-| `value` | spec §3.6.1, §8.5.2 | Literal default value or expression body (opaque string) / Bound expression (when specializing a non-enum AttributeDef). A single scalar `value:` (on a `features:` entry or an `Attribute`) is citable from prose as `{{Elem.attr}}` (§5.8, GH #452) |
+| `value` | spec §3.6.1, §8.5.2 | Literal default value or expression body (opaque string) / Bound expression (when specializing a non-enum AttributeDef). A single scalar `value:` (on a `features:` entry or an `Attribute`) is citable from prose as `{{Elem.attr}}` (§5.8, GH #452). May be bound to a feature parameter, `"{{Features::F.p}}"`: substituted per Configuration, the entry's `unit:` must be the parameter's (`E254`) (§9.10, GH #601) |
 | `valueKind` | spec §3.6.1, §8.5.2 | Binding semantics: `bound` (`=`), `initial` (`:=`), `default-bound` (`default =`), `default-initial` (`default :=`) / Binding semantics (default: `bound`); see §3.6.1 |
 | `viewpoint` | View | qualified name of the `ViewpointDef` the view conforms to (`W500` if it does not resolve) |
 

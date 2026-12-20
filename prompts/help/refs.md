@@ -30,6 +30,15 @@ value written as a number in the body of an element that links to `Elem` (W095 w
 previous value from the git history of the attribute's file (W096). Replace each copy
 with the reference. Values below 10 and years are never searched for.
 
+**Variant-dependent attributes (GH #601).** When the attribute is held by an alternative
+group (same-name `features:` entries gated by `appliesWhen:`) or bound to a feature
+parameter (`value: "{{Features::F.p}}"`), `Value:` lists every alternative with its
+condition (`253 V when Features::Grid::EU`) or the parameter it is bound to
+(`bound to Features::F.p`); `--json` adds `alternatives` (`value`, `unit`, `when`,
+`boundTo`). Uses count references to any alternative. Without `--config` such a
+reference is left as written in a rendered body; literal copies of every alternative are
+searched.
+
 **Uses in external documents (GH #530).** When `.syscribe.toml` names documents
 (`[documents] paths = ["../doc"]`), `refs <Elem>.<attr>` adds *Uses in documents*: the
 file, line and reference of every use in those files (Markdown and the `[documents]`
@@ -44,7 +53,7 @@ same way. See `help render`.
                     Inactive elements are omitted; if the start element itself
                     is inactive in C the command exits 1 naming it.
     --json          With <Elem>.<attr> only: one object {attribute, element, path,
-                    value, unit, file, uses, copies, stale, documentUses}; each use/copy has
+                    value, unit, file, alternatives, uses, copies, stale, documentUses}; each use/copy has
                     element, file and line, a stale copy also previous and commit.
 
 ## EXAMPLES

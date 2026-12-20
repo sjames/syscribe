@@ -1216,9 +1216,13 @@ parentheses (`(600 ms)`, converted by the units of the expression language); a n
 plain number; anything else, as written (a string or enumeration literal is quoted by the author). The
 substituted value is part of the lowered machine and its hash. Under `--config` the reference resolves
 in the projected model. A reference that does not resolve, a unit word written after a value that
-carries one, or an attribute whose value is itself a feature-parameter placeholder is `E331`; `validate`
+carries one is `E331`; `validate`
 then checks the machine with `0` (`0 s` in an `after:`) in its place, and lowering the machine for a
-run reports the `E331` and runs nothing. Executable `ActionDef`s and fault `injection:` values do not
+run reports the `E331` and runs nothing. An attribute whose value is bound to a feature parameter
+(§9.10, GH #601) reads as the placeholder it holds — `({{Features::F.p}} V)` with the entry's unit, else
+`({{Features::F.p|unit}})` — so it takes the product's value under `--config`, is checked at the
+parameter's default by `validate`, and asks for `--config` in a run without one, as the placeholder
+does. Executable `ActionDef`s and fault `injection:` values do not
 read value references.
 
 **Feature parameters.** A `{{X.y}}` whose element part resolves to a `FeatureDef`, or is a `::` path
@@ -1239,6 +1243,15 @@ apply to these placeholders as to body text. A gherkin block of a TestCase with 
 literal. Knockout's scenario detector re-runs a subject when a probe changes its TestCases' substituted
 step lines, so such a step makes its subject a reader; a step reading the same parameter as the machine
 cannot kill it, since both change together.
+
+**Variant-dependent attributes (GH #601).** An attribute held by an *alternative group* (same-name
+`features:` entries gated by `appliesWhen:`, §9.10) or bound to a feature parameter has a value per
+product. Under `--config` the reference reads the projected, substituted entry. Without `--config` it is
+left as written in prose (it never renders an arbitrary alternative); in an expression a gated one is
+checked by `validate` at its first alternative and refused in a run with
+``… is variant-dependent — `attr` is 253 V when …, 132 V when …: run with --config <CONF>``.
+`refs Elem.attr` lists every alternative with its condition, and the parameter a bound one reads
+(`alternatives` in `--json`). `W095`/`W096` compare a literal with every alternative's value.
 
 **Rendering.** `show`, the web detail panel and `export-html` replace each resolvable reference by
 the value as written followed by its unit (`47244 B`); the file keeps the raw form. The MCP
@@ -6660,6 +6673,30 @@ This drives two downstream capabilities (both dormant unless the variability dim
 - the **`syscribe matrix`** command — a Requirement × Configuration coverage grid whose columns are the model's `Configuration` elements and whose cells are *N/A* (requirement not active in that variant), *covered*, or *gap*;
 - the per-`Configuration` coverage rule **`W015`** (§9.11) — a requirement active in a configuration with no covering in-configuration `TestCase`.
 
+### Inline entries: gated alternatives and bound values (GH #601)
+
+A value that differs between products is written inside the one element that holds it, in one of two ways (`ADR-SYS-VARVAL-001`). Use **gated alternatives** when the value follows a feature *selection* (EU or US); use a **bound value** when it is a product *parameter* (bound per `Configuration`, ranged, possibly derived).
+
+**Gated entries.** An inline entry of `features:` (nested `features:` included), `connections:`, `flowConnections:`, `bindingConnections:` or `successionConnections:` may carry its own `appliesWhen:`, in the same language as an element's. The entry is in a projection only where its own condition, the condition of every entry it is nested in, and the owning element's effective condition all hold; a feature a staged `Configuration` leaves open keeps the entry, as it keeps an element. An entry's condition is *conjoined* with the element's, not a second node on the root-to-leaf path, so `E228` does not apply to it. Its operands are checked as an element's are: a malformed expression or an operand that is not a `FeatureDef` is `E209`, the message naming the entry by its path (`outer.inner`, `connections[0]`). `feature <F>` lists such entries under *Gates* as `Elem.entry` (for `F` or a feature beneath it) and `list --feature <F>` lists their owners.
+
+**Alternative groups.** Within one `features:` list (each nesting level on its own), entries with the same `name:` form an *alternative group*. A same-name feature inherited through `supertype:`/`typedBy:`/`subsets:` is a redefinition (§8), never part of a group.
+
+- When at least one entry of the group carries `appliesWhen:` and a stored `Configuration` makes two of them active, it is error **`E252`**, naming the Configuration, the attribute path and both conditions (also under `validate --config` for that Configuration). An entry a staged Configuration leaves undecided is not a clash.
+- A group none of whose entries is gated is a plain duplicate, warning **`W252`**; readers take the first.
+- `feature-check --deep` reports **`W253`** for a group that, in some valid product the SAT engine finds, has two active entries, or none while its element is active (with a witness selection).
+
+```yaml
+features:
+  - {name: maxV, value: 253, unit: V, appliesWhen: Features::Grid::EU}
+  - {name: maxV, value: 132, unit: V, appliesWhen: Features::Grid::US}
+  - {name: limit, value: "{{Features::Inverter.limitV}}", unit: V}
+  - {name: holdMs, value: "{{Features::Inverter.holdMs}}"}   # takes the parameter's unit
+```
+
+**Bound values.** The `value:` and `default:` of a `features:` entry, an `Attribute`'s `value:` and an `AttributeDef`'s `default:` may be a quoted string that is exactly one feature-parameter placeholder (`"{{Features::F.p}}"` or `"{{FEAT-X.p}}"`, no `|unit`, nothing around it; any other text stays a string value). In a projection that matches a stored `Configuration` the value is the binding, else the parameter's fixed `value:`, else its derived value, else its `default:`, typed as a number, Boolean or string as a tagged value is (§9.7); an unresolved one stays as written. The base model keeps the placeholder. The placeholder diagnostics apply as for a body placeholder (`E240`–`E243`, `W245`, `W246`), with the entry's own condition and its enclosing entries' counting for `E242`; a value outside the parameter's `range:`/`enumValues:` is `E247`. An entry's `unit:` must equal the parameter's `unit:` (`SI::` ignored), else **`E254`**; an entry with no `unit:` takes the parameter's. The owner is a consumer of the parameter (`feature <F>`, `refs <F>`, `links`). A data-type range (`E681`/`E682`) is checked on the substituted value, under `--config`.
+
+**Readers.** `--config` views (`export --config`, `validate --config`, the generator request, diagrams, baselines with `frozenScope.config`) see the projected, substituted entry. Without `--config`, a value reference (§5.8) to an attribute held by an alternative group or bound to a parameter is left as written in prose, reads as the placeholder it holds in an expression (bound), and is refused in an execution with a message that asks for `--config` (gated); `refs Elem.attr` lists every alternative with its condition and the parameter a bound one reads.
+
 ### 9.10.1 Opt-in (the variability dimension is dormant by default)
 
 The variability dimension is **active** only when both (a) at least one `FeatureDef` exists, and (b) at least one element links to it (a `Configuration`, or any element/`TestCase` carrying `appliesWhen:`). When it is dormant:
@@ -7391,7 +7428,7 @@ A finding code's first letter is its severity: `E` = error, `W` = warning, `I` =
 | Codes | Family | Specified in |
 |---|---|---|
 | `E050`, `W050` | Build-system integration (`buildExports:`) | §9.6–§9.9 fields; catalogue |
-| `E200`–`E251`, `W011`–`W027`, `W048`, `W239`–`W240`, `W245`–`W246`, `W248` | Product-line engineering, `feature-check`, the `--config` lens, single-file feature models, Configuration inheritance | §9.6a.3, §9.8, §9.10, §9.11 |
+| `E200`–`E252`, `E254`, `W011`–`W027`, `W048`, `W239`–`W240`, `W245`–`W246`, `W248`, `W252`–`W253` | Product-line engineering, `feature-check`, the `--config` lens, single-file feature models, Configuration inheritance, gated alternative entries and bound values | §9.6a.3, §9.8, §9.10, §9.11 |
 | `W090`, `W097` | Suspect links (trace links and `implementedBy:` code symbols); `elementBaselines:`/`elementLinkProvenance:` entries of an anchor package (`W097`) | §3.19, §12.8, §12.10.6; `ADR-SYS-SUSLINK-001` |
 | `W092`–`W094` | Item and question references in prose (`REQ-X#slug`, `PI-Y#Qn`) | §5.7, §8.11.6 |
 | `E331`, `W095`, `W096`, `W098` | Value references in prose and scenarios (`{{Elem.attr}}`, `[references] copied_values`), and in external documents (`W098`, `[documents]`) | §5.8 |
@@ -9080,7 +9117,7 @@ A system context is an ordinary `PartDef`, a *context composite*, that holds the
 
 **Diagrams.** A derived IBD of a context composite draws an external usage with the stereotype «actor» and an environment usage «environment», dashed; a derived BDD draws the definition of an external usage «actor». Actors sit beside the system in the same frame, and the composite's connections join their ports to the system's boundary ports. An `appliesWhen:` on an actor badges it optional and `--config` drops it, as for any part (§8.16.8.2). SVG and sprotty dash an environment usage; DOT dashes it too, PlantUML shows the stereotype with a dashed line, and Mermaid writes the stereotype above the name. `role:` is read on an inline `features:` entry only, so an actor is always declared inline, not as a child `Part` file; the parts inside an actor's definition at `depth: 2` are drawn as ordinary parts. A BDD marks a definition «actor» when some drawn block uses it as an actor.
 
-**Boundary check.** In a context composite every port of a product part (an inline usage or a child `Part` file) must be reached by one of the composite's `connections:`, `flowConnections:` or `bindingConnections:` as `<usage>.<port>`; one that is not is `W996`. The ports are those along the part's `typedBy:`/`supertype:` chain: `type: Port` features, features typed by a `PortDef`, and child `Port` files. An entry counts only when each of its ends is on a part of the composite or on the composite's own port, so under `--config` a connection to an actor the variant drops reaches nothing. A port that is an inline feature with its own `appliesWhen:` is judged by the entries written, as in the whole model, because `--config` does not project inline features; gate such a port together with its actor. The check is opt-in by construction: a part with no `role: external` usage is not a context and is never checked. A context composite is the root of its context: nothing has to use it as a type (no `W007`).
+**Boundary check.** In a context composite every port of a product part (an inline usage or a child `Part` file) must be reached by one of the composite's `connections:`, `flowConnections:` or `bindingConnections:` as `<usage>.<port>`; one that is not is `W996`. The ports are those along the part's `typedBy:`/`supertype:` chain: `type: Port` features, features typed by a `PortDef`, and child `Port` files. An entry counts only when each of its ends is on a part of the composite or on the composite's own port, so under `--config` a connection to an actor the variant drops reaches nothing. A port that is an inline feature with its own `appliesWhen:` is judged in each product by the entries `--config` keeps (§9.10: the projection drops an inline entry whose condition is false, GH #448), so gate such a port together with its actor. The check is opt-in by construction: a part with no `role: external` usage is not a context and is never checked. A context composite is the root of its context: nothing has to use it as a type (no `W007`).
 
 | Code | Condition |
 |---|---|

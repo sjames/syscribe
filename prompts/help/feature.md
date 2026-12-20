@@ -6,7 +6,11 @@
 ## DESCRIPTION
 Shows a single FeatureDef's card: its doc, groupKind, requires/excludes,
 parameters (with binding times), the Configurations that select it, and every
-element it gates (whose appliesWhen names it). The argument may be the qualified name, the bare name or the stable `FEAT-*` id.
+element it gates (whose appliesWhen names it). Inline entries gated by it, or by a
+feature beneath it, are listed under Gates as `Elem.entry (inline entry)` (`--json`: a
+gate with `"type": "features entry"` and `"entry": <path>`; GH #601). Consumers include
+the elements whose `features:` entry or Attribute value is bound to a parameter
+(`value: "{{Features::F.p}}"`). The argument may be the qualified name, the bare name or the stable `FEAT-*` id.
 Errors (exit 1) on a non-FeatureDef arg.
 
 ## EXAMPLES

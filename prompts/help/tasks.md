@@ -112,6 +112,8 @@ or `syscribe help --search <keyword>` to find a command by what it does.
     Draw what runs on which node     deploymentKind: on hw parts, allocate software to them, then a Diagram with diagramKind: Deployment + subject: <package or node>  ->  syscribe -m model/ diagram export <Diagram> --format svg; W734 = software deployed nowhere
     Coverage incl. peer-repo reqs    syscribe -m model/ requirement-coverage --repos   (also coverage --repos, matrix --repos; peer requirements your elements reference, judged by your evidence)
     Compare two variants             syscribe -m model/ diff --config <A> --config <B>
+    A value that differs per variant  same-name features: entries gated by appliesWhen ({name: maxV, value: 253, appliesWhen: Features::Grid::EU}, one per product), or one bound to a parameter (value: "{{Features::F.p}}")  ->  syscribe -m model/ export --config <C>; E252/W252 = two apply, feature-check --deep W253 = two or none in some product
+    Where a variant value is read    syscribe -m model/ refs <Elem>.<attr>   (every alternative with its condition, the parameter a bound one reads; {{Elem.attr}} stays as written without --config)
     Reuse a variant's evidence       [results] transfer = "report"|"credit" in .syscribe.toml, ingest with --config, then: syscribe -m model/ results transfer --config <B>   (why each record does or does not transfer; transferable: false opts a TestCase out; W618 = slice-identical records disagree)
     Validate every variant (CI)      syscribe -m model/ validate --all-configs
     Add a Configuration to a TestPlan  syscribe -m model/ set <TP> configurations.add <CONF> --by <you> --commit   (also testCases, runsOn; .remove)

@@ -255,6 +255,19 @@ pub fn resolve(scope: &Scope<'_>, view_resolver: &Resolver, full_resolver: &Reso
     }
     let as_ref = vr::ValueRef { raw: r.raw.clone(), elem: r.elem.clone(), path: r.path.clone(), line: r.line, start: r.start, end: r.end };
     match vr::resolve(scope.view, view_resolver, children, &as_ref) {
+        // GH #601: a value bound to a feature parameter, or an alternative group, has a value per product only
+        vr::Resolution::Value { attr, .. } if attr.bound.is_some() => Err(format!(
+            "`{}.{}` is bound to {} — its value depends on the product: choose a Configuration with --config",
+            r.elem,
+            attr.path,
+            attr.bound.as_deref().unwrap_or_default()
+        )),
+        vr::Resolution::Variant { alternatives, .. } => Err(format!(
+            "`{}.{}` is variant-dependent ({}) — choose a Configuration with --config",
+            r.elem,
+            r.path,
+            vr::describe_alternatives(&alternatives)
+        )),
         vr::Resolution::Value { elem, attr } => Ok(Quantity { value: attr.value.clone().unwrap_or_default(), unit: attr.unit.clone(), target: vr::label(elem), attr: attr.path }),
         vr::Resolution::Error(m) => Err(m),
         vr::Resolution::NotOurs => Err(format!(

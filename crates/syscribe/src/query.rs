@@ -1685,11 +1685,14 @@ pub fn cmd_list(
         })
         .map(|f| std::iter::once(f.qualified_name.as_str()).chain(f.frontmatter.id.as_deref()).collect())
         .unwrap_or_default();
+    let lalias = syscribe_model::variability::feature_id_to_qname(elements);
     let gates_feature = |e: &RawElement, _feat: &str| -> bool {
-        match syscribe_model::variability::effective_expr(e, &lpkg) {
+        let own = match syscribe_model::variability::effective_expr(e, &lpkg) {
             Some(expr) => expr.operands().iter().any(|o| feature_names.iter().any(|n| n == o)),
             None => false,
-        }
+        };
+        // GH #601 (REQ-TRS-VARVAL-002): an element whose inline entry is gated by the feature (or one beneath it)
+        own || feature_names.first().is_some_and(|q| !syscribe_model::variant_values::gated_entries(e, q, &lalias).is_empty())
     };
 
     let type_filter_lc = type_filter.to_lowercase();
@@ -2825,6 +2828,12 @@ pub fn refs_value(elements: &[RawElement], resolver: &Resolver, model_root: &std
         eprintln!("{} has no attribute `{path}` — attributes with a value: {}", vr::label(t), vr::available(&attrs).join(", "));
         std::process::exit(1);
     };
+    // GH #601 (REQ-TRS-VARVAL-006 #refs): every alternative of a gated group, and the parameter a bound value reads.
+    let alts: Vec<vr::Attr> = {
+        let a: Vec<vr::Attr> = vr::alternatives(&attrs, &attr.path).into_iter().cloned().collect();
+        if a.is_empty() && (attr.bound.is_some() || attr.when.is_some()) { vec![attr.clone()] } else { a }
+    };
+    let bound_to = |a: &vr::Attr| a.bound.as_deref().map(|b| b.trim_start_matches('{').trim_end_matches('}').trim().to_string());
     let tlabel = vr::label(t);
     let full_key = format!("{tlabel}.{}", attr.path);
     let full = full_key.clone();
@@ -2833,8 +2842,8 @@ pub fn refs_value(elements: &[RawElement], resolver: &Resolver, model_root: &std
     let mut uses: Vec<(&RawElement, usize, String)> = Vec::new();
     for e in elements {
         for r in vr::scan(&e.doc) {
-            if let vr::Resolution::Value { elem, attr: a } = vr::resolve(elements, resolver, &children, &r) {
-                if std::ptr::eq(elem, t) && a.path == attr.path {
+            if let Some((elem, path)) = vr::resolve(elements, resolver, &children, &r).target() {
+                if std::ptr::eq(elem, t) && path == attr.path {
                     uses.push((e, r.line + 1, r.raw.clone()));
                 }
             }
@@ -2842,8 +2851,8 @@ pub fn refs_value(elements: &[RawElement], resolver: &Resolver, model_root: &std
         // GH #590: a state machine's expressions read the value too (line 0: the machine's frontmatter)
         for text in vr::machine_strings(&e.frontmatter) {
             for r in vr::scan(text) {
-                if let vr::Resolution::Value { elem, attr: a } = vr::resolve(elements, resolver, &children, &r) {
-                    if std::ptr::eq(elem, t) && a.path == attr.path && !uses.iter().any(|(u, l, raw)| std::ptr::eq(*u, e) && *l == 0 && *raw == r.raw) {
+                if let Some((elem, path)) = vr::resolve(elements, resolver, &children, &r).target() {
+                    if std::ptr::eq(elem, t) && path == attr.path && !uses.iter().any(|(u, l, raw)| std::ptr::eq(*u, e) && *l == 0 && *raw == r.raw) {
                         uses.push((e, 0, r.raw.clone()));
                     }
                 }
@@ -2882,6 +2891,7 @@ pub fn refs_value(elements: &[RawElement], resolver: &Resolver, model_root: &std
             "value": attr.value,
             "unit": attr.unit,
             "file": attr.file,
+            "alternatives": alts.iter().map(|a| serde_json::json!({"value": a.value, "unit": a.unit, "when": a.when, "boundTo": bound_to(a)})).collect::<Vec<_>>(),
             "uses": uses.iter().map(|(e, line, raw)| serde_json::json!({"element": who(e), "file": e.file_path, "line": line, "raw": raw, "in": if *line == 0 { "machine" } else { "body" }})).collect::<Vec<_>>(),
             "copies": copies.iter().map(|(e, c)| serde_json::json!({"element": who(e), "file": e.file_path, "line": c.literal.line + 1, "literal": c.literal.text})).collect::<Vec<_>>(),
             "stale": stale.iter().map(|(e, c)| {
@@ -2894,7 +2904,22 @@ pub fn refs_value(elements: &[RawElement], resolver: &Resolver, model_root: &std
     }
     println!("# Value references to: {full}");
     println!();
-    println!("Value: {} ({})", attr.rendered().unwrap_or_else(|| "(no scalar value)".into()), attr.file);
+    if alts.len() > 1 {
+        println!("Value: variant-dependent, {} alternatives ({})", alts.len(), attr.file);
+        for a in &alts {
+            let v = match bound_to(a) {
+                Some(p) => format!("bound to {p}"),
+                None => a.rendered().unwrap_or_else(|| "(no scalar value)".into()),
+            };
+            println!("- {v} {}", a.when.as_deref().map(|w| format!("when {w}")).unwrap_or_else(|| "(ungated)".into()));
+        }
+        println!("Without --config a reference to it is left as written; `--config <CONF>` reads the product's value.");
+    } else if let Some(p) = bound_to(&attr) {
+        println!("Value: bound to {p}{} ({})", attr.when.as_deref().map(|w| format!(" when {w}")).unwrap_or_default(), attr.file);
+        println!("Without --config a reference to it is left as written; `--config <CONF>` reads the product's value.");
+    } else {
+        println!("Value: {}{} ({})", attr.rendered().unwrap_or_else(|| "(no scalar value)".into()), attr.when.as_deref().map(|w| format!(" when {w}")).unwrap_or_default(), attr.file);
+    }
     if let Some(l) = &ko_line {
         println!(
             "Knockout: {} in {} ({})",

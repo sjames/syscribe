@@ -309,7 +309,20 @@ fn drop_inactive_entries(e: &mut RawElement, sel: &Selection, alias: &std::colle
             l.retain(|x| holds(x));
         }
     };
+    // A nested `features:` entry is gated by its own condition too, inside every entry that holds it (GH #601,
+    // REQ-TRS-VARVAL-002 #semantics).
+    fn nested(list: &mut [serde_yaml::Value], holds: &dyn Fn(&serde_yaml::Value) -> bool) {
+        for x in list.iter_mut() {
+            if let Some(serde_yaml::Value::Sequence(sub)) = x.as_mapping_mut().and_then(|m| m.get_mut("features")) {
+                sub.retain(|y| holds(y));
+                nested(sub, holds);
+            }
+        }
+    }
     retain(&mut e.frontmatter.features);
+    if let Some(l) = e.frontmatter.features.as_mut() {
+        nested(l, &holds);
+    }
     retain(&mut e.frontmatter.connections);
     retain(&mut e.frontmatter.flow_connections);
     retain(&mut e.frontmatter.binding_connections);
@@ -583,11 +596,17 @@ pub fn validate_projected(
     let res = validator::validate_with_config(&active, &config);
     // Tagged values that hold a feature-parameter placeholder are checked at this variant's value
     // (REQ-TRS-META-015). Only a substituted copy is checked, and only for the typed-value codes.
-    if crate::placeholders::metadata_any(&active) {
+    // A value bound to a feature parameter (GH #601) is checked against its data type (E681/E682) the same way.
+    let bound = crate::placeholders::values_any(&active);
+    if crate::placeholders::metadata_any(&active) || bound {
         let mut view = active.clone();
         crate::placeholders::substitute(&mut view, full, &wanted);
         let typed = validator::validate_with_config(&view, &config);
-        findings.extend(typed.findings.into_iter().filter(|f| matches!(f.code, "E322" | "E323" | "E324" | "E325" | "E326" | "E327")));
+        let raw: HashSet<(String, String)> = res.findings.iter().filter(|f| matches!(f.code, "E681" | "E682")).map(|f| (f.file.clone(), f.message.clone())).collect();
+        findings.extend(typed.findings.into_iter().filter(|f| {
+            matches!(f.code, "E322" | "E323" | "E324" | "E325" | "E326" | "E327")
+                || (bound && matches!(f.code, "E681" | "E682") && !raw.contains(&(f.file.clone(), f.message.clone())))
+        }));
     }
     findings.extend(
         res.findings

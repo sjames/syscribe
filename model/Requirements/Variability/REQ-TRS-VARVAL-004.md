@@ -25,6 +25,7 @@ The `value:` and `default:` of a `features:` entry, an `Attribute`'s `value:` an
 3. {#findings} **Findings.** `E240`–`E243`, `W245` and `W246` apply as for a body placeholder, with
    the entry's effective condition for `E242`. A value outside the parameter's `range:` or
    `enumValues:` is `E247`. An entry `unit:` different from the parameter's `unit:` (`SI::`
-   ignored) is `E254`; an entry without `unit:` takes the parameter's.
+   ignored), or a `unit:` where the parameter declares none, is `E254`; an entry without `unit:`
+   takes the parameter's.
 4. {#consumers} **Consumers.** `feature <F>`, `refs <F>`, `links` and the generator request's
    `consumedBy` list the owner as a consumer of the parameter.

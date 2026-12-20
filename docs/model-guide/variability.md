@@ -162,6 +162,32 @@ New findings specific to this form: `E231` (an entry has no `name:`, isn't a map
 
 An inline `features:` usage or a `connections:`/`flowConnections:`/`bindingConnections:`/`successionConnections:` entry may carry its own `appliesWhen:` too; it is in a `--config` projection (and its diagram, `diff`, `validate --config`) only where the condition holds, exactly as a child element would be. `diff` lists such entries under "Inline usages and connections that differ" (`usages` in `--json`). Gate a connection together with the usage it joins. A child `Part` element cannot carry `role:`, so a variant-specific actor is an inline entry with `role: external` and `appliesWhen:`.
 
+The entry's condition is **conjoined** with the element's effective condition and with the condition of every `features:` entry it is nested in (a nested entry is dropped with its holder), so it is not a second `appliesWhen:` on the root-to-leaf path and `E228` does not apply. Its operands are checked as an element's are: a malformed expression or an operand that is not a `FeatureDef` is `E209`, naming the entry by its path (`outer.inner`, `connections[0]`). `feature <F>` lists such entries under *Gates* (`Elem.entry`, also for a feature beneath `F`), and `list --feature <F>` their owners.
+
+### A value that differs between products (GH #601)
+
+Keep one element and state the value inside it, in one of two ways (`ADR-SYS-VARVAL-001`):
+
+- **It follows a selection** (EU or US): write same-name `features:` entries, one per alternative, gated by exclusive `appliesWhen:` conditions — an *alternative group*.
+- **It is a parameter of the product** (bound per Configuration, ranged, possibly derived): bind it once with a whole-value placeholder — see [bound values](#bound-values) below.
+
+```yaml
+features:
+  - {name: maxV, value: 253, unit: V, appliesWhen: Features::Grid::EU}
+  - {name: maxV, value: 132, unit: V, appliesWhen: Features::Grid::US}
+  - {name: limit, value: "{{Features::Inverter.limitV}}"}     # bound: one line in total
+```
+
+`export --config CONF-US` (and `validate --config`, diagrams, the generator request, baselines with `frozenScope.config`) sees one `maxV`, 132 V. Same-name entries of one list (each nesting level on its own; a feature inherited through `supertype:`/`typedBy:` is a redefinition, not part of the group) are checked:
+
+| Code | When |
+|---|---|
+| `E252` | A stored Configuration makes two entries of a group active and at least one carries `appliesWhen:`. The message names the Configuration, the attribute and both conditions. An entry a staged Configuration leaves undecided is not a clash |
+| `W252` | A group none of whose entries is gated: a plain duplicate (readers take the first). Existing models keep validating; rename one entry, or gate both |
+| `W253` | `feature-check --deep`: some valid product (found by the SAT engine, with a witness) has two active entries, or none while the element is active |
+
+A value reference `{{Inverter.maxV}}` reads the projected entry under `--config` and stays as written without it ([value references](value-references.md#variant-dependent-attributes)); `refs Inverter.maxV` lists every alternative with its condition.
+
 ```yaml
 appliesWhen: Features::Wdt                                  # bare
 appliesWhen: [Features::Wdt, Features::CortexM]             # list = AND
@@ -214,7 +240,9 @@ A typed numeric or enumerated frontmatter field can take its value from a parame
 
 **Executable scenario steps** (GH #609, `REQ-TRS-PHOLD-004`). In a TestCase with a `subject:`, a placeholder in a step line (`Given`/`When`/`Then`/`And`/`But`/`*`) or an `Examples:` row of a `gherkin` block is read too, although it is inside a fence: under `--config` it takes the value the same placeholder takes in the machine (binding, fixed value, derived value, default), with the machine's unit rule (as written; a unit after it, `When {{Features::Mppt::GlobalScan.scanPeriodS}} s elapses`, or `|unit`). Feature, Scenario and Examples titles are never substituted, so a scenario keeps its title, and its recorded results, in every product. Without `--config` the step keeps the placeholder and errors quoting it, as a machine does; `validate` checks the steps at the values it checks the machines at (defaults, or the bound values with `validate --config`; `W248` names a TestCase whose step reads a parameter with no default), so no `E886` points at the braces. The rules below apply to these placeholders, and `feature <qname>` lists the TestCase as a consumer. A gherkin block of a TestCase with no `subject:` is documentation and stays literal. A step that reads the same parameter as the machine changes with it, so it cannot catch a wrong value ([knockout](knockout.md)): keep a scenario with an independent expected value.
 
-v1 covers an element's Markdown body and `name`, the typed fields above and executable scenario steps. Rules: `E240` (placeholder used but no feature model or no configuration), `E241` (unknown feature or parameter), `E242` (the element is active in a configuration that does not select the feature — gate it with `appliesWhen`), `E243`/`W245` (no binding, value or default in a configuration where the element is active; error for approved elements, warning for drafts), `W246` (a `runtime` parameter has no value at projection time). Note: configurations that select the same features but bind different parameters are told apart by the configuration the command resolved last (the lens), not by the selection alone.
+<a id="bound-values"></a>**Bound values** (GH #601, `REQ-TRS-VARVAL-004`). The `value:` and `default:` of a `features:` entry, an `Attribute`'s `value:` and an `AttributeDef`'s `default:` may be a whole-value placeholder too (`value: "{{Features::Inverter.limitV}}"`; exactly one placeholder, quoted, no `|unit`; other text stays a string). The base model keeps it; a projection substitutes the binding, else the fixed, derived or default value, typed as a number, Boolean or string, and an entry with no `unit:` takes the parameter's. An entry `unit:` that differs from the parameter's (`SI::` ignored), or a unit on a parameter that declares none, is `E254`. The rules below apply with the entry's own `appliesWhen:` (and its enclosing entries') counting for `E242`, and a bound value outside the parameter's `range:`/`enumValues:` is `E247`. A data-type range (`E681`/`E682`) is checked on the substituted value, under `--config`. The owner is a consumer of the parameter in `feature <F>`, `links` and `refs <F>`.
+
+v1 covers an element's Markdown body and `name`, the typed fields above, bound values and executable scenario steps. Rules: `E240` (placeholder used but no feature model or no configuration), `E241` (unknown feature or parameter), `E242` (the element is active in a configuration that does not select the feature — gate it with `appliesWhen`), `E243`/`W245` (no binding, value or default in a configuration where the element is active; error for approved elements, warning for drafts), `W246` (a `runtime` parameter has no value at projection time). Note: configurations that select the same features but bind different parameters are told apart by the configuration the command resolved last (the lens), not by the selection alone.
 
 **Binding time.** A parameter may declare an optional `bindingTime:` — *when* its value is resolved, from the PLE triad ordered earliest→latest: `compile` (build / codegen) · `load` (deployment / startup) · `runtime` (live). It is orthogonal to `isFixed:`/`value:` (a value fixed in the model, i.e. no variability). Absent = unspecified (opts out of the checks below).
 

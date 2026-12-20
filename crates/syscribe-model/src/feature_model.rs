@@ -2075,6 +2075,67 @@ pub fn check_feature_model_deep(elements: &[RawElement]) -> DeepReport {
         }
     }
 
+    // ── W253: an alternative group with two active entries, or none, in some valid product ──
+    // (GH #601, REQ-TRS-VARVAL-003 #deep). Only groups with a gated entry; a plain duplicate is W252.
+    for e in elements.iter().filter(|e| crate::variant_values::has_groups(&e.frontmatter)) {
+        let owner = elem_aw(e);
+        for g in crate::variant_values::groups(&e.frontmatter).into_iter().filter(|g| g.gated()) {
+            let Ok(exprs) = g.members.iter().map(|m| crate::variant_values::gates_expr(&m.gates, &feat_alias)).collect::<Result<Vec<_>, _>>() else {
+                continue; // a malformed gate is E209
+            };
+            // A fresh encoding with the owner asserted; `None` when an operand is no feature (E209).
+            let base = || -> Option<Cnf> {
+                let mut cnf = enc.cnf();
+                if let Some(o) = &owner {
+                    let l = tseitin(o, &enc.var_of, &mut cnf)?;
+                    cnf.add(vec![l]);
+                }
+                Some(cnf)
+            };
+            let witness = |cnf: &Cnf| crate::solver::solve_model(cnf).map(|m| witness_str(&enc.names, enc.names.len(), &m)).unwrap_or_default();
+            let label = |i: usize| crate::variant_values::member_label(&g, &g.members[i]);
+            // two entries active together
+            'pairs: for i in 0..exprs.len() {
+                for j in i + 1..exprs.len() {
+                    if exprs[i].is_none() && exprs[j].is_none() {
+                        continue; // two ungated entries: always together, a duplicate
+                    }
+                    let Some(mut cnf) = base() else { break 'pairs };
+                    let mut ok = true;
+                    for x in [&exprs[i], &exprs[j]].into_iter().flatten() {
+                        match tseitin(x, &enc.var_of, &mut cnf) {
+                            Some(l) => cnf.add(vec![l]),
+                            None => ok = false,
+                        }
+                    }
+                    if ok && crate::solver::is_sat(&cnf, &[]) {
+                        rep.findings.push(warn("W253", &e.file_path, format!(
+                            "'{}': two `features:` entries named `{}` can be active in the same valid product — {} and {}. Witness: {}",
+                            e.qualified_name, g.path(), label(i), label(j), witness(&cnf))));
+                        break 'pairs;
+                    }
+                }
+            }
+            // no entry active while the element is
+            if exprs.iter().all(Option::is_some) {
+                if let Some(mut cnf) = base() {
+                    let mut ok = true;
+                    for x in exprs.iter().flatten() {
+                        match tseitin(x, &enc.var_of, &mut cnf) {
+                            Some(l) => cnf.add(vec![Lit { var: l.var, neg: !l.neg }]),
+                            None => ok = false,
+                        }
+                    }
+                    if ok && crate::solver::is_sat(&cnf, &[]) {
+                        rep.findings.push(warn("W253", &e.file_path, format!(
+                            "'{}': in a valid product the element is active and none of its `features:` entries named `{}` is ({}). Witness: {}",
+                            e.qualified_name, g.path(), (0..exprs.len()).map(label).collect::<Vec<_>>().join(", "), witness(&cnf))));
+                    }
+                }
+            }
+        }
+    }
+
     // ── E227/W020: global appliesWhen-implication along reference edges ──
     let resolver = crate::resolver::Resolver::new(elements);
     let base_vars = enc.names.len();

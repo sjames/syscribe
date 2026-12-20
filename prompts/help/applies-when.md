@@ -33,6 +33,18 @@ non-zero, so a gate is never silently applied on top of an unsound feature model
 
 Only the `appliesWhen:` key is changed; every other byte of the file is preserved.
 
+**Inline entries (GH #601).** An entry of `features:` (nested ones included),
+`connections:`, `flowConnections:`, `bindingConnections:` or `successionConnections:` may
+carry its own `appliesWhen:` (edit it in the file; this command sets the element's). The
+entry is in a product only where its condition, its enclosing entries' and the element's
+effective condition hold; E209 checks it, naming the entry by its path, and E228 does not
+apply. Same-name `features:` entries gated this way are alternatives, one per product
+(`{name: maxV, value: 253, appliesWhen: Features::Grid::EU}` beside the US one): two
+active in a stored Configuration is E252, an ungated duplicate W252, and
+`feature-check --deep` reports W253 for any product with two or none. A value that is a
+product parameter is bound instead: `value: "{{Features::F.p}}"`. `feature <F>` lists
+gated entries under Gates; `list --feature <F>` lists their owners.
+
 ## OPTIONS
     (no flag)        Read mode: show the element's own and effective gate.
     --set "<expr>"   Set/replace the gate (by FEAT-* id or FeatureDef qualified name).

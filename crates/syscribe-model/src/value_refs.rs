@@ -91,6 +91,11 @@ pub struct Attr {
     /// The attribute's path among the [`own_attributes`] of that file's element (differs from
     /// `path` for an `Attribute` child, whose own path is `value`/`default`).
     pub own_path: String,
+    /// For a `features:` entry, its `appliesWhen:` and that of every entry holding it, joined with `and`
+    /// (GH #601); `None` when nothing gates it.
+    pub when: Option<String>,
+    /// The feature-parameter placeholder the value is bound to (`{{Features::F.p}}`, GH #601), when it is one.
+    pub bound: Option<String>,
 }
 
 impl Attr {
@@ -120,15 +125,23 @@ fn scalar(v: &Y) -> Option<String> {
     }
 }
 
-fn feature_attrs(list: &[Y], prefix: &str, file: &str, out: &mut Vec<Attr>) {
+/// The feature-parameter placeholder a value is bound to, when it is exactly one (GH #601).
+fn bound_of(value: Option<&str>) -> Option<String> {
+    value.filter(|v| v.contains("{{")).and_then(crate::placeholders::parse_whole).map(|p| p.raw)
+}
+
+fn feature_attrs<'a>(list: &'a [Y], prefix: &str, gates: &[&'a Y], file: &str, out: &mut Vec<Attr>) {
     for f in list {
         let Some(name) = f.get("name").and_then(Y::as_str) else { continue };
         let path = if prefix.is_empty() { name.to_string() } else { format!("{prefix}.{name}") };
         let value = f.get("value").and_then(scalar).or_else(|| f.get("default").and_then(scalar));
         let unit = f.get("unit").and_then(scalar);
-        out.push(Attr { path: path.clone(), value, unit, kind: AttrKind::Feature, file: file.to_string(), own_path: path.clone() });
+        let mut g = gates.to_vec();
+        g.extend(f.get("appliesWhen").filter(|a| !a.is_null()));
+        let bound = bound_of(value.as_deref());
+        out.push(Attr { path: path.clone(), value, unit, kind: AttrKind::Feature, file: file.to_string(), own_path: path.clone(), when: crate::variant_values::condition_text(&g), bound });
         if let Some(Y::Sequence(sub)) = f.get("features") {
-            feature_attrs(sub, &path, file, out);
+            feature_attrs(sub, &path, &g, file, out);
         }
     }
 }
@@ -140,12 +153,14 @@ pub fn own_attributes(elements: &[RawElement], resolver: &Resolver, e: &RawEleme
     let file = e.file_path.as_str();
     let mut out = Vec::new();
     if let Some(fs) = fm.features.as_ref() {
-        feature_attrs(fs, "", file, &mut out);
+        feature_attrs(fs, "", &[], file, &mut out);
     }
     if matches!(fm.element_type, Some(ElementType::Attribute | ElementType::AttributeDef)) {
         for (k, v) in [("value", &fm.value), ("default", &fm.default)] {
             if let Some(v) = v {
-                out.push(Attr { path: k.into(), value: scalar(v), unit: fm.unit.clone(), kind: AttrKind::Field, file: file.into(), own_path: k.into() });
+                let value = scalar(v);
+                let bound = bound_of(value.as_deref());
+                out.push(Attr { path: k.into(), value, unit: fm.unit.clone(), kind: AttrKind::Field, file: file.into(), own_path: k.into(), when: None, bound });
             }
         }
     }
@@ -168,7 +183,7 @@ pub fn own_attributes(elements: &[RawElement], resolver: &Resolver, e: &RawEleme
     ];
     for (k, v) in fields {
         if let Some(v) = v {
-            out.push(Attr { path: k.into(), value: Some(v), unit: None, kind: AttrKind::Field, file: file.into(), own_path: k.into() });
+            out.push(Attr { path: k.into(), value: Some(v), unit: None, kind: AttrKind::Field, file: file.into(), own_path: k.into(), when: None, bound: None });
         }
     }
     if fm.metadata.as_ref().is_some_and(|m| !m.is_empty()) {
@@ -180,7 +195,7 @@ pub fn own_attributes(elements: &[RawElement], resolver: &Resolver, e: &RawEleme
             for (k, v) in &app.values {
                 let path = format!("{label}.{k}");
                 let unit = specs.iter().find(|s| &s.name == k).and_then(|s| s.unit.clone());
-                out.push(Attr { path: path.clone(), value: scalar(v), unit, kind: AttrKind::Tagged, file: file.into(), own_path: path });
+                out.push(Attr { path: path.clone(), value: scalar(v), unit, kind: AttrKind::Tagged, file: file.into(), own_path: path, when: None, bound: None });
             }
         }
     }
@@ -221,13 +236,17 @@ pub fn attributes_of(elements: &[RawElement], resolver: &Resolver, children: &Ch
             (None, Some(d)) => ("default", Some(d)),
             _ => ("value", None),
         };
+        let value = v.and_then(scalar);
+        let bound = bound_of(value.as_deref());
         out.push(Attr {
             path: seg,
-            value: v.and_then(scalar),
+            value,
             unit: fm.unit.clone(),
             kind: AttrKind::AttributeElement,
             file: c.file_path.clone(),
             own_path: own_path.into(),
+            when: None,
+            bound,
         });
     }
     out
@@ -242,6 +261,18 @@ pub fn lookup<'a>(attrs: &'a [Attr], path: &str) -> Option<&'a Attr> {
     match (tagged.next(), tagged.next()) {
         (Some(a), None) => Some(a),
         _ => None,
+    }
+}
+
+/// The alternatives of `path` among `attrs` (GH #601): every `features:` entry answering to it, when there are
+/// two or more and one at least is gated by `appliesWhen:` (its own or an enclosing entry's). Empty otherwise —
+/// a plain duplicate (`W252`) reads the first, as before.
+pub fn alternatives<'a>(attrs: &'a [Attr], path: &str) -> Vec<&'a Attr> {
+    let same: Vec<&Attr> = attrs.iter().filter(|a| a.kind == AttrKind::Feature && a.path == path).collect();
+    if same.len() >= 2 && same.iter().any(|a| a.when.is_some()) {
+        same
+    } else {
+        Vec::new()
     }
 }
 
@@ -419,8 +450,12 @@ pub fn scan(text: &str) -> Vec<ValueRef> {
 pub enum Resolution<'a> {
     /// Not a value reference: a feature-parameter placeholder or template text.
     NotOurs,
-    /// A value reference to `attr` of `elem`.
+    /// A value reference to `attr` of `elem`. `attr.bound` is set when the value is a feature-parameter
+    /// placeholder (GH #601): the reference reads as that placeholder.
     Value { elem: &'a RawElement, attr: Attr },
+    /// A value reference to an attribute held by an alternative group (GH #601, [`alternatives`]): which one
+    /// applies depends on the product. Under `--config` the projection has kept one, so this is the base model's.
+    Variant { elem: &'a RawElement, alternatives: Vec<Attr> },
     /// A value reference that does not resolve (`E331`): why.
     Error(String),
 }
@@ -498,6 +533,31 @@ fn resolve_target<'a>(elements: &'a [RawElement], resolver: &Resolver, elem: &st
     }
 }
 
+impl<'a> Resolution<'a> {
+    /// The element and attribute path a value reference names (`None` when it is not one, or does not resolve).
+    pub fn target(&self) -> Option<(&'a RawElement, &str)> {
+        match self {
+            Resolution::Value { elem, attr } => Some((*elem, attr.path.as_str())),
+            Resolution::Variant { elem, alternatives } => alternatives.first().map(|a| (*elem, a.path.as_str())),
+            _ => None,
+        }
+    }
+}
+
+/// How the alternatives of a variant-dependent attribute read in a message: `253 V when Features::Grid::EU, …`.
+pub fn describe_alternatives(alts: &[Attr]) -> String {
+    alts.iter()
+        .map(|a| {
+            let v = a.bound.as_ref().map(|b| format!("bound to {}", b.trim_matches(|c| c == '{' || c == '}').trim())).or_else(|| a.rendered()).unwrap_or_else(|| "(no value)".into());
+            match &a.when {
+                Some(w) => format!("{v} when {w}"),
+                None => format!("{v} (ungated)"),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 /// Resolve one reference.
 pub fn resolve<'a>(elements: &'a [RawElement], resolver: &Resolver, children: &ChildIndex<'_>, r: &ValueRef) -> Resolution<'a> {
     let t = match resolve_target(elements, resolver, &r.elem) {
@@ -506,6 +566,10 @@ pub fn resolve<'a>(elements: &'a [RawElement], resolver: &Resolver, children: &C
         Some(Ok(t)) => t,
     };
     let attrs = attributes_of(elements, resolver, children, t);
+    let alts = alternatives(&attrs, &r.path);
+    if !alts.is_empty() {
+        return Resolution::Variant { elem: t, alternatives: alts.into_iter().cloned().collect() };
+    }
     match lookup(&attrs, &r.path) {
         Some(a) if a.value.is_some() => Resolution::Value { elem: t, attr: a.clone() },
         Some(a) => Resolution::Error(format!(
@@ -542,8 +606,10 @@ pub fn render(elements: &[RawElement], resolver: &Resolver, text: &str) -> Strin
     let mut out = String::with_capacity(text.len());
     let mut last = 0;
     for r in refs {
+        // A variant-dependent value (a gated group, or one bound to a parameter) has no value without a product:
+        // the reference stays as written (GH #601, owner decision 5). Under `--config` the view is projected.
         if let Resolution::Value { attr, .. } = resolve(elements, resolver, &children, &r) {
-            if let Some(v) = attr.rendered() {
+            if let Some(v) = attr.rendered().filter(|_| attr.bound.is_none()) {
                 out.push_str(&text[last..r.start]);
                 out.push_str(&v);
                 last = r.end;
@@ -565,6 +631,17 @@ pub fn expr_form(attr: &Attr) -> Result<String, String> {
     let Some(v) = attr.value.as_deref().map(str::trim) else {
         return Err("it has no scalar value".into());
     };
+    // GH #601: a value bound to a feature parameter reads as the placeholder it holds, with the entry's unit (else
+    // the parameter's, `|unit`), so it is substituted like the placeholder under `--config` and asks for one without.
+    if let Some(b) = &attr.bound {
+        let inner = b.trim_start_matches('{').trim_end_matches('}').trim();
+        let unit = attr.unit.as_deref().map(str::trim).map(|u| u.strip_prefix("SI::").unwrap_or(u)).filter(|u| !u.is_empty());
+        return Ok(match unit {
+            Some(u) if crate::expr::is_numeric_literal(&format!("1 {u}")) => format!("({b} {u})"),
+            Some(_) => b.clone(),
+            None => format!("({{{{{inner}|unit}}}})"),
+        });
+    }
     if v.contains("{{") {
         return Err(format!("its value `{v}` is itself a placeholder — write `{v}` in the expression instead"));
     }
@@ -617,8 +694,25 @@ pub fn substitute_expr(elements: &[RawElement], resolver: &Resolver, children: &
     let mut errs = Vec::new();
     let mut last = 0;
     for r in refs {
-        let put = match resolve(elements, resolver, children, &r) {
-            Resolution::NotOurs => None,
+        let res = resolve(elements, resolver, children, &r);
+        // GH #601: a variant-dependent value (an alternative group) has no value without a product. A check
+        // (`stand_in`) reads the first alternative, so the rest of the expression is still checked; an execution is
+        // refused with a message that asks for `--config`, as for a feature parameter.
+        let res = match res {
+            Resolution::Variant { elem, alternatives } if stand_in.is_some() => Resolution::Value { elem, attr: alternatives[0].clone() },
+            Resolution::Variant { alternatives, .. } => {
+                let why = variant_message(&alternatives);
+                remember_variant(&r.raw, &format!("{} {why}", r.raw));
+                out.push_str(&text[last..r.start]);
+                out.push_str(&r.raw);
+                errs.push(ExprRefError { raw: r.raw.clone(), why: format!("cannot be read in an expression: it {why}") });
+                last = r.end;
+                continue;
+            }
+            other => other,
+        };
+        let put = match res {
+            Resolution::NotOurs | Resolution::Variant { .. } => None,
             Resolution::Error(why) => Some(Err(format!("does not resolve: {why}"))),
             Resolution::Value { attr, .. } => Some(
                 expr_form(&attr)
@@ -647,6 +741,29 @@ pub fn substitute_expr(elements: &[RawElement], resolver: &Resolver, children: &
     }
     out.push_str(&text[last..]);
     (out, errs)
+}
+
+/// Why a reference to a variant-dependent attribute cannot run without a product (GH #601).
+fn variant_message(alts: &[Attr]) -> String {
+    let path = alts.first().map(|a| a.path.as_str()).unwrap_or("");
+    let hint = crate::placeholders::config_hint().unwrap_or_else(|| "more than one alternative applies in this Configuration (E252)".to_string());
+    format!("is variant-dependent — `{path}` is {}: {hint}", describe_alternatives(alts))
+}
+
+static VARIANT_REFS: std::sync::RwLock<Vec<(String, String)>> = std::sync::RwLock::new(Vec::new());
+
+fn remember_variant(raw: &str, why: &str) {
+    if let Ok(mut g) = VARIANT_REFS.write() {
+        if !g.iter().any(|(r, _)| r == raw) {
+            g.push((raw.to_string(), why.to_string()));
+        }
+    }
+}
+
+/// Why a value reference that `s` starts with was left in an expression, when it is a variant-dependent one an
+/// execution met without `--config` (GH #601): what the expression lexer says instead of a parse error.
+pub fn left_in_expression(s: &str) -> Option<String> {
+    VARIANT_REFS.read().ok()?.iter().find(|(raw, _)| s.starts_with(raw.as_str())).map(|(_, why)| why.clone())
 }
 
 /// Every string of `v`, with the mapping key it is the value of (`after`, `guard`, …), when any.
@@ -1237,7 +1354,7 @@ mod tests {
     }
 
     fn attr(value: &str, unit: Option<&str>) -> Attr {
-        Attr { path: "x".into(), value: Some(value.into()), unit: unit.map(String::from), kind: AttrKind::Feature, file: String::new(), own_path: "x".into() }
+        Attr { path: "x".into(), value: Some(value.into()), unit: unit.map(String::from), kind: AttrKind::Feature, file: String::new(), own_path: "x".into(), when: None, bound: None }
     }
 
     #[test]

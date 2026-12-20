@@ -20,8 +20,8 @@ apply to an element's `appliesWhen:` (`ADR-SYS-VARVAL-001` rule 2).
    entry. A feature a staged Configuration leaves open keeps the entry, as for elements (GH #448,
    unchanged).
 2. {#check} **Check.** An operand that names no `FeatureDef`, or a malformed expression, is `E209`
-   on the owner's file, naming the entry by its path (`outer.inner`). `E228` does not apply to
-   entries.
+   on the owner's file, naming the entry by its path (`outer.inner`; a connection-list entry as
+   `connections[0]`). `E228` does not apply to entries.
 3. {#discover} **Discovery.** `feature <F>` lists `Elem.entry` under Gates for every entry whose
    condition names `F` or a feature beneath it; `list --feature <F>` includes the owners.
 4. {#docs} **Documentation.** Spec §9.10 describes entry gates; the §12.13 statement that `--config`

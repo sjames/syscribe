@@ -7,6 +7,11 @@ tags:
   - variability
   - references
   - attributes
+amendments:
+  - date: 2026-12-20
+    by: sjames
+    reason: 'Machine references to gated values are checked at the first alternative; an entry unit is accepted when the bound parameter has none (owner decisions, GH #601).'
+    kind: clarification
 ---
 
 ## Context
@@ -170,3 +175,12 @@ member names must be distinguishable.
 7. **`show --config` and an MCP `get_element` `config` argument:** both added; `contentHash` stays
    the base file's.
 8. **Knockout key:** `Elem.attr[when <condition>]`, not an index.
+
+## Addendum (2026-12-20): machine references and unit-less parameters
+
+- A gated `{{Elem.attr}}` reference in a state machine or step is checked by `validate` at its first
+  alternative, as a bound parameter is checked at its default; a run without `--config` is refused,
+  naming every alternative and its condition.
+- Decision 6 refined: when the bound feature parameter declares no unit, the entry's `unit:` is
+  accepted and gives the value its meaning; `E254` applies only when both declare a unit and they
+  differ.

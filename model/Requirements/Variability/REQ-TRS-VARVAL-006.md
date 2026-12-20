@@ -20,7 +20,9 @@ the value of the product being projected, and shall not read an arbitrary one wi
    `--config` in prose, machines and steps (replacing the `E331` "is itself a placeholder"), and
    refused in execution without `--config` with the `REQ-TRS-PHOLD-004` #base message.
 2. {#gated} **Gated.** Under `--config` the projected entry is read. Without `--config` a body
-   reference is left as written and execution is refused as for a bound one.
+   reference is left as written and execution is refused, naming every alternative with its
+   condition; `validate` checks a machine or step at the first alternative, as it checks a bound
+   one at the parameter's default.
 3. {#refs} **`refs`.** `refs Elem.attr` lists every alternative with its condition, and the parameter
    a bound one reads.
 4. {#copies} **Copies.** `W095` and `W096` compare a literal with the value of every alternative.

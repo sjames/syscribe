@@ -518,6 +518,21 @@ pub fn resolve(elements: &[RawElement], cfg_idx: usize, stage: Option<BindingTim
         }
     }
     params.sort_by(|a, b| (&a.feature, &a.name).cmp(&(&b.feature, &b.name)));
+    // GH #601 (REQ-TRS-VARVAL-004 #consumers): an element whose `features:` entry, Attribute value or AttributeDef
+    // default is bound to a parameter (`value: "{{Features::F.p}}"`) reads it, after the declared `consumedBy:`.
+    if crate::placeholders::values_any(elements) {
+        let resolver = crate::resolver::Resolver::new(elements);
+        for e in elements {
+            for u in crate::placeholders::value_uses(e) {
+                let q = resolver.resolve_ref(elements, &u.ph.feature).map(|f| f.qualified_name.as_str()).unwrap_or(&u.ph.feature);
+                if let Some(p) = params.iter_mut().find(|p| p.feature_qname == q && p.name == u.ph.param) {
+                    if !p.consumed_by.contains(&e.qualified_name) {
+                        p.consumed_by.push(e.qualified_name.clone());
+                    }
+                }
+            }
+        }
+    }
 
     let known = |q: &str| -> Option<bool> {
         match features.iter().find(|f| f.qname == q).map(|f| f.state) {

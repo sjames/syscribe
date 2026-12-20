@@ -1139,6 +1139,17 @@ appliesWhen: "(Features::A or Features::B) and not Features::A"
 
 Every operand must resolve to a `FeatureDef` (else `E209`).
 
+**A value that differs between products stays in one element (GH #601).** Never copy an element per variant. If the value follows a feature *selection*, write same-name `features:` entries gated by `appliesWhen:` (each is in a product only where its own condition, its enclosing entries' and the element's hold; `E209` checks the operands). If it is a product *parameter*, bind it once: `value: "{{Features::F.p}}"` (a whole quoted placeholder; also an `Attribute`'s `value:` and an `AttributeDef`'s `default:`), substituted per `Configuration`; omit `unit:` to take the parameter's (a different one is `E254`).
+
+```yaml
+features:
+  - {name: maxV, value: 253, unit: V, appliesWhen: Features::Grid::EU}
+  - {name: maxV, value: 132, unit: V, appliesWhen: Features::Grid::US}
+  - {name: limit, value: "{{Features::Inverter.limitV}}"}
+```
+
+Same-name entries must be exclusive: two active in a stored `Configuration` (one at least gated) is `E252`; an ungated duplicate is `W252`; `feature-check --deep` reports `W253` for any product with two or none. `{{Elem.maxV}}` in prose then reads the product's value under `--config` and stays as written without it; `refs Elem.maxV` lists every alternative.
+
 **Test coverage is variant-aware — there is no `runsIn` field.** A `TestCase` *runs in* a `Configuration` iff its `appliesWhen:` is satisfied by that configuration's `features:` selections; a `TestCase` with no `appliesWhen:` runs in every configuration. To check coverage per variant:
 
 - `syscribe -m model/ matrix` — Requirement × Configuration grid (cells: covered / gap / N-A). Use `--json` for structured output, `--tag` to filter rows.
@@ -1544,7 +1555,11 @@ When you add a `satisfies:`, `verifies:`, `derivedFrom:` or `refines:`, it is yo
 | W006 | Both `silLevel` and `asilLevel` set on the same element (`plLevel` is not part of this check) | Use only one — they are incompatible standards |
 | W806 | `SafetyGoal` has no `hazardousEvents:` | Add `hazardousEvents:` referencing the relevant `HE-*` IDs |
 | W808 | Integrity level is lower than source but no `breakdownAdr:` | Add `breakdownAdr:` documenting the ASIL/SIL decomposition |
-| E209 | `appliesWhen:` malformed or an operand is not a `FeatureDef` | Fix the expression; every operand must be a `FeatureDef` QName |
+| E209 | `appliesWhen:` malformed or an operand is not a `FeatureDef` (also on a `features:`/connection entry) | Fix the expression; every operand must be a `FeatureDef` QName |
+| E252 | Two same-name `features:` entries (one at least gated) are active in a stored `Configuration` | Make their `appliesWhen:` conditions exclusive |
+| W252 | Two same-name `features:` entries, none gated (a plain duplicate) | Rename one, or gate them as exclusive alternatives |
+| W253 | (`feature-check --deep`) some valid product has two active entries of an alternative group, or none | Make the conditions exclusive and exhaustive, or add an ungated default |
+| E254 | A value bound to a parameter (`value: "{{Features::F.p}}"`) has a `unit:` other than the parameter's | Use the parameter's unit, or omit `unit:` |
 | W015 | Requirement active in a `Configuration` with no covering in-config TestCase | Add a `TestCase` whose `appliesWhen:` holds in that config and `verifies:` the requirement (see Part 9b) |
 | W016 | `Configuration` parsed no feature selections (e.g. used `selections:`) | Use a `features:` map of `<FeatureDef>: true/false` (run `template Configuration`) |
 | E203–E206 / E222 | Bad `parameterBindings`: unselected feature / fixed param / out of range / not in enum / undeclared (or legacy-`::`) path | Bind only selected, configurable params with in-range, in-enum values keyed `<FeatureDef>.<param>` (dotted) |

@@ -267,6 +267,15 @@ pub fn cmd_feature(elements: &[RawElement], arg: &str, json: bool) {
         })
         .collect();
     gates.sort();
+    // GH #601 (REQ-TRS-VARVAL-002): inline entries gated by this feature or one beneath it, as `Elem.entry`.
+    let entry_gates: Vec<(&str, String)> = {
+        let mut v: Vec<(&str, String)> = elements
+            .iter()
+            .flat_map(|e| syscribe_model::variant_values::gated_entries(e, q, &by_id).into_iter().map(move |p| (e.qualified_name.as_str(), p)))
+            .collect();
+        v.sort();
+        v
+    };
 
     let selecting = configs_selecting(elements, q);
     let params = param_names(fd);
@@ -307,6 +316,7 @@ pub fn cmd_feature(elements: &[RawElement], arg: &str, json: bool) {
         let gate_items: Vec<_> = gates
             .iter()
             .map(|(qn, ty)| json!({ "qualifiedName": qn, "type": ty }))
+            .chain(entry_gates.iter().map(|(qn, p)| json!({ "qualifiedName": qn, "type": "features entry", "entry": p })))
             .collect();
         let doc = json!({
             "schemaVersion": "1.0",
@@ -343,11 +353,14 @@ pub fn cmd_feature(elements: &[RawElement], arg: &str, json: bool) {
     }
     println!();
     println!("## Gates");
-    if gates.is_empty() {
+    if gates.is_empty() && entry_gates.is_empty() {
         println!("(no element gates on this feature)");
     } else {
         for (qn, ty) in &gates {
             println!("- {} ({})", qn, ty);
+        }
+        for (qn, p) in &entry_gates {
+            println!("- {qn}.{p} (inline entry)");
         }
     }
     if !params.is_empty() {
