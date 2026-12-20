@@ -44,6 +44,10 @@ amendments:
     by: sjames
     reason: 'ActionDef and Action variables: export as marked attribute usages like StateDef variables, instead of being reported dropped (owner decision, GH #582).'
     kind: clarification
+  - date: 2026-12-20
+    by: sjames
+    reason: 'A bare variant naming a sibling usage now marks it isVariant; only a dangling or qualified one, or its body, is counted (GH #613).'
+    kind: clarification
 ---
 
 ## Context
