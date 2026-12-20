@@ -296,6 +296,12 @@ fn value_ref_notes(ty: &str) -> Option<&'static str> {
              literal copies and stale copies. `knockout Elem.attr` changes the value in memory and grades it by\n\
              what notices (killed, loose, exported, mentioned-only, unnoticed); W333 (opt-in, [references]\n\
              knockout = true) flags a cited value nothing checks.\n\n\
+             Feature parameters in steps: in a TestCase with a `subject:`, a placeholder `{{Features::F.p}}`\n\
+             in a step line or an Examples row takes the product's value under --config, as in the machine and\n\
+             with its unit rule (as written: `When {{Features::Mppt::GlobalScan.scanPeriodS}} s elapses`, or\n\
+             `|unit`); titles keep it. Without --config the step errors quoting it; validate checks it at the\n\
+             default (W248 when there is none). A step that reads the same parameter as the machine changes\n\
+             with it and cannot catch a wrong value: keep an independent expected value (GH #609).\n\n\
              Link provenance: `linkProvenance: {REQ-X-001: {method: agent, by: agent-7, date: 2026-01-31}}`\n\
              records how a `verifies:` link was asserted; `link-review list` shows the links no person has\n\
              reviewed. Under [traceability] require_reviewed_links = true those give no coverage credit.",
@@ -318,7 +324,8 @@ fn value_ref_notes(ty: &str) -> Option<&'static str> {
              --config the projected value — so running the scenarios checks it and `knockout` can kill it. A\n\
              number with a known `unit:` enters as a quantity: `after: \"{{Grid.clearingMs}}\"` with `unit: ms`\n\
              is a 0.6 s timer; write no unit after the reference. E331: a reference that does not resolve (the\n\
-             machine does not run). A feature parameter stays a placeholder (`{{Features::F.p}}`, --config).",
+             machine does not run). A feature parameter stays a placeholder (`{{Features::F.p}}`, --config),\n\
+             in the machine and in the scenario steps that read it alike (GH #609).",
         ),
         _ => None,
     }

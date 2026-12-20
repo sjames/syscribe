@@ -654,7 +654,10 @@ number, and no unit after the reference (a value with a `unit:` already carries 
 `E331` the reference does not resolve (the message lists the element's attributes — pick one);
 `W096` a literal equals a previous value of an attribute of a linked element (a stale copy — replace
 it with the reference); `W095` (opt-in `[references] copied_values = true`) a literal equals its
-current value. `refs Elem.attr` lists every use and copy.
+current value. `refs Elem.attr` lists every use and copy. A feature parameter is a placeholder
+`{{Features::F.p}}` instead: executable scenario steps read it under `--config` as the machine does
+(as written, unit after it: `When {{Features::F.p}} s elapses`; titles keep it). A step that reads the
+same value as the machine changes with it, so keep a scenario with an independent expected number.
 
 A value you cite should also be **checked**: a constraint, a `budgetChecks:` entry, a
 `parameterConstraints:` entry or an executable scenario that reads it. `syscribe knockout

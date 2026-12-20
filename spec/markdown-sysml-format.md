@@ -1226,6 +1226,18 @@ or `FEAT-` id that resolves to nothing, is a feature-parameter placeholder (§9.
 not a value reference. An unresolved bare name starting with a lowercase letter (`{{ user.name }}`)
 is template text and is ignored.
 
+**Feature parameters in steps (GH #609).** In a TestCase with a `subject:`, a feature-parameter
+placeholder in a step line or an `Examples:` row (the lines above; never a title) is substituted by a
+projection like the same placeholder in a machine: the Configuration's binding, else the fixed `value:`,
+derived value or `default:`, as written (a unit is written after it, or `|unit` appends the parameter's
+`unit:`). Without `--config` the step keeps it and a run errors quoting it, as a machine does;
+`validate` checks the steps at the values it checks the machines at (§9, `W248`), and a placeholder
+naming no parameter as `0`, so no `E886` is reported at the braces. `E240`–`E243`, `W245` and `W246`
+apply to these placeholders as to body text. A gherkin block of a TestCase with no `subject:` stays
+literal. Knockout's scenario detector re-runs a subject when a probe changes its TestCases' substituted
+step lines, so such a step makes its subject a reader; a step reading the same parameter as the machine
+cannot kill it, since both change together.
+
 **Rendering.** `show`, the web detail panel and `export-html` replace each resolvable reference by
 the value as written followed by its unit (`47244 B`); the file keeps the raw form. The MCP
 `get_element` detail view returns `doc` raw and adds `docRendered` when the two differ.
@@ -6788,7 +6800,7 @@ sourceFile: "src/flight/mixing_hex.rs"
 | `W026` | A `Package` declares `appliesWhen:` but its subtree contains no projectable element (it gates nothing). Gate with `--deny W026`. |
 | `W245` | As `E243`, for a draft or review element |
 | `W246` | A placeholder references a `bindingTime: runtime` parameter (no value at projection time) |
-| `W248` | A feature parameter used in a state-machine expression has no `value:` or `default:`, so `validate` checks those expressions in the base model with a stand-in of the parameter's type; one finding per parameter, on its FeatureDef, naming the machines (not for a `runtime` or derived/`bindTo:` parameter, nor in the `--config` lens, where `W017` covers it). `validate --config` checks them at the bound value |
+| `W248` | A feature parameter used in a state-machine expression has no `value:` or `default:`, so `validate` checks those expressions in the base model with a stand-in of the parameter's type; one finding per parameter, on its FeatureDef, naming the machines, and the TestCases whose executable scenario steps use it (GH #609) (not for a `runtime` or derived/`bindTo:` parameter, nor in the `--config` lens, where `W017` covers it). `validate --config` checks them at the bound value |
 | `W027` | A `Configuration` binds a parameter whose `bindingTime: runtime` — resolved by the running system, not at configuration time (§9.7). Gate with `--deny W027`. |
 | `W238` | **Retired** (0.50.0) — no longer emitted: an abstract feature's value in a configuration is derived from the concrete selection, so an `appliesWhen:` that names one is meaningful |
 | `W239` | (§9) an abstract feature has no children: it groups nothing |

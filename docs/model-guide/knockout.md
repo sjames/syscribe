@@ -57,9 +57,18 @@ is the classic bug: the machine says `after: "600 s"` while the product binds a 
 (`{{Features::Mppt.scanPeriodS}}`, which needs `--config`) and a design value through a value
 reference (`after: "{{Tracker.scanPeriodS}}"`, which also runs on the base model; see
 [value references](value-references.md#in-executable-machines-and-scenario-steps)). A scenario step can
-read a design value as well (`When {{Tracker.scanPeriodS}} elapses`). The screen re-runs a subject's
-scenarios when a probe changes the lowered machine or the substituted steps of its TestCases
-(`REQ-TRS-KNOCKOUT-011`); a machine that writes the number instead is not re-run and stays an unwired copy.
+read a design value as well (`When {{Tracker.scanPeriodS}} elapses`), and, under `--config`, a feature
+parameter (`When {{Features::Mppt.scanPeriodS}} s elapses`, GH #609, `REQ-TRS-PHOLD-004`). The screen
+re-runs a subject's scenarios when a probe changes the lowered machine or the substituted steps of its
+TestCases (`REQ-TRS-KNOCKOUT-011`); a machine that writes the number instead is not re-run and stays an
+unwired copy.
+
+**A step that reads the same value as the machine cannot kill it.** When the machine waits
+`{{Features::Mppt.scanPeriodS}} s` and the step waits `{{Features::Mppt.scanPeriodS}} s` too, a probe
+moves both: the scenario passes for any period. Reading the value in a step is right against a machine
+that hard-codes it (the step then catches the machine), but to check a machine that reads the value
+you still need a scenario that states the expected value independently, such as `When 599 s elapses
+/ Then MpptTracker is in state Tracking`.
 
 ## Grades and score
 

@@ -729,17 +729,13 @@ fn is_step_line(t: &str) -> bool {
     t.starts_with('|') || t.starts_with("* ") || ["Given ", "When ", "Then ", "And ", "But "].iter().any(|k| t.starts_with(k))
 }
 
-/// A TestCase body with the value references of its executable scenario steps replaced by their
-/// [`expr_form`]: only step lines and table rows inside `gherkin`/`feature`/`cucumber` blocks, never a
-/// title, so a scenario keeps its title when the value changes. Line structure is kept. Returns the body
-/// and `(0-based line, message)` for the references that do not resolve (replaced by `0` when `stand_in`).
-pub fn scenario_text<'a>(elements: &[RawElement], resolver: &Resolver, doc: &'a str, stand_in: bool) -> (std::borrow::Cow<'a, str>, Vec<(usize, ExprRefError)>) {
-    if !doc.contains("{{") {
-        return (std::borrow::Cow::Borrowed(doc), Vec::new());
-    }
-    let mut children: Option<ChildIndex<'_>> = None;
+/// Rewrite the executable step lines of a TestCase body: `g(0-based line, line)` is called for every step line and
+/// table row (`Given`/`When`/`Then`/`And`/`But`/`*`, `|`) inside a `gherkin`/`feature`/`cucumber` block, outside a
+/// doc string, and returns its replacement (`None` keeps it). Titles and every other line are never passed. Line
+/// structure is the caller's to keep. Borrowed when nothing changed. Shared by design values (GH #590) and
+/// feature-parameter placeholders in steps (GH #609, `crate::placeholders`).
+pub fn map_step_lines<'a>(doc: &'a str, mut g: impl FnMut(usize, &str) -> Option<String>) -> std::borrow::Cow<'a, str> {
     let mut out = String::with_capacity(doc.len());
-    let mut errs = Vec::new();
     let mut changed = false;
     let mut block: Option<(char, usize)> = None;
     let mut docstring = false;
@@ -764,11 +760,8 @@ pub fn scenario_text<'a>(elements: &[RawElement], resolver: &Resolver, doc: &'a 
                     block = None;
                 } else if t.starts_with("\"\"\"") || t.starts_with("```") {
                     docstring = !docstring;
-                } else if !docstring && line.contains("{{") && is_step_line(t) {
-                    let ci = children.get_or_insert_with(|| ChildIndex::new(elements));
-                    let (s, e) = substitute_expr(elements, resolver, ci, line, stand_in.then_some("0"));
-                    errs.extend(e.into_iter().map(|m| (i, m)));
-                    if s != line {
+                } else if !docstring && is_step_line(t) {
+                    if let Some(s) = g(i, line).filter(|s| s != line) {
                         changed = true;
                         out.push_str(&s);
                         continue;
@@ -779,10 +772,43 @@ pub fn scenario_text<'a>(elements: &[RawElement], resolver: &Resolver, doc: &'a 
         out.push_str(line);
     }
     if changed {
-        (std::borrow::Cow::Owned(out), errs)
+        std::borrow::Cow::Owned(out)
     } else {
-        (std::borrow::Cow::Borrowed(doc), errs)
+        std::borrow::Cow::Borrowed(doc)
     }
+}
+
+/// The executable step lines and table rows of a TestCase body ([`map_step_lines`]), joined: what a scenario
+/// run reads besides the titles (knockout's D4 reader hash, GH #609).
+pub fn step_lines(doc: &str) -> String {
+    let mut out = String::new();
+    let _ = map_step_lines(doc, |_, l| {
+        out.push_str(l);
+        None
+    });
+    out
+}
+
+/// A TestCase body with the value references of its executable scenario steps replaced by their
+/// [`expr_form`]: only step lines and table rows inside `gherkin`/`feature`/`cucumber` blocks, never a
+/// title, so a scenario keeps its title when the value changes. Line structure is kept. Returns the body
+/// and `(0-based line, message)` for the references that do not resolve (replaced by `0` when `stand_in`).
+pub fn scenario_text<'a>(elements: &[RawElement], resolver: &Resolver, doc: &'a str, stand_in: bool) -> (std::borrow::Cow<'a, str>, Vec<(usize, ExprRefError)>) {
+    if !doc.contains("{{") {
+        return (std::borrow::Cow::Borrowed(doc), Vec::new());
+    }
+    let mut children: Option<ChildIndex<'_>> = None;
+    let mut errs = Vec::new();
+    let out = map_step_lines(doc, |i, line| {
+        if !line.contains("{{") {
+            return None;
+        }
+        let ci = children.get_or_insert_with(|| ChildIndex::new(elements));
+        let (s, e) = substitute_expr(elements, resolver, ci, line, stand_in.then_some("0"));
+        errs.extend(e.into_iter().map(|m| (i, m)));
+        Some(s)
+    });
+    (out, errs)
 }
 
 /// [`scenario_text`] for running scenarios: unresolved references stay as written, so the step errors

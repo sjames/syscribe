@@ -114,8 +114,12 @@ Scenario: trips at the clearing time
   value already carries it, and the doubled unit is `E331`.
 - **Feature parameters first.** `{{Features::Grid.clearingMs}}` (an element part that is a
   `FeatureDef`, or a `::` path / `FEAT-` id that resolves to nothing) stays a
-  [feature-parameter placeholder](variability.md): the projection fills it under `--config`, and
-  on the base model the machine does not run.
+  [feature-parameter placeholder](variability.md): the projection fills it under `--config`, in
+  the machine and in the same step lines and `Examples:` rows (GH #609, `REQ-TRS-PHOLD-004`;
+  titles never), and on the base model the machine does not run and the step errors quoting it.
+  A placeholder keeps its own unit rule: it reads as written (`{{Features::Grid.clearingMs}} ms`,
+  or `{{Features::Grid.clearingMs|unit}}` to append the parameter's `unit:`), exactly as in the
+  machine, so a step and the machine read the parameter alike.
 - **Product lines.** Under `--config` the reference reads the projected model, so a
   `features:` entry or element gated by `appliesWhen:` gives the value of that product. An
   attribute whose value is itself a placeholder (`value: "{{Features::F.p}}"`) is `E331`: write

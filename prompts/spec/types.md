@@ -228,7 +228,9 @@ tagged value `Stereotype.key`; a budget field such as `ram`, `period`, `wcet`). 
 and inside ` ```gherkin ` scenario blocks; `show`/`export-html` render the value and its unit.
 Executable scenario steps and a state machine's guards, `after:` timers, effects and initial values
 read the value too (GH #590): a number with a known `unit:` enters as a quantity (`(600 ms)`), so
-write no unit after the reference; under `--config` the projected value is read.
+write no unit after the reference; under `--config` the projected value is read. A feature-parameter
+placeholder `{{Features::F.p}}` in an executable step line or `Examples:` row (TestCase with a `subject:`)
+takes the product's value under `--config`, as written like in the machine (GH #609); titles keep it.
 `E331` an unresolvable reference (the message lists the attributes with a value); `W095` (opt-in,
 `[references] copied_values = true`) a numeric literal equal to the current value of an attribute of
 an element the body's holder links to; `W096` a literal equal to a previous value from git history (a

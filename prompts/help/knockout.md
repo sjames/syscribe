@@ -33,8 +33,10 @@ over-limit state and each `budgetChecks:` outcome; *parameterConstraint* — eac
 active TestCases whose subject (machine, action, composite) reads the value, one fresh run per
 probe (a scenario failing before any probe is excluded and listed). A subject reads a value when a
 probe changes its lowered form or its TestCases' substituted steps: a feature-parameter
-placeholder (needs `--config`), or a design value `{{Elem.attr}}` in a guard, timer, effect or
-scenario step (also on the base model; a machine that writes the number does not read it); *finding* (`--findings`) —
+placeholder in the machine or in a scenario step (needs `--config`), or a design value
+`{{Elem.attr}}` in a guard, timer, effect or scenario step (also on the base model; a machine that
+writes the number does not read it). A step that reads the same value as the machine changes with
+it and cannot kill the value: an independent expected value is still needed; *finding* (`--findings`) —
 the validation findings, except the codes that react to any edit (listed in the report).
 `--detectors` selects among the first four.
 

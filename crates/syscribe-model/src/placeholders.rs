@@ -340,6 +340,66 @@ fn machine_has_placeholder(e: &RawElement) -> bool {
         || fm.injection.as_ref().is_some_and(has_placeholder_yaml)
 }
 
+/// Whether `e` runs its scenarios: a TestCase with a `subject:` (GH #609). Only its executable step lines read
+/// feature-parameter placeholders; every other gherkin block (one that documents the syntax) stays literal.
+fn runs_steps(e: &RawElement) -> bool {
+    e.frontmatter.element_type == Some(ElementType::TestCase) && e.frontmatter.subject.is_some() && e.doc.contains("{{")
+}
+
+/// Every placeholder in a step line, without the code-span rule (a step line is inside a fence).
+fn find_in_line(line: &str) -> Vec<Placeholder> {
+    re().captures_iter(line)
+        .filter(|c| c[1].contains("::") || c[1].starts_with("FEAT-"))
+        .map(|c| Placeholder { raw: c[0].to_string(), feature: c[1].to_string(), param: c[2].to_string(), unit: c.get(3).is_some() })
+        .collect()
+}
+
+/// The feature-parameter placeholders of the executable scenario steps of `e` (step lines and `Examples:` rows of
+/// a TestCase with a `subject:`; never a title), with their 0-based body line (GH #609).
+pub fn of_steps(e: &RawElement) -> Vec<(usize, Placeholder)> {
+    if !runs_steps(e) {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    let _ = crate::value_refs::map_step_lines(&e.doc, |i, line| {
+        if line.contains("{{") {
+            out.extend(find_in_line(line).into_iter().map(|p| (i, p)));
+        }
+        None
+    });
+    out
+}
+
+/// Substitute the placeholders of the executable step lines of `e` with `f`, exactly as a machine's expressions are
+/// (the value as written; `|unit` appends the declared unit); one `f` cannot resolve stays as written (GH #609).
+fn substitute_steps(e: &mut RawElement, f: &dyn Fn(&Placeholder) -> Option<String>) {
+    if !runs_steps(e) {
+        return;
+    }
+    let done = crate::value_refs::map_step_lines(&e.doc, |_, line| {
+        if !line.contains("{{") {
+            return None;
+        }
+        Some(
+            re().replace_all(line, |c: &regex::Captures| {
+                if !(c[1].contains("::") || c[1].starts_with("FEAT-")) {
+                    return c[0].to_string();
+                }
+                let ph = Placeholder { raw: c[0].to_string(), feature: c[1].to_string(), param: c[2].to_string(), unit: c.get(3).is_some() };
+                f(&ph).unwrap_or(ph.raw)
+            })
+            .into_owned(),
+        )
+    });
+    if let std::borrow::Cow::Owned(d) = done {
+        e.doc = d;
+    }
+}
+
+fn steps_have_placeholder(e: &RawElement) -> bool {
+    !of_steps(e).is_empty()
+}
+
 fn texts(e: &RawElement) -> [&str; 2] {
     [e.doc.as_str(), e.frontmatter.name.as_deref().unwrap_or("")]
 }
@@ -397,12 +457,14 @@ pub fn metadata_any(elements: &[RawElement]) -> bool {
 pub fn of_element(e: &RawElement) -> Vec<Placeholder> {
     let mut v: Vec<Placeholder> = texts(e).iter().copied().chain(metadata_placeholder_texts(e)).flat_map(|t| find(t)).collect();
     v.extend(e.frontmatter.placeholder_fields.values().filter_map(|raw| parse_whole(raw)));
+    // GH #609: the executable scenario steps of a TestCase read feature parameters too
+    v.extend(of_steps(e).into_iter().map(|(_, p)| p));
     v
 }
 
 /// Whether any element uses a placeholder (cheap pre-check).
 pub fn any(elements: &[RawElement]) -> bool {
-    elements.iter().any(|e| !e.frontmatter.placeholder_fields.is_empty() || texts(e).iter().any(|t| t.contains("{{") && !find(t).is_empty()) || metadata_placeholder_texts(e).iter().any(|t| !find(t).is_empty()) || machine_has_placeholder(e))
+    elements.iter().any(|e| !e.frontmatter.placeholder_fields.is_empty() || texts(e).iter().any(|t| t.contains("{{") && !find(t).is_empty()) || metadata_placeholder_texts(e).iter().any(|t| !find(t).is_empty()) || machine_has_placeholder(e) || steps_have_placeholder(e))
 }
 
 /// A parameter declared on a `FeatureDef`.
@@ -542,6 +604,8 @@ pub fn substitute(view: &mut [RawElement], full: &[RawElement], sel: &crate::pro
             substitute_machine(&mut e.frontmatter, &f);
         }
         substitute_metadata(e, &f);
+        // GH #609: executable scenario steps read the variant's value, as the machine does; titles never do
+        substitute_steps(e, &f);
         if e.doc.contains("{{") {
             e.doc = substitute_text(&e.doc, &f);
         }
@@ -553,12 +617,13 @@ pub fn substitute(view: &mut [RawElement], full: &[RawElement], sel: &crate::pro
     }
 }
 
-/// The model with every placeholder in a state machine replaced by its parameter's fixed or default value, and every
-/// design value `{{Elem.attr}}` by its value (GH #590), so the symbolic base model can be checked like any other
-/// (GH #311). `None` when no machine uses either.
+/// The model with every placeholder in a state machine, and in the executable scenario steps of a TestCase (GH #609),
+/// replaced by its parameter's fixed or default value (with `cfg`, its binding), and every design value `{{Elem.attr}}`
+/// in a machine by its value (GH #590), so the symbolic base model can be checked like any other (GH #311). `None`
+/// when nothing uses either.
 pub fn machines_at_defaults(elements: &[RawElement], cfg: Option<&RawElement>) -> Option<MachinesAtDefaults> {
     let has_values = |e: &RawElement| crate::value_refs::machine_has_refs(&e.frontmatter);
-    if !elements.iter().any(|e| machine_has_placeholder(e) || has_values(e)) {
+    if !elements.iter().any(|e| machine_has_placeholder(e) || has_values(e) || steps_have_placeholder(e)) {
         return None;
     }
     let resolver = Resolver::new(elements);
@@ -597,6 +662,14 @@ pub fn machines_at_defaults(elements: &[RawElement], cfg: Option<&RawElement>) -
         *current.borrow_mut() = e.qualified_name.clone();
         substitute_machine(&mut e.frontmatter, &f);
     }
+    // GH #609: the executable steps of a TestCase are checked at the same values as the machines; a placeholder that
+    // names no parameter (E241) stands in as `0`, so no parse error (E886) points at the braces.
+    // A `{{Elem.attr}}` design value is not ours: `value_refs::scenario_text` substitutes it.
+    let g = |ph: &Placeholder| f(ph).or_else(|| (!crate::value_refs::is_value_target(elements, &resolver, &ph.feature)).then(|| "0".to_string()));
+    for e in out.iter_mut().filter(|e| steps_have_placeholder(e)) {
+        *current.borrow_mut() = e.qualified_name.clone();
+        substitute_steps(e, &g);
+    }
     // Design values `{{Elem.attr}}` take their value too (GH #590); one that cannot be substituted is E331
     // (`value_refs::findings`) and stands in as `0`, so no parse error points at the braces.
     if elements.iter().any(has_values) {
@@ -626,7 +699,7 @@ pub struct NoDefault {
     pub param: String,
     /// The declaring FeatureDef's file.
     pub file: String,
-    /// Qualified names of the machines that use it.
+    /// Qualified names of the machines, and of the TestCases whose scenario steps, that use it.
     pub machines: Vec<String>,
 }
 
@@ -661,7 +734,9 @@ pub fn findings(elements: &[RawElement], resolver: &Resolver) -> Vec<(bool, &'st
     if has_features {
         for e in elements {
             let mut seen: Vec<String> = Vec::new();
-            for raw in texts(e).iter().flat_map(|t| malformed(t)) {
+            // GH #609: the executable steps of a TestCase too (they are inside a fence, so `texts` skips them)
+            let steps = if runs_steps(e) { crate::value_refs::step_lines(&e.doc) } else { String::new() };
+            for raw in texts(e).iter().copied().chain([steps.as_str()]).flat_map(malformed) {
                 // `{{Elem.a.b}}` naming a non-FeatureDef element is a value reference (GH #452).
                 let head = raw.trim_start_matches('{').trim().split('.').next().unwrap_or("");
                 if crate::value_refs::is_value_target(elements, resolver, head) {

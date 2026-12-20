@@ -3721,7 +3721,13 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
             if let Ok(subject) = crate::sm_scen::subject_of(elements, elem) {
                 let sf = &subject.frontmatter;
                 // design values `{{Elem.attr}}` in steps are read as their value (GH #590); one that cannot be is E331
-                let exec_doc = crate::value_refs::scenario_text(elements, &resolver, &elem.doc, true).0;
+                // feature-parameter placeholders in steps are read at the values the machines are checked at
+                // (GH #609: defaults, or the bound values under --config; `placeholders::machines_at_defaults`)
+                let steps_doc = match &at_defaults {
+                    Some(m) if elem.doc.contains("{{") => m.elements.iter().find(|e| e.qualified_name == elem.qualified_name && e.file_path == elem.file_path).map(|e| e.doc.as_str()).unwrap_or(&elem.doc),
+                    _ => &elem.doc,
+                };
+                let exec_doc = crate::value_refs::scenario_text(elements, &resolver, steps_doc, true).0;
                 if matches!(sf.element_type, Some(ElementType::ActionDef) | Some(ElementType::Action)) {
                     if crate::act_exec::is_executable(sf.variables.as_deref(), sf.sub_actions.as_deref().unwrap_or(&[])) {
                         for (line, msg) in crate::act_scen::vocabulary_findings(&exec_doc) {

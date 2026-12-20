@@ -1061,17 +1061,18 @@ fn build(view: &[RawElement], resolver: &Resolver, qname: &str, model_root: &Pat
 }
 
 /// What a probe must change for D4 to re-run a subject's scenarios: the subject's lowered form and the
-/// steps of its TestCases with their design values substituted (GH #590, REQ-TRS-KNOCKOUT-011).
+/// step lines of its TestCases with their design values substituted (GH #590, REQ-TRS-KNOCKOUT-011). In a
+/// Configuration lens the steps' feature-parameter placeholders are already the projected values, so a step
+/// that reads a probed parameter makes its subject a reader too (GH #609, REQ-TRS-PHOLD-004). Titles are not
+/// hashed: they are never substituted.
 fn exec_hash(view: &[RawElement], resolver: &Resolver, built: &Result<Built, String>, tcs: &[(String, String)]) -> Option<String> {
     let b = built.as_ref().ok()?;
     let mut h = blake3::Hasher::new();
     h.update(b.hash().as_bytes());
     for (tq, _) in tcs {
         if let Some(tc) = resolver.get(view, tq) {
-            if tc.doc.contains("{{") {
-                h.update(b"\0");
-                h.update(vr::scenario_text(view, resolver, &tc.doc, false).0.as_bytes());
-            }
+            h.update(b"\0");
+            h.update(vr::step_lines(&vr::scenario_text(view, resolver, &tc.doc, false).0).as_bytes());
         }
     }
     Some(h.finalize().to_hex().to_string())

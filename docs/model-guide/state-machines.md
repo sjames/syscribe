@@ -191,6 +191,16 @@ accept: {after: "{{Features::GridProfile.reconnectDelayS}} s"}
 guard: "s.v > {{Features::GridProfile.overVoltagePu}}"
 ```
 
+The steps of a scenario read a feature parameter the same way (GH #609, `REQ-TRS-PHOLD-004`): in a TestCase with a `subject:`, a placeholder in a step line or an `Examples:` row takes the same value as in the machine under `--config` (titles are never substituted, so a scenario keeps its title in every product), with the same unit rule: the value as written, a unit after it or `|unit`. Without `--config` the step keeps the placeholder and errors quoting it, as the machine does; `validate` checks the steps at the values it checks the machines at (defaults, or the bound values with `--config`, `W248` naming the TestCase for a parameter with no default), so no `E886` points at the braces.
+
+```gherkin
+Scenario: the scan starts at the period
+  When {{Features::Mppt::GlobalScan.scanPeriodS}} s elapses
+  Then MpptTracker is in state Scanning
+```
+
+A step that reads the same parameter as the machine does not check the value: both change together, so the scenario passes for any value and `knockout` cannot kill the parameter through it. Keep at least one scenario that states the expected value independently (a number, or a step that reads the parameter against a machine that does not).
+
 ### Design values in a machine
 
 A design value, the attribute of an ordinary element, is written as a value reference (`{{Grid.clearingMs}}`, see [Value references](value-references.md#in-executable-machines-and-scenario-steps)) in the same places, and in the steps of a scenario. Unlike a placeholder it needs no `--config`: every run, `validate`, `requirement-coverage` and `knockout` read the attribute's current value (under `--config`, the projected one). A number with a unit the expression language knows is substituted as a quantity, so `after: "{{Grid.clearingMs}}"` with `unit: ms` is a 0.6 s timer; write no unit after the reference. In an `after:` the value must be a time: a constant of another dimension, written (`5 V`) or referenced (`{{Grid.maxV}}` with `unit: V`), or a plain number, is `E882`, and `simulate`, the coverage commands, `mutate`, `inject` and `knockout` refuse the machine rather than run it as seconds (GH #607). A reference that does not resolve is `E331` and the machine does not run (GH #590, REQ-TRS-ATTRREF-006).
