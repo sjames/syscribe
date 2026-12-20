@@ -271,3 +271,113 @@ fn compile_and_validate_agree() {
     let (_, v) = run(&model(&[("Bare", bare)]), &["validate"]);
     assert!(v.contains("W935"), "a bare sub-action name is not a value: {v}");
 }
+
+// ── GH #608: lowering runs the schema check of every action it lowers, callees included ───────────────────────
+
+/// `Top` performs `Callee` (which may perform `Inner`); `Top` is also the effect of machine `M`, exhibited by `Ctl`,
+/// a part of composite `Sys`. TestCases exercise `Top`, `M` and `Sys`; `Grid` carries a design value to knock out.
+fn callee_model(callee: &str, inner: Option<&str>) -> PathBuf {
+    let top = "---\ntype: ActionDef\nname: Top\nvariables:\n  - {name: v, value: \"0\"}\nsubActions:\n  - {name: c, kind: PerformAction, typedBy: Callee}\n  - {name: done1, kind: AssignmentAction, assign: \"v := 1\"}\nsuccessionConnections:\n  - {after: c, before: done1}\n---\n";
+    let m = "---\ntype: StateDef\nname: M\nsubStates:\n  - name: A\n    isInitial: true\n    transitions: [{target: B, accept: {after: \"1 s\"}, effect: Top}]\n  - {name: B, isFinal: true}\n---\n\nThe machine.\n";
+    let ctl = "---\ntype: PartDef\nname: Ctl\ndomain: software\nexhibitsStates: [M]\nsatisfies: [REQ-ACT-001]\n---\n\nThe controller.\n";
+    let sys = "---\ntype: PartDef\nname: Sys\nfeatures:\n  - {name: c, typedBy: Ctl}\n---\n\nThe system.\n";
+    let grid = "---\ntype: PartDef\nname: Grid\nfeatures:\n  - {name: maxV, value: 230, unit: V}\n---\n\nGrid limits.\n";
+    let fmea = "---\ntype: FMEASheet\nid: FMEA-ACT-001\nname: \"FMEA of the controller\"\nstatus: draft\nentries:\n  - {id: FM-ACT-001, ref: Ctl, failureMode: \"dead\", injection: [{kind: silent}]}\n---\n";
+    let tc_act = tc("Top", "  Scenario: runs\n    When the action runs\n    Then the action completed\n");
+    let tc_m = "---\ntype: TestCase\nid: TC-ACT-002\nname: machine\nstatus: active\ntestLevel: L2\nsubject: M\nverifies: [REQ-ACT-001]\n---\n\n```gherkin\nFeature: m\n\n  Scenario: leaves A\n    When 1 s elapses\n    Then M is in state B\n```\n";
+    let tc_sys = "---\ntype: TestCase\nid: TC-ACT-003\nname: system\nstatus: active\ntestLevel: L3\nsubject: Sys\nverifies: [REQ-ACT-001]\n---\n\n```gherkin\nFeature: s\n\n  @invariant\n  Scenario: the controller leaves A\n    When 1 s elapses\n    Then c is in state B\n```\n";
+    let mut files: Vec<(&str, &str)> = vec![("Callee", callee), ("Top", top), ("M", m), ("Ctl", ctl), ("Sys", sys), ("Grid", grid), ("FMEA-ACT-001", fmea), ("TC-ACT-001", &tc_act), ("TC-ACT-002", tc_m), ("TC-ACT-003", tc_sys)];
+    if let Some(i) = inner {
+        files.push(("Inner", i));
+    }
+    model(&files)
+}
+
+/// Every path that lowers `Top` must refuse with `code` and a message naming `culprit` and containing `msg`;
+/// `validate` reports the callee's error exactly once.
+fn assert_callee_refused(callee: &str, inner: Option<&str>, code: &str, culprit: &str, msg: &str) {
+    let root = callee_model(callee, inner);
+    let ctx = format!("{code} in {culprit}");
+    let (_, v) = run(&root, &["validate"]);
+    let lines: Vec<&str> = v.lines().filter(|l| l.contains(&format!("| {code} |")) && l.contains(msg)).collect();
+    assert_eq!(lines.len(), 1, "validate reports the callee's error once, {ctx}: {v}");
+    assert!(lines[0].contains(culprit), "validate names the callee, {ctx}: {v}");
+    let named = |t: &str| t.lines().any(|l| l.contains(code) && l.contains(msg) && l.contains(&format!("performed action {culprit}")));
+    let (c, t) = run(&root, &["compile", "Top"]);
+    assert_eq!(c, 2, "compile must refuse, {ctx}: {t}");
+    assert!(named(&t), "compile, {ctx}: {t}");
+    for tcid in ["TC-ACT-001", "TC-ACT-002"] {
+        let (c, t) = run(&root, &["simulate", tcid]);
+        assert_ne!(c, 0, "simulate {tcid} must refuse, {ctx}: {t}");
+        assert!(named(&t) && !t.contains("PASS"), "simulate {tcid}, {ctx}: {t}");
+    }
+    let (c, t) = run(&root, &["simulate", "TC-ACT-003"]);
+    assert_ne!(c, 0, "a composite must refuse, {ctx}: {t}");
+    assert!(t.contains(code) && t.contains(culprit) && !t.contains("PASS"), "composite simulate, {ctx}: {t}");
+    for cmd in ["requirement-coverage", "exec-coverage"] {
+        let (_, t) = run(&root, &[cmd]);
+        assert!(t.contains("could not run") && named(&t), "{cmd}, {ctx}: {t}");
+    }
+    let (_, t) = run(&root, &["requirement-coverage", "--json"]);
+    let j: serde_json::Value = serde_json::from_str(&t).unwrap_or_else(|e| panic!("{e}: {t}"));
+    assert_ne!(j["requirements"][0]["verdict"], "executable", "{ctx}: {t}");
+    for subject in ["Top", "M"] {
+        let (c, t) = run(&root, &["mutate", subject]);
+        assert_ne!(c, 0, "mutate {subject}, {ctx}: {t}");
+        assert!(named(&t) && !t.contains("mutation score"), "mutate {subject}, {ctx}: {t}");
+    }
+    let (c, t) = run(&root, &["inject", "Sys"]);
+    assert_ne!(c, 0, "inject, {ctx}: {t}");
+    assert!(t.contains(code) && t.contains(culprit), "inject, {ctx}: {t}");
+    let (_, t) = run(&root, &["knockout", "Grid.maxV"]);
+    assert!(t.contains("failing before any probe") && t.contains(code) && t.contains(culprit), "knockout, {ctx}: {t}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+const CALLEE_HEAD: &str = "---\ntype: ActionDef\nname: Callee\nvariables:\n  - {name: x, value: \"0\"}\n";
+
+#[test]
+fn a_callee_assigning_an_undeclared_name_is_refused_on_every_path() {
+    let callee = format!("{CALLEE_HEAD}subActions:\n  - {{name: set, kind: AssignmentAction, assign: \"zz := 1\"}}\n---\n");
+    assert_callee_refused(&callee, None, "E884", "Callee", "assigns 'zz', which is not a declared variable or parameter");
+}
+
+#[test]
+fn a_callee_with_a_for_loop_is_refused_on_every_path() {
+    let callee = format!("{CALLEE_HEAD}subActions:\n  - {{name: l, kind: LoopAction, loopKind: for, condition: \"x < 3\", body: [{{name: inc, kind: AssignmentAction, assign: \"x := x + 1\"}}]}}\n---\n");
+    assert_callee_refused(&callee, None, "E887", "Callee", "`loopKind: for` is not supported");
+}
+
+#[test]
+fn a_callee_decision_with_two_elses_is_refused_on_every_path() {
+    let callee = format!(
+        "{CALLEE_HEAD}subActions:\n  - {{name: a, kind: AssignmentAction, assign: \"x := 1\"}}\n  - {{name: b, kind: AssignmentAction, assign: \"x := 2\"}}\n  - {{name: c, kind: AssignmentAction, assign: \"x := 3\"}}\ncontrolNodes:\n  - {{name: d, kind: DecisionNode}}\nsuccessionConnections:\n  - {{after: a, before: d}}\n  - {{after: d, before: b, guard: else}}\n  - {{after: d, before: c, guard: else}}\n---\n"
+    );
+    assert_callee_refused(&callee, None, "E887", "Callee", "decision 'd' has 2 `else` successions");
+}
+
+#[test]
+fn a_non_executable_callee_is_checked_as_performed() {
+    // no variables and no assign: validate checks it only as performed by Top (REQ-TRS-ACTSCHEMA-001)
+    let callee = "---\ntype: ActionDef\nname: Callee\nsubActions:\n  - {name: l, kind: LoopAction, loopKind: for, condition: \"true\", body: [{name: p, kind: Action}]}\n---\n";
+    assert_callee_refused(callee, None, "E887", "Callee", "`loopKind: for` is not supported");
+}
+
+#[test]
+fn a_transitive_callee_is_checked_and_named() {
+    let callee = format!("{CALLEE_HEAD}subActions:\n  - {{name: i, kind: PerformAction, typedBy: Inner}}\n  - {{name: j, kind: PerformAction, typedBy: Inner}}\n---\n");
+    let inner = "---\ntype: ActionDef\nname: Inner\nvariables:\n  - {name: y, value: \"0\"}\nsubActions:\n  - {name: bad, kind: AssignmentAction, assign: \"y := := 1\"}\n---\n";
+    assert_callee_refused(&callee, Some(inner), "E884", "Inner", "sub-action 'bad': `assign:`");
+}
+
+#[test]
+fn a_recursive_callee_is_checked_once_and_lowering_terminates() {
+    let callee = format!("{CALLEE_HEAD}subActions:\n  - {{name: back, kind: PerformAction, typedBy: Top}}\n  - {{name: set, kind: AssignmentAction, assign: \"zz := 1\"}}\n---\n");
+    let root = callee_model(&callee, None);
+    let (c, t) = run(&root, &["compile", "Top"]);
+    assert_eq!(c, 2, "{t}");
+    assert!(t.contains("recursive call"), "{t}");
+    assert_eq!(t.matches("assigns 'zz'").count(), 1, "the callee is checked once: {t}");
+    assert!(t.contains("performed action Callee"), "{t}");
+    let _ = std::fs::remove_dir_all(&root);
+}

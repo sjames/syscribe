@@ -22,4 +22,16 @@ Feature: action flows on the command line
 
   Scenario: mutation
     Then mutate scores the scenarios and the minimum score gates the exit code
+
+  Scenario: a performed action's schema errors refuse every path (GH #608)
+    Given an action that performs a callee with an undeclared assignment target (E884), a for loop (E887), a decision with two else successions (E887), or a callee that declares nothing executable, or a callee two calls deep with an unparseable assignment (E884)
+    And the action is the effect of a machine exhibited by a part of a composite
+    When it is compiled, simulated as an action, a machine and a composite, and run by requirement-coverage, exec-coverage, mutate, inject and knockout
+    Then each refuses with the callee's code and names the callee
+    And validate reports the callee's error once
+
+  Scenario: a recursive callee is checked once (GH #608)
+    Given a callee with an error that performs its caller
+    When the caller is compiled
+    Then lowering terminates, reports the recursive call, and reports the callee's error once
 ```

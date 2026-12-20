@@ -246,7 +246,13 @@ struct Cx<'a> {
     defs: Vec<Option<ActionIr>>,
     index: HashMap<String, usize>,
     stack: Vec<String>,
+    /// Diagnostics of the definition being lowered; moved to `done` when it is finished.
     diags: Vec<Diag>,
+    /// Diagnostics of finished definitions, a callee's prefixed with `performed action <qname>: `.
+    done: Vec<Diag>,
+    /// Whether the root action is executable: its callees are then checked as executed (`act_exec::check_with`'s
+    /// `force`), as `validate` checks them.
+    root_executable: bool,
     next_uid: usize,
 }
 
@@ -359,9 +365,8 @@ impl<'a> Cx<'a> {
                     match crate::sm_exec::after_constant(&src) {
                         Ok(Some(secs)) => after_seconds = Some(secs),
                         Ok(None) => after = expr_of(&src, sc, &w, &mut diags),
-                        // GH #607: a constant that is not a non-negative time is refused, never waited as seconds —
-                        // also in a called action, which the root's schema check does not read; the message is
-                        // `act_exec`'s, so with that check it is said once
+                        // GH #607: a constant that is not a non-negative time is refused, never waited as seconds;
+                        // the message is `act_exec`'s, so with that check (run on every lowered action) it is said once
                         Err(why) => self.diags.push(("E887", format!("sub-action '{name}': `after: {src}` {why}"))),
                     }
                 }
@@ -445,10 +450,31 @@ impl<'a> Cx<'a> {
     fn def(&mut self, el: &RawElement) -> Option<usize> {
         let q = el.qualified_name.clone();
         let idx = self.defs.len();
+        let is_root = self.stack.is_empty();
         self.defs.push(None);
         self.index.insert(q.clone(), idx);
         self.stack.push(q.clone());
+        // this definition's own diagnostics; a callee lowered below files its own in `done`
+        let outer = std::mem::take(&mut self.diags);
         let fm = &el.frontmatter;
+
+        // The schema checks first: lowering refuses what validation rejects — of the root and (GH #608) of every
+        // action it performs, each once. W935 is left to the lowering, which reports it where it reads the name.
+        let force = !is_root && self.root_executable;
+        self.diags.extend(
+            crate::act_exec::check_with(
+                force,
+                fm.parameters.as_deref().unwrap_or(&[]),
+                fm.variables.as_deref(),
+                fm.sub_actions.as_deref().unwrap_or(&[]),
+                fm.control_nodes.as_deref().unwrap_or(&[]),
+                fm.succession_connections.as_deref().unwrap_or(&[]),
+                fm.flow_connections.as_deref().unwrap_or(&[]),
+                fm.binding_connections.as_deref().unwrap_or(&[]),
+            )
+            .into_iter()
+            .filter(|(c, _)| c.starts_with('E')),
+        );
 
         // slots
         let mut slots: Vec<Slot> = Vec::new();
@@ -609,6 +635,14 @@ impl<'a> Cx<'a> {
         }
 
         self.stack.pop();
+        let own = std::mem::replace(&mut self.diags, outer);
+        if is_root {
+            self.done.extend(own);
+        } else {
+            // a callee's findings name it, as `validate` reports a performed action's ("performed action <q>: …")
+            let lead = format!("{q}: ");
+            self.done.extend(own.into_iter().map(|(c, m)| (c, format!("performed action {q}: {}", m.strip_prefix(&lead).unwrap_or(&m)))));
+        }
         self.defs[idx] = Some(ActionIr { qname: q.clone(), slots, nodes, edges, start, flows, origin: Origin { qname: q, path: String::new() } });
         Some(idx)
     }
@@ -624,22 +658,10 @@ pub fn lower_action(elements: &[RawElement], target: &str) -> Result<ActionProgr
         return Err(vec![("E001", format!("'{}' is not an ActionDef", el.qualified_name))]);
     }
     let fm = &el.frontmatter;
-    let mut cx = Cx { elements, resolver: &resolver, defs: Vec::new(), index: HashMap::new(), stack: Vec::new(), diags: Vec::new(), next_uid: 0 };
-    // The schema checks first: lowering refuses what validation rejects.
-    let mut diags: Vec<Diag> = crate::act_exec::check_with(
-        false,
-        fm.parameters.as_deref().unwrap_or(&[]),
-        fm.variables.as_deref(),
-        fm.sub_actions.as_deref().unwrap_or(&[]),
-        fm.control_nodes.as_deref().unwrap_or(&[]),
-        fm.succession_connections.as_deref().unwrap_or(&[]),
-        fm.flow_connections.as_deref().unwrap_or(&[]),
-        fm.binding_connections.as_deref().unwrap_or(&[]),
-    )
-    .into_iter()
-    .filter(|(c, _)| c.starts_with('E'))
-    .collect();
+    let root_executable = crate::act_exec::is_executable(fm.variables.as_deref(), fm.sub_actions.as_deref().unwrap_or(&[]));
+    let mut cx = Cx { elements, resolver: &resolver, defs: Vec::new(), index: HashMap::new(), stack: Vec::new(), diags: Vec::new(), done: Vec::new(), root_executable, next_uid: 0 };
     cx.def(el);
+    let mut diags = std::mem::take(&mut cx.done);
     diags.append(&mut cx.diags);
     // A name that is not a declared parameter or variable is a diagnostic here (W935 is fatal when lowering).
     // The types are checked even then (on the definitions that did lower), so one diagnostic does not hide an E935.
