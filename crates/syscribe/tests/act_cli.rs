@@ -381,3 +381,82 @@ fn a_recursive_callee_is_checked_once_and_lowering_terminates() {
     assert!(t.contains("performed action Callee"), "{t}");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+// ── GH #610: validate checks a draft action that a non-draft one performs ─────────────────────────────────────
+
+const DRAFT_BAD: &str = "---\ntype: ActionDef\nname: Callee\nstatus: draft\nvariables:\n  - {name: x, value: \"0\"}\nsubActions:\n  - {name: set, kind: AssignmentAction, assign: \"zz := 1\"}\n---\n";
+
+/// The lines of `validate` output carrying `code` and `msg`.
+fn finding_lines<'a>(v: &'a str, code: &str, msg: &str) -> Vec<&'a str> {
+    v.lines().filter(|l| l.contains(&format!("| {code} |")) && l.contains(msg)).collect()
+}
+
+#[test]
+fn a_draft_callee_of_a_non_draft_action_is_reported_on_the_caller() {
+    let top = "---\ntype: ActionDef\nname: Top\nvariables:\n  - {name: v, value: \"0\"}\nsubActions:\n  - {name: c, kind: PerformAction, typedBy: Callee}\n---\n";
+    let root = model(&[("Callee", DRAFT_BAD), ("Top", top)]);
+    let (code, v) = run(&root, &["validate"]);
+    let lines = finding_lines(&v, "E884", "assigns 'zz'");
+    assert_eq!(lines.len(), 1, "the draft callee's error is reported once: {v}");
+    assert!(lines[0].contains("performed action Callee: "), "named as lowering names it: {v}");
+    assert!(lines[0].contains("Top.md") && !lines[0].contains("Callee.md"), "on the caller: {v}");
+    assert_ne!(code, 0, "{v}");
+    // the wording is the one compile uses
+    let (_, t) = run(&root, &["compile", "Top"]);
+    assert!(t.lines().any(|l| l.contains("E884") && l.contains("performed action Callee: ") && l.contains("assigns 'zz'")), "{t}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_draft_callee_performed_only_by_draft_actions_stays_silent() {
+    let top = "---\ntype: ActionDef\nname: Top\nstatus: draft\nvariables:\n  - {name: v, value: \"0\"}\nsubActions:\n  - {name: c, kind: PerformAction, typedBy: Callee}\n---\n";
+    let root = model(&[("Callee", DRAFT_BAD), ("Top", top)]);
+    let (_, v) = run(&root, &["validate"]);
+    assert!(finding_lines(&v, "E884", "assigns 'zz'").is_empty(), "{v}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_draft_callee_two_calls_deep_is_reported_once_on_its_nearest_non_draft_caller() {
+    // Top (non-draft) → Mid (non-draft, executable) → Callee (draft): Mid is validated on its own, so Top does not
+    // repeat what Mid reports
+    let top = "---\ntype: ActionDef\nname: Top\nvariables:\n  - {name: v, value: \"0\"}\nsubActions:\n  - {name: m, kind: PerformAction, typedBy: Mid}\n---\n";
+    let mid = "---\ntype: ActionDef\nname: Mid\nvariables:\n  - {name: w, value: \"0\"}\nsubActions:\n  - {name: c, kind: PerformAction, typedBy: Callee}\n---\n";
+    let root = model(&[("Callee", DRAFT_BAD), ("Mid", mid), ("Top", top)]);
+    let (_, v) = run(&root, &["validate"]);
+    let lines = finding_lines(&v, "E884", "assigns 'zz'");
+    assert_eq!(lines.len(), 1, "{v}");
+    assert!(lines[0].contains("Mid.md") && lines[0].contains("performed action Callee: "), "{v}");
+    // through a draft middle, the non-draft root reports it
+    let draft_mid = mid.replace("name: Mid\n", "name: Mid\nstatus: draft\n");
+    let root2 = model(&[("Callee", DRAFT_BAD), ("Mid", &draft_mid), ("Top", top)]);
+    let (_, v) = run(&root2, &["validate"]);
+    let lines = finding_lines(&v, "E884", "assigns 'zz'");
+    assert_eq!(lines.len(), 1, "{v}");
+    assert!(lines[0].contains("Top.md") && lines[0].contains("performed action Callee: "), "{v}");
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_dir_all(&root2);
+}
+
+#[test]
+fn a_non_draft_callee_is_reported_once_however_many_paths_reach_it() {
+    // an executable non-draft callee is validated on its own and never repeated on a caller; a non-executable one
+    // reached through an executable non-draft middle is reported on the middle only
+    let bad = "---\ntype: ActionDef\nname: Callee\nvariables:\n  - {name: x, value: \"0\"}\nsubActions:\n  - {name: set, kind: AssignmentAction, assign: \"zz := 1\"}\n---\n";
+    let top = "---\ntype: ActionDef\nname: Top\nvariables:\n  - {name: v, value: \"0\"}\nsubActions:\n  - {name: m, kind: PerformAction, typedBy: Mid}\n  - {name: c, kind: PerformAction, typedBy: Callee}\n---\n";
+    let mid = "---\ntype: ActionDef\nname: Mid\nvariables:\n  - {name: w, value: \"0\"}\nsubActions:\n  - {name: c, kind: PerformAction, typedBy: Callee}\n---\n";
+    let root = model(&[("Callee", bad), ("Mid", mid), ("Top", top)]);
+    let (_, v) = run(&root, &["validate"]);
+    let lines = finding_lines(&v, "E884", "assigns 'zz'");
+    assert_eq!(lines.len(), 1, "{v}");
+    assert!(lines[0].contains("Callee.md"), "{v}");
+    let plain = "---\ntype: ActionDef\nname: Callee\nsubActions:\n  - {name: l, kind: LoopAction, loopKind: for, condition: \"true\", body: [{name: p, kind: Action}]}\n---\n";
+    let top2 = "---\ntype: ActionDef\nname: Top\nvariables:\n  - {name: v, value: \"0\"}\nsubActions:\n  - {name: m, kind: PerformAction, typedBy: Mid}\n---\n";
+    let root2 = model(&[("Callee", plain), ("Mid", mid), ("Top", top2)]);
+    let (_, v) = run(&root2, &["validate"]);
+    let lines = finding_lines(&v, "E887", "`loopKind: for`");
+    assert_eq!(lines.len(), 1, "{v}");
+    assert!(lines[0].contains("Mid.md") && lines[0].contains("performed action Callee: "), "{v}");
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_dir_all(&root2);
+}

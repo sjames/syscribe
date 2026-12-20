@@ -3576,7 +3576,8 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
                 fm.binding_connections.as_deref().unwrap_or(&[]),
             );
             // A performed action is executed too: its expressions must be valid, even if it declares nothing
-            // executable itself.
+            // executable itself, and even if it is a draft (GH #610: a draft performed only by drafts stays silent,
+            // as its callers are skipped).
             if crate::act_exec::is_executable(fm.variables.as_deref(), fm.sub_actions.as_deref().unwrap_or(&[])) {
                 let mut seen: HashSet<String> = HashSet::new();
                 let mut queue: Vec<String> = Vec::new();
@@ -3590,11 +3591,14 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
                     }
                     let cf = &callee.frontmatter;
                     let own = crate::act_exec::is_executable(cf.variables.as_deref(), cf.sub_actions.as_deref().unwrap_or(&[]));
-                    // a callee that is itself executable is validated as its own element
-                    if !own {
-                        for (c, m) in crate::act_exec::check_with(true, cf.parameters.as_deref().unwrap_or(&[]), cf.variables.as_deref(), cf.sub_actions.as_deref().unwrap_or(&[]), cf.control_nodes.as_deref().unwrap_or(&[]), cf.succession_connections.as_deref().unwrap_or(&[]), cf.flow_connections.as_deref().unwrap_or(&[]), cf.binding_connections.as_deref().unwrap_or(&[])) {
-                            act_findings.push((c, format!("performed action {}: {m}", callee.qualified_name)));
-                        }
+                    // A non-draft callee that is itself executable is validated as its own element, together with
+                    // everything it performs: neither it nor its callees are repeated here, so each finding is
+                    // reported once, on the nearest non-draft executable caller (GH #610).
+                    if own && cf.status.as_deref() != Some("draft") {
+                        continue;
+                    }
+                    for (c, m) in crate::act_exec::check_with(true, cf.parameters.as_deref().unwrap_or(&[]), cf.variables.as_deref(), cf.sub_actions.as_deref().unwrap_or(&[]), cf.control_nodes.as_deref().unwrap_or(&[]), cf.succession_connections.as_deref().unwrap_or(&[]), cf.flow_connections.as_deref().unwrap_or(&[]), cf.binding_connections.as_deref().unwrap_or(&[])) {
+                        act_findings.push((c, format!("performed action {}: {m}", callee.qualified_name)));
                     }
                     let mut inner = Vec::new();
                     crate::act_exec::walk(cf.sub_actions.as_deref().unwrap_or(&[]), &mut inner);

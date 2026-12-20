@@ -30,6 +30,13 @@ Feature: action flows on the command line
     Then each refuses with the callee's code and names the callee
     And validate reports the callee's error once
 
+  Scenario: validate checks a draft callee of a non-draft action (GH #610)
+    Given a non-draft executable action that performs a draft callee with an undeclared assignment target (E884), directly or through a draft middle action
+    When the model is validated
+    Then the callee's error is reported once, on the nearest non-draft caller, as "performed action Callee: …", the wording compile uses
+    And when every action performing the draft callee is a draft, nothing is reported
+    And a non-draft callee reached along several paths is reported once, on itself when executable, else on its nearest non-draft executable caller
+
   Scenario: a recursive callee is checked once (GH #608)
     Given a callee with an error that performs its caller
     When the caller is compiled
