@@ -119,4 +119,14 @@ parameterConstraints:
     appliesWhen: Features::GridProfile
     severity: error
     rationale: "REQ-GTI-SYS-002: the inverter operates at the nominal frequency of the profile and remains connected inside its normal band, so the nominal frequency lies inside that band."
+  - id: PC-GTI-NOMVOLT-US
+    expression: "Features::GridProfile.nominalLineVoltageV == 208"
+    appliesWhen: Features::Region::US
+    severity: error
+    rationale: "REQ-GTI-SYS-002: the nominal line voltage of the US grid profile is 208 V (RM-02)."
+  - id: PC-GTI-NOMVOLT-IN
+    expression: "Features::GridProfile.nominalLineVoltageV == 415"
+    appliesWhen: Features::Region::IN
+    severity: error
+    rationale: "REQ-GTI-SYS-002: the nominal line voltage of the India grid profile is 415 V (RM-02)."
 ---
