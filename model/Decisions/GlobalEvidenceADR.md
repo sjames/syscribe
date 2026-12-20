@@ -2,7 +2,7 @@
 type: ADR
 id: ADR-SYS-EVXFER-002
 name: "Global (config-less) results in product-line models: with evidence transfer on, a global pass counts for a Configuration only when the TestCase's slice is the same in every product"
-status: proposed
+status: accepted
 tags:
   - results
   - variability
@@ -253,81 +253,19 @@ product. There are two readings:
   sidecar size and covers records only. The read-time check gives the same answer for the current
   model. Rejected.
 
-## Open questions
+## Owner decisions (2026-12-20)
 
-These are policy choices for the owner. Each lists the options and a recommendation.
+1. **Remedy:** both — the slice check under transfer, and an ingest notice in every product line.
+2. **Base slice:** the invariant slice (identical in every complete Configuration that contains the
+   TestCase), checked at read time; nothing is stored at ingest.
+3. **Withheld verdicts:** `pass` and `waived` only; failure-class verdicts keep counting everywhere.
+4. **Sections:** all three — function-level (cargo-json/junit), session-log and records.
+5. **When:** only with `[evidence] transfer` set to `report` or `credit`.
+6. **Credit:** invariant global evidence counts in both `report` and `credit` modes.
+7. **W618** also compares global records with direct ones.
+8. **Deprecation:** a stderr notice on config-less ingest only; the new warning fires only when a
+   verdict is actually withheld.
+9. **Migration:** `results attach --config`, refusing stale records.
+10. **Staged Configurations:** excluded from the invariance set and given invariant evidence only.
 
-1. **Which remedy.**
-   - (a) The slice check of rule 1 when transfer is on.
-   - (b) Deprecation only: a notice or warning, no verdict moves.
-   - (c) Both: (a), plus the notice of rule 7.
-   - (d) Neither: document the gap.
-
-   *Recommendation:* (c). (a) closes the gap where it matters, and the notice steers new ingests to
-   `--config` in every product line without moving a verdict.
-2. **What "base-model slice" means.**
-   - (i) The 150% slice, stamped at ingest.
-   - (ii) The invariant slice: the same in every complete Configuration that contains the TestCase,
-     checked at read time.
-   - (iii) (ii), but required to equal the 150% slice as well.
-
-   *Recommendation:* (ii). See Context: (i) credits the fullest product and has no build member, and
-   (iii) would withhold every slice that holds a `{{Feature.param}}` placeholder even when all products
-   bind it alike.
-3. **Which global verdicts are withheld.**
-   - (a) `pass` and `waived` only; the failure classes keep counting everywhere.
-   - (b) Every verdict.
-
-   *Recommendation:* (a). A failure on an unknown product is a failure of the line (`ADR-SYS-EVXFER-001`
-   owner decision 6). A waiver is a claim about one product's risk (owner decision 5), so it is
-   withheld with the pass.
-4. **Which global sections.**
-   - (a) Records only, as the issue says.
-   - (b) Records, session-log scenarios and function-level results.
-
-   *Recommendation:* (b). The check is per TestCase, so it costs no more. Leaving `cargo-json`/`junit`
-   out would leave MCP's only ingest path unchecked.
-5. **When it applies.**
-   - (a) Only with `transfer = "report" | "credit"`.
-   - (b) Always, in any model with two or more complete Configurations.
-   - (c) Its own key, `[results] global_evidence = "unchecked" | "invariant"`, default `unchecked`.
-
-   *Recommendation:* (a). Projects that have not opted in see no verdict move. A separate key can be
-   added later if a project wants the check without transfer.
-6. **Mode semantics for counted global evidence.**
-   - (a) Invariant global evidence counts in `report` and `credit` alike. It is not transferred
-     evidence, and the check only withholds.
-   - (b) Under `report` it is shown without credit, like a transferred pass.
-   - (c) Under `credit` it also needs `provenance.build.commit`, like a transferred pass.
-
-   *Recommendation:* (a). Today it counts; the check removes credit only where the slice varies, so a
-   project that turns on `report` to preview transfer does not lose its global unit-test passes.
-7. **Divergence.**
-   - (a) `W618` also compares a counted global record with a direct record of the same key.
-   - (b) Leave `W618` to per-Configuration records.
-
-   *Recommendation:* (a). A global pass with a direct fail on an invariant slice is the same soundness
-   signal.
-8. **The deprecation signal.**
-   - (a) A stderr notice at ingest, plus the MCP `notice`.
-   - (b) (a) plus a validation warning whenever the sidecar holds global evidence and the model has
-     two or more complete Configurations.
-   - (c) (b), becoming an error later.
-
-   *Recommendation:* (a). Only `W620` (rule 6) is a finding, and only when a verdict is actually
-   withheld. (b) would warn about variant-free unit tests forever.
-9. **Migration.**
-   - (a) Document re-ingest with `--config` only.
-   - (b) Add `results attach --config` (rule 8), refusing stale records.
-   - (c) (b) without the staleness refusal.
-
-   *Recommendation:* (b). Reports are often gone by the time transfer is turned on, and attaching a
-   stale result would launder it.
-10. **Staged Configurations.**
-    - (a) A staged Configuration is left out of the invariance set and takes global evidence only of
-      TestCases invariant over the complete ones, with its own slice equal to theirs.
-    - (b) It takes global evidence unchecked, as today.
-    - (c) It takes none.
-
-    *Recommendation:* (a). It matches `REQ-TRS-BT-031`: a partly bound selection is not a product and
-    must not decide invariance, but it can still be shown what holds for all products.
+MCP `ingest_results` gains `config`.
