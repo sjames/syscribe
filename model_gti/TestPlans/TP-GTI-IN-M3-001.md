@@ -36,6 +36,7 @@ testCases:
   - TC-GTI-SYS-006
   - TC-GTI-SYS-007
   - TC-GTI-SYS-008
+  - TC-GTI-MPPT-003
 ---
 
 All test cases active in configuration CONF-GTI-IN-M3-001 (computed from each case's `appliesWhen:`). Regulatory limits referenced by the cases are unverified review inputs.

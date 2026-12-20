@@ -103,4 +103,20 @@ featureTree:
       - {name: reconnectFreqMinHz, type: ScalarValues::Real, range: "40.0..=70.0", default: 59.5, isRequired: true, bindingTime: load}
       - {name: clearingMs, type: ScalarValues::Integer, range: "10..=5000", default: 160, isRequired: true, bindingTime: load}
 constraints: []
+parameterConstraints:
+  - id: PC-GTI-ISLAND
+    expression: "Features::GridProfile.islandClearS <= 2"
+    appliesWhen: Features::GridProfile
+    severity: error
+    rationale: "REQ-GTI-SYS-009: the island-clearing time is 2 s in both regions (RM-09); a profile must not allow longer."
+  - id: PC-GTI-NOMFREQ-MIN
+    expression: "Features::GridProfile.nominalFrequencyHz >= Features::GridProfile.underFreqHz"
+    appliesWhen: Features::GridProfile
+    severity: error
+    rationale: "REQ-GTI-SYS-002: the inverter operates at the nominal frequency of the profile and remains connected inside its normal band, so the nominal frequency lies inside that band."
+  - id: PC-GTI-NOMFREQ-MAX
+    expression: "Features::GridProfile.nominalFrequencyHz <= Features::GridProfile.overFreqHz"
+    appliesWhen: Features::GridProfile
+    severity: error
+    rationale: "REQ-GTI-SYS-002: the inverter operates at the nominal frequency of the profile and remains connected inside its normal band, so the nominal frequency lies inside that band."
 ---

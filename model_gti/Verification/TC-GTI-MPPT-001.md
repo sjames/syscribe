@@ -13,6 +13,8 @@ tags: [executable, mppt]
 appliesWhen: Features::Mppt::GlobalScan
 ---
 
+The scan period is the `scanPeriodS` parameter of the Configuration (60 s to 3600 s), and a scenario step cannot read a feature parameter, so these scenarios hold for every product: no scan starts within 59 s, and one has started by 3600 s (the tracker then waits in `Scanning` for samples). The exact period of each product is pinned by TC-GTI-MPPT-002 (US) and TC-GTI-MPPT-003 (India). Run with `syscribe simulate TC-GTI-MPPT-001 --config CONF-GTI-US-M3-001` (or the India configuration).
+
 ```gherkin
 Feature: Perturb-and-observe tracking with a global scan
 
@@ -37,11 +39,11 @@ Feature: Perturb-and-observe tracking with a global scan
     And dir == 1
 
   Scenario: no scan before the scan period
-    When 599 s elapses
+    When 59 s elapses
     Then MpptTracker is in state Tracking
 
   Scenario: the scan finds the global maximum of a two-peak curve
-    When 600 s elapses
+    When 3600 s elapses
     Then MpptTracker is in state Scanning
     And vRef == 200
     When Sample is injected with p = 700
@@ -64,7 +66,7 @@ Feature: Perturb-and-observe tracking with a global scan
     And pPrev == 1500
 
   Scenario: the upper window edge is evaluated
-    When 600 s elapses
+    When 3600 s elapses
     When Sample is injected with p = 100
     And Sample is injected with p = 100
     And Sample is injected with p = 100
@@ -83,7 +85,7 @@ Feature: Perturb-and-observe tracking with a global scan
     Then vRef == 850
 
   Scenario: the lower window edge is evaluated
-    When 600 s elapses
+    When 3600 s elapses
     When Sample is injected with p = 2000
     And Sample is injected with p = 100
     And Sample is injected with p = 100
@@ -102,7 +104,7 @@ Feature: Perturb-and-observe tracking with a global scan
     Then vRef == 200
 
   Scenario: of two equal peaks the first one wins
-    When 600 s elapses
+    When 3600 s elapses
     When Sample is injected with p = 100
     And Sample is injected with p = 100
     And Sample is injected with p = 1500
@@ -121,7 +123,7 @@ Feature: Perturb-and-observe tracking with a global scan
     Then vRef == 300
 
   Scenario: a scan in the dark returns to the lower window edge
-    When 600 s elapses
+    When 3600 s elapses
     When Sample is injected with p = 0
     And Sample is injected with p = 0
     And Sample is injected with p = 0
@@ -143,7 +145,7 @@ Feature: Perturb-and-observe tracking with a global scan
     When Sample is injected with p = 1000
     And Sample is injected with p = 900
     Then dir == -1
-    When 600 s elapses
+    When 3600 s elapses
     When Sample is injected with p = 700
     And Sample is injected with p = 780
     And Sample is injected with p = 800
@@ -162,7 +164,7 @@ Feature: Perturb-and-observe tracking with a global scan
     Then dir == 1
 
   Scenario: a second scan starts from scratch
-    When 600 s elapses
+    When 3600 s elapses
     When Sample is injected with p = 700
     And Sample is injected with p = 780
     And Sample is injected with p = 800
@@ -178,7 +180,7 @@ Feature: Perturb-and-observe tracking with a global scan
     And Sample is injected with p = 900
     And Sample is injected with p = 800
     And Sample is injected with p = 100
-    And 600 s elapses
+    And 3600 s elapses
     When Sample is injected with p = 300
     And Sample is injected with p = 100
     And Sample is injected with p = 100
