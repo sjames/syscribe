@@ -1218,7 +1218,9 @@ counted under its own kind.
   a connection def's `end` features are `ends:`.
 - **Counted, no target.** Reference and cross subsetting (also on step, loop-node, perform, flow,
   subject, end and literal declarations); allocation end-feature names and n-ary allocation ends; a
-  `variant perform` and the bare `variant name;`; action-body statements in case and constraint bodies;
+  `variant perform`; a bare `variant name;` that names no sibling usage (or a qualified path), and the
+  body of one that does (a bare variant naming a sibling usage marks it `isVariant`, GH #613);
+  action-body statements in case and constraint bodies;
   a constraint body's features (the exporter writes a constraint's children after its expression, which
   does not read back); flow and allocation body members; an interface usage's `end port`.
 - **Open, for the owner.** A field for reference/cross subsetting, for allocation end names and for
