@@ -10866,6 +10866,13 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
         findings.push(if is_error { error(code, &file, &msg) } else { warning(code, &file, &msg) });
     }
 
+    // A usage checked against its definition, part A (REQ-TRS-USAGE-002..006, GH #599): values against the
+    // feature's effective type (E682), enumerations (E684), references (E685/W684), value count (E686) and an
+    // entry's own range/pattern (E680/E683).
+    for (is_error, code, file, msg) in crate::usage_values::check(elements, &resolver) {
+        findings.push(if is_error { error(code, &file, &msg) } else { warning(code, &file, &msg) });
+    }
+
     // W316: `[metadata] profiles` names something that is not a `profile: true` package
     // (REQ-TRS-META-031).
     if let Some(root) = &config.model_root {

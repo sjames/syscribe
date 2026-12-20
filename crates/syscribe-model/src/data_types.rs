@@ -53,7 +53,7 @@ impl Interval {
         lo_ok && hi_ok
     }
 
-    fn text(&self) -> String {
+    pub(crate) fn text(&self) -> String {
         let n = |v: f64| crate::expr::format_number(v);
         format!("{}{}, {}{}", if self.lo_open { '(' } else { '[' }, n(self.lo), n(self.hi), if self.hi_open { ')' } else { ']' })
     }
@@ -65,10 +65,12 @@ fn pattern_matches(pattern: &str, value: &str) -> bool {
 
 /// The nearest `range:`, `pattern:` and `unit:` up an `AttributeDef`'s supertype chain (cycle-safe).
 #[derive(Default)]
-struct Effective {
-    range: Option<(Interval, String, String)>,
-    pattern: Option<(String, String)>,
-    unit: Option<String>,
+pub(crate) struct Effective {
+    /// `(interval, the qualified name that declares it, the text as written)`.
+    pub(crate) range: Option<(Interval, String, String)>,
+    /// `(regex, the qualified name that declares it)`.
+    pub(crate) pattern: Option<(String, String)>,
+    pub(crate) unit: Option<String>,
 }
 
 fn supertypes(def: &RawElement) -> Vec<String> {
@@ -79,7 +81,7 @@ fn supertypes(def: &RawElement) -> Vec<String> {
     }
 }
 
-fn effective(def: &RawElement, elements: &[RawElement], resolver: &Resolver) -> Effective {
+pub(crate) fn effective(def: &RawElement, elements: &[RawElement], resolver: &Resolver) -> Effective {
     let mut out = Effective::default();
     let mut seen: Vec<String> = Vec::new();
     let mut cur = Some(def);
@@ -101,7 +103,8 @@ fn effective(def: &RawElement, elements: &[RawElement], resolver: &Resolver) -> 
         if out.unit.is_none() {
             out.unit = d.frontmatter.unit.clone();
         }
-        cur = supertypes(d).iter().find_map(|s| resolver.resolve_ref(elements, s)).filter(|s| s.frontmatter.element_type == Some(ElementType::AttributeDef));
+        // Resolved like E110, from the definition's own scope (GH #599).
+        cur = supertypes(d).iter().find_map(|s| resolver.resolve_scoped_ref(elements, &d.qualified_name, s)).filter(|s| s.frontmatter.element_type == Some(ElementType::AttributeDef));
     }
     out
 }
@@ -135,7 +138,7 @@ fn number_of(v: &Yaml, unit: Option<&str>) -> Result<f64, String> {
     }
 }
 
-fn text_of(v: &Yaml) -> String {
+pub(crate) fn text_of(v: &Yaml) -> String {
     match v {
         Yaml::String(s) => s.clone(),
         Yaml::Number(n) => n.to_string(),
@@ -146,7 +149,7 @@ fn text_of(v: &Yaml) -> String {
 
 /// Why `v` violates `eff`, if it does. A value bound to a feature parameter (`"{{Features::F.p}}"`, GH #601) is
 /// checked in each product, where the projection has substituted it (`projection::validate_projected`).
-fn violation(v: &Yaml, eff: &Effective) -> Option<String> {
+pub(crate) fn violation(v: &Yaml, eff: &Effective) -> Option<String> {
     if v.as_str().is_some_and(|t| crate::placeholders::parse_whole(t).is_some()) {
         return None;
     }
@@ -227,7 +230,7 @@ pub fn check(elements: &[RawElement], resolver: &Resolver) -> Vec<Finding> {
         }
 
         // narrowing against the nearest supertype that constrains
-        let parent = supertypes(def).iter().find_map(|s| resolver.resolve_ref(elements, s)).filter(|s| s.frontmatter.element_type == Some(ElementType::AttributeDef));
+        let parent = supertypes(def).iter().find_map(|s| resolver.resolve_scoped_ref(elements, &def.qualified_name, s)).filter(|s| s.frontmatter.element_type == Some(ElementType::AttributeDef));
         if let Some(parent) = parent {
             let peff = effective(parent, elements, resolver);
             if let (Some((_, Some(own))), Some((pr, owner, _))) = (own_range, &peff.range) {
@@ -251,31 +254,6 @@ pub fn check(elements: &[RawElement], resolver: &Resolver) -> Vec<Finding> {
         }
     }
 
-    // values bound to features typed by a constrained AttributeDef
-    for e in elements.iter() {
-        let file = e.file_path.clone();
-        let mut check_bound = |fname: &str, typed_by: Option<&str>, value: Option<&Yaml>| {
-            let (Some(t), Some(v)) = (typed_by, value) else { return };
-            let Some(def) = resolver.resolve_ref(elements, t).filter(|d| d.frontmatter.element_type == Some(ElementType::AttributeDef)) else { return };
-            let eff = effective(def, elements, resolver);
-            if let Some(why) = violation(v, &eff) {
-                out.push((true, "E682", file.clone(), format!("feature '{fname}' of '{}' is bound to {}, which {why}", e.qualified_name, text_of(v))));
-            }
-        };
-        for f in e.frontmatter.features.iter().flatten().filter_map(|f| f.as_mapping()) {
-            let name = f.get("name").and_then(Yaml::as_str).unwrap_or("?");
-            let ty = f.get("typedBy").or_else(|| f.get("type")).and_then(Yaml::as_str);
-            check_bound(name, ty, f.get("value"));
-        }
-        if e.frontmatter.element_type == Some(ElementType::Attribute) {
-            let ty = e.frontmatter.typed_by.as_ref().and_then(|t| match t {
-                Yaml::String(s) => Some(s.as_str()),
-                Yaml::Sequence(q) => q.first().and_then(Yaml::as_str),
-                _ => None,
-            });
-            let name = e.frontmatter.name.clone().unwrap_or_else(|| e.qualified_name.clone());
-            check_bound(&name, ty, e.frontmatter.value.as_ref());
-        }
-    }
+    // Values bound to features are checked against their feature's effective type by `usage_values` (GH #599).
     out
 }

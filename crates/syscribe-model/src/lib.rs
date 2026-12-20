@@ -12,6 +12,7 @@ pub mod arch_rules;
 pub mod operations;
 pub mod plan_coverage;
 pub mod data_types;
+pub mod usage_values;
 pub mod budgets;
 pub mod deployment;
 pub mod design_report;

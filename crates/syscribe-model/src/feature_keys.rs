@@ -44,6 +44,8 @@ pub const KEYS: &[&str] = &[
     // AttributeDef data constraints and metadata attribute declarations (data_types, metadata).
     "default",
     "range",
+    // An entry's own value constraint, narrowing its type in place (GH #599, REQ-TRS-USAGE-006).
+    "pattern",
     "enumValues",
     // Port and part usage roles (§8.16.9 flowKind, §12.11 role, portMap, appliesWhen).
     "role",

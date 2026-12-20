@@ -59,6 +59,7 @@ nav:
       - Requirements & Test Cases: model-guide/requirements.md
       - Test Plans: model-guide/testplans.md
       - Traceability: model-guide/traceability.md
+      - Definitions & Usages: model-guide/definitions-and-usages.md
       - Value References: model-guide/value-references.md
       - Requirement Lint & Glossary: model-guide/requirement-lint.md
       - Knockout Screens: model-guide/knockout.md

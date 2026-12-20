@@ -485,7 +485,9 @@ part def LfpCell :> Cell {
 
 A valued entry (or `Attribute` element) that states no type (no `typedBy:`, and no `type:` other than `Attribute`) is typed by its value (REQ-TRS-FMT-001): with a `unit:`, `ScalarValues::Real`; otherwise an integer `ScalarValues::Integer`, a decimal `ScalarValues::Real`, `true`/`false` `ScalarValues::Boolean`. A string value (an expression or a string) is not typed by inference. `show` marks the inferred type and `export-sysml` emits it; the file is not changed.
 
-Beyond these, an entry may carry the extensions other sections define on a `features:` entry: a nested `features:` list (§5.8), `default`, `range`, `enumValues`, `isConstant`, `isConjugated`, `isEnd`, `isComposite`, `isPortion`, `portionKind`, `visibility`, `bindingConnections`, `role` (§12.11), `flowKind` (§8.16.9), `portMap`, `appliesWhen`, `doc` (the feature's documentation, prose only) and, on an `Allocation`, `allocatedFrom`/`allocatedTo` (§12.9). Any other key is `W047` (REQ-TRS-SCHEMA-003), naming the entry by its path (`outer.inner`); an element field written there, such as `connections`, belongs at the top level of the owning element.
+Every value an entry gives is checked against the feature's *effective type*, which a redefining entry inherits: range and pattern (`E682`), enumeration membership (`E684`), references (`E685`, `W684`) and the number of values against the multiplicity (`E686`); see §8.5.4.
+
+Beyond these, an entry may carry the extensions other sections define on a `features:` entry: a nested `features:` list (§5.8), `default`, `range` and `pattern` (§8.5.4), `enumValues`, `isConstant`, `isConjugated`, `isEnd`, `isComposite`, `isPortion`, `portionKind`, `visibility`, `bindingConnections`, `role` (§12.11), `flowKind` (§8.16.9), `portMap`, `appliesWhen`, `doc` (the feature's documentation, prose only) and, on an `Allocation`, `allocatedFrom`/`allocatedTo` (§12.9). Any other key is `W047` (REQ-TRS-SCHEMA-003), naming the entry by its path (`outer.inner`); an element field written there, such as `connections`, belongs at the top level of the owning element.
 
 ### 3.7 Packaging and Import Fields
 
@@ -2116,7 +2118,7 @@ A thermodynamic temperature value defaulting to Kelvin.
 | `default` | any | The value taken when none is given; it must satisfy the constraints (`E681`) |
 | `unit` | string | The unit `range` is stated in; a bound value written with a unit is converted to it |
 
-A specialising `AttributeDef` (a *typedef*) inherits `range` and `pattern` and may narrow the range, never widen it (`E683`); an `ItemDef` whose features are attributes is a *struct*. A `value:` bound to an inline feature or an `Attribute` typed by a constrained type must satisfy the effective constraints (`E682`). A literal event payload value given to an `ItemDef` field typed by a constrained type — a state machine's `send` through a port typed by a `PortDef` (§8.8.5), or a composite scenario's `<part> receives <Event> via <port> with <field> = <value>` step — must lie within its effective `range:`, converted to the type's `unit:` (else the field's), or it is `E935` (`REQ-TRS-DATA-004`, GH #571); a value that is an expression or a `{{…}}` placeholder is not checked. A type that declares none of the fields adds no check, and the three fields on any other element type are `W047`. A derived `Class` diagram (§8.16.8.14) shows the effective range and unit after every attribute typed by such a type (`speed: Speed [m_per_s] {0..70}`).
+A specialising `AttributeDef` (a *typedef*) inherits `range` and `pattern` and may narrow the range, never widen it (`E683`); an `ItemDef` whose features are attributes is a *struct*. A `value:` bound to an inline feature or a usage element whose effective type (§8.5.4) is a constrained type must satisfy the effective constraints (`E682`). A literal event payload value given to an `ItemDef` field typed by a constrained type — a state machine's `send` through a port typed by a `PortDef` (§8.8.5), or a composite scenario's `<part> receives <Event> via <port> with <field> = <value>` step — must lie within its effective `range:`, converted to the type's `unit:` (else the field's), or it is `E935` (`REQ-TRS-DATA-004`, GH #571); a value that is an expression or a `{{…}}` placeholder is not checked. A type that declares none of the fields adds no check, and the three fields on any other element type are `W047`. A derived `Class` diagram (§8.16.8.14) shows the effective range and unit after every attribute typed by such a type (`speed: Speed [m_per_s] {0..70}`).
 
 ```yaml
 ---
@@ -2196,6 +2198,56 @@ Current operational status of this vehicle instance.
 ```
 
 **Value and unit.** A standalone `Attribute` may carry `value:` (a literal default/binding — number, string or boolean) and `unit:` (name of the unit of a quantity-valued `value:`), the same shorthand §3.6.1 defines for inline `features:` entries. Ingested SysML v2 `attribute mass : Real = 12.5 [kg];` produces `value: 12.5`, `unit: kg`; `export-sysml` writes them back as `= 12.5 [kg]`.
+
+#### 8.5.4 Usage Conformance: a Value Against its Feature's Effective Type
+
+A usage is checked against the definition that types it and against the feature it redefines or subsets, without restating that definition (GH #599, `ADR-SYS-USAGE-001`, `REQ-TRS-USAGE-001`..`-006`). In SysML v2 a feature's types include those of the features it redefines and subsets (Part 1 §7.6), and a feature value binds the feature to a value of its type within its multiplicity (§7.13).
+
+**Effective type (`REQ-TRS-USAGE-002`).** The *effective type* of a feature is:
+
+1. its own `typedBy:` (or a legacy `type:` naming a definition), resolved like `E111` — relative to the owner's package, walking outward, so `typedBy: Sub::Small` in `Ecu` is `Ecu::Sub::Small`;
+2. else the effective type of the feature it redefines, explicitly (`redefines:`) or by name (§3.6.1);
+3. else that of the feature it subsets (`subsets:`), transitively.
+
+This applies to `features:` entries at every nesting depth (a nested entry redefines, by name, a feature of the type of the entry that holds it), to usage elements whose own `redefines:`/`subsets:` or name designates an inherited feature, and to `Attribute.value`, whatever the element's origin (authored Markdown, stdio plugin, annotated source, `.sysml` submodel). When the type or the redefined feature does not resolve, the value is not checked: `E111`, `E113` or `E512` report the reference. The multiplicity and `isReference` are inherited the same way.
+
+<!-- syscribe-example: skip reason="two files in one fence" -->
+```yaml
+# Ecu/PduDef.md
+type: PartDef
+features:
+  - {name: length, type: Attribute, typedBy: Types::Int0To255}   # range: "0..255"
+  - {name: crc, type: Attribute, typedBy: Types::Crc16Mode}
+  - {name: controller, type: Part, isReference: true, typedBy: Ecu::CanController}
+  - {name: slots, type: Attribute, typedBy: Types::Int0To255, multiplicity: "2..3"}
+# Ecu/MyPdu.md
+type: Part
+typedBy: Ecu::PduDef
+features:
+  - {name: length, value: 300}               # E682: outside 0..255 of Types::Int0To255
+  - {name: crc, value: CRC_8_TABLE}          # E684: not a literal of Types::Crc16Mode
+  - {name: controller, value: Ecu::Nowhere}  # E685: names no element
+  - {name: slots, value: [1, 2, 3, 4]}       # E686: 4 values, multiplicity 2..3
+```
+
+**Range and pattern (`E682`).** A value outside the effective type's `range:` (converted to its `unit:`) or not matching its `pattern:` in full is `E682`. A list value is checked member by member, and the finding names the member.
+
+**Enumeration values (`E684`, `REQ-TRS-USAGE-003`).** A value of a feature whose effective type is an `EnumerationDef` is one of its literals, written bare (`CRC_16_TABLE`) or `Enum::lit` (any name that resolves to the enumeration). A literal of another enumeration is `E684`, naming both; a bare name that is no literal is `E684`, listing the literals, closest first (SysML v2 §7.8: an attribute usage typed by an enumeration takes only its values). `Enum::lit` whose literal the named enumeration lacks stays `E124`.
+
+**Reference values (`E685`, `W684`, `REQ-TRS-USAGE-004`).** A string `value:` is a reference when the feature is `isReference: true` or its effective type is an occurrence or structure definition (`PartDef`, `ItemDef`, `PortDef`, `OccurrenceDef`, `ConnectionDef`, `InterfaceDef`, `ActionDef`, `StateDef`, …). It names a qualified name (relative to the owner's package, walking outward), a stable id, or a feature of an enclosing namespace, owned or inherited (`slotA` inside `Board`), optionally followed by a feature chain into inline features (`Ecu::Board::slotA`, `Ecu::Board.bank.deep`); a display name alone does not resolve. A reference that names no element is error `E685`. A reference to an element whose type — a definition is its own type, a usage has its effective type — neither is nor specialises the feature's effective type is warning `W684` (`--deny W684` gates it). `W684` also applies to `subsets:`: a usage typed `PduDef` that subsets `ctrl : CanController` is `W684`. An inline `type: Attribute` entry with `isReference: true` may be typed by any definition and raises no `E123`, as a usage element (`REQ-TRS-SYSMLV2-113`).
+
+**Number of values (`E686`, `REQ-TRS-USAGE-005`).** A scalar is one value and a list as many as its entries (a vector or collection library type takes a list as one value). The count lies within the feature's effective multiplicity: its own `multiplicity:`, else that of the feature it redefines or subsets, else the SysML v2 §7.6.3 default — `1..1` for an attribute, item, part or port usage owned by a definition or usage. A count outside it is `E686`; a named bound (`0..n`) is not compared.
+
+**Range and pattern on an entry (`REQ-TRS-USAGE-006`).** A `range:` or `pattern:` on a `features:` entry narrows the entry's effective type in place, like an anonymous specialising `AttributeDef`, so a constrained value needs no type file of its own:
+
+```yaml
+features:
+  - {name: retries, type: Attribute, typedBy: Types::Int0To255, range: "0..5", value: 3}
+```
+
+The entry's value, and that of every entry that redefines it, is checked against them (`E682`). They must narrow the effective type's own and those of the entry it redefines (`E683`), and a malformed one is `E680`. On a `MetadataDef`, `FeatureDef` or `FeatureModel`, whose entries declare stereotype attributes or feature parameters, `range:`/`pattern:` keep that meaning.
+
+**Variants.** The checks run in the base model and, through the projection, under `--config` and `--all-configs` (§12.13). A value bound to a feature parameter (`"{{Features::F.p}}"`, §9.7) is checked per Configuration only, on the substituted value. Each gated alternative of a `features:` list (§12.13) is checked on its own; a type inherited from a gated group of redefined features is used in the base model only when every alternative agrees on it, and otherwise per Configuration, where one alternative remains.
 
 ### 8.6 Flow Elements
 
@@ -6706,7 +6758,7 @@ features:
   - {name: holdMs, value: "{{Features::Inverter.holdMs}}"}   # takes the parameter's unit
 ```
 
-**Bound values.** The `value:` and `default:` of a `features:` entry, an `Attribute`'s `value:` and an `AttributeDef`'s `default:` may be a quoted string that is exactly one feature-parameter placeholder (`"{{Features::F.p}}"` or `"{{FEAT-X.p}}"`, no `|unit`, nothing around it; any other text stays a string value). In a projection that matches a stored `Configuration` the value is the binding, else the parameter's fixed `value:`, else its derived value, else its `default:`, typed as a number, Boolean or string as a tagged value is (§9.7); an unresolved one stays as written. The base model keeps the placeholder. The placeholder diagnostics apply as for a body placeholder (`E240`–`E243`, `W245`, `W246`), with the entry's own condition and its enclosing entries' counting for `E242`; a value outside the parameter's `range:`/`enumValues:` is `E247`. An entry's `unit:` must equal the parameter's `unit:` (`SI::` ignored), else **`E254`**; an entry with no `unit:` takes the parameter's, and when the parameter declares no unit the entry's `unit:` is accepted and gives the value its meaning. The owner is a consumer of the parameter (`feature <F>`, `refs <F>`, `links`). A data-type range (`E681`/`E682`) is checked on the substituted value, under `--config`.
+**Bound values.** The `value:` and `default:` of a `features:` entry, an `Attribute`'s `value:` and an `AttributeDef`'s `default:` may be a quoted string that is exactly one feature-parameter placeholder (`"{{Features::F.p}}"` or `"{{FEAT-X.p}}"`, no `|unit`, nothing around it; any other text stays a string value). In a projection that matches a stored `Configuration` the value is the binding, else the parameter's fixed `value:`, else its derived value, else its `default:`, typed as a number, Boolean or string as a tagged value is (§9.7); an unresolved one stays as written. The base model keeps the placeholder. The placeholder diagnostics apply as for a body placeholder (`E240`–`E243`, `W245`, `W246`), with the entry's own condition and its enclosing entries' counting for `E242`; a value outside the parameter's `range:`/`enumValues:` is `E247`. An entry's `unit:` must equal the parameter's `unit:` (`SI::` ignored), else **`E254`**; an entry with no `unit:` takes the parameter's, and when the parameter declares no unit the entry's `unit:` is accepted and gives the value its meaning. The owner is a consumer of the parameter (`feature <F>`, `refs <F>`, `links`). A data-type range (`E681`/`E682`), and the enumeration, reference and count checks of §8.5.4 (`E684`–`E686`, `W684`), are checked on the substituted value, under `--config`.
 
 **Readers.** `--config` views (`show --config`, MCP `get_element` with `config`, `export --config`, `validate --config`, the generator request, diagrams, baselines with `frozenScope.config`) see the projected, substituted entry; `show --config` and `get_element` keep `contentHash` (and `get_element` `doc`) the base file's. Without `--config`, `show`'s features table has `Value` and `When` columns and lists every alternative with its value and condition (a bound value with its placeholder), and the web detail panel lists them under *Variant values*; a value reference (§5.8) to an attribute held by an alternative group or bound to a parameter is left as written in prose, reads as the placeholder it holds in an expression (bound), and is refused in an execution with a message that asks for `--config` (gated); `refs Elem.attr` lists every alternative with its condition and the parameter a bound one reads. `diff --config A --config B` lists a `features:` entry present in both products whose `value:`, `unit:`, `type:` or `typedBy:` differs (`~ Arch::Inverter features:maxV: 253 V -> 132 V`; `usages[].changed` in `--json`).
 
@@ -7588,8 +7640,11 @@ The remaining subsections tabulate the core codes; a few families (`W060`, `E865
 | `E675` | An argument value of a call that names an operation has a different kind (number, boolean, string) or unit dimension than its parameter declares, found statically; names and untypable values are not checked (REQ-TRS-OPCALL-003). |
 | `E680` | An `AttributeDef`'s `range:` is not an interval (`lo..hi`, `[lo, hi]`, `(lo, hi)`, `[lo, hi)` or `(lo, hi]`, with `lo <= hi`) or not text, or its `pattern:` is not a valid regular expression (REQ-TRS-DATA-001). |
 | `E681` | An `AttributeDef`'s `default:` is outside its (inherited) `range:`, not a number under a numeric range, or does not match its `pattern:` (REQ-TRS-DATA-002). |
-| `E682` | A `value:` bound to an inline feature or an `Attribute` element typed by a constrained `AttributeDef` is outside the type's (inherited) `range:` — converted to its `unit:` — or does not match its `pattern:` in full (REQ-TRS-DATA-003). |
-| `E683` | A specialising `AttributeDef` widens its supertype: a `range:` not contained in the supertype's (an open end of the supertype is not covered by a closed end), or a different `pattern:` (REQ-TRS-DATA-002). |
+| `E682` | A `value:` (of an inline feature at any depth, or a usage element) is outside the `range:` — converted to its `unit:` — or does not match the `pattern:` in full of its feature's effective type (own `typedBy:` resolved like `E111`, else inherited through redefinition or subsetting), or of a `range:`/`pattern:` on the entry or the entry it redefines; a list is checked member by member (REQ-TRS-DATA-003, REQ-TRS-USAGE-002, REQ-TRS-USAGE-006; §8.5.4). |
+| `E683` | A specialising `AttributeDef` widens its supertype: a `range:` not contained in the supertype's (an open end of the supertype is not covered by a closed end), or a different `pattern:` (REQ-TRS-DATA-002); or a `features:` entry's `range:`/`pattern:` does not narrow its effective type's or the redefined entry's (REQ-TRS-USAGE-006). |
+| `E684` | A value of a feature whose effective type is an `EnumerationDef` is not one of its literals: a literal of another enumeration, or a bare name that is no literal (REQ-TRS-USAGE-003, §8.5.4). |
+| `E685` | A reference value (of an `isReference: true` feature, or one typed by an occurrence or structure definition) names no element: it is a qualified name or id, optionally followed by a feature chain into inline features (REQ-TRS-USAGE-004, §8.5.4). |
+| `E686` | The number of values a `value:` gives is outside the feature's effective multiplicity (own, else inherited, else the §7.6.3 default `1..1`); a named bound is not compared (REQ-TRS-USAGE-005, §8.5.4). |
 | `E690` | The static memory of the components allocated to a hardware part (and of everything they contain, each counted once) exceeds `capacity × margin / 100` for a resource it declares a capacity for (`ramCapacity`, `flashCapacity`, `nvmCapacity`); RAM includes `stack`. Names the part, the resource, the use, the limit and the contributors, largest first (REQ-TRS-BUD-002). |
 | `E691` | A budget field is malformed: a size (`ram`, `flash`, `nvm`, `stack`, `ramCapacity`, `flashCapacity`, `nvmCapacity`) that is negative, not a number or `<number> <unit>`, or has an unknown or ambiguous unit (`KB`; use `kB` or `KiB`), or a `margin` outside 0–100 (REQ-TRS-BUD-001). Also: a `period` or `deadline` that is not a positive duration, a `priority` that is not an integer, a malformed `cpuMargin`, or a `scheduling` other than `edf`/`rate-monotonic` (REQ-TRS-BUD-004). |
 | `E692` | The CPU utilisation of the tasks (software parts with a `period` and a `wcet` duration) allocated to a hardware part that declares `cpuMargin` or `scheduling`, counting contained components once, exceeds its limit: the bound (1 for `edf`, Liu–Layland `n (2^(1/n) − 1)` for `rate-monotonic`) × `cpuMargin` / 100. Names the utilisation, the limit and the tasks, largest first (REQ-TRS-BUD-006). |
@@ -7658,6 +7713,7 @@ The remaining subsections tabulate the core codes; a few families (`W060`, `E865
 | `W059` | A `visibility: private` element is referenced from outside the namespace that owns it |
 | `W068` | A redefining feature's `multiplicity:` is not contained in the redefined feature's multiplicity (a redefinition may only narrow) |
 | `W069` | A redefining `features:` entry states a type that is neither the redefined feature's type nor a specialization of it (§3.6.1) |
+| `W684` | A reference value names an element whose type is neither the feature's effective type nor a specialization of it, or a usage is typed by something unrelated to the type of a feature it `subsets:` (REQ-TRS-USAGE-004, §8.5.4) |
 | `W066` | A `features:` entry's `type:` names a type rather than a usage kind; write `typedBy:` (§3.6.1) |
 | `W051` | A §3.10 locale variant is partly ignored: its target already has documentation for that locale (an earlier variant, or the element's own `locale:` — the first wins), its `type:` differs from the target's, or it declares fields other than `type`/`name`/`locale`/`qualifiedName` (a variant never redefines the element's structure) (§3.10) |
 | `W052` | A §3.10 `about:` comment is partly ignored: it declares fields other than `type`/`name`/`about`/`locale` (a comment defines no element), an `about:` entry is not a non-empty string, or `about:` lists nothing; or `about:` is set on a package `_index.md`, which defines its package and is never a comment (§3.10) |

@@ -548,7 +548,7 @@ Key fields that apply to most element types:
 
 - `type:` in an entry is the **usage kind** only (`Part`, `Port`, `Attribute`, `Item`, `Action`, …). The definition or scalar type is **always** `typedBy:`. `type: ScalarValues::Real` or `type: ISQ::MassValue` in an entry is `W066`: write `typedBy:` instead. With `typedBy:` naming a scalar or quantity type, `type: Attribute` is the default and may be left out.
 - A valued entry with no `typedBy:` is typed by its value (a number with a `unit:` is `ScalarValues::Real`).
-- To set an **inherited** feature, repeat its name and give the value: the entry redefines the feature it inherits through `supertype:`/`typedBy:`/`subsets:` (SysML `:>>`) and keeps its type. Write `redefines:` only when the name changes. A restated type must be the inherited type or a specialization of it (`W069`).
+- To set an **inherited** feature, repeat its name and give the value: the entry redefines the feature it inherits through `supertype:`/`typedBy:`/`subsets:` (SysML `:>>`) and keeps its type. Write `redefines:` only when the name changes. A restated type must be the inherited type or a specialization of it (`W069`). The value is checked against the inherited type: its range (`E682`), enumeration literals (`E684`, write a literal bare or `Enum::lit` of that enumeration), a reference (`E685`/`W684`: a qualified name or id of an element of the feature's type) and the multiplicity (`E686`: a list only where the multiplicity allows several values). To constrain one value without a type file, put `range:`/`pattern:` on the entry.
 
 ```yaml
 # Cell.md

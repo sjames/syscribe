@@ -266,7 +266,13 @@ fn type_notes(ty: &str) -> Option<&'static str> {
              `show` marks it (inferred). An entry named like an inherited feature redefines it and inherits its\n\
              type — in a specialization write just `{name: capacity, value: 100, unit: Ah}`; `redefines:` only\n\
              when the name changes. A conflicting restated type is W069. A unit near miss (`kgg`) is W057;\n\
-             declare project units under `[units]` in .syscribe.toml. An unknown entry key is W047.",
+             declare project units under `[units]` in .syscribe.toml. An unknown entry key is W047.\n\
+             A value is checked against the feature's effective type — its own `typedBy:`, else the type of the\n\
+             feature it redefines or subsets (GH #599): E682 outside the type's range/pattern (or a `range:`/\n\
+             `pattern:` on the entry itself, which narrows it; E683 if it widens), E684 not a literal of its\n\
+             enumeration, E685 a reference (`isReference: true` or a PartDef/ItemDef/… type) that names no\n\
+             element — a qualified name or id, optionally `.feature` — W684 one of the wrong type (also for\n\
+             `subsets:`), E686 more values than the multiplicity (default 1). A list is checked member by member.",
         ),
         "PlanningItem" => Some(
             "Questions are citable from any element body as `PI-X#Q3`. validate: W092 the question does not\n\

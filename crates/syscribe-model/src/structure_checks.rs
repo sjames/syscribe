@@ -137,7 +137,7 @@ fn parent_of(q: &str) -> Option<&str> {
 /// A parsed multiplicity: `(lower, upper)`, `upper == None` meaning unbounded.
 /// `None` for malformed text or a non-numeric (named / expression) bound, which
 /// cannot be compared statically.
-fn parse_multiplicity(text: &str) -> Option<(u64, Option<u64>)> {
+pub(crate) fn parse_multiplicity(text: &str) -> Option<(u64, Option<u64>)> {
     let t = text.trim();
     let t = t.strip_prefix('[').and_then(|x| x.strip_suffix(']')).unwrap_or(t).trim();
     let num = |b: &str| b.trim().parse::<u64>().ok();
@@ -390,6 +390,11 @@ pub fn structure_findings(elements: &[RawElement], resolver: &Resolver) -> Vec<F
             let (Some(kind), Some(tb)) = (yaml_str(m, "type").and_then(type_from_name), yaml_str(m, "typedBy")) else {
                 continue;
             };
+            // GH #599 (`REQ-TRS-USAGE-004`): an inline `Attribute` with `isReference: true` is a kindless `ref`
+            // usage, which any definition may type — as for a usage element (`REQ-TRS-SYSMLV2-113`).
+            if kind == T::Attribute && m.get(serde_yaml::Value::String("isReference".into())).and_then(|v| v.as_bool()) == Some(true) {
+                continue;
+            }
             let Some(allowed) = usage_expected_defs(&kind) else { continue };
             let Some(t) = resolver.resolve_scoped_ref(elements, q, tb) else { continue };
             let Some(tt) = t.frontmatter.element_type.as_ref() else { continue };

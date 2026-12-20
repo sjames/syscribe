@@ -648,10 +648,12 @@ pub fn validate_projected(
         let mut view = active.clone();
         crate::placeholders::substitute(&mut view, full, &wanted);
         let typed = validator::validate_with_config(&view, &config);
-        let raw: HashSet<(String, String)> = res.findings.iter().filter(|f| matches!(f.code, "E681" | "E682")).map(|f| (f.file.clone(), f.message.clone())).collect();
+        // The value codes (E681/E682, and GH #599's E684–E686/W684) found only once the bound values are substituted.
+        let value_code = |c: &str| matches!(c, "E681" | "E682" | "E684" | "E685" | "E686" | "W684");
+        let raw: HashSet<(String, String)> = res.findings.iter().filter(|f| value_code(f.code)).map(|f| (f.file.clone(), f.message.clone())).collect();
         findings.extend(typed.findings.into_iter().filter(|f| {
             matches!(f.code, "E322" | "E323" | "E324" | "E325" | "E326" | "E327")
-                || (bound && matches!(f.code, "E681" | "E682") && !raw.contains(&(f.file.clone(), f.message.clone())))
+                || (bound && value_code(f.code) && !raw.contains(&(f.file.clone(), f.message.clone())))
         }));
     }
     findings.extend(
