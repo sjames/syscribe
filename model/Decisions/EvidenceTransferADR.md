@@ -7,6 +7,12 @@ tags:
   - results
   - variability
   - verification
+amendments:
+  - date: 2026-12-20
+    by: sjames
+    reason: 'Rule 14 narrowed: global evidence counts only on an invariant slice when transfer is on (GH #587)'
+    ref: ADR-SYS-EVXFER-002
+    kind: scope-change
 ---
 
 ## Context
@@ -246,3 +252,10 @@ The owner answered the ten questions this ADR raised; each took the recommended 
 9. **Global evidence:** left as is by this ADR; whether to slice-check or deprecate config-less
    ingest in product-line models is a separate issue.
 10. **Per-TestCase control:** opt-out, `transferable: false`, under the project switch.
+
+## Addendum (2026-12-20)
+
+Rule 14 and owner decision 9 are narrowed by ADR-SYS-EVXFER-002 (GH #587): with
+`[results] transfer` set to `report` or `credit`, a config-less `pass` or `waived` counts for a
+Configuration only when the TestCase's slice is invariant across the complete Configurations;
+otherwise it is withheld (`W620`). With transfer off, global evidence is unchanged as stated here.
