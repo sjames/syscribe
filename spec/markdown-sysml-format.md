@@ -1203,7 +1203,23 @@ port), exists but has no value.
 **Where.** References are read in the Markdown body outside code: inline code spans and fenced
 blocks keep the text literal (so documentation can show the syntax), **except** fenced blocks whose
 info string is `gherkin`, `feature` or `cucumber` — TestCase scenarios (§8.12.5) — which are read;
-inline code spans inside them stay literal. The frontmatter and the `name` are not read.
+inline code spans inside them stay literal. The frontmatter and the `name` are not read, except the
+expressions of an executable state machine (below).
+
+**Executable machines and steps (GH #590).** A value reference is also read in every string of a
+`StateDef`/`State`'s `variables:`, `subStates:`, `transitions:`, `initialEffect:` and `entryAction:`
+(guards, `after:`, `when:`, `assign:`, `effect:`, `send:` payloads, initial values) before the machine
+is lowered (§8.8), and in the step lines (`Given`, `When`, `Then`, `And`, `But`, `*`) and `Examples:`
+rows of a TestCase's scenario blocks before they are parsed; titles are not substituted. The value
+enters an expression as: a number whose `unit:` the expression language knows, a quantity in
+parentheses (`(600 ms)`, converted by the units of the expression language); a number with no unit or an unknown one, the
+plain number; anything else, as written (a string or enumeration literal is quoted by the author). The
+substituted value is part of the lowered machine and its hash. Under `--config` the reference resolves
+in the projected model. A reference that does not resolve, a unit word written after a value that
+carries one, or an attribute whose value is itself a feature-parameter placeholder is `E331`; `validate`
+then checks the machine with `0` (`0 s` in an `after:`) in its place, and lowering the machine for a
+run reports the `E331` and runs nothing. Executable `ActionDef`s and fault `injection:` values do not
+read value references.
 
 **Feature parameters.** A `{{X.y}}` whose element part resolves to a `FeatureDef`, or is a `::` path
 or `FEAT-` id that resolves to nothing, is a feature-parameter placeholder (§9.6, `E240`/`E241`) and
@@ -1217,7 +1233,8 @@ the value as written followed by its unit (`47244 B`); the file keeps the raw fo
 **Validation.**
 
 - `E331` — a value reference whose element does not resolve or whose basic name is ambiguous, whose attribute path names no
-  attribute (the message lists the attributes with a value), or whose attribute holds no scalar.
+  attribute (the message lists the attributes with a value), or whose attribute holds no scalar; in a
+  machine or a scenario step, also one that cannot be read as an expression (above).
 - `W095` — opt-in, `copied_values = true` in the `[references]` table: a numeric literal in the
   body equals the **current** value of an attribute of an element the holder links to — any outgoing
   reference (`satisfies`, `verifies`, `verifiesElement`, `derivedFrom`, `refines`,

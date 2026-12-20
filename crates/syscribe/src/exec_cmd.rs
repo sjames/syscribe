@@ -567,7 +567,8 @@ pub fn cmd_simulate(elems: &[RawElement], args: &[String], lens: &dyn Fn(Option<
     let mut exit = 0;
     for tc in tcs {
         let tc_id = tc.frontmatter.id.clone().unwrap_or_else(|| tc.qualified_name.clone());
-        let scenarios: Vec<_> = extract_scenarios(&tc.doc)
+        // design values `{{Elem.attr}}` in steps take their value (GH #590)
+        let scenarios: Vec<_> = extract_scenarios(&syscribe_model::value_refs::scenario_doc(active, &tc.doc))
             .into_iter()
             .filter(|sc| filter.as_ref().is_none_or(|f| &sc.title == f || sc.outline.as_ref() == Some(f)))
             .collect();
@@ -1090,7 +1091,7 @@ pub fn cmd_mutate(elems: &[RawElement], args: &[String], model_root: &std::path:
         eprintln!("error: mutation analysis of scenarios that use plants is not supported yet (each mutant would need its own co-simulation)");
         return 1;
     }
-    let scenarios: Vec<_> = tcs.iter().flat_map(|tc| extract_scenarios(&tc.doc)).collect();
+    let scenarios: Vec<_> = tcs.iter().flat_map(|tc| extract_scenarios(&syscribe_model::value_refs::scenario_doc(elems, &tc.doc))).collect();
     if scenarios.is_empty() {
         eprintln!("error: no scenarios to run against {machine_q}");
         return 1;
@@ -1696,7 +1697,7 @@ fn unreached(ids: &[usize]) -> String {
 #[allow(clippy::too_many_arguments)]
 fn mutate_composite(elems: &[RawElement], composite: &str, tcs: &[&RawElement], min: Option<f64>, only_part: Option<&str>, json: bool, record: bool, strict: bool, model_root: &std::path::Path) -> i32 {
     use syscribe_model::sm_scen::extract_scenarios;
-    let scenarios: Vec<_> = tcs.iter().flat_map(|tc| extract_scenarios(&tc.doc)).collect();
+    let scenarios: Vec<_> = tcs.iter().flat_map(|tc| extract_scenarios(&syscribe_model::value_refs::scenario_doc(elems, &tc.doc))).collect();
     if scenarios.is_empty() {
         eprintln!("error: no scenarios to run against {composite}");
         return 1;
@@ -1852,7 +1853,7 @@ pub fn cmd_inject(elems: &[RawElement], args: &[String], model_root: &std::path:
         eprintln!("error: '{name}' is neither a TestCase nor a composite part");
         return 1;
     };
-    let invariants: Vec<_> = tcs.iter().flat_map(|tc| extract_scenarios(&tc.doc)).filter(|s| s.has_tag("invariant")).collect();
+    let invariants: Vec<_> = tcs.iter().flat_map(|tc| extract_scenarios(&syscribe_model::value_refs::scenario_doc(elems, &tc.doc))).filter(|s| s.has_tag("invariant")).collect();
     if invariants.is_empty() {
         eprintln!("error: no scenario of {composite} is tagged @invariant; tag the scenarios that state a safety property that must hold under faults (a Gherkin tag on the line before `Scenario:`)");
         return 1;

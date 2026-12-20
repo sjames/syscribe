@@ -554,6 +554,246 @@ pub fn render(elements: &[RawElement], resolver: &Resolver, text: &str) -> Strin
     out
 }
 
+// ── executable text (GH #590, REQ-TRS-ATTRREF-006) ───────────────────────────
+
+/// The text an attribute's value takes in an executable expression: a number with a unit the expression
+/// language knows becomes a quantity in parentheses (`(600 ms)`), so the units module converts it; a number
+/// with no unit, or a unit the language does not know (`pu`), the plain number; anything else is written as
+/// it is (a string or enumeration literal is quoted by the author, as for a feature parameter). `Err` when
+/// the value cannot be read in an expression.
+pub fn expr_form(attr: &Attr) -> Result<String, String> {
+    let Some(v) = attr.value.as_deref().map(str::trim) else {
+        return Err("it has no scalar value".into());
+    };
+    if v.contains("{{") {
+        return Err(format!("its value `{v}` is itself a placeholder — write `{v}` in the expression instead"));
+    }
+    if v.parse::<f64>().is_ok() {
+        let unit = attr.unit.as_deref().map(str::trim).map(|u| u.strip_prefix("SI::").unwrap_or(u)).filter(|u| !u.is_empty());
+        return Ok(match unit {
+            Some(u) if crate::expr::is_numeric_literal(&format!("{v} {u}")) => format!("({v} {u})"),
+            _ => v.to_string(),
+        });
+    }
+    if crate::expr::is_numeric_literal(v) {
+        return Ok(format!("({v})")); // written with its own unit: `10 ms`
+    }
+    Ok(v.to_string())
+}
+
+/// A value reference in executable text that cannot be substituted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExprRefError {
+    /// As written, braces included.
+    pub raw: String,
+    /// `does not resolve: …` or `cannot be read in an expression: …`.
+    pub why: String,
+}
+
+impl std::fmt::Display for ExprRefError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "value reference `{}` {}", self.raw, self.why)
+    }
+}
+
+/// The unit word written right after a reference (`{{Grid.clearingMs}} ms`), when it is a unit.
+fn unit_after(rest: &str) -> Option<&str> {
+    let t = rest.trim_start();
+    let end = t.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).unwrap_or(t.len());
+    let w = &t[..end];
+    (!w.is_empty() && !w.starts_with(|c: char| c.is_ascii_digit()) && crate::expr::is_numeric_literal(&format!("1 {w}"))).then_some(w)
+}
+
+/// Replace the value references of one expression string by their [`expr_form`]. References that are not
+/// ours (feature-parameter placeholders, template text) stay as written. A reference that does not resolve,
+/// or cannot be read as an expression, is returned and is replaced by `stand_in` when given (so a check of
+/// the rest of the expression does not stop at the braces), else kept as written.
+pub fn substitute_expr(elements: &[RawElement], resolver: &Resolver, children: &ChildIndex<'_>, text: &str, stand_in: Option<&str>) -> (String, Vec<ExprRefError>) {
+    let refs = scan(text);
+    if refs.is_empty() {
+        return (text.to_string(), Vec::new());
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut errs = Vec::new();
+    let mut last = 0;
+    for r in refs {
+        let put = match resolve(elements, resolver, children, &r) {
+            Resolution::NotOurs => None,
+            Resolution::Error(why) => Some(Err(format!("does not resolve: {why}"))),
+            Resolution::Value { attr, .. } => Some(
+                expr_form(&attr)
+                    .and_then(|f| match unit_after(&text[r.end..]) {
+                        Some(u) if f.starts_with('(') => Err(format!(
+                            "the value already carries its unit ({}) — remove the `{u}` written after the reference",
+                            attr.rendered().unwrap_or_default()
+                        )),
+                        _ => Ok(f),
+                    })
+                    .map_err(|why| format!("cannot be read in an expression: {why}")),
+            ),
+        };
+        let Some(put) = put else { continue };
+        out.push_str(&text[last..r.start]);
+        match put {
+            Ok(f) => out.push_str(&f),
+            Err(why) => {
+                // a unit word written after the reference completes a plain stand-in
+                let si = stand_in.map(|x| if unit_after(&text[r.end..]).is_some() { "0" } else { x });
+                out.push_str(si.unwrap_or(&r.raw));
+                errs.push(ExprRefError { raw: r.raw, why });
+            }
+        }
+        last = r.end;
+    }
+    out.push_str(&text[last..]);
+    (out, errs)
+}
+
+/// Every string of `v`, with the mapping key it is the value of (`after`, `guard`, …), when any.
+fn yaml_strings_mut(v: &mut Y, key: Option<&str>, g: &mut dyn FnMut(&mut String, Option<&str>)) {
+    match v {
+        Y::String(s) => g(s, key),
+        Y::Sequence(xs) => xs.iter_mut().for_each(|x| yaml_strings_mut(x, key, g)),
+        Y::Mapping(m) => m.iter_mut().for_each(|(k, x)| yaml_strings_mut(x, k.as_str(), g)),
+        _ => {}
+    }
+}
+
+fn yaml_strings<'a>(v: &'a Y, out: &mut Vec<&'a str>) {
+    match v {
+        Y::String(s) => out.push(s),
+        Y::Sequence(xs) => xs.iter().for_each(|x| yaml_strings(x, out)),
+        Y::Mapping(m) => m.iter().for_each(|(_, x)| yaml_strings(x, out)),
+        _ => {}
+    }
+}
+
+/// The strings of the executable state-machine fields of `fm` that contain `{{`: `variables:`,
+/// `subStates:`, `transitions:`, `initialEffect:` and `entryAction:`.
+pub fn machine_strings(fm: &crate::element::RawFrontmatter) -> Vec<&str> {
+    let mut out = Vec::new();
+    for list in [fm.variables.as_ref(), fm.sub_states.as_ref(), fm.transitions.as_ref()].into_iter().flatten() {
+        list.iter().for_each(|v| yaml_strings(v, &mut out));
+    }
+    for v in [fm.initial_effect.as_ref(), fm.entry_action.as_ref()].into_iter().flatten() {
+        yaml_strings(v, &mut out);
+    }
+    out.retain(|s| s.contains("{{"));
+    out
+}
+
+/// Whether the state-machine fields of `fm` hold a `{{X.y}}`-shaped span (cheap; not resolved).
+pub fn machine_has_refs(fm: &crate::element::RawFrontmatter) -> bool {
+    machine_strings(fm).iter().any(|s| !scan(s).is_empty())
+}
+
+/// Substitute the value references of the state-machine fields of `fm` ([`machine_strings`]) in place;
+/// returns those that cannot be substituted (see [`substitute_expr`]); with `stand_in` they become `0` (`0 s` in an
+/// `after:`).
+pub fn substitute_machine(elements: &[RawElement], resolver: &Resolver, children: &ChildIndex<'_>, fm: &mut crate::element::RawFrontmatter, stand_in: bool) -> Vec<ExprRefError> {
+    let mut errs: Vec<ExprRefError> = Vec::new();
+    let mut g = |s: &mut String, key: Option<&str>| {
+        if s.contains("{{") {
+            // a stand-in of the dimension the place expects: a duration for a timer
+            let si = stand_in.then_some(if key == Some("after") { "0 s" } else { "0" });
+            let (t, e) = substitute_expr(elements, resolver, children, s, si);
+            *s = t;
+            for m in e {
+                if !errs.contains(&m) {
+                    errs.push(m);
+                }
+            }
+        }
+    };
+    // one field at a time: the frontmatter's fields are reached through `DerefMut`
+    for v in fm.variables.iter_mut().flatten() {
+        yaml_strings_mut(v, None, &mut g);
+    }
+    for v in fm.sub_states.iter_mut().flatten() {
+        yaml_strings_mut(v, None, &mut g);
+    }
+    for v in fm.transitions.iter_mut().flatten() {
+        yaml_strings_mut(v, None, &mut g);
+    }
+    if let Some(v) = fm.initial_effect.as_mut() {
+        yaml_strings_mut(v, None, &mut g);
+    }
+    if let Some(v) = fm.entry_action.as_mut() {
+        yaml_strings_mut(v, None, &mut g);
+    }
+    errs
+}
+
+/// Whether a trimmed gherkin line is a step or a table row (where an executable scenario reads expressions).
+fn is_step_line(t: &str) -> bool {
+    t.starts_with('|') || t.starts_with("* ") || ["Given ", "When ", "Then ", "And ", "But "].iter().any(|k| t.starts_with(k))
+}
+
+/// A TestCase body with the value references of its executable scenario steps replaced by their
+/// [`expr_form`]: only step lines and table rows inside `gherkin`/`feature`/`cucumber` blocks, never a
+/// title, so a scenario keeps its title when the value changes. Line structure is kept. Returns the body
+/// and `(0-based line, message)` for the references that do not resolve (replaced by `0` when `stand_in`).
+pub fn scenario_text<'a>(elements: &[RawElement], resolver: &Resolver, doc: &'a str, stand_in: bool) -> (std::borrow::Cow<'a, str>, Vec<(usize, ExprRefError)>) {
+    if !doc.contains("{{") {
+        return (std::borrow::Cow::Borrowed(doc), Vec::new());
+    }
+    let mut children: Option<ChildIndex<'_>> = None;
+    let mut out = String::with_capacity(doc.len());
+    let mut errs = Vec::new();
+    let mut changed = false;
+    let mut block: Option<(char, usize)> = None;
+    let mut docstring = false;
+    for (i, line) in doc.split_inclusive('\n').enumerate() {
+        let t = line.trim_start();
+        let indent = line.len() - t.len();
+        let fence = |c: char| if indent < 4 && t.starts_with(&c.to_string().repeat(3)) { Some(t.chars().take_while(|x| *x == c).count()) } else { None };
+        match block {
+            None => {
+                for c in ['`', '~'] {
+                    if let Some(n) = fence(c) {
+                        let info = t[n..].trim().split(|c: char| c.is_whitespace() || c == '{').next().unwrap_or("").to_ascii_lowercase();
+                        if matches!(info.as_str(), "gherkin" | "feature" | "cucumber") {
+                            block = Some((c, n));
+                            docstring = false;
+                        }
+                    }
+                }
+            }
+            Some((c, n)) => {
+                if fence(c).is_some_and(|m| m >= n) && t[fence(c).unwrap_or(0)..].trim().is_empty() {
+                    block = None;
+                } else if t.starts_with("\"\"\"") || t.starts_with("```") {
+                    docstring = !docstring;
+                } else if !docstring && line.contains("{{") && is_step_line(t) {
+                    let ci = children.get_or_insert_with(|| ChildIndex::new(elements));
+                    let (s, e) = substitute_expr(elements, resolver, ci, line, stand_in.then_some("0"));
+                    errs.extend(e.into_iter().map(|m| (i, m)));
+                    if s != line {
+                        changed = true;
+                        out.push_str(&s);
+                        continue;
+                    }
+                }
+            }
+        }
+        out.push_str(line);
+    }
+    if changed {
+        (std::borrow::Cow::Owned(out), errs)
+    } else {
+        (std::borrow::Cow::Borrowed(doc), errs)
+    }
+}
+
+/// [`scenario_text`] for running scenarios: unresolved references stay as written, so the step errors
+/// with a message that quotes them.
+pub fn scenario_doc<'a>(elements: &[RawElement], doc: &'a str) -> std::borrow::Cow<'a, str> {
+    if !doc.contains("{{") {
+        return std::borrow::Cow::Borrowed(doc);
+    }
+    scenario_text(elements, &Resolver::new(elements), doc, false).0
+}
+
 // ── literals ─────────────────────────────────────────────────────────────────
 
 /// One numeric literal of prose.
@@ -858,11 +1098,29 @@ pub fn findings(
     let mut history = History::new(model_root, history_limit);
     let mut cache: HashMap<String, Vec<Attr>> = HashMap::new();
     for e in elements {
+        // GH #590: a reference in an executable state machine, or one a scenario step cannot read as an expression.
+        let mut seen_exec: BTreeSet<String> = BTreeSet::new();
+        if machine_has_refs(&e.frontmatter) {
+            let mut fm = e.frontmatter.clone();
+            for x in substitute_machine(elements, resolver, &children, &mut fm, true) {
+                if seen_exec.insert(x.raw.clone()) {
+                    out.push(finding("E331", &e.file_path, format!("{}: in the state machine, {x}", label(e)), Severity::Error));
+                }
+            }
+        }
         if e.doc.is_empty() {
             continue;
         }
         let who = label(e);
         let mut seen: BTreeSet<String> = BTreeSet::new();
+        if e.frontmatter.element_type == Some(ElementType::TestCase) && e.doc.contains("{{") {
+            for (line, x) in scenario_text(elements, resolver, &e.doc, true).1 {
+                // an unresolvable one is reported once below, from the body
+                if x.why.starts_with("cannot be read") && seen.insert(x.raw.clone()) {
+                    out.push(finding("E331", &e.file_path, format!("{who}: scenario step (line {}): {x}", line + 1), Severity::Error));
+                }
+            }
+        }
         for r in scan(&e.doc) {
             if let Resolution::Error(why) = resolve(elements, resolver, &children, &r) {
                 if seen.insert(r.raw.clone()) {
@@ -950,6 +1208,34 @@ mod tests {
         let t = "Size 47 244 bytes, 47,244 B, 1500ms, 8 retries, in 2026, TC-47244, v12.5.1, 0x1F00, 2026-11-07, 12:30, 3.75, 12.5 %, -40 C";
         let v: Vec<f64> = scan_literals(t).into_iter().map(|l| l.value).collect();
         assert_eq!(v, [47244.0, 47244.0, 1500.0, 12.5, 40.0]);
+    }
+
+    fn attr(value: &str, unit: Option<&str>) -> Attr {
+        Attr { path: "x".into(), value: Some(value.into()), unit: unit.map(String::from), kind: AttrKind::Feature, file: String::new(), own_path: "x".into() }
+    }
+
+    #[test]
+    fn expression_form_carries_known_units_as_quantities() {
+        assert_eq!(expr_form(&attr("600", Some("ms"))).unwrap(), "(600 ms)");
+        assert_eq!(expr_form(&attr("-40", Some("SI::degC"))).unwrap(), "(-40 degC)");
+        assert_eq!(expr_form(&attr("1.1", None)).unwrap(), "1.1");
+        assert_eq!(expr_form(&attr("1.1", Some("pu"))).unwrap(), "1.1");
+        assert_eq!(expr_form(&attr("10 ms", None)).unwrap(), "(10 ms)");
+        assert_eq!(expr_form(&attr("true", None)).unwrap(), "true");
+        assert_eq!(expr_form(&attr("FlightMode::hover", None)).unwrap(), "FlightMode::hover");
+        assert!(expr_form(&attr("{{Features::F.p}}", None)).is_err());
+        let ms = crate::expr::parse("(600 ms)").unwrap().eval(&|_: &str| None).unwrap();
+        assert!(matches!(ms, crate::expr::Value::Num(q) if (q.v - 0.6).abs() < 1e-12));
+        // the documented way to compare with a plain number: divide by the unit
+        let plain = crate::expr::parse("(253 V) / (1 V)").unwrap().eval(&|_: &str| None).unwrap();
+        assert!(matches!(plain, crate::expr::Value::Num(q) if (q.v - 253.0).abs() < 1e-9 && q.dim == crate::units::Dim([0; 7])));
+    }
+
+    #[test]
+    fn unit_after_a_reference() {
+        assert_eq!(unit_after(" ms)"), Some("ms"));
+        assert_eq!(unit_after(" and x"), None);
+        assert_eq!(unit_after(""), None);
     }
 
     #[test]

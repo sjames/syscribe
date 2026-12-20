@@ -38,6 +38,12 @@ TestCase whose subject it is. The step vocabulary is closed; a step outside it i
     Then  <machine> is in state <state>
     Then  <boolean expression over the variables>
 
+A design value `{{Elem.attr}}` in a step line or an `Examples:` row, and in the machine's guards,
+`after:` timers, effects and initial values, is replaced by the attribute's current value before
+the step is parsed or the machine is lowered (under `--config`, the projected value): a number with
+a known `unit:` as a quantity (`(600 ms)`), so write no unit after it. Titles keep the reference. A
+reference that does not resolve is `E331`; the machine does not run (GH #590).
+
 A `TestCase` whose `subject:` is a composite `Part`/`PartDef` (parts that exhibit executable state machines,
 joined by `connections:` and `bindingConnections:`) runs all the parts on one virtual clock. Its steps name the
 part; `--coverage` reports each part as `<composite>.<part>` plus an aggregate (gates apply to every part):

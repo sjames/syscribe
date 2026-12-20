@@ -68,7 +68,64 @@ Scenario: the snapshot fits
 ````
 
 Inline code spans inside a scenario block stay literal. The frontmatter and the element's
-`name` are not read.
+`name` are not read, except the expressions of an executable state machine (next section).
+
+## In executable machines and scenario steps
+
+A state machine and an executable scenario read the current design value too (GH #590,
+`REQ-TRS-ATTRREF-006`), so running the scenarios checks it and a knockout screen can kill it
+([knockout](knockout.md)):
+
+<!-- syscribe-example: skip reason="an excerpt: the Grid element it reads and the states it targets are not shown" -->
+```yaml
+---
+type: StateDef
+name: GridMonitor
+subStates:
+  - name: Excursion
+    transitions:
+      - {target: Tripped, accept: {after: "{{Grid.clearingMs}}"}}
+      - {target: Normal, accept: {payload: Sample, as: s}, guard: "s.pu <= {{Grid.limitPu}}"}
+---
+```
+
+```gherkin
+Scenario: trips at the clearing time
+  When Sample is injected with pu = {{Grid.limitPu}} + 0.05
+  And {{Grid.clearingMs}} elapses
+  Then GridMonitor is in state Tripped
+```
+
+- **Where.** Every string of a machine's `variables:`, `subStates:`, `transitions:`,
+  `initialEffect:` and `entryAction:` — guards, `after:`, `when:`, `assign:`, `effect:`, `send:`
+  payloads, initial values. In a TestCase, the step lines (`Given`, `When`, `Then`, `And`,
+  `But`, `*`) and `Examples:` rows of its `gherkin` blocks. Titles are left as written, so a
+  scenario keeps its title, and its recorded results, when the value changes.
+- **Units.** A number whose `unit:` the expression language knows becomes a quantity:
+  `{{Grid.clearingMs}}` with `value: 600, unit: ms` reads as `(600 ms)`, so the timer above fires
+  after 0.6 s and a guard compares it with operands of the same dimension. To compare with a plain
+  number, divide by the unit: `s.v <= {{Grid.maxV}} / (1 V)`. A number with no unit, or a unit the
+  language does not know (`pu`, `count`), reads as the plain number; in an `after:` that is not a
+  duration (`E882`), so give the attribute a time unit. `true`/`false` and any other value read
+  as written — quote a string or enumeration literal yourself (`mode == '{{Ctl.mode}}'`), as for
+  a feature parameter. Do not write the unit after the reference (`{{Grid.clearingMs}} ms`): the
+  value already carries it, and the doubled unit is `E331`.
+- **Feature parameters first.** `{{Features::Grid.clearingMs}}` (an element part that is a
+  `FeatureDef`, or a `::` path / `FEAT-` id that resolves to nothing) stays a
+  [feature-parameter placeholder](variability.md): the projection fills it under `--config`, and
+  on the base model the machine does not run.
+- **Product lines.** Under `--config` the reference reads the projected model, so a
+  `features:` entry or element gated by `appliesWhen:` gives the value of that product. An
+  attribute whose value is itself a placeholder (`value: "{{Features::F.p}}"`) is `E331`: write
+  the placeholder in the machine instead.
+- **Errors.** A reference that does not resolve, or cannot be read as an expression, is `E331`
+  in `validate`, which then checks the machine with `0` (`0 s` in an `after:`) in its place, so
+  no parse error points at the braces. `simulate`, `requirement-coverage` and `knockout` report
+  the machine's `E331` and run nothing; a step with such a reference errors and quotes it.
+- **Not yet.** Executable `ActionDef`s and the `injection:` of a fault model do not read value
+  references.
+- **Evidence.** The value is part of the lowered machine, so its `machineHash` changes with it and
+  recorded evidence of the old machine goes stale, as for any other edit of the machine.
 
 `{{Features::Display.sizeInch}}`-style references to a `FeatureDef` parameter are
 [feature-parameter placeholders](variability.md) and keep their own rules: a reference whose
@@ -80,7 +137,7 @@ element is a `FeatureDef`, or a `::` path / `FEAT-` id that resolves to nothing,
 
 | Code | When |
 |---|---|
-| `E331` | A value reference does not resolve: the element is unknown, the attribute is unknown (the message lists the attributes that have a value), or the attribute has no single scalar value |
+| `E331` | A value reference does not resolve: the element is unknown, the attribute is unknown (the message lists the attributes that have a value), or the attribute has no single scalar value. In a state machine or a scenario step, also a reference that cannot be read as an expression (a unit written after it, a value that is itself a placeholder) |
 | `W095` | Opt-in. A numeric literal in the body equals the **current** value of an attribute of an element the holder links to |
 | `W096` | A non-draft element's body holds a numeric literal equal to a **previous** value of such an attribute — a stale copy, found in git history |
 

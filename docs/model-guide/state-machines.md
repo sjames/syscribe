@@ -191,6 +191,15 @@ accept: {after: "{{Features::GridProfile.reconnectDelayS}} s"}
 guard: "s.v > {{Features::GridProfile.overVoltagePu}}"
 ```
 
+### Design values in a machine
+
+A design value, the attribute of an ordinary element, is written as a value reference (`{{Grid.clearingMs}}`, see [Value references](value-references.md#in-executable-machines-and-scenario-steps)) in the same places, and in the steps of a scenario. Unlike a placeholder it needs no `--config`: every run, `validate`, `requirement-coverage` and `knockout` read the attribute's current value (under `--config`, the projected one). A number with a unit the expression language knows is substituted as a quantity, so `after: "{{Grid.clearingMs}}"` with `unit: ms` is a 0.6 s timer; write no unit after the reference. A reference that does not resolve is `E331` and the machine does not run (GH #590, REQ-TRS-ATTRREF-006).
+
+```text
+accept: {after: "{{Grid.clearingMs}}"}
+guard: "s.pu > {{Grid.limitPu}}"
+```
+
 A timer belongs to one activation of its state. Leaving the state cancels it, even when it is already due and waiting in the queue behind another signal of the same instant. So of two timers due together, one of them a self-transition, only the self-transition fires, and re-entry arms both again from the entry time. An internal transition neither exits nor enters, so it leaves the timers alone. The SCXML export gets the same behaviour with a `gen_t<id>` counter that each entry increments, the delayed event carries and the transition checks, because `<cancel>` cannot recall an event that is already queued (GH #512, REQ-TRS-SMEXEC-002).
 
 Virtual time is kept on a grid of one nanosecond, so a delay split into parts (`99 ms` then `1 ms`) reaches a timer exactly like the whole (`100 ms`) at any absolute time; durations finer than 1 ns are rounded.

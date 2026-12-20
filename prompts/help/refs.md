@@ -23,7 +23,8 @@ REQ-X. See `help Requirement` for the anchor and reference syntax.
 or qualified name, then an attribute: a `features:` entry with a value, an Attribute
 child, a tagged value `Stereotype.key` or a budget field such as `ram`) prints the
 attribute's current value and unit, then three sections: every value reference
-`{{Elem.attr}}` to it (*Uses*); every *literal copy* of the current value — a copied
+`{{Elem.attr}}` to it (*Uses*, including a state machine's guards, timers and effects, shown
+as `state machine`, JSON `"in": "machine"`); every *literal copy* of the current value — a copied
 value written as a number in the body of an element that links to `Elem` (W095 when
 `[references] copied_values = true`); and every *stale copy* — a literal equal to a
 previous value from the git history of the attribute's file (W096). Replace each copy

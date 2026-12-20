@@ -287,7 +287,9 @@ fn value_ref_notes(ty: &str) -> Option<&'static str> {
              `Elem` is a stable id, qualified name or unique basic name, `attr` an attribute of it (a `features:` entry with a\n\
              value, an Attribute child, a tagged value `Stereotype.key`, or a budget field such as `ram`;\n\
              dotted for nested features). It resolves in the body and in ```gherkin scenarios, not in other\n\
-             code; show and export-html render the value with its unit (`47244 B`). validate: E331 an\n\
+             code; show and export-html render the value with its unit (`47244 B`). Executable scenario steps\n\
+             and state-machine guards, timers and effects read it too: `after: \"{{Grid.clearingMs}}\"` with\n\
+             `unit: ms` is a 0.6 s timer (write no unit after the reference). validate: E331 an\n\
              unresolvable reference (lists the attributes); W096 a literal equal to a previous value of an\n\
              attribute of a linked element (a stale copy, from git history); W095 (opt-in, [references]\n\
              copied_values = true) a literal equal to its current value. `refs Elem.attr` lists the uses,\n\
@@ -303,10 +305,20 @@ fn value_ref_notes(ty: &str) -> Option<&'static str> {
              `default:`) and `unit:`, an Attribute child's `value:`, a tagged value, or a budget field\n\
              (`ram`, `flash`, `period`, `wcet`, …) — is cited from any body as `{{Elem.attr}}` (dotted for\n\
              nested features, `{{Elem.Stereotype.key}}` for a tagged value) and rendered with its unit by\n\
-             show and export-html. `refs Elem.attr` lists every use, literal copy and stale copy.\n\n\
+             show and export-html, and read by state-machine guards, timers and effects and by executable\n\
+             scenario steps. `refs Elem.attr` lists every use, literal copy and stale copy.\n\n\
              Link provenance: `linkProvenance: {REQ-X-001: {method: agent, by: agent-7, date: 2026-01-31}}`\n\
              records how a `satisfies:` (or other) link was asserted; `link-review list` shows the links\n\
              no person has reviewed. E332 malformed, W330 no such link.",
+        ),
+        "StateDef" | "State" => Some(
+            "Value references: a guard, `after:` timer, `when:` condition, assignment, effect or initial value\n\
+             may read a design value as `{{Elem.attr}}` (an attribute of another element, see `help refs`).\n\
+             It is replaced by the current value before the machine is lowered — under\n\
+             --config the projected value — so running the scenarios checks it and `knockout` can kill it. A\n\
+             number with a known `unit:` enters as a quantity: `after: \"{{Grid.clearingMs}}\"` with `unit: ms`\n\
+             is a 0.6 s timer; write no unit after the reference. E331: a reference that does not resolve (the\n\
+             machine does not run). A feature parameter stays a placeholder (`{{Features::F.p}}`, --config).",
         ),
         _ => None,
     }

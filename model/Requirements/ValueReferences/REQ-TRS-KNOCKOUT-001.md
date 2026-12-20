@@ -14,7 +14,7 @@ tags:
 
 Syscribe shall provide a read-only knockout screen that perturbs one design value or feature parameter at a time, in memory, along a fixed ladder of probes, and records which in-process checks change their outcome: constraints, the budget roll-up, `parameterConstraints:`, executable scenarios and, on request, validation findings. Each screened value shall be graded `killed`, `loose`, `exported`, `mentioned-only`, `unnoticed` or `not-screened`, so that a value nothing in the model checks is reported as such. The model files are never written.
 
-The subjects, probes, detectors, grades, record, warning and readers are decided in `ADR-SYS-KNOCKOUT-001` (accepted with the owner's nine decisions, GH #585) and broken down into `REQ-TRS-KNOCKOUT-002` (subjects and probes), `-003` (constraint, budget and parameter-constraint detectors, and indicators), `-004` (executable scenarios), `-005` (validation findings), `-006` (grades, score and the `knockout` command), `-007` (product lines), `-008` (the record), `-009` (`W333`) and `-010` (readers and MCP).
+The subjects, probes, detectors, grades, record, warning and readers are decided in `ADR-SYS-KNOCKOUT-001` (accepted with the owner's nine decisions, GH #585) and broken down into `REQ-TRS-KNOCKOUT-002` (subjects and probes), `-003` (constraint, budget and parameter-constraint detectors, and indicators), `-004` (executable scenarios), `-005` (validation findings), `-006` (grades, score and the `knockout` command), `-007` (product lines), `-008` (the record), `-009` (`W333`), `-010` (readers and MCP) and `-011` (design values that machines and scenario steps read).
 
 ## Rationale
 

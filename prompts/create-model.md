@@ -647,7 +647,10 @@ number: `{{Elem.attr}}`, where `Elem` is the element's stable id, qualified name
 attribute — a `features:` entry with a `value:` (nested: `outer.inner`), an `Attribute` child, a
 tagged value `Stereotype.key`, or a budget field such as `ram` or `period`. It works in prose and
 inside ` ```gherkin ` scenarios (not in other code). `show`/`export-html` render the current value
-and unit, so the text follows the design when it changes; a copied number goes stale. Validation:
+and unit, so the text follows the design when it changes; a copied number goes stale. A state
+machine's guards, `after:` timers, effects and initial values, and executable scenario steps, read
+the value too, so a running scenario checks it: write `after: "{{Grid.clearingMs}}"`, never the
+number, and no unit after the reference (a value with a `unit:` already carries it). Validation:
 `E331` the reference does not resolve (the message lists the element's attributes — pick one);
 `W096` a literal equals a previous value of an attribute of a linked element (a stale copy — replace
 it with the reference); `W095` (opt-in `[references] copied_values = true`) a literal equals its

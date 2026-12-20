@@ -2839,6 +2839,16 @@ pub fn refs_value(elements: &[RawElement], resolver: &Resolver, model_root: &std
                 }
             }
         }
+        // GH #590: a state machine's expressions read the value too (line 0: the machine's frontmatter)
+        for text in vr::machine_strings(&e.frontmatter) {
+            for r in vr::scan(text) {
+                if let vr::Resolution::Value { elem, attr: a } = vr::resolve(elements, resolver, &children, &r) {
+                    if std::ptr::eq(elem, t) && a.path == attr.path && !uses.iter().any(|(u, l, raw)| std::ptr::eq(*u, e) && *l == 0 && *raw == r.raw) {
+                        uses.push((e, 0, r.raw.clone()));
+                    }
+                }
+            }
+        }
     }
     // Literal and stale copies in the elements that link to `t`.
     let limit = syscribe_model::agent_policy::load(model_root).map(|p| p.audit_limit).unwrap_or(syscribe_model::amendments::HISTORY_LIMIT);
@@ -2872,7 +2882,7 @@ pub fn refs_value(elements: &[RawElement], resolver: &Resolver, model_root: &std
             "value": attr.value,
             "unit": attr.unit,
             "file": attr.file,
-            "uses": uses.iter().map(|(e, line, raw)| serde_json::json!({"element": who(e), "file": e.file_path, "line": line, "raw": raw})).collect::<Vec<_>>(),
+            "uses": uses.iter().map(|(e, line, raw)| serde_json::json!({"element": who(e), "file": e.file_path, "line": line, "raw": raw, "in": if *line == 0 { "machine" } else { "body" }})).collect::<Vec<_>>(),
             "copies": copies.iter().map(|(e, c)| serde_json::json!({"element": who(e), "file": e.file_path, "line": c.literal.line + 1, "literal": c.literal.text})).collect::<Vec<_>>(),
             "stale": stale.iter().map(|(e, c)| {
                 let (pv, sha) = c.previous.clone().unwrap_or_default();
@@ -2909,7 +2919,8 @@ pub fn refs_value(elements: &[RawElement], resolver: &Resolver, model_root: &std
         println!("| Element | Type | Line |");
         println!("|---|---|---|");
         for (e, line, _) in &uses {
-            println!("| {} | {} | {line} |", who(e), tl(e.frontmatter.element_type.as_ref()));
+            let at = if *line == 0 { "state machine".to_string() } else { line.to_string() };
+            println!("| {} | {} | {at} |", who(e), tl(e.frontmatter.element_type.as_ref()));
         }
     }
     if !doc_uses.is_empty() {

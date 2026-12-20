@@ -376,14 +376,24 @@ pub fn lower_with(elements: &[RawElement], resolver: &Resolver, target: &str) ->
     if !matches!(fm.element_type, Some(ElementType::StateDef) | Some(ElementType::State)) {
         return Err(vec![("E001", format!("'{}' is not a StateDef or State", el.qualified_name))]);
     }
+    // Design values `{{Elem.attr}}` in the machine's expressions take their current value (GH #590,
+    // REQ-TRS-ATTRREF-006); one that cannot be substituted is `E331` and the machine is not built.
+    let substituted;
+    let mut diags: Vec<Diag> = Vec::new();
+    let fm = if crate::value_refs::machine_has_refs(fm) {
+        let mut f = fm.clone();
+        let children = crate::value_refs::ChildIndex::new(elements);
+        diags.extend(crate::value_refs::substitute_machine(elements, resolver, &children, &mut f, false).into_iter().map(|x| ("E331", x.to_string())));
+        substituted = f;
+        &substituted
+    } else {
+        fm
+    };
     let subs: &[Y] = fm.sub_states.as_deref().unwrap_or(&[]);
     let top: &[Y] = fm.transitions.as_deref().unwrap_or(&[]);
 
     // The schema checks are the first diagnostics: lowering refuses what validation rejects.
-    let mut diags: Vec<Diag> = crate::sm_exec::check(fm.variables.as_deref(), fm.initial_effect.as_ref(), subs, top)
-        .into_iter()
-        .filter(|(c, _)| c.starts_with('E'))
-        .collect();
+    diags.extend(crate::sm_exec::check(fm.variables.as_deref(), fm.initial_effect.as_ref(), subs, top).into_iter().filter(|(c, _)| c.starts_with('E')));
 
     let mut cx = Ctx { qname: &el.qualified_name, vars: Vec::new(), states: Vec::new(), pending: Vec::new(), diags: Vec::new() };
 

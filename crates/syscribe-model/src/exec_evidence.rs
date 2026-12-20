@@ -534,7 +534,8 @@ pub fn compute(elements: &[RawElement], req: &Request) -> Evidence {
         if reqs.is_empty() {
             continue;
         }
-        let scenarios = extract_scenarios(&tc.doc);
+        // design values `{{Elem.attr}}` in steps take their value (GH #590)
+        let scenarios = extract_scenarios(&crate::value_refs::scenario_text(elements, &resolver, &tc.doc, false).0);
         let subject = executable_subject(elements, &resolver, tc).filter(|_| !scenarios.is_empty());
         let Some(subject) = subject else {
             for q in &reqs {

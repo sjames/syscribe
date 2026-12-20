@@ -3720,23 +3720,25 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
         if matches!(fm.element_type, Some(ElementType::TestCase)) && fm.subject.is_some() {
             if let Ok(subject) = crate::sm_scen::subject_of(elements, elem) {
                 let sf = &subject.frontmatter;
+                // design values `{{Elem.attr}}` in steps are read as their value (GH #590); one that cannot be is E331
+                let exec_doc = crate::value_refs::scenario_text(elements, &resolver, &elem.doc, true).0;
                 if matches!(sf.element_type, Some(ElementType::ActionDef) | Some(ElementType::Action)) {
                     if crate::act_exec::is_executable(sf.variables.as_deref(), sf.sub_actions.as_deref().unwrap_or(&[])) {
-                        for (line, msg) in crate::act_scen::vocabulary_findings(&elem.doc) {
+                        for (line, msg) in crate::act_scen::vocabulary_findings(&exec_doc) {
                             findings.push(error("E886", &file, &format!("line {line} of the body: {msg}")));
                         }
                     }
                 } else if matches!(sf.element_type, Some(ElementType::Part) | Some(ElementType::PartDef)) {
                     if let Some(spec) = crate::system::resolve(elements, &resolver, subject).0 {
-                        for (line, msg) in crate::system_scen::vocabulary_findings(&elem.doc) {
+                        for (line, msg) in crate::system_scen::vocabulary_findings(&exec_doc) {
                             findings.push(error("E886", &file, &format!("line {line} of the body: {msg}")));
                         }
                         // E935 (REQ-TRS-DATA-004): a literal payload value outside its field type's range
-                        for (line, msg) in crate::system_scen::payload_range_findings(elements, &resolver, &spec, &elem.doc) {
+                        for (line, msg) in crate::system_scen::payload_range_findings(elements, &resolver, &spec, &exec_doc) {
                             findings.push(error("E935", &file, &format!("line {line} of the body: {msg}")));
                         }
                         // E937 (REQ-TRS-FAULT-001): a fault step names an FMEA row or fault-tree event that has a fault model
-                        let named = crate::system_scen::fault_ids_in(&elem.doc);
+                        let named = crate::system_scen::fault_ids_in(&exec_doc);
                         let known: std::collections::HashSet<String> = if named.is_empty() { Default::default() } else { crate::fault::fault_defs(machine_view).into_iter().map(|f| f.id).collect() };
                         for (line, id) in named {
                             if !known.contains(&id) {
@@ -3745,7 +3747,7 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
                         }
                     }
                 } else if crate::sm_exec::is_executable(sf.variables.as_deref(), sf.initial_effect.as_ref(), sf.sub_states.as_deref().unwrap_or(&[]), sf.transitions.as_deref().unwrap_or(&[])) {
-                    for (line, msg) in crate::sm_scen::vocabulary_findings(&elem.doc) {
+                    for (line, msg) in crate::sm_scen::vocabulary_findings(&exec_doc) {
                         findings.push(error("E886", &file, &format!("line {line} of the body: {msg}")));
                     }
                 }

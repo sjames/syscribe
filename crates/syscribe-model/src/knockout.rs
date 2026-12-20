@@ -1060,6 +1060,23 @@ fn build(view: &[RawElement], resolver: &Resolver, qname: &str, model_root: &Pat
     }
 }
 
+/// What a probe must change for D4 to re-run a subject's scenarios: the subject's lowered form and the
+/// steps of its TestCases with their design values substituted (GH #590, REQ-TRS-KNOCKOUT-011).
+fn exec_hash(view: &[RawElement], resolver: &Resolver, built: &Result<Built, String>, tcs: &[(String, String)]) -> Option<String> {
+    let b = built.as_ref().ok()?;
+    let mut h = blake3::Hasher::new();
+    h.update(b.hash().as_bytes());
+    for (tq, _) in tcs {
+        if let Some(tc) = resolver.get(view, tq) {
+            if tc.doc.contains("{{") {
+                h.update(b"\0");
+                h.update(vr::scenario_text(view, resolver, &tc.doc, false).0.as_bytes());
+            }
+        }
+    }
+    Some(h.finalize().to_hex().to_string())
+}
+
 fn tc_label(tc: &RawElement) -> String {
     tc.frontmatter.id.clone().unwrap_or_else(|| tc.qualified_name.clone())
 }
@@ -1068,7 +1085,8 @@ fn tc_label(tc: &RawElement) -> String {
 fn run_tc(view: &[RawElement], built: &Built, tc: &RawElement, plants: Option<&PlantHook<'_>>) -> Vec<(String, &'static str, Option<String>)> {
     use crate::sm_scen::Status;
     let opts = crate::sm_run::Options::default();
-    let scenarios = crate::sm_scen::extract_scenarios(&tc.doc);
+    // design values `{{Elem.attr}}` in steps take their (probed) value (GH #590)
+    let scenarios = crate::sm_scen::extract_scenarios(&vr::scenario_doc(view, &tc.doc));
     let has_plants = crate::plant_cfg::declares_plants(&tc.frontmatter);
     let factory: Result<Option<PlantFactoryBox>, String> = match (has_plants, built, plants) {
         (false, _, _) => Ok(None),
@@ -1299,7 +1317,8 @@ impl<'r, 'a> Engine<'r, 'a> {
                     }
                 }
             }
-            self.execs.push(Exec { qname, hash: built.as_ref().ok().map(|b| b.hash().to_string()), tcs });
+            let hash = exec_hash(&view, &resolver, &built, &tcs);
+            self.execs.push(Exec { qname, hash, tcs });
         }
     }
 
@@ -1336,7 +1355,7 @@ impl<'r, 'a> Engine<'r, 'a> {
             .iter()
             .enumerate()
             .filter(|(_, ex)| {
-                let now = build(view, &resolver, &ex.qname, self.req.model_root).ok().map(|b| b.hash().to_string());
+                let now = exec_hash(view, &resolver, &build(view, &resolver, &ex.qname, self.req.model_root), &ex.tcs);
                 now != ex.hash
             })
             .map(|(i, _)| i)

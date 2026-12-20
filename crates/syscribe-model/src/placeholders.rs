@@ -553,10 +553,12 @@ pub fn substitute(view: &mut [RawElement], full: &[RawElement], sel: &crate::pro
     }
 }
 
-/// The model with every placeholder in a state machine replaced by its parameter's fixed or default value, so the
-/// symbolic base model can be checked like any other (GH #311). `None` when no machine uses a placeholder.
+/// The model with every placeholder in a state machine replaced by its parameter's fixed or default value, and every
+/// design value `{{Elem.attr}}` by its value (GH #590), so the symbolic base model can be checked like any other
+/// (GH #311). `None` when no machine uses either.
 pub fn machines_at_defaults(elements: &[RawElement], cfg: Option<&RawElement>) -> Option<MachinesAtDefaults> {
-    if !elements.iter().any(machine_has_placeholder) {
+    let has_values = |e: &RawElement| crate::value_refs::machine_has_refs(&e.frontmatter);
+    if !elements.iter().any(|e| machine_has_placeholder(e) || has_values(e)) {
         return None;
     }
     let resolver = Resolver::new(elements);
@@ -594,6 +596,14 @@ pub fn machines_at_defaults(elements: &[RawElement], cfg: Option<&RawElement>) -
     for e in out.iter_mut().filter(|e| machine_has_placeholder(e)) {
         *current.borrow_mut() = e.qualified_name.clone();
         substitute_machine(&mut e.frontmatter, &f);
+    }
+    // Design values `{{Elem.attr}}` take their value too (GH #590); one that cannot be substituted is E331
+    // (`value_refs::findings`) and stands in as `0`, so no parse error points at the braces.
+    if elements.iter().any(has_values) {
+        let children = crate::value_refs::ChildIndex::new(elements);
+        for e in out.iter_mut().filter(|e| has_values(e)) {
+            crate::value_refs::substitute_machine(elements, &resolver, &children, &mut e.frontmatter, true);
+        }
     }
     let without_default = no_default
         .into_inner()

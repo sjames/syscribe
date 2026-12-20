@@ -249,6 +249,58 @@ fn a_scenario_of_a_machine_that_reads_the_parameter_kills_it() {
     assert!(o.contains("Scenarios failing before any probe") && o.contains("TC-KO-003"), "{o}");
 }
 
+// ── TC-TRS-KNOCKOUT-011: design values read by machines and steps (REQ-TRS-KNOCKOUT-011, GH #590) ──
+
+/// A tracker whose scan period is a design value (`Tracker.scanPeriodS`, 600 s), mirroring model_gti's MPPT machine
+/// with the literal `600 s` replaced by the reference.
+const TRACKER: &str = "---\ntype: PartDef\nname: Tracker\nfeatures:\n  - {name: scanPeriodS, value: 600, unit: s}\n---\n\nThe MPPT tracker.\n";
+
+/// The subject key of the tracker's scan period.
+const K: &str = "Architecture::Tracker.scanPeriodS";
+
+fn scan_tc(id: &str, subject: &str, wait: &str) -> String {
+    format!(
+        "---\ntype: TestCase\nid: {id}\nname: \"Scan\"\nstatus: active\ntestLevel: L2\nsubject: {subject}\nverifies: [REQ-KO-005]\n---\n\n```gherkin\nFeature: Scan\n\n  Scenario: no scan before the period\n    When 599 s elapses\n    Then {m} is in state Tracking\n\n  Scenario: the scan starts at the period\n    When {wait} elapses\n    Then {m} is in state Scanning\n```\n",
+        m = subject.rsplit("::").next().unwrap()
+    )
+}
+
+#[test]
+fn a_machine_that_reads_a_design_value_kills_it_on_the_base_model() {
+    let m = M::new();
+    m.w("Architecture/Tracker.md", TRACKER);
+    m.w(
+        "Behavior/ScanTimer.md",
+        "---\ntype: StateDef\nname: ScanTimer\nsubStates:\n  - name: Tracking\n    isInitial: true\n    transitions:\n      - {target: Scanning, accept: {after: \"{{Tracker.scanPeriodS}}\"}}\n  - name: Scanning\n---\n\nScans every {{Tracker.scanPeriodS}}.\n",
+    );
+    m.w("Verification/TC-KO-010.md", &scan_tc("TC-KO-010", "Behavior::ScanTimer", "600 s"));
+    let v = m.json(&["Tracker.scanPeriodS"]);
+    assert_eq!(grade(&v, K), "killed", "{v:#}");
+    assert_eq!(kinds(&v, K), ["scenario"]);
+    assert!(subject(&v, K)["detectors"].as_array().unwrap().iter().any(|d| d["id"].as_str().unwrap().starts_with("TC-KO-010#")), "{v:#}");
+}
+
+#[test]
+fn a_scenario_step_that_reads_a_design_value_kills_it() {
+    let m = M::new();
+    m.w("Architecture/Tracker.md", TRACKER);
+    // the machine hard-codes 600 s (as MpptTracker does); the step waits the design value
+    m.w("Verification/TC-KO-011.md", &scan_tc("TC-KO-011", "Behavior::MpptTracker", "{{Tracker.scanPeriodS}}"));
+    let v = m.json(&["Tracker.scanPeriodS"]);
+    assert_eq!(grade(&v, K), "killed", "{v:#}");
+    assert_eq!(kinds(&v, K), ["scenario"]);
+    assert!(subject(&v, K)["detectors"].as_array().unwrap().iter().any(|d| d["id"].as_str().unwrap().starts_with("TC-KO-011#")), "{v:#}");
+}
+
+#[test]
+fn a_machine_that_hard_codes_the_number_does_not_kill_the_design_value() {
+    let m = M::new();
+    m.w("Architecture/Tracker.md", TRACKER);
+    let v = m.json(&["Tracker.scanPeriodS"]);
+    assert_ne!(grade(&v, K), "killed", "{v:#}");
+    assert!(!kinds(&v, K).contains(&"scenario".to_string()), "{v:#}");
+}
+
 // ── TC-TRS-KNOCKOUT-004: D5 findings (REQ-TRS-KNOCKOUT-005) ─────────────────
 
 #[test]

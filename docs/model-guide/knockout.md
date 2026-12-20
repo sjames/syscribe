@@ -53,6 +53,14 @@ variables it changes (`buildVar:`), and **unwired copies** — a numeric literal
 machine or action, a scenario step, or a constraint the holder links to. An unwired copy in a machine
 is the classic bug: the machine says `after: "600 s"` while the product binds a 300 s scan period.
 
+**Which scenarios read a value.** A machine reads a feature parameter through a placeholder
+(`{{Features::Mppt.scanPeriodS}}`, which needs `--config`) and a design value through a value
+reference (`after: "{{Tracker.scanPeriodS}}"`, which also runs on the base model; see
+[value references](value-references.md#in-executable-machines-and-scenario-steps)). A scenario step can
+read a design value as well (`When {{Tracker.scanPeriodS}} elapses`). The screen re-runs a subject's
+scenarios when a probe changes the lowered machine or the substituted steps of its TestCases
+(`REQ-TRS-KNOCKOUT-011`); a machine that writes the number instead is not re-run and stays an unwired copy.
+
 ## Grades and score
 
 | Grade | Meaning |
