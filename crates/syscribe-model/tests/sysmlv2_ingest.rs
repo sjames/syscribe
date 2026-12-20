@@ -328,7 +328,7 @@ fn bare_variant_reference_to_a_sibling_usage_does_not_shadow_it() {
         .filter(|e| e.qualified_name == "SysML2Legacy::Variants::Config::quad")
         .collect();
 
-    // Exactly one element at that qname — the real usage, untouched.
+    // Exactly one element at that qname — the real usage, not a shadow.
     assert_eq!(
         matches.len(),
         1,
@@ -339,18 +339,19 @@ fn bare_variant_reference_to_a_sibling_usage_does_not_shadow_it() {
         matches[0].frontmatter.typed_by.as_ref().and_then(|v| v.as_str()),
         Some("QuadRotor")
     );
-    // The real usage is not itself marked as a variant by this bare reference
-    // (that linkage is a later task's job) — it stays exactly what it was.
-    assert_eq!(matches[0].frontmatter.is_variant, None);
+    // GH #613: the bare reference marks the real sibling usage as a variant of the variation.
+    assert_eq!(matches[0].frontmatter.is_variant, Some(true));
+    assert_eq!(
+        matches[0].frontmatter.variant_of.as_deref(),
+        Some("SysML2Legacy::Variants::Config")
+    );
 
-    // GH #599 (`ADR-SYS-USAGE-001` owner decision 6): the variation rules hold for ingested elements too.
-    // Since the bare `variant quad;` is not mapped (W543 counts it), `quad` stays a non-variant usage owned by
-    // the variation `Config`, which is E687 — the only error.
+    // GH #599 (`ADR-SYS-USAGE-001` owner decision 6): the variation rules hold for ingested
+    // elements too. With `quad` marked a variant, the variation owns no non-variant usage, so no
+    // E687 (or any other error) is raised.
     let result = validate(&elements);
     let errors: Vec<_> = result.errors().collect();
-    assert_eq!(errors.len(), 1, "unexpected errors: {:#?}", result.findings);
-    assert_eq!(errors[0].code, "E687", "{errors:#?}");
-    assert!(errors[0].message.contains("Config::quad"), "{errors:#?}");
+    assert!(errors.is_empty(), "unexpected errors: {:#?}", result.findings);
 }
 
 #[test]

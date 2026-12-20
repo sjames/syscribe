@@ -320,9 +320,37 @@ fn a_variant_perform_is_counted() {
     assert_counted("package P { action x; variation part def V { variant perform x; } }", "variant perform", 1);
 }
 
+/// GH #613: a bare `variant a;` naming a sibling usage of the variation marks that usage
+/// `isVariant: true` with `variantOf:` the variation, wherever the sibling is declared; nothing is
+/// counted, and `export-sysml` writes it back as a typed variant that reads back the same.
 #[test]
-fn a_bare_variant_reference_is_counted() {
-    assert_counted("package P { part def X; variation part def V { part a : X; variant a; } }", "variant reference", 1);
+fn a_bare_variant_reference_marks_its_sibling() {
+    for sysml in [
+        "package P { part def X; variation part def V { part a : X; variant a; } }",
+        "package P { part def X; variation part def V { variant a; part a : X; } }",
+    ] {
+        let els = assert_round_trips(sysml);
+        let a = find(&els, "S::P::V::a");
+        assert_eq!(a.frontmatter.element_type, Some(ElementType::Part), "{sysml}");
+        assert_eq!(a.frontmatter.is_variant, Some(true), "{sysml}");
+        assert_eq!(a.frontmatter.variant_of.as_deref(), Some("S::P::V"), "{sysml}");
+        assert_eq!(els.iter().filter(|e| e.qualified_name == "S::P::V::a").count(), 1, "{sysml}");
+    }
+}
+
+/// GH #613: a bare `variant` naming nothing declared in the variation is still counted.
+#[test]
+fn a_dangling_bare_variant_reference_is_counted() {
+    assert_counted("package P { part def X; variation part def V { part a : X; variant b; } }", "variant reference", 1);
+}
+
+/// GH #613: the body of a bare `variant a { ... }` is counted; the sibling is still marked.
+#[test]
+fn the_body_of_a_bare_variant_reference_is_counted() {
+    let sysml = "package P { part def X; variation part def V { part a : X; variant a { attribute b : X; } } }";
+    assert_counted(sysml, "variant reference body", 1);
+    let els = load(sysml);
+    assert_eq!(find(&els, "S::P::V::a").frontmatter.is_variant, Some(true));
 }
 
 #[test]

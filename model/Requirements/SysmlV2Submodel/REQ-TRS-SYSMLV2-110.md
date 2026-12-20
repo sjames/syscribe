@@ -24,7 +24,9 @@ back as text that ingestion reads to the same elements and fields (GitHub #577):
    lifted as at the top level.
 3. **Behavioural and case variants.** `variant action`, `variant requirement`, `variant state`,
    `variant calc`, `variant constraint` and a variant case, analysis, verification or use case usage are
-   the usage its kind gives, with `isVariant: true` and `variantOf:` the variation.
+   the usage its kind gives, with `isVariant: true` and `variantOf:` the variation. A bare
+   `variant name;` naming a usage declared in the same variation body, before or after it, marks
+   that usage `isVariant: true` with `variantOf:` the variation and creates no element (GitHub #613).
 4. **Loop names.** `action n while …`, `action n loop …` and `action n for …` are a `LoopAction`
    named `n` (not `while_1`, `loop_1`, `for_1`).
 5. **Case bodies.** An action, calc, attribute, part, requirement, flow or case usage, an `in`/`out`
@@ -41,7 +43,8 @@ Every other member of these bodies, and each of the following, shall be counted 
 under its own kind and not dropped silently: a usage in a sub-state (`sub-state member`); a
 succession, `ref` usage or `assert constraint` in a state body (since GH #581 a named kindless `ref` is an
 `isReference` attribute wherever it appears, `REQ-TRS-SYSMLV2-113`); `variant perform` (`variant perform`);
-the bare `variant name;` (`variant reference`); a `references`/`crosses` clause on a step, `perform`,
+a bare `variant name;` naming no usage of the variation, or a qualified path (`variant reference`),
+and the body of a bare `variant name { … }` (`variant reference body`); a `references`/`crosses` clause on a step, `perform`,
 loop-node, guarded-succession, anonymous flow, subject, `end` or enumeration-literal declaration (`reference
 subsetting`, `cross subsetting`); the end-feature names of `allocate x ::> a to y ::> b` (`allocation
 end name`) and the ends of an n-ary `allocate` (`n-ary allocation end`); an action-body statement in a

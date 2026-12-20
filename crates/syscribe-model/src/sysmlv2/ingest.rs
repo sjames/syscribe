@@ -292,7 +292,9 @@ pub(crate) fn ingest_subtree_detailed(owner: &mut RawElement, pkg_qname: &str, d
     let mut out = Vec::new();
     let _ = take_body_unmapped();
     let _ = NESTED_PACKAGES.with(|v| std::mem::take(&mut *v.borrow_mut()));
+    let _ = VARIANT_REFS.with(|v| std::mem::take(&mut *v.borrow_mut()));
     convert_merged(&merged, pkg_qname, &mut out);
+    resolve_variant_references(&mut out);
     // GH #203: members dropped inside definition/usage bodies, by file.
     for (file, kinds) in take_body_unmapped() {
         if let Some((_, counts)) = file_counts.iter_mut().find(|(f, _)| *f == file) {
@@ -5952,6 +5954,35 @@ fn convert_nested_package(
     NESTED_PACKAGES.with(|v| v.borrow_mut().push((holder, owner.to_string())));
 }
 
+/// GH #613: a bare `variant name;` member of a variation body, waiting for the sibling it names.
+struct VariantRef {
+    variation: String,
+    name: String,
+    file: String,
+}
+
+thread_local! {
+    /// GH #613: the bare `variant name;` members met during one conversion, resolved by
+    /// [`resolve_variant_references`] once every element exists.
+    static VARIANT_REFS: std::cell::RefCell<Vec<VariantRef>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// GH #613 (`REQ-TRS-SYSMLV2-110`): mark the sibling usage each bare `variant name;` names
+/// `isVariant: true` with `variantOf:` the variation. A name with no sibling usage in the
+/// variation is counted as `variant reference` (it marks nothing).
+fn resolve_variant_references(out: &mut [RawElement]) {
+    for r in VARIANT_REFS.with(|v| std::mem::take(&mut *v.borrow_mut())) {
+        let qname = format!("{}::{}", r.variation, r.name);
+        match out.iter_mut().find(|e| e.qualified_name == qname) {
+            Some(e) => {
+                e.frontmatter.is_variant = Some(true);
+                e.frontmatter.variant_of = Some(r.variation);
+            }
+            None => note_unmapped(&r.file, "variant reference"),
+        }
+    }
+}
+
 fn take_body_unmapped() -> BTreeMap<String, BTreeMap<&'static str, usize>> {
     BODY_UNMAPPED.with(|m| std::mem::take(&mut *m.borrow_mut()))
 }
@@ -8352,20 +8383,16 @@ fn convert_allocation_usage(
 /// `variant name;` / `variant part name : Type { ... }` member of a
 /// `variation` def/usage body (`REQ-TRS-SYSMLV2-007`'s "variation/variant
 /// membership"). The element kind follows the typed form when present
-/// (`Part`/`Attribute`/`Item`/`Port`); the untyped bare-reference form
-/// (`variant name;`) and the `Perform`-typed form (behavior-related, outside
-/// the fixed set) synthesize nothing.
+/// (`Part`/`Attribute`/`Item`/`Port`, or a behavioural/case usage); a
+/// `variant perform` synthesizes nothing and is counted.
 ///
-/// The untyped form doesn't declare anything new — per SysML v2 semantics it
-/// just marks an *already-declared* sibling usage (elsewhere in the same
-/// body) as a variant. Synthesizing a fresh placeholder for it would create a
-/// second `RawElement` at the exact qname the real usage already occupies,
-/// silently shadowing it in any qname-keyed index (no `E108`-style duplicate
-/// diagnostic exists to catch this on this branch). Full variant-membership
-/// linkage back to the real sibling usage is `REQ-TRS-SYSMLV2-005`'s job
-/// (`@SyscribeFeature`-adjacent follow-on), not this one — so for now the
-/// untyped form is simply invisible, exactly like a dangling reference to a
-/// name that doesn't exist at all would be.
+/// The untyped bare-reference form (`variant name;`) declares nothing new: per
+/// SysML v2 semantics it marks an *already-declared* sibling usage (elsewhere in
+/// the same body) as a variant. It never synthesizes an element (that would
+/// shadow the real usage at the same qname); GH #613 (`REQ-TRS-SYSMLV2-110`):
+/// the sibling is marked `isVariant: true` with `variantOf:` the variation by
+/// [`resolve_variant_references`] once every element exists. A reference that
+/// names no sibling, or a qualified path, is counted as `variant reference`.
 fn convert_variant_usage(
     v: &sysml_v2_parser::ast::VariantUsage,
     part_qname: &str,
@@ -8374,13 +8401,29 @@ fn convert_variant_usage(
 ) {
     use sysml_v2_parser::ast::VariantUsageForm as F;
     use sysml_v2_parser::ast::VariantTypedUsage as T;
-    // The bare-reference form (`variant name;`, new body-carrying shape in 0.55+) marks an
-    // already-declared sibling and declares nothing (see above); only the typed forms synthesize.
-    // GH #577: the bare-reference form names an already-declared sibling and declares nothing;
-    // marking that sibling is not done, so the marking is counted.
-    let F::Typed(typed) = &v.form else {
-        note_unmapped(file_path, "variant reference");
-        return;
+    let typed = match &v.form {
+        F::Typed(typed) => typed,
+        F::Reference { reference, body } => {
+            // GH #613: the sibling it names is marked once every element exists
+            // ([`resolve_variant_references`]), so the sibling may come before or after it.
+            let segments = qr_segments(*reference);
+            let has_body = matches!(body, Some(sysml_v2_parser::PartUsageBody::Brace { elements, .. }) if !elements.is_empty());
+            if has_body {
+                // The body redefines features of the marked usage; it has no target.
+                note_unmapped(file_path, "variant reference body");
+            }
+            match segments.as_slice() {
+                [name] if !file_path.is_empty() => VARIANT_REFS.with(|v| {
+                    v.borrow_mut().push(VariantRef {
+                        variation: part_qname.to_string(),
+                        name: name.clone(),
+                        file: file_path.to_string(),
+                    })
+                }),
+                _ => note_unmapped(file_path, "variant reference"),
+            }
+            return;
+        }
     };
     // GH #577: a behavioural or case variant (`variant action a : A;`, `variant requirement r;`,
     // `variant state s;`, `variant use case u;`, ...) is the usage its own converter makes, marked

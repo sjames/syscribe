@@ -1570,6 +1570,7 @@ none is dropped silently.
 | `part`, `attribute`, `item`, `port`, `occurrence`, `connection`, `interface`, `allocation`, `flow`, `view`, `rendering`, `action`, `constraint` or `requirement` usage, or `in x : T;`, in a `state def`/`state` body | the state element's child element, as in a part body | the usage inside the state's body |
 | `package Q { … }` in an action, part (def or usage), state, occurrence or requirement body | a `Package` `…::Owner::Q` owned by that element (as a package directory under the element's directory is); its `satisfy` statements are lifted as at the top level | `package Q { … }` inside the owner's body |
 | `variant action a : A;`, `variant requirement`, `variant state`, `variant calc`, `variant constraint`, a variant case/analysis/verification/use case | the usage of that kind with `isVariant: true` and `variantOf:` the variation, as a part variant | `variant action a : A;` … |
+| the bare `variant a;` naming a sibling usage of the variation, declared before or after it (GH #613) | the sibling usage marked `isVariant: true` with `variantOf:` the variation; no element of its own | `variant part a : X;` |
 | `action n while c { … }`, `action n loop { … }`, `action n for i in s { … }` | a `LoopAction` named `n` (before: `while_1`, `loop_1`, `for_1`) | `action n { while c { … } }` |
 | an `action`, `calc`, `attribute`, `part`, `requirement`, named `flow` or case usage, `in x : T;` or `attribute def` in a case, analysis, verification or use case body | the case's child element | the usage inside the case's body |
 | a `port`, `attribute`, `part`, `item`, `occurrence`, `state`, `connection` or named `flow` usage, a keyword-less feature (`in cap : Real;`) or a package in an `occurrence def`/`occurrence` body | the occurrence's child element | the usage inside its body |
@@ -1580,8 +1581,8 @@ none is dropped silently.
 
 **Counted** (`W543` kind in brackets): a usage in a sub-state, which is a `subStates:` entry and owns
 no elements (`sub-state member`); a `succession`, `ref` or `assert constraint` in a state body
-(`succession`, `reference usage`, `constraint member`; since GH #581 a named `assert constraint` and `first start then s;` map, §39); `variant perform x;` (`variant perform`) and the
-bare `variant a;` that marks a sibling (`variant reference`); a `references`/`crosses` clause on a step,
+(`succession`, `reference usage`, `constraint member`; since GH #581 a named `assert constraint` and `first start then s;` map, §39); `variant perform x;` (`variant perform`), a
+bare `variant a;` naming no sibling usage of the variation, or a qualified path (`variant reference`), and the body of a bare `variant a { … }` (`variant reference body`); a `references`/`crosses` clause on a step,
 loop-node, `perform`, guarded-succession, flow, subject, `end` or literal declaration (`reference
 subsetting`, `cross subsetting`); the end-feature names of an allocation (`allocation end name`) and
 the ends of an n-ary one (`n-ary allocation end`); an action-body statement in a case body (`first`,

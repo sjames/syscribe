@@ -22,7 +22,9 @@ testFunctions:
   - a_succession_in_a_state_body_is_counted
   - an_anonymous_ref_in_a_state_body_is_counted
   - a_variant_perform_is_counted
-  - a_bare_variant_reference_is_counted
+  - a_bare_variant_reference_marks_its_sibling
+  - a_dangling_bare_variant_reference_is_counted
+  - the_body_of_a_bare_variant_reference_is_counted
   - a_references_clause_on_a_step_declaration_is_counted
   - a_references_clause_on_a_loop_node_declaration_is_counted
   - an_allocation_end_name_is_counted
@@ -67,6 +69,11 @@ Feature: Body members sysml-v2-parser 0.62 parses are mapped or counted (TC-TRS-
     When it is ingested, exported and ingested again
     Then each is a usage of its kind with isVariant true and variantOf the variation
 
+  Scenario: A bare variant naming a sibling usage marks it as a variant
+    Given a variation part def with part a : X and a bare variant a, written before or after the part
+    When it is ingested, exported and ingested again
+    Then a is the only element at its qualified name, a Part with isVariant true and variantOf the variation, and both reads are equal
+
   Scenario: A named loop node keeps its name
     Given an action def with action n while, action m loop … until and action k for
     When it is ingested, exported and ingested again
@@ -108,7 +115,8 @@ Feature: Body members sysml-v2-parser 0.62 parses are mapped or counted (TC-TRS-
       | succession s first a then b in a state def                            | succession               | 1 |
       | ref : X (anonymous) in a state def                                    | reference usage          | 1 |
       | variant perform x in a variation                                      | variant perform          | 1 |
-      | variant a naming a sibling part                                       | variant reference        | 1 |
+      | variant b naming no usage of the variation                            | variant reference        | 1 |
+      | variant a { attribute b : X; } naming a sibling part                  | variant reference body   | 1 |
       | action q references x in an action def                                | reference subsetting     | 1 |
       | action n references x while true in an action def                     | reference subsetting     | 1 |
       | allocation al allocate logical ::> a to physical ::> b                | allocation end name      | 2 |
