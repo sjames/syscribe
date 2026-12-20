@@ -1253,29 +1253,34 @@ impl<'a> Ctx<'a, '_> {
             .collect();
         for r in bases {
             let Some(b) = self.scoped(&owner.qualified_name, r) else { continue };
-            if !seen.insert(b.qualified_name.clone()) {
-                continue;
-            }
-            // An entry of kind `Attribute` typed by a part, item or other structure definition is no data attribute
-            // (an untyped entry is read as `Attribute`), so it needs no value.
-            let data = |scope: &str, t: Option<&str>| !t.and_then(|t| self.scoped(scope, t)).and_then(|t| t.frontmatter.element_type.as_ref()).is_some_and(is_structure_def);
-            for c in self.children(&b.qualified_name) {
-                if c.frontmatter.element_type == Some(T::Attribute) && data(&c.qualified_name, c.frontmatter.typed_by.as_ref().and_then(|t| strings(t).into_iter().next())) {
-                    let n = c.qualified_name.rsplit("::").next().unwrap_or("").to_string();
-                    if !out.contains(&n) {
-                        out.push(n);
-                    }
-                }
-            }
-            for m in b.frontmatter.features.iter().flatten().filter_map(Y::as_mapping) {
-                if let (Some(n), true) = (str_of(m, "name"), is_attribute_entry(m) && data(&b.qualified_name, redefinition::stated_type_of_entry(m))) {
-                    if !out.iter().any(|x| x == n) {
-                        out.push(n.to_string());
-                    }
-                }
-            }
-            self.inherited_attributes(b, seen, out);
+            self.attributes_of(b, seen, out);
         }
+    }
+
+    /// The names of the attributes `b` declares (owned elements and `features:` entries) or inherits, nearest first.
+    fn attributes_of(&self, b: &'a RawElement, seen: &mut HashSet<String>, out: &mut Vec<String>) {
+        if !seen.insert(b.qualified_name.clone()) {
+            return;
+        }
+        // An entry of kind `Attribute` typed by a part, item or other structure definition is no data attribute
+        // (an untyped entry is read as `Attribute`), so it needs no value.
+        let data = |scope: &str, t: Option<&str>| !t.and_then(|t| self.scoped(scope, t)).and_then(|t| t.frontmatter.element_type.as_ref()).is_some_and(is_structure_def);
+        for c in self.children(&b.qualified_name) {
+            if c.frontmatter.element_type == Some(T::Attribute) && data(&c.qualified_name, c.frontmatter.typed_by.as_ref().and_then(|t| strings(t).into_iter().next())) {
+                let n = c.qualified_name.rsplit("::").next().unwrap_or("").to_string();
+                if !out.contains(&n) {
+                    out.push(n);
+                }
+            }
+        }
+        for m in b.frontmatter.features.iter().flatten().filter_map(Y::as_mapping) {
+            if let (Some(n), true) = (str_of(m, "name"), is_attribute_entry(m) && data(&b.qualified_name, redefinition::stated_type_of_entry(m))) {
+                if !out.iter().any(|x| x == n) {
+                    out.push(n.to_string());
+                }
+            }
+        }
+        self.inherited_attributes(b, seen, out);
     }
 
     /// Whether a declaration gives a value itself: `value:`, `default:`, or (an entry) nested `features:`; for an
@@ -1300,23 +1305,23 @@ impl<'a> Ctx<'a, '_> {
     }
 
     /// Whether a value reaches `start`: along its redefinition chain, or from its type's `default:`.
-    fn given(&self, start: FeatureDecl<'a>) -> bool {
+    fn given(&self, start: Decl<'a>) -> bool {
         let mut cur = start;
         let mut seen = HashSet::new();
         loop {
-            if Self::gives_value(cur) {
+            if Self::decl_gives_value(cur) {
                 return true;
             }
-            if !seen.insert(cur.qualified_name()) {
+            if !seen.insert(cur.label()) {
                 break;
             }
-            match self.parent(Decl::from_feature(cur)) {
-                Parent::Found(next) => cur = next,
+            match self.parent(cur) {
+                Parent::Found(next) => cur = Decl::from_feature(next),
                 _ => break,
             }
         }
         // The type's `default:`, along its `supertype:` chain.
-        let Some(mut t) = self.type_element(Decl::from_feature(start)) else { return false };
+        let Some(mut t) = self.type_element(start) else { return false };
         let mut seen = HashSet::new();
         loop {
             if t.frontmatter.default.as_ref().is_some_and(|v| !v.is_null()) {
@@ -1332,13 +1337,93 @@ impl<'a> Ctx<'a, '_> {
         }
     }
 
-    /// W685 (REQ-TRS-USAGE-009): `u` gives a value for every mandatory attribute it inherits.
-    fn check_complete(&mut self, u: &'a RawElement, via: Option<String>) {
-        let mut names = Vec::new();
-        self.inherited_attributes(u, &mut HashSet::new(), &mut names);
-        if names.is_empty() {
-            return;
+    /// [`Self::gives_value`] for a declaration; a nested entry gives a value by itself only.
+    fn decl_gives_value(d: Decl<'a>) -> bool {
+        match d {
+            Decl::Element(e) => Self::gives_value(FeatureDecl::Element(e)),
+            Decl::Entry { owner, entry, nested: None } => Self::gives_value(FeatureDecl::Inline { owner, entry }),
+            Decl::Entry { entry, .. } => {
+                let set = |v: Option<&Y>| v.is_some_and(|v| !v.is_null());
+                set(entry.get("value")) || set(entry.get("default")) || entry.get("features").and_then(Y::as_sequence).is_some_and(|q| !q.is_empty())
+            }
         }
+    }
+
+    /// Whether `d` is mandatory: its effective lower bound is at least 1.
+    fn mandatory(&self, d: Decl<'a>) -> bool {
+        self.info(d).mult.known().and_then(|(m, _)| crate::structure_checks::parse_multiplicity(m)).is_some_and(|(lo, _)| lo >= 1)
+    }
+
+    /// `'<path>' of '<declaring owner>'` for a missing attribute declared at `base`.
+    fn missing_label(path: &str, base: FeatureDecl<'a>) -> String {
+        let from = base.qualified_name();
+        let owner = from.rsplit_once("::").map_or(from.as_str(), |(o, _)| o).to_string();
+        format!("'{path}' of '{owner}'")
+    }
+
+    /// GH #614 (REQ-TRS-USAGE-009 #entries): the inline part, item and port entries of `list` (the `features:` of
+    /// `u`, or of an entry of it whose type is `ctx`), at any depth, each checked against the mandatory attributes
+    /// of its effective type. A missing one is pushed to `missing` named by its path (`rx.id`).
+    fn check_complete_entries(&self, u: &'a RawElement, list: &'a [Y], prefix: &str, ctx: Option<Option<&'a RawElement>>, missing: &mut Vec<String>) {
+        for (i, v) in list.iter().enumerate() {
+            let Some(m) = v.as_mapping() else { continue };
+            let seg = str_of(m, "name").map(str::to_string).unwrap_or_else(|| format!("#{}", i + 1));
+            let path = if prefix.is_empty() { seg } else { format!("{prefix}.{seg}") };
+            let d = Decl::Entry { owner: u, entry: m, nested: ctx };
+            let ty = self.type_element(d);
+            let structure = match str_of(m, "type").filter(|t| crate::feature_keys::is_usage_kind(t)) {
+                Some(k) => matches!(k, "Part" | "Item" | "Port"),
+                None => ty.and_then(|t| t.frontmatter.element_type.as_ref()).is_some_and(|t| matches!(t, T::PartDef | T::ItemDef | T::PortDef)),
+            };
+            if !structure || Self::is_derived(FeatureDecl::Inline { owner: u, entry: m }) {
+                continue;
+            }
+            let sub: &'a [Y] = m.get("features").and_then(Y::as_sequence).map_or(&[], Vec::as_slice);
+            if let Some(t) = ty {
+                self.check_complete_entry(u, t, sub, &path, missing);
+            }
+            self.check_complete_entries(u, sub, &path, Some(ty), missing);
+        }
+    }
+
+    /// The mandatory attributes of the type `t` an inline entry at `path` of `u` (with nested entries `sub`) leaves
+    /// without a value.
+    fn check_complete_entry(&self, u: &'a RawElement, t: &'a RawElement, sub: &'a [Y], path: &str, missing: &mut Vec<String>) {
+        let mut names = Vec::new();
+        self.attributes_of(t, &mut HashSet::new(), &mut names);
+        let entries: Vec<&'a Mapping> = sub.iter().filter_map(Y::as_mapping).collect();
+        for n in &names {
+            let Some(base) = self.find_member(t, n, true) else { continue };
+            let key = base.qualified_name();
+            // The nested entries that redefine it, by name or under another name; any of a gated group may give it.
+            let local: Vec<&'a Mapping> = entries
+                .iter()
+                .copied()
+                .filter(|m| match m.get("redefines").and_then(|v| strings(v).into_iter().next()) {
+                    Some(r) => self.redefined_by_ref(t, true, r).is_some_and(|b| b.qualified_name() == key),
+                    None => str_of(m, "name") == Some(n.as_str()),
+                })
+                .collect();
+            if Self::is_derived(base) || local.iter().any(|m| m.get("isDerived").and_then(Y::as_bool) == Some(true)) {
+                continue;
+            }
+            let start = match local.first() {
+                Some(m) => Decl::Entry { owner: u, entry: m, nested: Some(Some(t)) },
+                None => Decl::from_feature(base),
+            };
+            if !self.mandatory(start) {
+                continue;
+            }
+            let any_local = local.iter().any(|m| Self::decl_gives_value(Decl::Entry { owner: u, entry: m, nested: Some(Some(t)) }));
+            if any_local || self.given(start) {
+                continue;
+            }
+            missing.push(Self::missing_label(&format!("{path}.{n}"), base));
+        }
+    }
+
+    /// The attributes `names` that `u` inherits and leaves without a value, as [`Self::missing_label`]s.
+    fn check_complete_own(&self, u: &'a RawElement, names: &[String], missing: &mut Vec<String>) {
         // The inherited features `u` redefines under another name: redefined qualified name -> u's declaration.
         let mut renamed: HashMap<String, FeatureDecl<'a>> = HashMap::new();
         for m in u.frontmatter.features.iter().flatten().filter_map(Y::as_mapping) {
@@ -1355,25 +1440,32 @@ impl<'a> Ctx<'a, '_> {
                 }
             }
         }
-        let mut missing = Vec::new();
-        for n in &names {
+        for n in names {
             let Some(base) = self.find_member(u, n, false) else { continue };
             let start = renamed.get(&base.qualified_name()).copied().or_else(|| self.find_member(u, n, true)).unwrap_or(base);
             if Self::is_derived(base) || Self::is_derived(start) {
                 continue;
             }
-            let mandatory = self
-                .info(Decl::from_feature(start))
-                .mult
-                .known()
-                .and_then(|(m, _)| crate::structure_checks::parse_multiplicity(m))
-                .is_some_and(|(lo, _)| lo >= 1);
-            if !mandatory || self.given(start) {
+            let start = Decl::from_feature(start);
+            if !self.mandatory(start) || self.given(start) {
                 continue;
             }
-            let from = base.qualified_name();
-            let owner = from.rsplit_once("::").map_or(from.as_str(), |(o, _)| o).to_string();
-            missing.push(format!("'{n}' of '{owner}'"));
+            missing.push(Self::missing_label(n, base));
+        }
+    }
+
+    /// W685 (REQ-TRS-USAGE-009): `u` gives a value for every mandatory attribute it inherits, and so does each of its
+    /// inline part, item and port entries (GH #614).
+    fn check_complete(&mut self, u: &'a RawElement, via: Option<String>) {
+        let mut names = Vec::new();
+        self.inherited_attributes(u, &mut HashSet::new(), &mut names);
+        let mut missing = Vec::new();
+        if !names.is_empty() {
+            self.check_complete_own(u, &names, &mut missing);
+        }
+        let own = missing.len();
+        if let Some(list) = u.frontmatter.features.as_deref() {
+            self.check_complete_entries(u, list, "", None, &mut missing);
         }
         if missing.is_empty() {
             return;
@@ -1388,10 +1480,12 @@ impl<'a> Ctx<'a, '_> {
             "W685",
             u.file_path.clone(),
             format!(
-                "usage '{}' {marked} but gives no value for {n} mandatory attribute{} it inherits: {}; give each a value (an entry `{{name: <attribute>, value: …}}`), or set `isComplete: false` on the usage",
+                "usage '{}' {marked} but gives no value for {n} mandatory attribute{} {}: {}; give each a value (an entry `{{name: <attribute>, value: …}}`{}), or set `isComplete: false` on the usage",
                 u.qualified_name,
                 if n == 1 { "" } else { "s" },
-                missing.join(", ")
+                if own == n { "it inherits" } else if own == 0 { "its inline entries inherit" } else { "it or its inline entries inherit" },
+                missing.join(", "),
+                if own == n { "" } else { ", nested in the inline entry for a dotted path" }
             ),
         ));
     }

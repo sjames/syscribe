@@ -20,5 +20,11 @@ question 5).
    `value:` or `default:` along the redefinition chain, or by the type's `default:`.
 2. {#finding} **Finding.** Each such usage with a missing value is one warning `W685`, listing
    every missing attribute.
-3. {#optin} **Opt-in.** A usage that is not marked complete raises nothing. SysML v2 does not make
+3. {#entries} **Inline entries.** Each inline part, item or port entry of such a usage (a `features:`
+   entry of kind `Part`, `Item` or `Port`, or typed by a part, item or port definition, at any depth)
+   shall give a value for every attribute of its effective type whose effective lower bound is at
+   least 1, under the same rules: by a nested entry of that name or one redefining it, along the
+   redefinition chain, or by the type's `default:`. A missing one is listed in the usage's `W685`,
+   named by its path in the usage (`rx.id`) (GitHub #614).
+4. {#optin} **Opt-in.** A usage that is not marked complete raises nothing. SysML v2 does not make
    an omitted mandatory feature an error.

@@ -25,6 +25,12 @@ Feature: Completeness
     Given a package _index.md with isComplete: true
     Then a usage anywhere beneath it is checked, a usage with isComplete: false is not, and a definition is not
 
+  Scenario: inline entries of a usage marked complete
+    Given a usage marked isComplete: true with inline part, item and port entries typed by the definition, one nested in another, one given every value, one through a specialization, and one typed only through the part it redefines
+    Then the usage's one W685 lists each mandatory attribute an entry leaves without a value by its path (rx.id, gw.inner.length, pdu.id)
+    And an attribute given by a nested entry, by a nested entry redefining it under another name, or by the type, is not listed
+    And the same entries in a usage not marked complete raise nothing, and a package marked complete covers them
+
   Scenario: placement
     Then isComplete on a usage or a package raises no W047, and on a definition it is W047
 ```

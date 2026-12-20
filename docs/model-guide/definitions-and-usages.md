@@ -200,6 +200,24 @@ it, when a `value:` or `default:` along the redefinition chain gives it, or when
 `default:`. `isComplete: false` on a usage opts it out of its package's marking; `isDerived: true` attributes
 are not required. Gate with `validate --deny W685`.
 
+The inline part, item and port entries of such a usage (`features:` entries of kind `Part`, `Item` or `Port`, or
+typed by a part, item or port definition, at any depth) are checked the same way against the mandatory
+attributes of their type (GH #614). A value is given by a nested entry of the same name (or one that `redefines:`
+the attribute) or by the type, and a missing one is listed by its path in the usage:
+
+```yaml
+type: Part
+name: Bus
+isComplete: true
+features:
+  - name: rx
+    type: Part
+    typedBy: PduDef            # PduDef declares mandatory `length` and `id`
+    features:
+      - {name: length, value: 8}
+# W685: usage 'Bus' ... gives no value for 1 mandatory attribute its inline entries inherit: 'rx.id' of 'PduDef'
+```
+
 ## Related commands
 
 - `syscribe explain E684` (or any of the codes above, `E687`, `E688`, `W685`) — what a finding means.

@@ -268,3 +268,56 @@ fn is_complete_on_a_definition_is_w047() {
     assert_eq!(files(&w), vec!["Def.md"], "{w:?}");
     assert!(w[0].1.contains("isComplete"), "{w:?}");
 }
+
+// GH #614 (REQ-TRS-USAGE-009 #entries): the inline part, item and port entries of a usage marked complete give a
+// value for every mandatory attribute their type gives them, named by their path in the usage.
+
+#[test]
+fn the_inline_entries_of_a_complete_usage_give_every_mandatory_attribute() {
+    let bus = "isComplete: true\nfeatures:\n  \
+        - {name: tx, type: Part, typedBy: Cfg::PduDef, features: [{name: length, value: 8}, {name: id, value: 1}, {name: crc, value: 2}]}\n  \
+        - {name: rx, type: Part, typedBy: Cfg::PduDef, features: [{name: length, value: 8}]}\n  \
+        - {name: ack, type: Item, typedBy: Cfg::CrcPduDef, features: [{name: length, value: 8}, {name: id, value: 1}]}\n  \
+        - {name: blob, typedBy: Types::Byte}\n  \
+        - name: gw\n    type: Part\n    typedBy: Cfg::Ctrl\n    features:\n      - {name: inner, type: Port, typedBy: Cfg::PduDef, features: [{name: id, value: 3}, {name: crc, value: 4}]}\n";
+    let els = completeness(&[
+        ("Cfg/Bus.md", &part("Bus", bus)),
+        // The same entries in a usage that is not marked complete: nothing.
+        ("Cfg/OpenBus.md", &part("OpenBus", &bus.replace("isComplete: true\n", ""))),
+    ]);
+    let w = found(&els, "W685");
+    assert_eq!(files(&w), vec!["Bus.md"], "one warning per usage: {w:?}");
+    let m = &w[0].1;
+    for missing in ["'rx.id'", "'rx.crc'", "'gw.inner.length'"] {
+        assert!(m.contains(missing), "{missing} is missing: {m}");
+    }
+    for given in ["'tx.", "'ack.", "'rx.length'", "'rx.optional'", "'rx.retries'", "'rx.ctrl'", "'gw.inner.id'", "'blob"] {
+        assert!(!m.contains(given), "{given} needs no value: {m}");
+    }
+    assert!(m.contains("of 'Cfg::PduDef'"), "names where the attribute is declared: {m}");
+}
+
+#[test]
+fn an_inline_entry_redefining_a_part_takes_its_type() {
+    let els = completeness(&[
+        ("Cfg/Frame.md", "---\ntype: PartDef\nname: Frame\nfeatures:\n  - {name: pdu, type: Part, typedBy: Cfg::PduDef}\n---\n\nA frame.\n"),
+        // `pdu` redefines Frame's `pdu` by name and so is typed by PduDef.
+        ("Cfg/F1.md", &part("F1", "typedBy: Cfg::Frame\nisComplete: true\nfeatures:\n  - {name: pdu, features: [{name: length, value: 8}]}\n")),
+        // `len` redefines `length` under another name.
+        ("Cfg/F2.md", &part("F2", "typedBy: Cfg::Frame\nisComplete: true\nfeatures:\n  - {name: pdu, features: [{name: len, redefines: length, value: 8}, {name: id, value: 1}, {name: crc, value: 1}]}\n")),
+    ]);
+    let w = found(&els, "W685");
+    assert_eq!(files(&w), vec!["F1.md"], "{w:?}");
+    assert!(w[0].1.contains("'pdu.id'") && w[0].1.contains("'pdu.crc'") && !w[0].1.contains("'pdu.length'"), "{w:?}");
+}
+
+#[test]
+fn a_package_marked_complete_covers_the_inline_entries_beneath_it() {
+    let els = completeness(&[
+        ("Cfg/Done/_index.md", "---\ntype: Package\nname: Done\nisComplete: true\n---\n\nEvery usage here is complete.\n"),
+        ("Cfg/Done/Box.md", &part("Box", "features:\n  - {name: pdu, type: Part, typedBy: Cfg::PduDef, features: [{name: length, value: 8}, {name: crc, value: 1}]}\n")),
+    ]);
+    let w = found(&els, "W685");
+    assert_eq!(files(&w), vec!["Box.md"], "{w:?}");
+    assert!(w[0].1.contains("'pdu.id'") && w[0].1.contains("Cfg::Done"), "{w:?}");
+}
