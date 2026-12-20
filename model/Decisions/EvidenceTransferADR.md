@@ -10,8 +10,8 @@ tags:
 amendments:
   - date: 2026-12-20
     by: sjames
-    reason: 'Rule 14 narrowed: global evidence counts only on an invariant slice when transfer is on (GH #587)'
-    ref: ADR-SYS-EVXFER-002
+    reason: 'Rule 14 narrowed by ADR-SYS-EVXFER-002: global evidence counts only on an invariant slice when transfer is on (GH #587)'
+    ref: 107ccb44
     kind: scope-change
 ---
 
