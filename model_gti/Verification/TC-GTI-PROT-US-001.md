@@ -15,6 +15,7 @@ verifies:
   - REQ-GTI-SW-008
   - REQ-GTI-HW-008
   - REQ-GTI-HW-009
+  - REQ-GTI-SYS-002
 tags: [executable, region-us, reg-unverified]
 appliesWhen: Features::Region::US
 ---
@@ -48,7 +49,7 @@ Feature: Grid connection and protection chain (US)
   Except under FTE-GTI-001 and FTE-GTI-003 and FTE-GTI-005: relayA.closed == 0
   Except under FTE-GTI-001 and FTE-GTI-002 and FTE-GTI-003: false
 
-  @verifies REQ-GTI-SYS-010
+  @verifies REQ-GTI-SYS-002,REQ-GTI-SYS-010
   Scenario: the inverter connects after the reconnect delay and ramps up
     When grid receives Set with v = 1.0, f = 60
     And supervisor receives Start
@@ -167,7 +168,7 @@ Feature: Grid connection and protection chain (US)
     Then supervisor is in state Running
     And powerStage.pwm == 1
 
-  @verifies REQ-GTI-SYS-007,REQ-GTI-SW-001
+  @verifies REQ-GTI-SYS-002,REQ-GTI-SYS-007,REQ-GTI-SW-001
   Scenario: voltage inside the window does not trip
     Given supervisor is in state Running
     And relayA is in state Closed

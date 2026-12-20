@@ -7,6 +7,7 @@ satisfies:
   - REQ-GTI-SW-001
   - REQ-GTI-SW-002
   - REQ-GTI-SW-008
+  - REQ-GTI-SYS-002
 features:
   - {name: gridSamples, type: Port, direction: in, typedBy: Interfaces::SamplePort, isConjugated: true}
   - {name: arcTrip, type: Port, direction: in}
