@@ -8,6 +8,11 @@ tags:
   - data-types
   - references
   - attributes
+amendments:
+  - date: 2026-12-20
+    by: sjames
+    reason: 'References may name a feature of an enclosing namespace; E686 takes a list as one value of a collection type (owner decisions, GH #599).'
+    kind: clarification
 ---
 
 ## Context
@@ -268,3 +273,12 @@ that the checks are tested. The scratch model and the trial's AUTOSAR shape are 
    are the variants, under the same rules.
 8. **Binding time on features entries** (the issue's claim 9) is a separate issue against
    `ADR-SYS-VARVAL-001`/`ADR-SYS-BT-001`.
+
+## Addendum (2026-12-20): reference scope and collection values
+
+- Decision 4 refined: a reference value may also name a feature of an enclosing namespace by its
+  bare name (SysML name resolution, e.g. `slotA` inside `Board`). Only the display-name fallback is
+  excluded; a misspelling is still `E685`.
+- `E686` treats a list as one value when the feature's type is a collection: a library type whose
+  name contains `Vector`, `Array` or `Matrix`, or that lies under `Collections::` or
+  `VectorValues::`. The name match is a heuristic until library types declare it.
