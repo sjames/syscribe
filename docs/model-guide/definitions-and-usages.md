@@ -120,8 +120,88 @@ alternatives (`appliesWhen:`, see [Variability](variability.md#bound-values)): e
 usage inherits a type from a gated group only when every alternative agrees on it; otherwise its value is checked
 per Configuration, where one alternative remains.
 
+## Variations: exactly one of these
+
+A variation (`isVariation: true`) lists the alternatives a feature may take; each alternative is a variant
+(`isVariant: true`, SysML v2 §7.6.7). A variation may be a definition or usage with its own directory of variant
+files (spec §9.1–§9.3), or, in one file, a `features:` entry whose nested entries are its variants:
+
+```yaml
+---
+type: PartDef
+name: LoRaModem
+---
+A LoRa modem.
+```
+
+```yaml
+---
+type: PartDef
+name: CellModem
+---
+A cellular modem.
+```
+
+```yaml
+---
+type: PartDef
+name: Radio
+features:
+  - name: band
+    type: Part
+    isVariation: true
+    features:
+      - {name: lora, type: Part, typedBy: LoRaModem}
+      - {name: cellular, type: Part, typedBy: CellModem}
+---
+A radio with exactly one band.
+```
+
+```yaml
+---
+type: Part
+name: FieldRadio
+typedBy: Radio
+features:
+  - {name: band, value: lora}
+---
+The field radio uses LoRa.
+```
+
+A usage chooses a variant by redefining the variation: a `value:` naming a variant (`lora`, or a qualified
+name), a `typedBy:` naming a variant's type (`{name: band, typedBy: CellModem}`), or a `subsets:` naming a variant.
+
+| Check | Code | Example that fails |
+|---|---|---|
+| a usage owned by a variation that is not `isVariant: true` | `E687` | `EngineChoices/Stray.md` with no `isVariant: true` |
+| a variation definition that specialises a variation | `E687` | `isVariation: true` with `supertype: EngineChoices` |
+| a choice that names none of the variants | `E688` | `{name: band, value: wifi}`, or `{name: band, typedBy: WifiModem}` |
+
+- A redefinition that makes no choice (`{name: band}`, or one restating the variation's own type) leaves the
+  choice open and is not a finding.
+- A variant typed by a definition unrelated to its variation is not a finding: SysML v2 makes each variant a
+  specialization of its variation.
+- The variation checks, and `E121`/`E122`, run on elements of every origin, `.sysml` submodels included.
+
+## Stereotypes on features
+
+A `features:` entry may carry `metadata:` like an element. Its applications are checked as an element's: an
+unknown stereotype is `E317`, an undeclared tagged value `W045`, typed tagged values `E322`–`E327`, each naming
+the entry by its path. `syscribe meta` counts them, and `meta --def <Stereotype>` lists them as
+`<Owner>.<feature>`; with `--json`, `featureApplications` lists them as `{element, feature}`.
+
+## Completeness (opt-in)
+
+SysML v2 does not require a usage to give a value for every feature it inherits. A configuration model often
+does: mark a usage `isComplete: true`, or a package `_index.md` `isComplete: true` for every usage beneath it.
+Each such usage that gives no value for an inherited attribute whose lower bound is at least 1 (the default) is
+one warning `W685`, listing the missing attributes. A value counts when a redefining entry or usage element gives
+it, when a `value:` or `default:` along the redefinition chain gives it, or when the attribute's type has a
+`default:`. `isComplete: false` on a usage opts it out of its package's marking; `isDerived: true` attributes
+are not required. Gate with `validate --deny W685`.
+
 ## Related commands
 
-- `syscribe explain E684` (or any of the codes above) — what a finding means.
+- `syscribe explain E684` (or any of the codes above, `E687`, `E688`, `W685`) — what a finding means.
 - `syscribe help Part` — the `features:` entry rules.
 - `syscribe -m model/ show <usage>` — the entry's type, marked "(inherited from …)".

@@ -46,6 +46,8 @@ pub const KEYS: &[&str] = &[
     "range",
     // An entry's own value constraint, narrowing its type in place (GH #599, REQ-TRS-USAGE-006).
     "pattern",
+    // An inline variation: its nested entries are its variants (GH #599, REQ-TRS-USAGE-007).
+    "isVariation",
     "enumValues",
     // Port and part usage roles (§8.16.9 flowKind, §12.11 role, portMap, appliesWhen).
     "role",

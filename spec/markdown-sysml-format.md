@@ -358,8 +358,9 @@ On a `TestCase`, an `extRef` is also the key a test tool can put in a result: `i
 | Field | YAML type | Required | Default | SysML mapping |
 |---|---|---|---|---|
 | `isAbstract` | bool | optional | `false` | `abstract` keyword; definition or usage is abstract |
-| `isVariation` | bool | optional | `false` | `variation` keyword; element is a variation point |
+| `isVariation` | bool | optional | `false` | `variation` keyword; element is a variation point (§9.1). Also a `features:` entry key: an inline variation whose nested entries are its variants (§9.2a) |
 | `isVariant` | bool | optional | `false` | `variant` keyword; element is one variant within a variation |
+| `isComplete` | bool | optional | absent | On a usage or a package `_index.md`: the usage (or every usage beneath the package) gives a value for every mandatory attribute it inherits, else `W685` (§8.5.4); the nearest explicit value wins. Not SysML v2 syntax (a Syscribe check). `W047` on any other type |
 | `isIndividual` | bool | optional | `false` | `individual` keyword on occurrence *usages*; declares that this usage represents a specific unique individual, not an abstract role. Applies to usages only (for definitions use `type: IndividualDef`). Implies multiplicity `"0..1"` at most (an upper bound above 1 is not currently diagnosed). |
 | `isReadonly` | bool | optional | `false` | `readonly` keyword; usage value cannot be changed after initialization |
 | `isDerived` | bool | optional | `false` | `derived` keyword; value is fully determined by an expression |
@@ -487,7 +488,7 @@ A valued entry (or `Attribute` element) that states no type (no `typedBy:`, and 
 
 Every value an entry gives is checked against the feature's *effective type*, which a redefining entry inherits: range and pattern (`E682`), enumeration membership (`E684`), references (`E685`, `W684`) and the number of values against the multiplicity (`E686`); see §8.5.4.
 
-Beyond these, an entry may carry the extensions other sections define on a `features:` entry: a nested `features:` list (§5.8), `default`, `range` and `pattern` (§8.5.4), `enumValues`, `isConstant`, `isConjugated`, `isEnd`, `isComposite`, `isPortion`, `portionKind`, `visibility`, `bindingConnections`, `role` (§12.11), `flowKind` (§8.16.9), `portMap`, `appliesWhen`, `doc` (the feature's documentation, prose only) and, on an `Allocation`, `allocatedFrom`/`allocatedTo` (§12.9). Any other key is `W047` (REQ-TRS-SCHEMA-003), naming the entry by its path (`outer.inner`); an element field written there, such as `connections`, belongs at the top level of the owning element.
+Beyond these, an entry may carry the extensions other sections define on a `features:` entry: a nested `features:` list (§5.8), `default`, `range` and `pattern` (§8.5.4), `isVariation` (§9.2a), `metadata` (checked like an element's, §8.5.4), `enumValues`, `isConstant`, `isConjugated`, `isEnd`, `isComposite`, `isPortion`, `portionKind`, `visibility`, `bindingConnections`, `role` (§12.11), `flowKind` (§8.16.9), `portMap`, `appliesWhen`, `doc` (the feature's documentation, prose only) and, on an `Allocation`, `allocatedFrom`/`allocatedTo` (§12.9). Any other key is `W047` (REQ-TRS-SCHEMA-003), naming the entry by its path (`outer.inner`); an element field written there, such as `connections`, belongs at the top level of the owning element.
 
 ### 3.7 Packaging and Import Fields
 
@@ -2246,6 +2247,10 @@ features:
 ```
 
 The entry's value, and that of every entry that redefines it, is checked against them (`E682`). They must narrow the effective type's own and those of the entry it redefines (`E683`), and a malformed one is `E680`. On a `MetadataDef`, `FeatureDef` or `FeatureModel`, whose entries declare stereotype attributes or feature parameters, `range:`/`pattern:` keep that meaning.
+
+**Stereotypes on features (`REQ-TRS-USAGE-008`).** A `metadata:` list on a `features:` entry, at any depth, is checked as an element's (§8.15.2): an application that resolves to no `MetadataDef` is `E317`, an undeclared tagged value `W045`, a metaclass the stereotype does not annotate `E318` (the entry's usage kind, default `Attribute`), and typed tagged values `E322`–`E327`; each message starts `inline feature '<path>':`. A `checks:`/constraint that reads the carrier's fields evaluates over the tagged values alone. `meta` counts entry applications, `meta --def` lists them as `<Owner>.<feature>`, and `--json` adds `featureApplications: [{element, feature}]`.
+
+**Completeness (`W685`, `REQ-TRS-USAGE-009`).** SysML v2 does not make an omitted mandatory feature an error: an inherited feature exists whether or not a usage redefines it. A configuration model may still want every mandatory value given, so the check is opt-in: `isComplete: true` on a usage, or on a package `_index.md` for every usage beneath it (the nearest explicit `isComplete:` wins; `isComplete: false` opts a usage out). Such a usage gives a value for every attribute it inherits through `typedBy:`, `subsets:` and the definitions' `supertype:` chain — a `features:` entry of kind `Attribute` or an `Attribute` element — whose effective lower bound (from the effective multiplicity above, default `1..1`) is at least 1, except an `isDerived: true` one. A value counts when a redefining entry or usage element gives a `value:`, `default:` or nested `features:`, when a declaration along the redefinition chain does, or when the attribute's type (or a supertype) has a `default:`. Each usage with a missing value is one warning `W685`, listing every missing attribute and the definition that declares it.
 
 **Variants.** The checks run in the base model and, through the projection, under `--config` and `--all-configs` (§12.13). A value bound to a feature parameter (`"{{Features::F.p}}"`, §9.7) is checked per Configuration only, on the substituted value. Each gated alternative of a `features:` list (§12.13) is checked on its own; a type inherited from a gated group of redefined features is used in the base model only when every alternative agrees on it, and otherwise per Configuration, where one alternative remains.
 
@@ -6029,6 +6034,32 @@ variantOf: VehicleSystem::EngineChoices
 |---|---|---|---|
 | `variantOf` | string | absent | Qualified name of the variation this element acts as a variant of |
 
+### 9.2a Variation Rules and Inline Variations
+
+The SysML v2 variation rules (§7.6.7, §8.4.2.3) are checked on every element, whatever its origin (Markdown, stdio plugin, annotated source, `.sysml` submodel) (`ADR-SYS-USAGE-001` rule 6, `REQ-TRS-USAGE-007`):
+
+- **Members (`E687`).** Every usage a variation owns is a variant: an owned usage without `isVariant: true` is `E687`. A variation's `features:` entries are implicitly its variants. `isVariant: true` on an element that belongs to no variation stays `E121`.
+- **No variation of a variation (`E687`).** A variation definition whose `supertype:` is a variation is `E687`.
+- **Choice (`E688`).** A feature that redefines a variation usage, explicitly or by name, chooses one of its variants: by `typedBy:` (a variant, or a variant's type), by `subsets:` a variant, or by a `value:` naming a variant (bare, or a qualified name or feature chain). Any other choice is `E688`, listing the variants. A redefinition that states none of these, or restates the variation's own type, leaves the choice open and is not a finding. A value naming a variant is a choice, not a reference value: `E685`/`W684` (§8.5.4) do not apply to it.
+- **Implied specialization.** A variant typed by a definition unrelated to its variation is not a finding: SysML v2 makes each variant specialise its variation.
+
+An inline variation writes "exactly one of these" in one file: `isVariation: true` on a `features:` entry makes its nested entries its variants, implicitly `isVariant`, under the same rules.
+
+```yaml
+---
+type: PartDef
+name: Radio
+features:
+  - name: band
+    type: Part
+    isVariation: true
+    features:
+      - {name: lora, type: Part}
+      - {name: cellular, type: Part}
+---
+A radio with exactly one band; a usage chooses it with `{name: band, value: lora}`.
+```
+
 ---
 
 ## 9.5 Product Line Engineering Overview
@@ -7595,8 +7626,8 @@ The remaining subsections tabulate the core codes; a few families (`W060`, `E865
 | `E118` | `multiplicity:` is malformed (not `N`, `N..M`, `N..*`, `*` or names) or its lower bound exceeds its upper bound — on an element or an inline `features:` entry |
 | `E119` | `visibility:` is not `public`, `protected` or `private` |
 | `E120` | `supertype:` is declared on a usage (`Part`, `Port`, `Attribute`, …) — type it with `typedBy:` and specialize with `subsets:` |
-| `E121` | `isVariant: true` on an element that is neither a member of an `isVariation: true` element nor names one in `variantOf:` |
-| `E122` | An `EnumerationDef` has no `values:`, or specializes another `EnumerationDef` |
+| `E121` | `isVariant: true` on an element that is neither a member of an `isVariation: true` element nor names one in `variantOf:`; every origin (§9.2) |
+| `E122` | An `EnumerationDef` has no `values:`, or specializes another `EnumerationDef`; every origin |
 | `E123` | A usage is typed by a definition of the wrong kind (`Part` by a `PortDef`, `Port` by a `PartDef`, an `Attribute` by an `ItemDef`, …; an `Attribute` with `isReference: true`, a kindless `ref`, may be typed by any definition; the message names the fix, see §8.3.0a), or `conjugates:` is not a `PortDef` naming a `PortDef` |
 | `E124` | A value `Enum::literal` names a literal the `EnumerationDef` does not declare |
 | `E125` | An `InterfaceDef` or `ConnectionDef` declares `ends:` with fewer than two entries |
@@ -7616,7 +7647,7 @@ The remaining subsections tabulate the core codes; a few families (`W060`, `E865
 | `E330` | `amendments:` on an `ADR` or `Requirement` is malformed — not a list of mappings, an entry missing `date`/`by`/`reason`/`kind`, an unknown key, a `date` that is not an ISO date (`YYYY-MM-DD`), a `kind` other than `clarification`/`scope-change` — or an entry's `ref` resolves to nothing (not a question `PI-X#Qn` that exists, an element id or qualified name, or a commit of the model's repository). Fix: correct the entry, or add it with `syscribe set <id> amendment.add kind=clarification\|scope-change reason="…" [ref=…] --by <you>`, which checks it first (GH #454) |
 | `E332` | `linkProvenance:` (or an anchor's `elementLinkProvenance:`, GH #575) is malformed (§3.20, `ADR-SYS-LINKPROV-001`): not a map from a link target to a mapping, an entry with no `method:`, a `method`/`verdict` outside its vocabulary, an unknown key, a date that is not ISO (`YYYY-MM-DD`), a `confidence` outside 0..1, or `reviewedAt:` without `reviewedBy:`. A malformed entry is ignored, so its link is unattributed |
 | `E319` | Results-gated: `Requirement` at `verified` has an active verifying `TestCase` whose ingested verdict is Fail |
-| `E317` | A `metadata:` application does not resolve to a `MetadataDef` (§8.15.2) |
+| `E317` | A `metadata:` application does not resolve to a `MetadataDef` (§8.15.2); also on a `features:` entry (REQ-TRS-USAGE-008) |
 | `E318` | A `metadata:` application's `MetadataDef` declares `annotates:` that excludes the annotated element's type (the abstract `Element`/`Definition`/`Usage` metaclasses match; standard-library metadata is recognised) |
 | `E322` | A tagged value has the wrong type, or a unit of another dimension, than its `MetadataDef` feature declares; also a feature `default` that violates its own typing |
 | `E323` | A tagged value is outside the feature's declared `range` |
@@ -7645,6 +7676,8 @@ The remaining subsections tabulate the core codes; a few families (`W060`, `E865
 | `E684` | A value of a feature whose effective type is an `EnumerationDef` is not one of its literals: a literal of another enumeration, or a bare name that is no literal (REQ-TRS-USAGE-003, §8.5.4). |
 | `E685` | A reference value (of an `isReference: true` feature, or one typed by an occurrence or structure definition) names no element: it is a qualified name or id, optionally followed by a feature chain into inline features (REQ-TRS-USAGE-004, §8.5.4). |
 | `E686` | The number of values a `value:` gives is outside the feature's effective multiplicity (own, else inherited, else the §7.6.3 default `1..1`); a named bound is not compared (REQ-TRS-USAGE-005, §8.5.4). |
+| `E687` | A usage owned by a variation is not a variant, or a variation definition specialises a variation; every origin (REQ-TRS-USAGE-007, §9.2) |
+| `E688` | A feature that redefines a variation usage chooses something that is none of its variants, by `typedBy:`, `subsets:` or `value:` (REQ-TRS-USAGE-007, §9.2) |
 | `E690` | The static memory of the components allocated to a hardware part (and of everything they contain, each counted once) exceeds `capacity × margin / 100` for a resource it declares a capacity for (`ramCapacity`, `flashCapacity`, `nvmCapacity`); RAM includes `stack`. Names the part, the resource, the use, the limit and the contributors, largest first (REQ-TRS-BUD-002). |
 | `E691` | A budget field is malformed: a size (`ram`, `flash`, `nvm`, `stack`, `ramCapacity`, `flashCapacity`, `nvmCapacity`) that is negative, not a number or `<number> <unit>`, or has an unknown or ambiguous unit (`KB`; use `kB` or `KiB`), or a `margin` outside 0–100 (REQ-TRS-BUD-001). Also: a `period` or `deadline` that is not a positive duration, a `priority` that is not an integer, a malformed `cpuMargin`, or a `scheduling` other than `edf`/`rate-monotonic` (REQ-TRS-BUD-004). |
 | `E692` | The CPU utilisation of the tasks (software parts with a `period` and a `wcet` duration) allocated to a hardware part that declares `cpuMargin` or `scheduling`, counting contained components once, exceeds its limit: the bound (1 for `edf`, Liu–Layland `n (2^(1/n) − 1)` for `rate-monotonic`) × `cpuMargin` / 100. Names the utilisation, the limit and the tasks, largest first (REQ-TRS-BUD-006). |
@@ -7714,6 +7747,7 @@ The remaining subsections tabulate the core codes; a few families (`W060`, `E865
 | `W068` | A redefining feature's `multiplicity:` is not contained in the redefined feature's multiplicity (a redefinition may only narrow) |
 | `W069` | A redefining `features:` entry states a type that is neither the redefined feature's type nor a specialization of it (§3.6.1) |
 | `W684` | A reference value names an element whose type is neither the feature's effective type nor a specialization of it, or a usage is typed by something unrelated to the type of a feature it `subsets:` (REQ-TRS-USAGE-004, §8.5.4) |
+| `W685` | A usage marked `isComplete: true` (or beneath a package marked so) gives no value for a mandatory attribute it inherits (opt-in, REQ-TRS-USAGE-009, §8.5.4) |
 | `W066` | A `features:` entry's `type:` names a type rather than a usage kind; write `typedBy:` (§3.6.1) |
 | `W051` | A §3.10 locale variant is partly ignored: its target already has documentation for that locale (an earlier variant, or the element's own `locale:` — the first wins), its `type:` differs from the target's, or it declares fields other than `type`/`name`/`locale`/`qualifiedName` (a variant never redefines the element's structure) (§3.10) |
 | `W052` | A §3.10 `about:` comment is partly ignored: it declares fields other than `type`/`name`/`about`/`locale` (a comment defines no element), an `about:` entry is not a non-empty string, or `about:` lists nothing; or `about:` is set on a package `_index.md`, which defines its package and is never a comment (§3.10) |
@@ -10587,8 +10621,9 @@ A malformed entry — `[planning]` not a table, an unknown key, or a value that 
 | `visibility` | All | string | `public` | 3.1 |
 | `extRef` | All | string or list | absent | 3.1 |
 | `isAbstract` | All | bool | `false` | 3.2 |
-| `isVariation` | Def/Usage | bool | `false` | 3.2 |
+| `isVariation` | Def/Usage, `features:` entry | bool | `false` | 3.2, 9.2a |
 | `isVariant` | Usage | bool | `false` | 3.2 |
+| `isComplete` | Usage, Package | bool | absent | 3.2, 8.5.4 |
 | `isIndividual` | Occurrence | bool | `false` | 3.2 |
 | `isReadonly` | Usage | bool | `false` | 3.2 |
 | `isDerived` | Usage | bool | `false` | 3.2 |

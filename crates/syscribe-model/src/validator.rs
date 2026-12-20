@@ -1588,6 +1588,14 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
                 }
             }
         }
+        // `isComplete:` belongs to a usage or a package (GH #599, REQ-TRS-USAGE-009).
+        if fm.is_complete.is_some()
+            && !fm.element_type.as_ref().is_some_and(|t| {
+                matches!(t, ElementType::Package | ElementType::LibraryPackage | ElementType::Namespace) || crate::feature_keys::is_usage_kind(&format!("{t:?}"))
+            })
+        {
+            unknown_keys.push("isComplete");
+        }
         // `range:`, `pattern:` and `default:` belong to an AttributeDef (REQ-TRS-DATA-001).
         if !matches!(fm.element_type, Some(ElementType::AttributeDef)) {
             for (set, name) in [(fm.range.is_some(), "range"), (fm.pattern.is_some(), "pattern"), (fm.default.is_some(), "default")] {
@@ -2002,153 +2010,16 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
         // `annotates:`, this element's type must be allowed (E318); each tagged-value key
         // must be a declared feature of the def (W045). Standard-library metadata packages
         // are recognised (no E317), and abstract metaclasses (Element/Definition/Usage) match.
-        for app in crate::element::metadata_applications(&fm.metadata) {
-            let stdlib_meta = matches!(
-                app.def.split("::").next(),
-                Some("ModelingMetadata") | Some("RiskMetadata")
-            );
-            match resolver.resolve_ref(elements, &app.def) {
-                Some(def_el)
-                    if matches!(
-                        def_el.frontmatter.element_type,
-                        Some(crate::element::ElementType::MetadataDef)
-                    ) =>
-                {
-                    // E318: applicability constraint (`annotates:` metaclass names).
-                    let chain = crate::tagged_values::lineage(elements, &resolver, def_el);
-                    // E328: an abstract definition is never applied directly (REQ-TRS-META-030).
-                    if def_el.frontmatter.is_abstract == Some(true) {
-                        findings.push(error(
-                            "E328",
-                            &file,
-                            &format!("stereotype '{}' is abstract and cannot be applied; apply a specialisation of it", app.def),
-                        ));
-                    }
-                    if let Some(allowed) = crate::tagged_values::effective_annotates(&chain) {
-                        let this_ty = fm
-                            .element_type
-                            .as_ref()
-                            .map(|t| format!("{:?}", t))
-                            .unwrap_or_default();
-                        let is_def = this_ty.ends_with("Def");
-                        let matches_mc = |mc: &str| -> bool {
-                            mc == this_ty
-                                || mc == "Element"
-                                || (mc == "Definition" && is_def)
-                                || (mc == "Usage" && !is_def)
-                        };
-                        if !allowed.iter().any(|a| matches_mc(a)) {
-                            findings.push(error(
-                                "E318",
-                                &file,
-                                &format!(
-                                    "stereotype '{}' does not annotate a {} (its annotates is [{}])",
-                                    app.def, this_ty, allowed.join(", ")
-                                ),
-                            ));
-                        }
-                    }
-                    // W045: tagged-value keys must be declared features of the def.
-                    let feat_names: Vec<String> = crate::tagged_values::merged_specs(&chain).into_iter().map(|f| f.name).collect();
-                    for (k, _) in &app.values {
-                        if !feat_names.contains(k) {
-                            findings.push(warning(
-                                "W045",
-                                &file,
-                                &format!(
-                                    "tagged value '{}' is not a declared feature of stereotype '{}'",
-                                    k, app.def
-                                ),
-                            ));
-                        }
-                    }
-                    // E322–E327: typed tagged values (REQ-TRS-META-010..014, GH #375).
-                    {
-                        use crate::tagged_values as tv;
-                        let specs = tv::merged_specs(&chain);
-                        let def_label = def_el.frontmatter.name.clone().unwrap_or_else(|| app.def.clone());
-                        for spec in &specs {
-                            let given: Vec<&serde_yaml::Value> = app
-                                .values
-                                .iter()
-                                .filter(|(k, _)| k == &spec.name)
-                                .flat_map(|(_, v)| tv::values_of(v))
-                                .collect();
-                            let count = if given.is_empty() && spec.default.is_some() { 1 } else { given.len() };
-                            if spec.mult_declared {
-                                if let Some((c, m)) = tv::check_multiplicity(&def_label, spec, count) {
-                                    findings.push(error(c, &file, &m));
-                                }
-                            }
-                            for v in given {
-                                // An unsubstituted `{{Feature.param}}` is checked under `--config`.
-                                if v.as_str().is_some_and(|t| t.contains("{{")) {
-                                    continue;
-                                }
-                                if spec.is_typed() {
-                                    for (c, m) in tv::check_value(&def_label, spec, v) {
-                                        findings.push(error(c, &file, &m));
-                                    }
-                                }
-                                if let tv::Kind::Element(want) = spec.kind() {
-                                    if let Some(r) = v.as_str() {
-                                        let ok = resolver
-                                            .resolve_ref(elements, r)
-                                            .is_some_and(|t| format!("{:?}", t.frontmatter.element_type.clone().unwrap_or(crate::element::ElementType::Unknown)) == want);
-                                        if !ok {
-                                            findings.push(error(
-                                                "E326",
-                                                &file,
-                                                &format!("tagged value '{}' of stereotype '{def_label}' = '{r}' does not resolve to a {want}", spec.name),
-                                            ));
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        // E327: constraints of the definition, evaluated for this application.
-                        // The definition's own constraints and every ancestor's (REQ-TRS-META-030).
-                        for owner in chain.iter().filter(|o| tv::constraints_active(elements, o)) {
-                            let owner_label = owner.frontmatter.name.clone().unwrap_or_else(|| def_label.clone());
-                            for c in owner.frontmatter.constraints.iter().flatten() {
-                                let Some(src) = c.as_str() else { continue };
-                                let Ok(e) = tv::parse_constraint(src) else { continue };
-                                if tv::evaluate(&e, &specs, &app.values, Some(&tv::Scope { elements, resolver: &resolver, carrier: elem })) == tv::Verdict::Violated {
-                                    findings.push(error(
-                                        "E327",
-                                        &file,
-                                        &format!("constraint '{src}' of stereotype '{owner_label}' is violated"),
-                                    ));
-                                }
-                            }
-                            // E650 / W650: the definition's `checks:` on this carrier (REQ-TRS-META-050).
-                            let (checks, _) = tv::parse_checks(owner);
-                            for ck in checks {
-                                let scope = tv::Scope { elements, resolver: &resolver, carrier: elem };
-                                if tv::evaluate(&ck.expr, &specs, &app.values, Some(&scope)) != tv::Verdict::Violated {
-                                    continue;
-                                }
-                                let draft = fm.status.as_deref() == Some("draft");
-                                if ck.warning && draft {
-                                    continue;
-                                }
-                                let what = ck.message.clone().unwrap_or_else(|| ck.src.clone());
-                                let msg = format!("check of stereotype '{owner_label}' failed on {}: {what}", elem.qualified_name);
-                                findings.push(if ck.warning { warning("W650", &file, &msg) } else { error("E650", &file, &msg) });
-                            }
-                        }
-                    }
-                }
-                _ => {
-                    // Recognised standard-library metadata packages resolve from the
-                    // built-in inventory (no in-model file) — not an error.
-                    if !stdlib_meta {
-                        findings.push(error(
-                            "E317",
-                            &file,
-                            &format!("`metadata:` application '{}' does not resolve to a MetadataDef", app.def),
-                        ));
-                    }
+        let this_ty = fm.element_type.as_ref().map(|t| format!("{t:?}")).unwrap_or_default();
+        findings.extend(stereotype_application_findings(elements, &resolver, elem, &fm.metadata, &this_ty, true));
+        // The same for a `metadata:` list on a `features:` entry, naming the entry (GH #599, REQ-TRS-USAGE-008).
+        if !matches!(fm.element_type, Some(ElementType::Configuration)) {
+            let mut lists = Vec::new();
+            entry_metadata(fm.features.as_deref().unwrap_or_default(), "", &mut lists);
+            for (path, kind, meta) in lists {
+                for mut f in stereotype_application_findings(elements, &resolver, elem, &meta, &kind, false) {
+                    f.message = format!("inline feature '{path}': {}", f.message);
+                    findings.push(f);
                 }
             }
         }
@@ -12814,6 +12685,192 @@ pub fn configuration_inheritance_findings(elements: &[RawElement]) -> Vec<Findin
             ),
         })
         .collect()
+}
+
+/// `E317`, `E318`, `E328`, `W045`, `E322`–`E327`, `E650`/`W650` for the stereotype applications of one `metadata:` list
+/// (REQ-TRS-META-001..050): an element's own, `this_ty` its type; or a `features:` entry's (GH #599,
+/// REQ-TRS-USAGE-008), `this_ty` the entry's usage kind and `carrier` false, so checks that read the carrier's
+/// fields evaluate over the tagged values alone.
+#[allow(clippy::too_many_arguments)]
+fn stereotype_application_findings(
+    elements: &[RawElement],
+    resolver: &Resolver,
+    elem: &RawElement,
+    metadata: &Option<Vec<serde_yaml::Value>>,
+    this_ty: &str,
+    carrier: bool,
+) -> Vec<Finding> {
+    let fm = &elem.frontmatter;
+    let file = elem.file_path.clone();
+    let scope = carrier.then(|| crate::tagged_values::Scope { elements, resolver, carrier: elem });
+    let mut out = Vec::new();
+    for app in crate::element::metadata_applications(metadata) {
+        let stdlib_meta = matches!(
+            app.def.split("::").next(),
+            Some("ModelingMetadata") | Some("RiskMetadata")
+        );
+        match resolver.resolve_ref(elements, &app.def) {
+            Some(def_el)
+                if matches!(
+                    def_el.frontmatter.element_type,
+                    Some(crate::element::ElementType::MetadataDef)
+                ) =>
+            {
+                // E318: applicability constraint (`annotates:` metaclass names).
+                let chain = crate::tagged_values::lineage(elements, resolver, def_el);
+                // E328: an abstract definition is never applied directly (REQ-TRS-META-030).
+                if def_el.frontmatter.is_abstract == Some(true) {
+                    out.push(error(
+                        "E328",
+                        &file,
+                        &format!("stereotype '{}' is abstract and cannot be applied; apply a specialisation of it", app.def),
+                    ));
+                }
+                if let Some(allowed) = crate::tagged_values::effective_annotates(&chain) {
+                    let this_ty = this_ty.to_string();
+                    let is_def = this_ty.ends_with("Def");
+                    let matches_mc = |mc: &str| -> bool {
+                        mc == this_ty
+                            || mc == "Element"
+                            || (mc == "Definition" && is_def)
+                            || (mc == "Usage" && !is_def)
+                    };
+                    if !allowed.iter().any(|a| matches_mc(a)) {
+                        out.push(error(
+                            "E318",
+                            &file,
+                            &format!(
+                                "stereotype '{}' does not annotate a {} (its annotates is [{}])",
+                                app.def, this_ty, allowed.join(", ")
+                            ),
+                        ));
+                    }
+                }
+                // W045: tagged-value keys must be declared features of the def.
+                let feat_names: Vec<String> = crate::tagged_values::merged_specs(&chain).into_iter().map(|f| f.name).collect();
+                for (k, _) in &app.values {
+                    if !feat_names.contains(k) {
+                        out.push(warning(
+                            "W045",
+                            &file,
+                            &format!(
+                                "tagged value '{}' is not a declared feature of stereotype '{}'",
+                                k, app.def
+                            ),
+                        ));
+                    }
+                }
+                // E322–E327: typed tagged values (REQ-TRS-META-010..014, GH #375).
+                {
+                    use crate::tagged_values as tv;
+                    let specs = tv::merged_specs(&chain);
+                    let def_label = def_el.frontmatter.name.clone().unwrap_or_else(|| app.def.clone());
+                    for spec in &specs {
+                        let given: Vec<&serde_yaml::Value> = app
+                            .values
+                            .iter()
+                            .filter(|(k, _)| k == &spec.name)
+                            .flat_map(|(_, v)| tv::values_of(v))
+                            .collect();
+                        let count = if given.is_empty() && spec.default.is_some() { 1 } else { given.len() };
+                        if spec.mult_declared {
+                            if let Some((c, m)) = tv::check_multiplicity(&def_label, spec, count) {
+                                out.push(error(c, &file, &m));
+                            }
+                        }
+                        for v in given {
+                            // An unsubstituted `{{Feature.param}}` is checked under `--config`.
+                            if v.as_str().is_some_and(|t| t.contains("{{")) {
+                                continue;
+                            }
+                            if spec.is_typed() {
+                                for (c, m) in tv::check_value(&def_label, spec, v) {
+                                    out.push(error(c, &file, &m));
+                                }
+                            }
+                            if let tv::Kind::Element(want) = spec.kind() {
+                                if let Some(r) = v.as_str() {
+                                    let ok = resolver
+                                        .resolve_ref(elements, r)
+                                        .is_some_and(|t| format!("{:?}", t.frontmatter.element_type.clone().unwrap_or(crate::element::ElementType::Unknown)) == want);
+                                    if !ok {
+                                        out.push(error(
+                                            "E326",
+                                            &file,
+                                            &format!("tagged value '{}' of stereotype '{def_label}' = '{r}' does not resolve to a {want}", spec.name),
+                                        ));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    // E327: constraints of the definition, evaluated for this application.
+                    // The definition's own constraints and every ancestor's (REQ-TRS-META-030).
+                    for owner in chain.iter().filter(|o| tv::constraints_active(elements, o)) {
+                        let owner_label = owner.frontmatter.name.clone().unwrap_or_else(|| def_label.clone());
+                        for c in owner.frontmatter.constraints.iter().flatten() {
+                            let Some(src) = c.as_str() else { continue };
+                            let Ok(e) = tv::parse_constraint(src) else { continue };
+                            if tv::evaluate(&e, &specs, &app.values, scope.as_ref()) == tv::Verdict::Violated {
+                                out.push(error(
+                                    "E327",
+                                    &file,
+                                    &format!("constraint '{src}' of stereotype '{owner_label}' is violated"),
+                                ));
+                            }
+                        }
+                        // E650 / W650: the definition's `checks:` on this carrier (REQ-TRS-META-050).
+                        let (checks, _) = tv::parse_checks(owner);
+                        for ck in checks {
+                            if tv::evaluate(&ck.expr, &specs, &app.values, scope.as_ref()) != tv::Verdict::Violated {
+                                continue;
+                            }
+                            let draft = fm.status.as_deref() == Some("draft");
+                            if ck.warning && draft {
+                                continue;
+                            }
+                            let what = ck.message.clone().unwrap_or_else(|| ck.src.clone());
+                            let msg = format!("check of stereotype '{owner_label}' failed on {}: {what}", elem.qualified_name);
+                            out.push(if ck.warning { warning("W650", &file, &msg) } else { error("E650", &file, &msg) });
+                        }
+                    }
+                }
+            }
+            _ => {
+                // Recognised standard-library metadata packages resolve from the
+                // built-in inventory (no in-model file) — not an error.
+                if !stdlib_meta {
+                    out.push(error(
+                        "E317",
+                        &file,
+                        &format!("`metadata:` application '{}' does not resolve to a MetadataDef", app.def),
+                    ));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The `metadata:` lists of an element's `features:` entries, at any depth, with the entry's path and usage kind.
+fn entry_metadata(list: &[serde_yaml::Value], prefix: &str, out: &mut Vec<(String, String, Option<Vec<serde_yaml::Value>>)>) {
+    for (i, v) in list.iter().enumerate() {
+        let Some(m) = v.as_mapping() else { continue };
+        let seg = m.get("name").and_then(|n| n.as_str()).map(str::to_string).unwrap_or_else(|| format!("#{}", i + 1));
+        let path = if prefix.is_empty() { seg } else { format!("{prefix}.{seg}") };
+        if let Some(meta) = m.get("metadata").and_then(|x| x.as_sequence()) {
+            let kind = m
+                .get("type")
+                .and_then(|t| t.as_str())
+                .filter(|t| crate::feature_keys::is_usage_kind(t))
+                .unwrap_or("Attribute")
+                .to_string();
+            out.push((path.clone(), kind, Some(meta.clone())));
+        }
+        if let Some(sub) = m.get("features").and_then(|x| x.as_sequence()) {
+            entry_metadata(sub, &path, out);
+        }
+    }
 }
 
 fn error(code: &'static str, file: &str, msg: &str) -> Finding {

@@ -10,10 +10,13 @@
 //! * `E123` — a usage typed by a definition of the wrong kind, or
 //!   `conjugates:` naming something that is not a `PortDef`;
 //! * `E124` — an enumeration literal `Enum::lit` that the enumeration lacks;
-//! * `E125` — an `InterfaceDef`/`ConnectionDef` that declares fewer than two `ends:`.
+//! * `E125` — an `InterfaceDef`/`ConnectionDef` that declares fewer than two `ends:`;
+//! * `E687` — a usage owned by a variation that is not a variant, or a variation
+//!   definition specialising a variation (GH #599).
 //!
-//! Only authored Markdown elements are checked; ingested `.sysml`/`.kerml`
-//! members have their own diagnostics (`W544`, …).
+//! Only authored Markdown elements are checked, except the variation rules
+//! (`E121`, `E122`, `E687`), which hold for every origin (GH #599); ingested
+//! `.sysml`/`.kerml` members otherwise have their own diagnostics (`W544`, …).
 
 use crate::element::{ElementType as T, RawElement};
 use crate::resolver::Resolver;
@@ -200,10 +203,75 @@ fn redefinition_multiplicity_finding(
     ))
 }
 
+/// `E121`, `E687`, `E122` — the variation rules (SysML v2 §7.6.7, §7.8, §8.4.2.3), for an element of any origin
+/// (GH #599, `REQ-TRS-USAGE-007`, `ADR-SYS-USAGE-001` owner decision 6).
+fn variation_findings(elements: &[RawElement], resolver: &Resolver, elem: &RawElement, out: &mut Vec<Finding>) {
+    let fm = &elem.frontmatter;
+    let file = elem.file_path.as_str();
+    let q = elem.qualified_name.as_str();
+    let Some(ty) = fm.element_type.as_ref() else { return };
+    let owner = parent_of(q).and_then(|p| resolver.get(elements, p));
+    let owned_by_variation = owner.is_some_and(|p| p.frontmatter.is_variation == Some(true));
+    if fm.is_variant == Some(true) {
+        let via_variant_of = fm
+            .variant_of
+            .as_deref()
+            .and_then(|v| resolver.resolve_scoped_ref(elements, q, v))
+            .is_some_and(|p| p.frontmatter.is_variation == Some(true));
+        if !owned_by_variation && !via_variant_of {
+            out.push(error(
+                "E121",
+                file,
+                "`isVariant: true` on an element that is neither a member of a variation (`isVariation: true`) nor names one in `variantOf:`".into(),
+            ));
+        }
+    } else if owned_by_variation && is_usage(ty) {
+        // E687 — every owned usage of a variation is a variant (validate*VariationMembership).
+        let v = owner.map_or("", |p| p.qualified_name.as_str());
+        out.push(error(
+            "E687",
+            file,
+            format!("'{q}' is owned by the variation '{v}' but is not a variant: every usage a variation owns is one of its variants (SysML v2 §7.6.7); mark it `isVariant: true`, or move it out of the variation"),
+        ));
+    }
+    // E687 — a variation definition does not specialise a variation (validateDefinitionVariationSpecialization).
+    if fm.is_variation == Some(true) && format!("{ty:?}").ends_with("Def") {
+        for s in fm.supertype.iter().flat_map(yaml_strings) {
+            if resolver.resolve_scoped_ref(elements, q, s).is_some_and(|t| t.frontmatter.is_variation == Some(true)) {
+                out.push(error(
+                    "E687",
+                    file,
+                    format!("the variation '{q}' specialises the variation '{s}'; a variation definition cannot specialise another variation (SysML v2 §8.4.2.3) — specialise the definition its variants share instead"),
+                ));
+            }
+        }
+    }
+    if *ty == T::EnumerationDef {
+        if fm.values.as_ref().is_none_or(|v| v.is_empty()) {
+            out.push(error("E122", file, "an EnumerationDef must list its literals in `values:`".into()));
+        }
+        for s in fm.supertype.iter().flat_map(yaml_strings) {
+            if resolver
+                .resolve_scoped_ref(elements, q, s)
+                .is_some_and(|t| t.frontmatter.element_type == Some(T::EnumerationDef))
+            {
+                out.push(error(
+                    "E122",
+                    file,
+                    format!("an EnumerationDef cannot specialize another EnumerationDef ('{s}')"),
+                ));
+            }
+        }
+    }
+}
+
 pub fn structure_findings(elements: &[RawElement], resolver: &Resolver) -> Vec<Finding> {
     let mut out = Vec::new();
     for elem in elements {
+        // GH #599 (`ADR-SYS-USAGE-001` owner decision 6): the variation rules (`E121`, `E122`, `E687`) hold for every
+        // origin; the rest of this pass checks authored Markdown only.
         if !elem.file_path.ends_with(".md") {
+            variation_findings(elements, resolver, elem, &mut out);
             continue;
         }
         let fm = &elem.frontmatter;
@@ -326,40 +394,7 @@ pub fn structure_findings(elements: &[RawElement], resolver: &Resolver) -> Vec<F
                 format!("a {ty:?} is a usage — type it with `typedBy:` (and specialize with `subsets:`), not `supertype:`"),
             ));
         }
-        if fm.is_variant == Some(true) {
-            let owned = parent_of(q)
-                .and_then(|p| resolver.get(elements, p))
-                .is_some_and(|p| p.frontmatter.is_variation == Some(true));
-            let via_variant_of = fm
-                .variant_of
-                .as_deref()
-                .and_then(|v| resolver.resolve_scoped_ref(elements, q, v))
-                .is_some_and(|p| p.frontmatter.is_variation == Some(true));
-            if !owned && !via_variant_of {
-                out.push(error(
-                    "E121",
-                    file,
-                    "`isVariant: true` on an element that is neither a member of a variation (`isVariation: true`) nor names one in `variantOf:`".into(),
-                ));
-            }
-        }
-        if *ty == T::EnumerationDef {
-            if fm.values.as_ref().is_none_or(|v| v.is_empty()) {
-                out.push(error("E122", file, "an EnumerationDef must list its literals in `values:`".into()));
-            }
-            for s in fm.supertype.iter().flat_map(yaml_strings) {
-                if resolver
-                    .resolve_scoped_ref(elements, q, s)
-                    .is_some_and(|t| t.frontmatter.element_type == Some(T::EnumerationDef))
-                {
-                    out.push(error(
-                        "E122",
-                        file,
-                        format!("an EnumerationDef cannot specialize another EnumerationDef ('{s}')"),
-                    ));
-                }
-            }
-        }
+        variation_findings(elements, resolver, elem, &mut out);
         // GH #581 (`REQ-TRS-SYSMLV2-113`): an `Attribute` with `isReference: true` is a kindless SysML
         // `ref` usage, which any definition may type.
         let kindless_ref = *ty == T::Attribute && fm.is_reference == Some(true);

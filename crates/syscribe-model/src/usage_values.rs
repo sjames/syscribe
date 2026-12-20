@@ -1,5 +1,5 @@
-//! A usage checked against its definition, part A (GH #599, `ADR-SYS-USAGE-001` rules 1–5,
-//! `REQ-TRS-USAGE-002`..`-006`).
+//! A usage checked against its definition (GH #599, `ADR-SYS-USAGE-001`): part A, rules 1–5
+//! (`REQ-TRS-USAGE-002`..`-006`), and part B, rules 6 and 8 (`REQ-TRS-USAGE-007`, `-009`).
 //!
 //! Every value is checked against its feature's *effective type*: the feature's own `typedBy:` (or the
 //! legacy `type:` naming a definition), resolved from the declaring scope like `E111`; else the
@@ -20,6 +20,16 @@
 //!   type of a feature it `subsets:`;
 //! - `E686` — a number of values outside the feature's effective multiplicity (own, else inherited, else
 //!   the SysML v2 §7.6.3 default `1..1` for an attribute, item, part or port owned by a definition or usage).
+//!
+//! Part B adds:
+//!
+//! - `E688` — a feature that redefines a variation usage (an `isVariation: true` usage element, or a `features:`
+//!   entry with `isVariation: true`, whose nested entries are its variants) and chooses something that is none of
+//!   its variants, by `typedBy:`, `subsets:` or `value:`; a value naming a variant is not a reference to check;
+//! - `W685` — a usage marked `isComplete: true` (or beneath a package marked so) that gives no value for a
+//!   mandatory attribute it inherits.
+//!
+//! `E687` and the other variation-membership rules are in [`crate::structure_checks`].
 //!
 //! A value bound to a feature parameter (`{{Feature.param}}`) is checked per Configuration only, where the
 //! projection substitutes it (`projection::validate_projected`). When the redefined feature is a gated
@@ -275,6 +285,11 @@ struct Ctx<'a, 'r> {
     cache: RefCell<HashMap<String, Info>>,
     visiting: RefCell<HashSet<String>>,
     out: Vec<Finding>,
+    /// The owned elements of each qualified name, built on first use (part B).
+    children: RefCell<Option<HashMap<String, Vec<&'a RawElement>>>>,
+    /// The names of the variation usages and inline variation entries (part B): only a feature of one of these
+    /// names (or redefining one) can redefine a variation.
+    variation_names: HashSet<String>,
 }
 
 /// What a declaration redefines or subsets.
@@ -633,7 +648,7 @@ fn closest_first(word: &str, lits: &[String]) -> String {
 
 impl<'a> Ctx<'a, '_> {
     /// Every check of one declaration's value (and its entry `range:`/`pattern:` and `subsets:`).
-    fn check_decl(&mut self, d: Decl<'a>, value: Option<&'a Y>, subj: &Subject<'_>) {
+    fn check_decl(&mut self, d: Decl<'a>, value: Option<&'a Y>, subj: &Subject<'_>, choice: bool) {
         let own = self.own(d);
         let info = self.info(d);
         let ty_el = info.ty.known().and_then(|t| self.scoped(&t.scope, &t.reference));
@@ -686,6 +701,10 @@ impl<'a> Ctx<'a, '_> {
             let pos = if n > 1 { format!(" (value {} of {n})", i + 1) } else { String::new() };
             let ty_kind = ty_el.and_then(|t| t.frontmatter.element_type.clone());
             if info.is_reference() || ty_kind.as_ref().is_some_and(is_structure_def) {
+                // A value choosing a variant of a redefined variation is checked as a choice (E688).
+                if choice {
+                    continue;
+                }
                 if let Y::String(s) = m {
                     self.check_reference(d, s, &info, subj, &pos);
                 }
@@ -893,9 +912,13 @@ impl<'a> Ctx<'a, '_> {
             let d = Decl::Entry { owner, entry: m, nested };
             let value = m.get("value");
             let relevant = value.is_some_and(|v| !v.is_null()) || m.contains_key("range") || m.contains_key("pattern") || m.contains_key("subsets");
-            if relevant {
+            let may_choose = self.may_choose(str_of(m, "name"), m.get("redefines"));
+            if relevant || may_choose {
                 let subj = Subject { file: &owner.file_path, name: path.clone(), owner: &owner.qualified_name };
-                self.check_decl(d, value, &subj);
+                let choice = may_choose && self.check_choice(d, &subj);
+                if relevant {
+                    self.check_decl(d, value, &subj, choice);
+                }
             }
             if let Some(Y::Sequence(sub)) = m.get("features") {
                 let ctx = self.type_element(d);
@@ -905,23 +928,471 @@ impl<'a> Ctx<'a, '_> {
     }
 }
 
-/// Every value check of part A (see the module docs).
+/// Every check of this module, parts A and B (see the module docs).
 pub fn check(elements: &[RawElement], resolver: &Resolver) -> Vec<Finding> {
-    let mut c = Ctx { elements, resolver, cache: RefCell::new(HashMap::new()), visiting: RefCell::new(HashSet::new()), out: Vec::new() };
+    let mut c = Ctx {
+        elements,
+        resolver,
+        cache: RefCell::new(HashMap::new()),
+        visiting: RefCell::new(HashSet::new()),
+        out: Vec::new(),
+        children: RefCell::new(None),
+        variation_names: variation_names(elements),
+    };
     for e in elements {
         let fm = &e.frontmatter;
         let Some(ty) = fm.element_type.as_ref() else { continue };
         if matches!(ty, T::Configuration) {
             continue;
         }
-        if is_usage(ty) && (fm.value.as_ref().is_some_and(|v| !v.is_null()) || fm.subsets.as_ref().is_some_and(|s| !s.is_empty())) {
+        let relevant = fm.value.as_ref().is_some_and(|v| !v.is_null()) || fm.subsets.as_ref().is_some_and(|s| !s.is_empty());
+        let may_choose = is_usage(ty) && c.may_choose(e.qualified_name.rsplit("::").next(), fm.redefines.as_ref());
+        if is_usage(ty) && (relevant || may_choose) {
             let name = fm.name.clone().unwrap_or_else(|| e.qualified_name.clone());
             let subj = Subject { file: &e.file_path, name, owner: &e.qualified_name };
-            c.check_decl(Decl::Element(e), fm.value.as_ref(), &subj);
+            let choice = may_choose && c.check_choice(Decl::Element(e), &subj);
+            if relevant {
+                c.check_decl(Decl::Element(e), fm.value.as_ref(), &subj, choice);
+            }
         }
         if let Some(list) = fm.features.as_deref() {
             c.walk_entries(e, list, "", None);
         }
     }
+    // W685 — opt-in completeness (REQ-TRS-USAGE-009): nothing to do unless some element states `isComplete:`.
+    if elements.iter().any(|e| e.frontmatter.is_complete.is_some()) {
+        for e in elements {
+            if e.frontmatter.element_type.as_ref().is_some_and(is_usage) {
+                if let Some(via) = c.marked_complete(e) {
+                    c.check_complete(e, via);
+                }
+            }
+        }
+    }
     c.out
+}
+
+/// The names of the variation usages (`isVariation: true` usage elements) and inline variation entries
+/// (`isVariation: true` on a `features:` entry, at any depth).
+fn variation_names(elements: &[RawElement]) -> HashSet<String> {
+    fn walk(list: &[Y], out: &mut HashSet<String>) {
+        for m in list.iter().filter_map(Y::as_mapping) {
+            if m.get("isVariation").and_then(Y::as_bool) == Some(true) {
+                if let Some(n) = str_of(m, "name") {
+                    out.insert(n.to_string());
+                }
+            }
+            if let Some(Y::Sequence(sub)) = m.get("features") {
+                walk(sub, out);
+            }
+        }
+    }
+    let mut out = HashSet::new();
+    for e in elements {
+        let fm = &e.frontmatter;
+        if matches!(fm.element_type, Some(T::Configuration)) {
+            continue;
+        }
+        if fm.is_variation == Some(true) && fm.element_type.as_ref().is_some_and(is_usage) {
+            if let Some(n) = e.qualified_name.rsplit("::").next() {
+                out.insert(n.to_string());
+            }
+        }
+        if let Some(list) = fm.features.as_deref() {
+            walk(list, &mut out);
+        }
+    }
+    out
+}
+
+/// A variation usage a feature redefines, with its variants (part B, `REQ-TRS-USAGE-007`).
+struct Variation<'a> {
+    /// `Pkg::Vehicle::engine`, or `Owner::entry` for an inline variation.
+    label: String,
+    /// The resolved qualified name of the variation's own type, if any: restating it chooses nothing.
+    own_type: Option<String>,
+    /// Variant usage elements: owned with `isVariant: true`, or naming the variation in `variantOf:`.
+    elems: Vec<&'a RawElement>,
+    /// Variant `features:` entries: those of a variation element, or the nested entries of an inline variation.
+    entries: Vec<&'a Mapping>,
+    /// The resolved qualified names of the variants' stated types.
+    types: Vec<String>,
+}
+
+impl Variation<'_> {
+    fn names(&self) -> Vec<String> {
+        self.elems
+            .iter()
+            .map(|e| e.qualified_name.rsplit("::").next().unwrap_or("").to_string())
+            .chain(self.entries.iter().filter_map(|m| str_of(m, "name")).map(str::to_string))
+            .collect()
+    }
+
+    fn has_elem(&self, e: &RawElement) -> bool {
+        self.elems.iter().any(|v| v.qualified_name == e.qualified_name)
+    }
+
+    fn has_entry(&self, m: &Mapping) -> bool {
+        self.entries.iter().any(|v| std::ptr::eq(*v, m))
+    }
+}
+
+fn is_attribute_entry(m: &Mapping) -> bool {
+    match str_of(m, "type") {
+        Some(t) if crate::feature_keys::is_usage_kind(t) => t == "Attribute",
+        _ => true,
+    }
+}
+
+impl<'a> Ctx<'a, '_> {
+    /// The elements `q` owns.
+    fn children(&self, q: &str) -> Vec<&'a RawElement> {
+        let mut c = self.children.borrow_mut();
+        let idx = c.get_or_insert_with(|| {
+            let mut m: HashMap<String, Vec<&'a RawElement>> = HashMap::new();
+            for e in self.elements {
+                if let Some((p, _)) = e.qualified_name.rsplit_once("::") {
+                    m.entry(p.to_string()).or_default().push(e);
+                }
+            }
+            m
+        });
+        idx.get(q).cloned().unwrap_or_default()
+    }
+
+    /// Whether a feature named `name` (or redefining `redefines`) may redefine a variation: a cheap name filter.
+    fn may_choose(&self, name: Option<&str>, redefines: Option<&Y>) -> bool {
+        if self.variation_names.is_empty() {
+            return false;
+        }
+        name.is_some_and(|n| self.variation_names.contains(n))
+            || redefines.map(strings).unwrap_or_default().iter().any(|r| {
+                let last = r.rsplit("::").next().unwrap_or(r);
+                self.variation_names.contains(last.rsplit('.').next().unwrap_or(last))
+            })
+    }
+
+    /// The feature `d` redefines, explicitly or by name (not one it only subsets).
+    fn redefined(&self, d: Decl<'a>) -> Option<FeatureDecl<'a>> {
+        let (ctx, include_self, redefines, name): (Option<&'a RawElement>, bool, Option<&'a Y>, Option<&'a str>) = match d {
+            Decl::Element(e) => {
+                let (owner, name) = match e.qualified_name.rsplit_once("::") {
+                    Some((o, n)) => (self.resolver.get(self.elements, o), Some(n)),
+                    None => (None, None),
+                };
+                (owner, false, e.frontmatter.redefines.as_ref(), name)
+            }
+            Decl::Entry { owner, entry, nested } => match nested {
+                None => (Some(owner), false, entry.get("redefines"), str_of(entry, "name")),
+                Some(t) => (t, true, entry.get("redefines"), str_of(entry, "name")),
+            },
+        };
+        let c = ctx?;
+        if let Some(rv) = redefines {
+            let r = strings(rv).into_iter().next()?;
+            return self.redefined_by_ref(c, include_self, r);
+        }
+        self.find_member(c, name?, include_self)
+    }
+
+    fn stated_key(&self, scope: &str, r: Option<&str>) -> Option<String> {
+        r.and_then(|r| self.scoped(scope, r)).map(|e| e.qualified_name.clone())
+    }
+
+    /// The variation `fd` is, with its variants; `None` when it is no variation usage.
+    fn variation_of(&self, fd: FeatureDecl<'a>) -> Option<Variation<'a>> {
+        match fd {
+            FeatureDecl::Element(v) if v.frontmatter.is_variation == Some(true) && v.frontmatter.element_type.as_ref().is_some_and(is_usage) => {
+                let q = &v.qualified_name;
+                let mut elems: Vec<&'a RawElement> = self.children(q).into_iter().filter(|c| c.frontmatter.is_variant == Some(true)).collect();
+                for e in self.elements.iter().filter(|e| e.frontmatter.variant_of.is_some()) {
+                    let named = e.frontmatter.variant_of.as_deref().and_then(|r| self.scoped(&e.qualified_name, r)).is_some_and(|t| t.qualified_name == *q);
+                    if named && !elems.iter().any(|x| x.qualified_name == e.qualified_name) {
+                        elems.push(e);
+                    }
+                }
+                let entries: Vec<&'a Mapping> = v.frontmatter.features.iter().flatten().filter_map(Y::as_mapping).collect();
+                let mut types: Vec<String> = elems
+                    .iter()
+                    .filter_map(|e| self.stated_key(&e.qualified_name, e.frontmatter.typed_by.as_ref().and_then(|t| strings(t).into_iter().next())))
+                    .collect();
+                types.extend(entries.iter().filter_map(|m| self.stated_key(q, redefinition::stated_type_of_entry(m))));
+                let own_type = self.stated_key(q, v.frontmatter.typed_by.as_ref().and_then(|t| strings(t).into_iter().next()));
+                Some(Variation { label: q.clone(), own_type, elems, entries, types })
+            }
+            FeatureDecl::Inline { owner, entry } if entry.get("isVariation").and_then(Y::as_bool) == Some(true) => {
+                let q = &owner.qualified_name;
+                let entries: Vec<&'a Mapping> = entry.get("features").and_then(Y::as_sequence).into_iter().flatten().filter_map(Y::as_mapping).collect();
+                let types = entries.iter().filter_map(|m| self.stated_key(q, redefinition::stated_type_of_entry(m))).collect();
+                let own_type = self.stated_key(q, redefinition::stated_type_of_entry(entry));
+                Some(Variation { label: fd.qualified_name(), own_type, elems: Vec::new(), entries, types })
+            }
+            _ => None,
+        }
+    }
+
+    fn names_variant(&self, var: &Variation<'a>, t: Target<'a>) -> bool {
+        match t {
+            Target::Elem(e) | Target::Feat(Decl::Element(e)) => var.has_elem(e),
+            Target::Feat(Decl::Entry { entry, .. }) => var.has_entry(entry),
+        }
+    }
+
+    /// E688 (REQ-TRS-USAGE-007): when `d` redefines a variation usage, each choice it states — `typedBy:`, `subsets:`,
+    /// `value:` — names one of the variants. Returns whether `d` redefines a variation.
+    fn check_choice(&mut self, d: Decl<'a>, subj: &Subject<'_>) -> bool {
+        let Some(fd) = self.redefined(d) else { return false };
+        let Some(var) = self.variation_of(fd) else { return false };
+        let (typed, subsets, value, scope, ctx, include_self): (Option<&'a str>, Vec<&'a str>, Option<&'a Y>, &'a str, Option<&'a RawElement>, bool) = match d {
+            Decl::Element(e) => (
+                e.frontmatter.typed_by.as_ref().and_then(|v| strings(v).into_iter().next()),
+                e.frontmatter.subsets.iter().flatten().map(String::as_str).collect(),
+                e.frontmatter.value.as_ref(),
+                &e.qualified_name,
+                e.qualified_name.rsplit_once("::").and_then(|(o, _)| self.resolver.get(self.elements, o)),
+                false,
+            ),
+            Decl::Entry { owner, entry, nested } => (
+                redefinition::stated_type_of_entry(entry),
+                entry.get("subsets").map(strings).unwrap_or_default(),
+                entry.get("value"),
+                &owner.qualified_name,
+                nested.unwrap_or(Some(owner)),
+                nested.is_some(),
+            ),
+        };
+        let mut bad: Vec<String> = Vec::new();
+        if let Some(t) = typed {
+            if let Some(te) = self.scoped(scope, t) {
+                let k = &te.qualified_name;
+                if !(var.has_elem(te) || var.types.contains(k) || var.own_type.as_ref() == Some(k)) {
+                    bad.push(format!("is typed '{t}'"));
+                }
+            }
+        }
+        for s in subsets {
+            let target = ctx.and_then(|c| self.redefined_by_ref(c, include_self, s)).map(|f| Target::Feat(Decl::from_feature(f))).or_else(|| self.strict(scope, s).map(Target::Elem));
+            if let Some(t) = target {
+                if !self.names_variant(&var, t) {
+                    bad.push(format!("subsets '{s}'"));
+                }
+            }
+        }
+        if let Some(v) = value.filter(|v| !v.is_null() && !is_template(v)) {
+            let members: Vec<&Y> = match v {
+                Y::Sequence(q) => q.iter().collect(),
+                v => vec![v],
+            };
+            let names = var.names();
+            for m in members.into_iter().filter(|m| !is_template(m)) {
+                let ok = match m {
+                    Y::String(s) => {
+                        let s = s.trim();
+                        if !s.contains("::") && !s.contains('.') {
+                            names.iter().any(|n| n == s)
+                        } else {
+                            self.resolve_reference(scope, s).is_some_and(|t| self.names_variant(&var, t))
+                        }
+                    }
+                    _ => false,
+                };
+                if !ok {
+                    bad.push(format!("is bound to '{}'", data_types::text_of(m)));
+                }
+            }
+        }
+        if !bad.is_empty() {
+            self.out.push((
+                true,
+                "E688",
+                subj.file.to_string(),
+                format!(
+                    "{} redefines the variation '{}' but {}, which is none of its variants; choose one of: {} (a `value:` naming a variant, a `typedBy:` naming a variant's type, or `subsets:` a variant), or leave the choice open",
+                    subj.text(),
+                    var.label,
+                    bad.join(" and "),
+                    var.names().join(", ")
+                ),
+            ));
+        }
+        true
+    }
+
+    /// Whether `e` is marked complete: its own `isComplete:`, else that of the nearest enclosing package that states
+    /// one. `Some(None)` when marked by itself, `Some(Some(pkg))` when by a package.
+    fn marked_complete(&self, e: &'a RawElement) -> Option<Option<String>> {
+        if let Some(b) = e.frontmatter.is_complete {
+            return b.then_some(None);
+        }
+        // The enclosing packages, nearest first, ending with the model root (qualified name "").
+        let mut q = e.qualified_name.as_str();
+        while !q.is_empty() {
+            let p = q.rsplit_once("::").map_or("", |(p, _)| p);
+            if let Some(a) = self.resolver.get(self.elements, p) {
+                if matches!(a.frontmatter.element_type, Some(T::Package | T::LibraryPackage | T::Namespace)) {
+                    if let Some(b) = a.frontmatter.is_complete {
+                        let name = if p.is_empty() { "<model root>".to_string() } else { p.to_string() };
+                        return b.then_some(Some(name));
+                    }
+                }
+            }
+            q = p;
+        }
+        None
+    }
+
+    /// The names of the attributes `owner` inherits through its `supertype:`/`typedBy:`/`subsets:`, transitively,
+    /// nearest first.
+    fn inherited_attributes(&self, owner: &'a RawElement, seen: &mut HashSet<String>, out: &mut Vec<String>) {
+        let fm = &owner.frontmatter;
+        let bases: Vec<&str> = [fm.supertype.as_ref(), fm.typed_by.as_ref()]
+            .into_iter()
+            .flatten()
+            .flat_map(strings)
+            .chain(fm.subsets.iter().flatten().map(String::as_str))
+            .collect();
+        for r in bases {
+            let Some(b) = self.scoped(&owner.qualified_name, r) else { continue };
+            if !seen.insert(b.qualified_name.clone()) {
+                continue;
+            }
+            // An entry of kind `Attribute` typed by a part, item or other structure definition is no data attribute
+            // (an untyped entry is read as `Attribute`), so it needs no value.
+            let data = |scope: &str, t: Option<&str>| !t.and_then(|t| self.scoped(scope, t)).and_then(|t| t.frontmatter.element_type.as_ref()).is_some_and(is_structure_def);
+            for c in self.children(&b.qualified_name) {
+                if c.frontmatter.element_type == Some(T::Attribute) && data(&c.qualified_name, c.frontmatter.typed_by.as_ref().and_then(|t| strings(t).into_iter().next())) {
+                    let n = c.qualified_name.rsplit("::").next().unwrap_or("").to_string();
+                    if !out.contains(&n) {
+                        out.push(n);
+                    }
+                }
+            }
+            for m in b.frontmatter.features.iter().flatten().filter_map(Y::as_mapping) {
+                if let (Some(n), true) = (str_of(m, "name"), is_attribute_entry(m) && data(&b.qualified_name, redefinition::stated_type_of_entry(m))) {
+                    if !out.iter().any(|x| x == n) {
+                        out.push(n.to_string());
+                    }
+                }
+            }
+            self.inherited_attributes(b, seen, out);
+        }
+    }
+
+    /// Whether a declaration gives a value itself: `value:`, `default:`, or (an entry) nested `features:`; for an
+    /// entry, any alternative of its gated group.
+    fn gives_value(fd: FeatureDecl<'a>) -> bool {
+        let set = |v: Option<&Y>| v.is_some_and(|v| !v.is_null());
+        match fd {
+            FeatureDecl::Element(e) => set(e.frontmatter.value.as_ref()) || set(e.frontmatter.default.as_ref()),
+            FeatureDecl::Inline { owner, entry } => {
+                let name = str_of(entry, "name");
+                let one = |m: &Mapping| set(m.get("value")) || set(m.get("default")) || m.get("features").and_then(Y::as_sequence).is_some_and(|q| !q.is_empty());
+                one(entry) || owner.frontmatter.features.iter().flatten().filter_map(Y::as_mapping).any(|m| name.is_some() && str_of(m, "name") == name && one(m))
+            }
+        }
+    }
+
+    fn is_derived(fd: FeatureDecl<'a>) -> bool {
+        match fd {
+            FeatureDecl::Element(e) => e.frontmatter.is_derived == Some(true),
+            FeatureDecl::Inline { entry, .. } => entry.get("isDerived").and_then(Y::as_bool) == Some(true),
+        }
+    }
+
+    /// Whether a value reaches `start`: along its redefinition chain, or from its type's `default:`.
+    fn given(&self, start: FeatureDecl<'a>) -> bool {
+        let mut cur = start;
+        let mut seen = HashSet::new();
+        loop {
+            if Self::gives_value(cur) {
+                return true;
+            }
+            if !seen.insert(cur.qualified_name()) {
+                break;
+            }
+            match self.parent(Decl::from_feature(cur)) {
+                Parent::Found(next) => cur = next,
+                _ => break,
+            }
+        }
+        // The type's `default:`, along its `supertype:` chain.
+        let Some(mut t) = self.type_element(Decl::from_feature(start)) else { return false };
+        let mut seen = HashSet::new();
+        loop {
+            if t.frontmatter.default.as_ref().is_some_and(|v| !v.is_null()) {
+                return true;
+            }
+            if !seen.insert(t.qualified_name.clone()) {
+                return false;
+            }
+            let Some(next) = t.frontmatter.supertype.as_ref().and_then(|s| strings(s).into_iter().next()).and_then(|r| self.scoped(&t.qualified_name, r)) else {
+                return false;
+            };
+            t = next;
+        }
+    }
+
+    /// W685 (REQ-TRS-USAGE-009): `u` gives a value for every mandatory attribute it inherits.
+    fn check_complete(&mut self, u: &'a RawElement, via: Option<String>) {
+        let mut names = Vec::new();
+        self.inherited_attributes(u, &mut HashSet::new(), &mut names);
+        if names.is_empty() {
+            return;
+        }
+        // The inherited features `u` redefines under another name: redefined qualified name -> u's declaration.
+        let mut renamed: HashMap<String, FeatureDecl<'a>> = HashMap::new();
+        for m in u.frontmatter.features.iter().flatten().filter_map(Y::as_mapping) {
+            if let Some(r) = m.get("redefines").and_then(|v| strings(v).into_iter().next()) {
+                if let Some(b) = self.redefined_by_ref(u, false, r) {
+                    renamed.entry(b.qualified_name()).or_insert(FeatureDecl::Inline { owner: u, entry: m });
+                }
+            }
+        }
+        for c in self.children(&u.qualified_name) {
+            if let Some(r) = c.frontmatter.redefines.as_ref().and_then(|v| strings(v).into_iter().next()) {
+                if let Some(b) = self.redefined_by_ref(u, false, r) {
+                    renamed.entry(b.qualified_name()).or_insert(FeatureDecl::Element(c));
+                }
+            }
+        }
+        let mut missing = Vec::new();
+        for n in &names {
+            let Some(base) = self.find_member(u, n, false) else { continue };
+            let start = renamed.get(&base.qualified_name()).copied().or_else(|| self.find_member(u, n, true)).unwrap_or(base);
+            if Self::is_derived(base) || Self::is_derived(start) {
+                continue;
+            }
+            let mandatory = self
+                .info(Decl::from_feature(start))
+                .mult
+                .known()
+                .and_then(|(m, _)| crate::structure_checks::parse_multiplicity(m))
+                .is_some_and(|(lo, _)| lo >= 1);
+            if !mandatory || self.given(start) {
+                continue;
+            }
+            let from = base.qualified_name();
+            let owner = from.rsplit_once("::").map_or(from.as_str(), |(o, _)| o).to_string();
+            missing.push(format!("'{n}' of '{owner}'"));
+        }
+        if missing.is_empty() {
+            return;
+        }
+        let marked = match via {
+            None => "is marked `isComplete: true`".to_string(),
+            Some(p) => format!("is in the package '{p}', marked `isComplete: true`,"),
+        };
+        let n = missing.len();
+        self.out.push((
+            false,
+            "W685",
+            u.file_path.clone(),
+            format!(
+                "usage '{}' {marked} but gives no value for {n} mandatory attribute{} it inherits: {}; give each a value (an entry `{{name: <attribute>, value: …}}`), or set `isComplete: false` on the usage",
+                u.qualified_name,
+                if n == 1 { "" } else { "s" },
+                missing.join(", ")
+            ),
+        ));
+    }
 }

@@ -272,7 +272,12 @@ fn type_notes(ty: &str) -> Option<&'static str> {
              `pattern:` on the entry itself, which narrows it; E683 if it widens), E684 not a literal of its\n\
              enumeration, E685 a reference (`isReference: true` or a PartDef/ItemDef/… type) that names no\n\
              element — a qualified name or id, optionally `.feature` — W684 one of the wrong type (also for\n\
-             `subsets:`), E686 more values than the multiplicity (default 1). A list is checked member by member.",
+             `subsets:`), E686 more values than the multiplicity (default 1). A list is checked member by member.\n\
+             Variations: `isVariation: true` on an element or an entry (its nested entries are the variants); a\n\
+             usage it owns that is not `isVariant: true`, or a variation def specialising one, is E687; a\n\
+             redefinition choosing none of the variants (`value:`, `typedBy:` a variant's type, `subsets:`) is E688.\n\
+             `metadata:` on an entry is checked like an element's (E317/W045). `isComplete: true` on a usage (or a\n\
+             package `_index.md`) is opt-in: W685 lists each inherited mandatory attribute given no value.",
         ),
         "PlanningItem" => Some(
             "Questions are citable from any element body as `PI-X#Q3`. validate: W092 the question does not\n\

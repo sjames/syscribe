@@ -988,6 +988,9 @@ pub struct RawFrontmatter {
 #[serde(rename_all = "camelCase")]
 pub struct ColdFrontmatter {
     pub is_variation: Option<bool>,
+    /// On a usage or a package `_index.md`: the usage (or every usage beneath the package) gives a value for every
+    /// mandatory attribute it inherits, else `W685` (GH #599, REQ-TRS-USAGE-009). Opt-in; `W047` elsewhere.
+    pub is_complete: Option<bool>,
     pub expression: Option<String>,
     pub metadata: Option<Vec<serde_yaml::Value>>,
     pub binding_connections: Option<Vec<serde_yaml::Value>>,
@@ -1884,6 +1887,7 @@ struct ColdWire {
     /// (GH #580, REQ-TRS-SYSMLV2-111). `W047` on a non-usage.
     pub crosses: Option<Vec<String>>,
     pub is_variation: Option<bool>,
+    pub is_complete: Option<bool>,
     pub expression: Option<String>,
     pub metadata: Option<Vec<serde_yaml::Value>>,
     pub binding_connections: Option<Vec<serde_yaml::Value>>,
@@ -2582,6 +2586,7 @@ impl ColdWire {
         let (asil_eff, asil_orig) = crate::asil::split_notation(w.asil_level);
         ColdFrontmatter {
             is_variation: w.is_variation,
+            is_complete: w.is_complete,
             expression: w.expression,
             metadata: w.metadata,
             binding_connections: w.binding_connections,

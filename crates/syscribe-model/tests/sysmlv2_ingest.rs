@@ -343,8 +343,14 @@ fn bare_variant_reference_to_a_sibling_usage_does_not_shadow_it() {
     // (that linkage is a later task's job) — it stays exactly what it was.
     assert_eq!(matches[0].frontmatter.is_variant, None);
 
+    // GH #599 (`ADR-SYS-USAGE-001` owner decision 6): the variation rules hold for ingested elements too.
+    // Since the bare `variant quad;` is not mapped (W543 counts it), `quad` stays a non-variant usage owned by
+    // the variation `Config`, which is E687 — the only error.
     let result = validate(&elements);
-    assert_eq!(result.errors().count(), 0, "unexpected errors: {:#?}", result.findings);
+    let errors: Vec<_> = result.errors().collect();
+    assert_eq!(errors.len(), 1, "unexpected errors: {:#?}", result.findings);
+    assert_eq!(errors[0].code, "E687", "{errors:#?}");
+    assert!(errors[0].message.contains("Config::quad"), "{errors:#?}");
 }
 
 #[test]

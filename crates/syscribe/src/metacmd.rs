@@ -14,10 +14,43 @@ use syscribe_model::tagged_values as tv;
 pub enum Report {
     /// No `--def`: the applications of every stereotype, most first.
     Definitions(Vec<(String, usize)>),
-    /// `--def` alone: the elements that apply it (or a specialisation).
-    Def { def: String, count: usize, elements: Vec<String> },
+    /// `--def` alone: the elements that apply it (or a specialisation); a `features:` entry that applies it is listed
+    /// as `<Owner>.<feature>` and also in `features` as `(owner, feature)` (GH #599, REQ-TRS-USAGE-008).
+    Def { def: String, count: usize, elements: Vec<String>, features: Vec<(String, String)> },
     /// `--def` with `--group-by`: the same, grouped by a tagged value, largest group first.
-    Grouped { def: String, group_by: String, count: usize, groups: Vec<(Option<String>, Vec<String>)> },
+    Grouped { def: String, group_by: String, count: usize, groups: Vec<Group> },
+}
+
+/// One `--group-by` group: its value, its carriers, and the `(owner, feature)` of the entries among them.
+pub type Group = (Option<String>, Vec<String>, Vec<(String, String)>);
+
+/// The `metadata:` lists of an element's `features:` entries, at any depth, with the entry's dotted path.
+fn entry_metadata(list: &[serde_yaml::Value], prefix: &str, out: &mut Vec<(String, Option<Vec<serde_yaml::Value>>)>) {
+    for (i, v) in list.iter().enumerate() {
+        let Some(m) = v.as_mapping() else { continue };
+        let seg = m.get("name").and_then(|n| n.as_str()).map(str::to_string).unwrap_or_else(|| format!("#{}", i + 1));
+        let path = if prefix.is_empty() { seg } else { format!("{prefix}.{seg}") };
+        if let Some(meta) = m.get("metadata").and_then(|x| x.as_sequence()) {
+            out.push((path.clone(), Some(meta.clone())));
+        }
+        if let Some(sub) = m.get("features").and_then(|x| x.as_sequence()) {
+            entry_metadata(sub, &path, out);
+        }
+    }
+}
+
+/// Every application of an element: its own (with derived ones) as `(None, app)`, then those of its `features:`
+/// entries as `(Some(path), app)`.
+fn applications(elements: &[RawElement], resolver: &Resolver, e: &RawElement) -> Vec<(Option<String>, tv::EffectiveApp)> {
+    let mut out: Vec<(Option<String>, tv::EffectiveApp)> = tv::effective_applications(elements, resolver, e).into_iter().map(|a| (None, a)).collect();
+    if e.frontmatter.element_type != Some(syscribe_model::element::ElementType::Configuration) {
+        let mut lists = Vec::new();
+        entry_metadata(e.frontmatter.features.as_deref().unwrap_or_default(), "", &mut lists);
+        for (path, meta) in lists {
+            out.extend(tv::applications_from(elements, resolver, &meta).into_iter().map(|a| (Some(path.clone()), a)));
+        }
+    }
+    out
 }
 
 fn value_text(v: &serde_yaml::Value) -> String {
@@ -37,7 +70,7 @@ pub fn report(elements: &[RawElement], def_name: Option<&str>, group_by: Option<
     let Some(def_name) = def_name else {
         let mut counts: BTreeMap<String, usize> = BTreeMap::new();
         for e in &carriers {
-            for a in tv::effective_applications(elements, &resolver, e) {
+            for (_, a) in applications(elements, &resolver, e) {
                 *counts.entry(a.def).or_default() += 1;
             }
         }
@@ -51,23 +84,35 @@ pub fn report(elements: &[RawElement], def_name: Option<&str>, group_by: Option<
     };
     let want = def.qualified_name.clone();
     // (group value, carrier) for every application of the definition or a specialisation of it.
-    let mut groups: BTreeMap<Option<String>, Vec<String>> = BTreeMap::new();
+    let mut groups: BTreeMap<Option<String>, (Vec<String>, Vec<(String, String)>)> = BTreeMap::new();
     let mut total = 0usize;
     for e in &carriers {
-        for a in tv::effective_applications(elements, &resolver, e).into_iter().filter(|a| a.lineage.contains(&want)) {
+        for (path, a) in applications(elements, &resolver, e).into_iter().filter(|(_, a)| a.lineage.contains(&want)) {
             total += 1;
             let key = group_by.map(|k| a.values.iter().find(|(n, _)| n == k).map(|(_, v)| value_text(v)));
-            groups.entry(key.flatten()).or_default().push(e.qualified_name.clone());
+            let g = groups.entry(key.flatten()).or_default();
+            match path {
+                None => g.0.push(e.qualified_name.clone()),
+                Some(p) => {
+                    g.0.push(format!("{}.{p}", e.qualified_name));
+                    g.1.push((e.qualified_name.clone(), p));
+                }
+            }
         }
     }
-    for v in groups.values_mut() {
+    for (v, f) in groups.values_mut() {
         v.sort();
         v.dedup();
+        f.sort();
+        f.dedup();
     }
-    let mut ordered: Vec<(Option<String>, Vec<String>)> = groups.into_iter().collect();
+    let mut ordered: Vec<Group> = groups.into_iter().map(|(k, (v, f))| (k, v, f)).collect();
     ordered.sort_by(|a, b| b.1.len().cmp(&a.1.len()).then_with(|| a.0.cmp(&b.0)));
     Ok(match group_by {
-        None => Report::Def { def: want, count: total, elements: ordered.into_iter().flat_map(|(_, v)| v).collect() },
+        None => {
+            let features = ordered.iter().flat_map(|(_, _, f)| f.clone()).collect();
+            Report::Def { def: want, count: total, elements: ordered.into_iter().flat_map(|(_, v, _)| v).collect(), features }
+        }
         Some(k) => Report::Grouped { def: want, group_by: k.to_string(), count: total, groups: ordered },
     })
 }
@@ -76,12 +121,27 @@ impl Report {
     pub fn json(&self) -> Value {
         match self {
             Report::Definitions(rows) => json!({"definitions": rows.iter().map(|(d, n)| json!({"def": d, "count": n})).collect::<Vec<_>>()}),
-            Report::Def { def, count, elements } => json!({"def": def, "count": count, "elements": elements}),
+            Report::Def { def, count, elements, features } => {
+                let mut j = json!({"def": def, "count": count, "elements": elements});
+                if !features.is_empty() {
+                    j["featureApplications"] = feature_json(features);
+                }
+                j
+            }
             Report::Grouped { def, group_by, count, groups } => json!({
                 "def": def,
                 "groupBy": group_by,
                 "count": count,
-                "groups": groups.iter().map(|(v, e)| json!({"value": v, "count": e.len(), "elements": e})).collect::<Vec<_>>(),
+                "groups": groups
+                    .iter()
+                    .map(|(v, e, f)| {
+                        let mut g = json!({"value": v, "count": e.len(), "elements": e});
+                        if !f.is_empty() {
+                            g["featureApplications"] = feature_json(f);
+                        }
+                        g
+                    })
+                    .collect::<Vec<_>>(),
             }),
         }
     }
@@ -95,7 +155,7 @@ impl Report {
                     println!("| {d} | {n} |");
                 }
             }
-            Report::Def { def, count, elements } => {
+            Report::Def { def, count, elements, .. } => {
                 println!("# {def}\n\n{count} application(s)\n");
                 for q in elements {
                     println!("- {q}");
@@ -103,7 +163,7 @@ impl Report {
             }
             Report::Grouped { def, group_by, count, groups } => {
                 println!("# {def} by {group_by}\n\n{count} application(s)\n");
-                for (v, e) in groups {
+                for (v, e, _) in groups {
                     println!("## {} ({})\n", v.as_deref().unwrap_or("(unset)"), e.len());
                     for q in e {
                         println!("- {q}");
@@ -113,6 +173,11 @@ impl Report {
             }
         }
     }
+}
+
+/// `[{element, feature}]`, the `featureApplications` of `--json` (additive, GH #599).
+fn feature_json(f: &[(String, String)]) -> Value {
+    Value::Array(f.iter().map(|(o, n)| json!({"element": o, "feature": n})).collect())
 }
 
 fn flag<'a>(rest: &'a [String], name: &str) -> Option<&'a str> {
