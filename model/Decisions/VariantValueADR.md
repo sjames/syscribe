@@ -2,7 +2,7 @@
 type: ADR
 id: ADR-SYS-VARVAL-001
 name: "A value that differs between products is stated in one entry: appliesWhen-gated alternatives with a clash check, and a value bound to a feature parameter"
-status: proposed
+status: accepted
 tags:
   - variability
   - references
@@ -152,44 +152,21 @@ member names must be distinguishable.
 - **Variant subtypes** (one `PartDef` per product, redefining `maxV` by name). Correct SysML v2, but it
   is the repetition the issue complains about.
 
-## Open questions
+## Owner decisions (2026-12-20)
 
-1. **Scope: both mechanisms or one?**
-   (a) both, as rules 1–4; (b) gated entries only (document them, add the clash check, close the
-   gaps); (c) parameter binding only, deprecating same-name gated alternatives; (d) a per-variant
-   value map.
-   *Recommendation:* (a). Gated entries ship already and need only checks; binding reuses the
-   placeholder machinery of `REQ-TRS-PHOLDFIELD-001`/`META-015`.
-2. **Clash severity and depth.**
-   (a) `E252` on a stored Configuration when one entry of the group is gated, `W252` for an
-   ungated duplicate, `W253` from `feature-check --deep`; (b) `E252` for every same-name pair,
-   gated or not; (c) warnings only.
-   *Recommendation:* (a). (b) fails `model_gti` today; (c) lets a product ship with a first-match
-   value.
-3. **A group that leaves a product with no entry.** When every alternative of a group is off in a
-   product, is that a finding?
-   (a) only `W253` under `feature-check --deep`; (b) also a `W` on every stored Configuration;
-   (c) never, a missing attribute may be intended.
-   *Recommendation:* (a). A missing attribute is often intended (an optional sensor's gain).
-4. **Where a bound value may appear.**
-   (a) `value:`/`default:` of a `features:` entry and of `Attribute`/`AttributeDef`; (b) also
-   `multiplicity:`, `range:` and budget fields (`ram`, `period`, …); (c) any scalar.
-   *Recommendation:* (a) now; budget fields under a separate issue, since `budgets` and
-   `timing` read them typed.
-5. **Base-model rendering of a variant-dependent reference.**
-   (a) left as written (`{{Inverter.maxV}}`), with `--config` to resolve; (b) every alternative,
-   `253 V (EU) | 132 V (US)`; (c) the first entry, as today.
-   *Recommendation:* (a) in bodies and executable text, (b) in `show`, `refs` and the web detail
-   panel.
-6. **Unit of a bound value.**
-   (a) entry `unit:` must equal the parameter's (`E254`), missing takes the parameter's; (b)
-   convert between compatible units; (c) no check.
-   *Recommendation:* (a). Conversion can come with the units module's quantity support.
-7. **`show --config` and MCP `config`.** Is a per-command configuration on single-element readers
-   wanted, or should `show` print all alternatives only?
-   *Recommendation:* add both; `show` already shows `contentHash`, which an agent compares with
-   `--expect-hash`, so `show --config` must state that the hash is the base file's.
-8. **Knockout subject keys for alternatives.**
-   (a) `Elem.attr[when <condition>]`; (b) `Elem.attr#2` by index; (c) screen only under
-   `--config`.
-   *Recommendation:* (a); the condition is stable under reordering, the index is not.
+1. **Scope:** both mechanisms — `appliesWhen:`-gated alternative entries for values that follow a
+   feature selection, and a whole-value placeholder bound in `value:`/`default:` for values that are
+   product parameters.
+2. **Clash severity:** `E252` when a stored Configuration has two active same-name entries and at
+   least one is gated; `W252` for an ungated duplicate (existing models keep passing); `W253` from
+   `feature-check --deep` for any product.
+3. **No active entry in a product:** reported only by `W253` under `feature-check --deep`.
+4. **Where binding is allowed:** `value:` and `default:` of `features:` entries and of
+   `Attribute`/`AttributeDef`. Budget fields are a later, separate issue.
+5. **Rendering without `--config`:** bodies and executable text keep the reference as written;
+   `show`, `refs` and the web panel list every alternative with its condition.
+6. **Units of a bound value:** the entry's `unit:` must equal the parameter's (`E254`); a missing
+   one takes the parameter's.
+7. **`show --config` and an MCP `get_element` `config` argument:** both added; `contentHash` stays
+   the base file's.
+8. **Knockout key:** `Elem.attr[when <condition>]`, not an index.
