@@ -2,7 +2,7 @@
 type: ADR
 id: ADR-SYS-USAGE-001
 name: "A usage is checked against its definition: values take the type of the feature they redefine, and enumeration, reference, multiplicity, variation and feature-metadata rules follow"
-status: proposed
+status: accepted
 tags:
   - format
   - data-types
@@ -252,63 +252,19 @@ that the checks are tested. The scratch model and the trial's AUTOSAR shape are 
 - **Add only the bug fixes (items 2, 4's `E123`, 5's list message).** These are needed anyway, but
   claims 1–4 and 6–8 would stay silent.
 
-## Open questions
+## Owner decisions (2026-12-20)
 
-1. **Scope of this ADR.** Which rules should ship, and in what order?
-   - (a) Rules 1–8 in two parts, like `ADR-SYS-VARVAL-001`: part A rules 1–5, part B rules 6–8.
-   - (b) Rules 1–5 only, with variations and metadata as later issues.
-   - (c) Rule 1 only, plus the bug fixes.
-
-   *Recommended: (a).* Rule 1 is what makes 2–5 useful, and 6–8 are small once the
-   effective-type lookup exists.
-2. **Enumeration literal mismatch severity (`E684`).**
-   - (a) Error.
-   - (b) Warning.
-
-   *Recommended: (a).* SysML v2 §7.8 restricts the values to the literals without exception, as
-   `E124` already treats a missing literal.
-3. **Reference type mismatch severity (`W684`).**
-   - (a) Warning, the same standing as `W069`, `--deny`-gateable.
-   - (b) Error.
-   - (c) Error for an `isReference: true` feature, warning for a composite one.
-
-   *Recommended: (a).* KerML does not make unrelated classifiers disjoint, so it is not a formal
-   contradiction, and `W069` already sets the precedent. A configuration project gates it with
-   `--deny W684`. An unresolved reference is always an error (`E685`).
-4. **What a reference value may name.**
-   - (a) A qualified name or id of an element, resolved like `typedBy:`.
-   - (b) (a) plus a feature chain `Owner::part.port` into inline features.
-   - (c) Any string, with a reference recognised only when it resolves (today's export heuristic,
-     `REQ-TRS-SYSMLV2-117`).
-
-   *Recommended: (b).* Configuration models point at sub-containers. (c) cannot report a
-   misspelt reference, which is the defect.
-5. **How completeness (`W685`) is switched on.**
-   - (a) `isIndividual: true` on the usage (the SysML v2 individual, a specific thing whose
-     values are all given).
-   - (b) A new `isComplete: true` field on a usage or a package `_index.md`, inherited by members.
-   - (c) A `.syscribe.toml` `[usages] complete = ["<package qname>", …]` table.
-
-   *Recommended: (b).* It is visible in the file an agent edits, it works per package for a whole
-   ECU configuration, and it does not overload `isIndividual`, which has occurrence semantics.
-   The finding lists every missing feature in one message.
-6. **Variations in ingested SysML.**
-   - (a) `E687`/`E688` only on authored Markdown.
-   - (b) On every origin.
-
-   *Recommended: (b).* `validateDefinitionVariationMembership` is a constraint of the abstract
-   syntax, not of the grammar, so an ingested `.sysml` file can break it. A plugin or annotation
-   has no parser of its own to catch it. `E121`/`E122` should then move to every origin too
-   (`structure_checks` skips non-`.md` files today), which adds nothing on the 31 roots.
-7. **Inline variations (rule 6, last bullet).**
-   - (a) Allow `isVariation: true` on a `features:` entry, with nested entries as its variants.
-   - (b) Keep variations to element files.
-
-   *Recommended: (a).* "Exactly one of these" among a container's sub-containers is the AUTOSAR
-   case the issue names, and (b) costs one directory per choice.
-8. **Claim 9 (binding time of values).**
-   - (a) A separate issue.
-   - (b) A rule in this ADR, as the `bindingTime:` of a gated alternative group.
-
-   *Recommended: (a).* It extends `ADR-SYS-VARVAL-001`/`ADR-SYS-BT-001`, not the
-   usage-to-definition check.
+1. **Scope:** rules 1–8, in two parts. Part A: effective type, enumerations, references, value
+   count, entry range. Part B: variations, entry metadata, opt-in completeness.
+2. **Enumeration values:** a value that is not a member of the feature's enumeration is the error
+   `E684`.
+3. **Reference values:** an unresolved reference is always `E685`; a target of the wrong type is the
+   warning `W684`, deny-gateable like `W069`.
+4. **What a reference value may name:** a qualified name or id, plus a feature chain into inline
+   features — not any string the permissive resolver happens to match.
+5. **Completeness:** opt-in with `isComplete: true` on a usage or a package `_index.md`.
+6. **Origins:** the variation checks apply to every origin, and `E121`/`E122` move to every origin.
+7. **Inline variations:** `isVariation: true` is allowed on a `features:` entry; its nested entries
+   are the variants, under the same rules.
+8. **Binding time on features entries** (the issue's claim 9) is a separate issue against
+   `ADR-SYS-VARVAL-001`/`ADR-SYS-BT-001`.
