@@ -1230,7 +1230,9 @@ is template text and is ignored.
 placeholder in a step line or an `Examples:` row (the lines above; never a title) is substituted by a
 projection like the same placeholder in a machine: the Configuration's binding, else the fixed `value:`,
 derived value or `default:`, as written (a unit is written after it, or `|unit` appends the parameter's
-`unit:`). Without `--config` the step keeps it and a run errors quoting it, as a machine does;
+`unit:`). Without `--config` the step keeps it and a run errors quoting it, as a machine does, with
+the message `reads feature parameter Features::F.p: run with --config <CONF>` (the model's
+Configurations listed when at most five, else a pointer to `list Configuration`; GH #611);
 `validate` checks the steps at the values it checks the machines at (§9, `W248`), and a placeholder
 naming no parameter as `0`, so no `E886` is reported at the braces. `E240`–`E243`, `W245` and `W246`
 apply to these placeholders as to body text. A gherkin block of a TestCase with no `subject:` stays

@@ -47,8 +47,9 @@ reference that does not resolve is `E331`; the machine does not run (GH #590).
 A feature-parameter placeholder `{{Features::F.p}}` in a step line or an `Examples:` row is replaced
 under `--config` by the product's value, as in the machine and with the machine's unit rule (as
 written: put the unit after it, `When {{Features::Mppt::GlobalScan.scanPeriodS}} s elapses`, or use
-`|unit`). Titles keep it. Without `--config` the step keeps the placeholder and errors quoting it,
-as the machine does; `validate` checks the step at the parameter's default (GH #609). A step that
+`|unit`). Titles keep it. Without `--config` the step keeps the placeholder and errors quoting it
+and saying `reads feature parameter Features::F.p: run with --config <CONF>` (with the model's
+Configurations when there are at most five; GH #611), as the machine does; `validate` checks the step at the parameter's default (GH #609). A step that
 reads the same parameter as the machine changes with it, so it cannot catch a wrong value: keep a
 scenario with an independent expected value.
 

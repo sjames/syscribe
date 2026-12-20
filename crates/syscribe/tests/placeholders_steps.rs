@@ -268,3 +268,94 @@ fn a_step_that_reads_the_same_parameter_as_the_machine_cannot_kill_it() {
     assert_eq!(subject(&v)["grade"], "killed", "{v:#}");
     assert!(detector_ids(&v).iter().any(|d| d.starts_with("TC-KO-002#")), "{v:#}");
 }
+
+// ── GH #611: without --config, a placeholder an execution reads says so instead of a parse error ──
+
+const NEEDS: &str = "reads feature parameter Features::Fast.holdMs: run with --config <CONF>";
+
+/// `Model::new()` plus everything the execution paths need: `Hold` (whose `after:` reads `holdMs`) exhibited by
+/// `Ctl`, a part of composite `Sys`; `Hold80` (hard-coded) tested by a step that reads `holdMs`; a requirement, an
+/// FMEA with an injection and a design value for knockout.
+fn exec_model() -> Model {
+    let m = Model::new();
+    m.write("REQ-XX-001.md", "---\ntype: Requirement\nid: REQ-XX-001\nname: hold\nstatus: approved\nreqDomain: software\n---\n\nThe controller shall hold.\n");
+    m.write("Ctl.md", "---\ntype: PartDef\nname: Ctl\ndomain: software\nexhibitsStates: [Behavior::Hold]\nsatisfies: [REQ-XX-001]\n---\n\nThe controller.\n");
+    m.write("Sys.md", "---\ntype: PartDef\nname: Sys\nfeatures:\n  - {name: c, typedBy: Ctl}\n---\n\nThe system.\n");
+    m.write("Grid.md", "---\ntype: PartDef\nname: Grid\nfeatures:\n  - {name: maxV, value: 230, unit: V}\n---\n\nGrid limits.\n");
+    m.write("FMEA-XX-001.md", "---\ntype: FMEASheet\nid: FMEA-XX-001\nname: \"FMEA\"\nstatus: draft\nentries:\n  - {id: FM-XX-001, ref: Ctl, failureMode: \"dead\", injection: [{kind: silent}]}\n---\n");
+    m.write("Behavior/Hold80.md", HOLD80);
+    let verifies = |s: String| s.replace("appliesWhen: Features::Fast\n", "appliesWhen: Features::Fast\nverifies: [REQ-XX-001]\n");
+    m.write("Verification/TC-XX-001.md", &verifies(tc("TC-XX-001", "Behavior::Hold", "```gherkin\nFeature: Hold\n\n  Scenario: holds\n    When 300 ms elapses\n    Then Hold is in state Done\n```\n")));
+    m.write("Verification/TC-XX-002.md", &verifies(tc("TC-XX-002", "Behavior::Hold80", "```gherkin\nFeature: Hold80\n\n  Scenario: done at the hold time\n    When {{Features::Fast.holdMs}} ms elapses\n    Then Hold80 is in state Done\n```\n")));
+    m.write("Verification/TC-XX-003.md", &verifies(tc("TC-XX-003", "Sys", "```gherkin\nFeature: Sys\n\n  @invariant\n  Scenario: the controller holds\n    When 300 ms elapses\n    Then c is in state Done\n```\n").replace("testLevel: L2", "testLevel: L3")));
+    m
+}
+
+/// `out` says the placeholder needs a Configuration and lists the two of them, and no parse error points at the braces.
+fn says_run_with_config(out: &str, what: &str) {
+    assert!(out.contains(NEEDS), "{what}: {out}");
+    let line = out.lines().find(|l| l.contains(NEEDS)).unwrap();
+    assert!(line.contains("CONF-XX-A") && line.contains("CONF-XX-B"), "{what}: the Configurations are listed: {out}");
+    assert!(!out.contains("unexpected character"), "{what}: {out}");
+    assert!(!out.contains("panicked"), "{what}: {out}");
+}
+
+#[test]
+fn without_a_configuration_every_execution_path_asks_for_one() {
+    let m = exec_model();
+    // the machine reads the parameter
+    for args in [&["simulate", "TC-XX-001"][..], &["simulate", "Behavior::Hold"], &["simulate", "TC-XX-003"], &["compile", "Behavior::Hold"], &["mutate", "Behavior::Hold"], &["inject", "Sys"]] {
+        let (o, c) = m.run(args);
+        assert_ne!(c, 0, "{args:?}: {o}");
+        says_run_with_config(&o, &format!("{args:?}"));
+    }
+    // a step reads it (the machine is hard-coded)
+    for args in [&["simulate", "TC-XX-002"][..], &["mutate", "Behavior::Hold80"]] {
+        let (o, c) = m.run(args);
+        assert_ne!(c, 0, "{args:?}: {o}");
+        says_run_with_config(&o, &format!("{args:?}"));
+    }
+    for cmd in ["requirement-coverage", "exec-coverage"] {
+        let (o, _) = m.run(&[cmd]);
+        assert!(o.contains("could not run"), "{cmd}: {o}");
+        says_run_with_config(&o, cmd);
+        assert!(!o.contains("it uses feature parameters"), "{cmd}: said once: {o}");
+        // TC-XX-002: the step's error is its scenario's
+        let (o, _) = m.run(&[cmd, "--json"]);
+        assert!(!o.contains("unexpected character"), "{cmd}: {o}");
+    }
+    let (o, _) = m.run(&["knockout", "Grid.maxV"]);
+    assert!(o.contains("failing before any probe"), "{o}");
+    for tc in ["TC-XX-001", "TC-XX-002", "TC-XX-003"] {
+        assert!(o.lines().any(|l| l.contains(tc) && l.contains(NEEDS) && l.contains("CONF-XX-A, CONF-XX-B")), "knockout {tc}: {o}");
+    }
+    assert!(!o.contains("unexpected character"), "{o}");
+    // validate is unaffected: it checks at the defaults
+    let (o, _) = m.run(&["validate"]);
+    assert!(!o.contains(NEEDS) && !o.contains("unexpected character"), "{o}");
+}
+
+#[test]
+fn with_a_configuration_the_paths_run() {
+    let m = exec_model();
+    for args in [&["simulate", "TC-XX-001", "--config", "CONF-XX-A"][..], &["simulate", "TC-XX-002", "--config", "CONF-XX-A"], &["simulate", "TC-XX-003", "--config", "CONF-XX-A"]] {
+        let (o, c) = m.run(args);
+        assert_eq!(c, 0, "{args:?}: {o}");
+        assert!(!o.contains("reads feature parameter"), "{args:?}: {o}");
+    }
+}
+
+#[test]
+fn many_configurations_are_pointed_to_not_listed() {
+    let m = exec_model();
+    for n in ["C", "D", "E", "F"] {
+        let id = format!("CONF-XX-{n}");
+        m.write(&format!("Configurations/{id}.md"), &format!("---\ntype: Configuration\nid: {id}\nname: \"{id}\"\nstatus: approved\nfeatureModel: Features\nfeatures:\n  Features::Fast: true\n  Features::Slow: false\nparameterBindings:\n  Features::Fast.req: 5\n---\n\nA product.\n"));
+    }
+    for args in [&["simulate", "TC-XX-001"][..], &["simulate", "TC-XX-002"]] {
+        let (o, _) = m.run(args);
+        let line = o.lines().find(|l| l.contains(NEEDS)).unwrap_or_else(|| panic!("{args:?}: {o}"));
+        assert!(line.contains("list Configuration") && line.contains('6'), "{args:?}: {o}");
+        assert!(!line.contains("CONF-XX-A"), "{args:?}: six are not listed: {o}");
+    }
+}

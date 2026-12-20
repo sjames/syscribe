@@ -79,6 +79,9 @@ pub enum ExprError {
     Domain(String),
     /// A calculation referenced by name failed (GH #491); the message is already complete.
     Calc(String),
+    /// A feature-parameter placeholder (`{{Features::F.p}}`) was not substituted: the run has no `--config`
+    /// (GH #611). Holds `Features::F.p`.
+    Unconfigured(String),
 }
 
 impl fmt::Display for ExprError {
@@ -90,6 +93,7 @@ impl fmt::Display for ExprError {
             ExprError::Type(m) => write!(f, "type error: {m}"),
             ExprError::Domain(m) => write!(f, "domain error: {m}"),
             ExprError::Calc(m) => write!(f, "{m}"),
+            ExprError::Unconfigured(p) => write!(f, "{}", crate::placeholders::unbound_message(p)),
         }
     }
 }
@@ -417,6 +421,14 @@ fn lex(src: &str) -> Result<Vec<Tok>, ExprError> {
                     ')' => (Tok::RP, 1),
                     ',' => (Tok::Comma, 1),
                     '=' => (Tok::Op("="), 1),
+                    // GH #611: a feature-parameter placeholder left in place (no `--config`) says so
+                    '{' => {
+                        let rest: String = cs[i..].iter().collect();
+                        return Err(match crate::placeholders::feature_placeholder_prefix(&rest) {
+                            Some(p) => ExprError::Unconfigured(p),
+                            None => ExprError::Parse("unexpected character '{'".to_string()),
+                        });
+                    }
                     other => return Err(ExprError::Parse(format!("unexpected character '{other}'"))),
                 },
             };

@@ -1032,6 +1032,16 @@ fn main() {
     // this process (a no-op for a model without one).
     syscribe_model::overlay::install_guard(model_root, &elems);
 
+    // GH #611: an execution that meets a feature-parameter placeholder it could not substitute says whether a
+    // `--config` is missing (naming the model's Configurations) instead of a parse error at the braces.
+    if matches!(
+        subcommand_args.first().map(String::as_str),
+        Some("simulate" | "mutate" | "knockout" | "requirement-coverage" | "exec-coverage" | "inject" | "compile")
+    ) {
+        let configured = subcommand_args.iter().any(|a| a == "--config" || a == "--all-configs");
+        syscribe_model::placeholders::set_exec_config(&elems, configured);
+    }
+
     // Validation config rooted at the model directory so on-disk references
     // (e.g. `sourceFile:`) resolve correctly per spec §11.12.
     let mut vcfg = ValidateConfig::with_model_root(model_root);

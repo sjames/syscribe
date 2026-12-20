@@ -29,6 +29,67 @@ fn re() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r"\{\{\s*([A-Za-z_][A-Za-z0-9_\-:]*)\.([A-Za-z_][A-Za-z0-9_]*)\s*(\|\s*unit)?\s*\}\}").unwrap())
 }
 
+/// What a run knows about the Configurations when an expression still holds a feature-parameter placeholder
+/// (GH #611): set by the command that executes, read by the expression lexer's message.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ExecConfig {
+    /// No `--config`: the model's Configurations (display ids, sorted), to suggest one.
+    Unconfigured(Vec<String>),
+    /// Run under a Configuration, which gives the parameter no value.
+    Configured,
+}
+
+static EXEC_CONFIG: std::sync::RwLock<Option<ExecConfig>> = std::sync::RwLock::new(None);
+
+/// Up to this many Configurations are listed in the message; more are pointed to (`list Configuration`).
+const LISTED_CONFIGS: usize = 5;
+
+/// Record, for the messages of this process, whether the run executes under a Configuration (GH #611). Without one,
+/// the model's Configurations are remembered so a placeholder's message can name them.
+pub fn set_exec_config(elements: &[RawElement], configured: bool) {
+    let v = if configured {
+        ExecConfig::Configured
+    } else {
+        let mut ids: Vec<String> = elements
+            .iter()
+            .filter(|e| e.frontmatter.element_type == Some(ElementType::Configuration))
+            .map(|e| e.frontmatter.id.clone().unwrap_or_else(|| e.qualified_name.clone()))
+            .collect();
+        ids.sort();
+        ids.dedup();
+        ExecConfig::Unconfigured(ids)
+    };
+    if let Ok(mut g) = EXEC_CONFIG.write() {
+        *g = Some(v);
+    }
+}
+
+/// The feature parameter (`Features::F.p`, or `FEAT-X.p`) of a placeholder that `s` starts with, if any.
+pub fn feature_placeholder_prefix(s: &str) -> Option<String> {
+    let c = re().captures(s)?;
+    let m = c.get(0)?;
+    (m.start() == 0 && (c[1].contains("::") || c[1].starts_with("FEAT-"))).then(|| format!("{}.{}", &c[1], &c[2]))
+}
+
+/// Why an expression that still holds the placeholder of `param` cannot run (GH #611): without `--config` it reads
+/// "reads feature parameter <param>: run with --config <CONF>", naming the model's Configurations when there are at
+/// most five, else pointing to `list Configuration`.
+pub fn unbound_message(param: &str) -> String {
+    let state = EXEC_CONFIG.read().ok().and_then(|g| g.clone());
+    match state {
+        Some(ExecConfig::Configured) => format!("reads feature parameter {param}, to which the Configuration gives no value"),
+        None => format!("reads feature parameter {param}: run with --config <CONF>"),
+        Some(ExecConfig::Unconfigured(ids)) => {
+            let which = match ids.len() {
+                0 => " (the model has no Configuration)".to_string(),
+                n if n <= LISTED_CONFIGS => format!(" ({})", ids.join(", ")),
+                n => format!(" ({n} Configurations: `syscribe list Configuration` lists them)"),
+            };
+            format!("reads feature parameter {param}: run with --config <CONF>{which}")
+        }
+    }
+}
+
 /// Byte ranges of `text` that are Markdown code (fenced blocks and inline `` ` `` spans). A
 /// placeholder inside code is literal, so documentation can show the syntax.
 fn code_ranges(text: &str) -> Vec<(usize, usize)> {

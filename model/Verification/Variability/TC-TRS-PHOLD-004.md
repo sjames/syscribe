@@ -36,6 +36,18 @@ Feature: Executable scenario steps read feature parameters
     When simulate runs without --config
     Then the scenario errors and quotes the placeholder
 
+  Scenario: no configuration says so on every execution path (GH #611)
+    Given a machine whose after: reads a parameter, a composite part exhibiting it, and a hard-coded machine whose step reads the parameter
+    When simulate (TestCase, machine and composite), compile, mutate, inject, requirement-coverage, exec-coverage and knockout run without --config
+    Then each says "reads feature parameter Features::Fast.holdMs: run with --config <CONF>" and lists the two Configurations
+    And no "unexpected character" parse error is reported and validate is unaffected
+    And with --config the same TestCases run
+
+  Scenario: many configurations are pointed to (GH #611)
+    Given six Configurations
+    When a TestCase runs without --config
+    Then the message points to `list Configuration` instead of listing them
+
   Scenario: discovery
     Then feature lists the TestCase as a consumer of the parameter
 

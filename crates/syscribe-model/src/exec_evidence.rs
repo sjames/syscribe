@@ -563,8 +563,8 @@ pub fn compute(elements: &[RawElement], req: &Request) -> Evidence {
                 }
             };
             if let Built::Failed(why) = &b {
-                let hint = if why.contains("{{Features::") && req.configuration.is_none() { " (it uses feature parameters: give --config)" } else { "" };
-                errors.push(format!("{sq}{hint}: {why}"));
+                // GH #611: a placeholder that needs a Configuration says so in `why` itself
+                errors.push(format!("{sq}: {why}"));
             }
             built.insert(sq.clone(), b);
             let r = if is_part(subject) { models::exercised_by(elements, &resolver, subject) } else { models::exercised_by_machine(elements, &resolver, subject) };
