@@ -15,6 +15,30 @@ pub(crate) fn field<'a>(m: &'a Mapping, k: &str) -> Option<&'a Y> {
     m.get(Y::String(k.to_string()))
 }
 
+/// The reading of an `after:` (ADR-SYS-AFTER-001 rule 3), shared by the schema checks and the lowerings so a
+/// lowering can never arm a constant of another dimension as seconds (GH #607): `Ok(Some(seconds))` for a constant
+/// non-negative duration, `Ok(None)` for an expression over names (typed by `E935`, read when the timer is armed), and
+/// `Err(why)` for anything else — a constant that is not a time (`5 V`, a dimensionless `5`, a design value
+/// `{{Grid.maxV}}` already substituted to `(230 V)`), a negative one, or text that does not evaluate.
+pub fn after_constant(src: &str) -> Result<Option<f64>, String> {
+    let time = expr::unit_scale("s").map(|(_, d)| d);
+    match expr::parse(src) {
+        Ok(ast) if !ast.names().is_empty() => Ok(None),
+        Ok(ast) => match ast.eval(&|_: &str| None) {
+            Ok(Value::Num(q)) if Some(q.dim) == time && q.v >= 0.0 => Ok(Some(q.v)),
+            Ok(_) => Err("is not a non-negative duration".to_string()),
+            Err(e) => Err(format!("does not evaluate: {e}")),
+        },
+        Err(e) => Err(format!("does not evaluate: {e}")),
+    }
+}
+
+/// The label of a transition in the schema findings: `transition '<source>' → '<target>'`.
+pub(crate) fn transition_label(source: &str, t: &Mapping) -> String {
+    let tgt = field(t, "target").or_else(|| field(t, "to")).and_then(|v| v.as_str()).unwrap_or("(internal)");
+    format!("transition '{source}' → '{tgt}'")
+}
+
 /// Whether a transition makes the machine executable.
 fn transition_is_executable(m: &Mapping) -> bool {
     field(m, "internal").is_some()
@@ -213,10 +237,7 @@ pub fn check(variables: Option<&[Y]>, initial_effect: Option<&Y>, subs: &[Y], to
     let mut ts = Vec::new();
     transitions(subs, top, &mut ts);
     for (src, t) in ts {
-        let label = {
-            let tgt = field(t, "target").or_else(|| field(t, "to")).and_then(|v| v.as_str()).unwrap_or("(internal)");
-            format!("transition '{src}' → '{tgt}'")
-        };
+        let label = transition_label(&src, t);
         let mut bound: HashSet<String> = HashSet::new(); // `as` bindings: <as>.<field> is a dotted path
 
         // E885 — internal.
@@ -240,16 +261,9 @@ pub fn check(variables: Option<&[Y]>, initial_effect: Option<&Y>, subs: &[Y], to
                         kinds += 1;
                         let src = text(v).unwrap_or_default();
                         after_src = Some(src.clone());
-                        let want = expr::unit_scale("s").map(|(_, d)| d);
-                        match expr::parse(&src) {
-                            // an expression over variables is typed (E935) and evaluated when the timer is armed
-                            Ok(ast) if !ast.names().is_empty() => {}
-                            Ok(ast) => match ast.eval(&|_: &str| None) {
-                                Ok(Value::Num(q)) if Some(q.dim) == want && q.v >= 0.0 => {}
-                                Ok(_) => out.push(("E882", format!("{label}: `after: {src}` is not a non-negative duration"))),
-                                Err(e) => out.push(("E882", format!("{label}: `after: {src}` does not evaluate: {e}"))),
-                            },
-                            Err(e) => out.push(("E882", format!("{label}: `after: {src}` does not evaluate: {e}"))),
+                        // an expression over variables is typed (E935) and evaluated when the timer is armed
+                        if let Err(why) = after_constant(&src) {
+                            out.push(("E882", format!("{label}: `after: {src}` {why}")));
                         }
                     }
                     "when" => {
@@ -315,4 +329,22 @@ pub fn check(variables: Option<&[Y]>, initial_effect: Option<&Y>, subs: &[Y], to
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::after_constant;
+
+    #[test]
+    fn after_constant_reads_only_a_non_negative_time_as_seconds() {
+        // GH #607: the one rule the schema check and both lowerings share
+        assert_eq!(after_constant("5 s"), Ok(Some(5.0)));
+        assert_eq!(after_constant("(600 ms)"), Ok(Some(0.6)));
+        assert_eq!(after_constant("0 s"), Ok(Some(0.0)));
+        assert_eq!(after_constant("base + 2 * margin"), Ok(None));
+        for bad in ["5 V", "(230 V)", "5", "true", "0 s - 1 s"] {
+            assert_eq!(after_constant(bad), Err("is not a non-negative duration".to_string()), "{bad}");
+        }
+        assert!(after_constant("{{Grid.maxV}}").is_err_and(|e| e.starts_with("does not evaluate")));
+    }
 }

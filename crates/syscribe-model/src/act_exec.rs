@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use serde_yaml::{Mapping, Value as Y};
 
-use crate::expr::{self, Value};
+use crate::expr;
 use crate::sm_exec::{check_variables, field, text, Finding};
 
 /// Every sub-action mapping reachable through `then`/`else`/`body`/`subActions`, in document order.
@@ -94,16 +94,7 @@ pub fn unknown_keys(subs: &[Y]) -> Vec<Finding> {
 /// Why `src` is not a duration an `AcceptAction`'s `after:` or a call's `timeout:` accepts (spec §8.7.3), or `None`
 /// when it is a non-negative time or an expression over names (typed by `E935`, read when it is needed).
 pub(crate) fn duration_problem(src: &str) -> Option<String> {
-    let want = expr::unit_scale("s").map(|x| x.1);
-    match expr::parse(src) {
-        Ok(ast) if !ast.names().is_empty() => None,
-        Ok(ast) => match ast.eval(&|_: &str| None) {
-            Ok(Value::Num(q)) if Some(q.dim) == want && q.v >= 0.0 => None,
-            Ok(_) => Some("is not a non-negative duration".to_string()),
-            Err(e) => Some(format!("does not evaluate: {e}")),
-        },
-        Err(e) => Some(format!("does not evaluate: {e}")),
-    }
+    crate::sm_exec::after_constant(src).err()
 }
 
 fn chain_root(s: &str) -> &str {

@@ -350,17 +350,19 @@ impl<'a> Cx<'a> {
                 if !top {
                     self.diags.push(("E887", format!("{w}: an AcceptAction inside an if/loop block cannot suspend; place it at the top level")));
                 }
-                let after_seconds = field(m, "after").and_then(text).and_then(|a| expr::parse(&a).ok()).and_then(|e| e.eval(&|_: &str| None).ok()).and_then(|v| if let Value::Num(q) = v { Some(q.v) } else { None });
                 let event = field(m, "payload").and_then(|v| v.as_str()).map(|p| match field(m, "via").and_then(|v| v.as_str()) {
                     Some(port) => format!("{port}/{p}"),
                     None => p.to_string(),
                 });
-                let mut after = None;
-                if after_seconds.is_none() {
-                    if let Some(src) = field(m, "after").and_then(text) {
-                        if expr::parse(&src).is_ok_and(|e| !e.names().is_empty()) {
-                            after = expr_of(&src, sc, &w, &mut diags);
-                        }
+                let (mut after_seconds, mut after) = (None, None);
+                if let Some(src) = field(m, "after").and_then(text) {
+                    match crate::sm_exec::after_constant(&src) {
+                        Ok(Some(secs)) => after_seconds = Some(secs),
+                        Ok(None) => after = expr_of(&src, sc, &w, &mut diags),
+                        // GH #607: a constant that is not a non-negative time is refused, never waited as seconds —
+                        // also in a called action, which the root's schema check does not read; the message is
+                        // `act_exec`'s, so with that check it is said once
+                        Err(why) => self.diags.push(("E887", format!("sub-action '{name}': `after: {src}` {why}"))),
                     }
                 }
                 NodeKind::Accept { event, bind: field(m, "as").and_then(|v| v.as_str()).map(String::from), after_seconds, after }

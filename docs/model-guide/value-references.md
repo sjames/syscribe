@@ -106,7 +106,9 @@ Scenario: trips at the clearing time
   after 0.6 s and a guard compares it with operands of the same dimension. To compare with a plain
   number, divide by the unit: `s.v <= {{Grid.maxV}} / (1 V)`. A number with no unit, or a unit the
   language does not know (`pu`, `count`), reads as the plain number; in an `after:` that is not a
-  duration (`E882`), so give the attribute a time unit. `true`/`false` and any other value read
+  duration (`E882`), so give the attribute a time unit. A value of another dimension
+  (`{{Grid.maxV}}` with `unit: V`, read as `(230 V)`) is `E882` in an `after:` too: every command
+  that runs the machine refuses it, never arms it as seconds (GH #607). `true`/`false` and any other value read
   as written — quote a string or enumeration literal yourself (`mode == '{{Ctl.mode}}'`), as for
   a feature parameter. Do not write the unit after the reference (`{{Grid.clearingMs}} ms`): the
   value already carries it, and the doubled unit is `E331`.

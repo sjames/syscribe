@@ -456,6 +456,7 @@ pub fn lower_with(elements: &[RawElement], resolver: &Resolver, target: &str) ->
 
     // Transitions: nested ones in state document order, then the machine's own list.
     let mut lower_transition = |cx: &mut Ctx, src: Option<usize>, t: &Mapping, ypath: String, events: &mut Vec<String>| {
+        let src_state = src;
         let w = format!("transition at {ypath}");
         let internal = field(t, "internal").and_then(|v| v.as_bool()) == Some(true);
         let source = match src {
@@ -490,18 +491,24 @@ pub fn lower_with(elements: &[RawElement], resolver: &Resolver, target: &str) ->
             Some(Y::Mapping(a)) => {
                 if let Some(v) = field(a, "after") {
                     let src = text(v).unwrap_or_default();
-                    let constant = expr::parse(&src).ok().and_then(|e| e.eval(&|_: &str| None).ok()).and_then(|v| match v {
-                        Value::Num(q) => Some(q.v),
-                        _ => None,
-                    });
-                    match constant {
-                        Some(secs) => Trigger::Timer { delay_seconds: secs, delay: None },
+                    match crate::sm_exec::after_constant(&src) {
+                        Ok(Some(secs)) => Trigger::Timer { delay_seconds: secs, delay: None },
                         // not a constant: an expression over the machine's variables, evaluated when the timer is armed
-                        None if expr::parse(&src).is_ok_and(|e| !e.names().is_empty()) => match cx.expr(&src, &bound, &w) {
+                        Ok(None) => match cx.expr(&src, &bound, &w) {
                             Some(e) => Trigger::Timer { delay_seconds: 0.0, delay: Some(e) },
                             None => return,
                         },
-                        None => Trigger::Timer { delay_seconds: 0.0, delay: None },
+                        // GH #607: a constant that is not a non-negative time (`5 V`, `5`, a substituted `(230 V)`) is
+                        // refused here too, never armed as seconds; the message is the schema check's, so the two
+                        // collapse into one diagnostic
+                        Err(why) => {
+                            let from = match src_state {
+                                Some(s) => cx.states[s].name.clone(),
+                                None => field(t, "source").or_else(|| field(t, "from")).and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                            };
+                            cx.diags.push(("E882", format!("{}: `after: {src}` {why}", crate::sm_exec::transition_label(&from, t))));
+                            return;
+                        }
                     }
                 } else if let Some(v) = field(a, "when") {
                     let src = text(v).unwrap_or_default();
@@ -619,6 +626,9 @@ pub fn lower_with(elements: &[RawElement], resolver: &Resolver, target: &str) ->
     // the types are checked even when other diagnostics exist, so one W933 does not hide an E935 elsewhere
     diags.extend(crate::typecheck::machine_diags(&m));
     if !diags.is_empty() {
+        // a finding both the schema check and the lowering make (an `after:` that is not a duration) is said once
+        let mut seen = HashSet::new();
+        diags.retain(|d| seen.insert(d.clone()));
         return Err(diags);
     }
     m.hash = m.compute_hash();
