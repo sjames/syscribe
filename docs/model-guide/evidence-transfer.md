@@ -5,8 +5,9 @@ same in two products, a result recorded on one says something about the other. E
 syscribe report that, and, when you ask it to, count it — without ever presenting a transferred result as
 one run on the target.
 
-Decided in `ADR-SYS-EVXFER-001`; requirements `REQ-TRS-EVXFER-001` … `-007`. Worked example:
-`examples/evidence-transfer/`.
+Decided in `ADR-SYS-EVXFER-001`; requirements `REQ-TRS-EVXFER-001` … `-007`. Global (config-less) results in a
+product line are decided in `ADR-SYS-EVXFER-002`, requirements `REQ-TRS-EVXFER-008` … `-011` (see
+[Global evidence](#global-evidence-in-a-product-line)). Worked example: `examples/evidence-transfer/`.
 
 ## Turning it on
 
@@ -75,7 +76,8 @@ A transferred **failure** (`fail`, `flaky`, `inconclusive`) always counts, in `r
 several Configurations offer a candidate for the same key, the worst verdict is used and every source is
 listed.
 
-Results ingested without `--config` are unchanged: they count for every Configuration, as before.
+Results ingested without `--config` never transfer. With transfer off they count for every Configuration, as
+before; with transfer on they are checked as described under [Global evidence](#global-evidence-in-a-product-line).
 
 ## How it shows
 
@@ -101,12 +103,75 @@ syscribe -m model results transfer --config CONF-ET-BASE [--test TC-ET-001] [--j
 
 The MCP server offers the same as the read-only tool `results_transfer {config, test?}`.
 
+## Global evidence in a product line
+
+A result ingested **without** `--config` names no product. With transfer on (`report` or `credit`), its `pass`
+or `waived` verdict counts for a Configuration only when the TestCase's verification slice is **invariant**: the
+same in every complete Configuration whose projection contains the TestCase. Whatever product was tested, it
+was then the same as this one as far as the model knows.
+
+- It applies to every global section: function-level verdicts (`cargo-json`, `junit`, joined through the
+  TestCase's `testFunctions:`), session-log scenarios and records (for a record, its rig and unit are slice
+  members). A function named by two TestCases can count for one and be withheld from the other.
+- A TestCase in a single complete Configuration, or any TestCase in a model with fewer than two, is invariant.
+- `fail`, `flaky`, `inconclusive`, `blocked`, `not-run` and `ignored` keep counting everywhere: a failure seen
+  on an unknown product is a failure of the line.
+- A Configuration's own result for the same key still replaces the global one. A withheld global pass does not
+  block a transfer from another Configuration; a transferred and a counted global verdict combine worst-wins.
+- A staged Configuration with open features is left out of the invariance set and takes a global pass only when
+  the TestCase is invariant and its own slice equals that slice.
+- It is computed at read time and nothing is written. With `transfer = "off"` nothing changes.
+
+A withheld pass is shown, never counted:
+
+```text
+$ syscribe -m model trace REQ-ET-001 --config CONF-ET-BASE
+| TC-ET-001 [unknown; global pass withheld: slice varies (Architecture::BrakeController)] | Brake request timing | L4 | 1 |
+```
+
+`testplan` (JSON `verdictByConfiguration[].withheld`), `W615`, `show`, `results failures` and LSP hover say the
+same; `matrix --json` adds `"globalWithheld": true` to the cell's `verdicts` entry; `results transfer --config <C>`
+(and MCP `results_transfer`) lists every global piece of evidence under `global`, with source `global` and
+`counted` or `withheld: <reason>`. `validate` raises **`W620`** once per non-draft TestCase whose global pass is
+withheld, naming the Configurations and the first differing member; gate it with `--deny W620`. `W618` also
+reports a counted global record that disagrees with a Configuration's own record of the same key.
+
+**The ingest notice.** In a model with two or more complete Configurations, `ingest-results` without `--config`
+prints one line on stderr, whatever the transfer mode:
+
+```text
+notice: this model has 2 complete Configurations and the ingest named none; 1 of 2 matched TestCase(s) have a verification slice that varies between them, …
+```
+
+It is not a finding; the exit status and stdout are unchanged. A global ingest remains the right way to record
+host unit tests that do not vary. MCP `ingest_results` takes an optional `config` (as `--config`) and returns the
+notice as `notice`.
+
+**Moving stored global evidence: `results attach`.** To turn global evidence into evidence of one product:
+
+```bash
+syscribe -m model results attach --config CONF-ET-CAM [--test TC-ET-001]... --dry-run
+syscribe -m model results attach --config CONF-ET-CAM [--test TC-ET-001]...
+```
+
+It moves the global records, function-level verdicts and session-log verdicts of the named TestCases (every
+TestCase with global evidence when `--test` is omitted) into the Configuration's section, as if they had been
+ingested with `--config`: each record is stamped with its slice there, so it can transfer to the other products
+that share it. Refused, and listed: a record `W091` reports stale, a TestCase outside the Configuration's
+projection, a function that another TestCase not being moved also names, and a key the Configuration already
+holds a result of its own for. Any refusal writes nothing (exit 1) unless `--skip-refused` is given.
+`--dry-run` lists what would move; `--json` gives `{configuration, dryRun, moved[], refused[]}`. The write goes
+through the guarded write layer. If the report is still on disk, re-ingesting it with `--config` is the
+alternative (`records_meta.source` names it).
+
 ## Divergence: `W618`
 
 If two Configurations hold their own records for a TestCase with identical slices, and one passes while the
 other fails, the model has missed a difference between the products — or the test is not deterministic.
 `validate` raises `W618` on the TestCase, naming both. Treat it as a model gap: find what differs, model it
-(so the slices differ), or mark the TestCase `transferable: false`. Gate it in CI with `--deny W618`.
+(so the slices differ), or mark the TestCase `transferable: false`. Gate it in CI with `--deny W618`. With
+transfer on, a global record that disagrees with a Configuration's own record of the same key on an invariant
+slice is reported the same way, naming `global`.
 
 ## Baselines
 

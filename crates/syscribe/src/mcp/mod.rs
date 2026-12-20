@@ -788,6 +788,9 @@ struct IngestResultsArgs {
     format: Option<String>,
     path: Option<String>,
     content: Option<String>,
+    /// The Configuration (id or qualified name) the results were recorded for, as `ingest-results --config`: stored
+    /// under its own section. Omitted: global (config-less) evidence.
+    config: Option<String>,
     #[serde(default = "default_true")]
     dry_run: bool,
 }
@@ -3764,7 +3767,12 @@ impl SyscribeMcp {
     #[tool(
         description = "Ingest an external test report (cargo-json | junit) into the results \
         sidecar. Merges: replaces only the function-level verdicts, keeping any session-log \
-        verdicts. dry_run defaults to true (returns the verdict delta without writing).",
+        verdicts. `config` (a Configuration id or qualified name) stores them as that \
+        Configuration's evidence, like `ingest-results --config`; without it they are global, and \
+        in a model with two or more complete Configurations the result carries a `notice` giving \
+        how many matched TestCases vary between products (with `[results] transfer` on, their \
+        global pass counts for no product; ADR-SYS-EVXFER-002). dry_run defaults to true (returns \
+        the verdict delta without writing).",
         annotations(read_only_hint = false, destructive_hint = false)
     )]
     async fn ingest_results(
@@ -3795,9 +3803,24 @@ impl SyscribeMcp {
             return tool_error("no test records parsed from report (malformed or unrecognised for the given format)");
         }
         let mut store = self.store.write().await;
+        // `config` names a Configuration, stored by id (REQ-TRS-CFGRES-001, REQ-TRS-EVXFER-010).
+        let config_key: Option<String> = match args.config.as_deref() {
+            None => None,
+            Some(c) => match store.elements.iter().find(|e| e.frontmatter.element_type == Some(ElementType::Configuration) && (e.frontmatter.id.as_deref() == Some(c) || e.qualified_name == c)) {
+                Some(e) => Some(syscribe_model::result_join::canonical(e)),
+                None => return tool_error(format!("config '{c}' is not a Configuration of this model; nothing was written")),
+            },
+        };
+        let notice = match &config_key {
+            None => syscribe_model::evidence_transfer::ingest_notice(&store.elements, &parsed),
+            Some(_) => None,
+        };
         // The sidecar is merged, not replaced (REQ-TRS-INGEST-001): the delta is
         // computed against what the merged sidecar will hold.
-        let merged = parsed.merged_over(store.config.results.as_ref());
+        let merged = match &config_key {
+            Some(c) => parsed.merged_config_over(store.config.results.as_ref(), c),
+            None => parsed.merged_over(store.config.results.as_ref()),
+        };
         let mut delta: Vec<Value> = Vec::new();
         for e in &store.elements {
             if e.frontmatter.element_type != Some(ElementType::TestCase) {
@@ -3814,12 +3837,21 @@ impl SyscribeMcp {
                 }));
             }
         }
-        let extra = extra_map(json!({ "format": fmt, "count": parsed.count, "delta": delta }));
+        let mut extra_v = json!({ "format": fmt, "count": parsed.count, "delta": delta });
+        if let Some(c) = &config_key {
+            extra_v["config"] = json!(c);
+        }
+        if let Some(n) = &notice {
+            extra_v["notice"] = json!(n);
+        }
+        let extra = extra_map(extra_v);
         let apply = move |root: &Path| -> Result<(), String> {
-            parsed
-                .merge_into_sidecar(root)
-                .map(|_| ())
-                .map_err(|e| format!("cannot write results sidecar: {e}"))
+            match &config_key {
+                Some(c) => parsed.merge_config_into_sidecar(root, c),
+                None => parsed.merge_into_sidecar(root),
+            }
+            .map(|_| ())
+            .map_err(|e| format!("cannot write results sidecar: {e}"))
         };
         let res = guarded_write(&mut store, args.dry_run, false, extra, apply);
         drop(store);
@@ -4712,7 +4744,10 @@ impl SyscribeMcp {
         with the reason (the first differing slice member by qualified name, a staged Configuration, an integrity \
         level above [results] transfer_max_asil/sil/dal, `transferable: false`, a direct record present, a verdict \
         that does not transfer). Each row carries `transferredFrom` (the source Configuration) and `direct: false`. \
-        `mode` is `[results] transfer` (off | report | credit); with `off` nothing counts. Read-only. Same data as \
+        `mode` is `[results] transfer` (off | report | credit); with `off` nothing counts. With transfer on, \
+        `global` lists the global (config-less) evidence of `config`'s TestCases with `source: global` and `state` \
+        `counted` or `withheld` (a global pass counts only when the TestCase's slice is the same in every complete \
+        Configuration, ADR-SYS-EVXFER-002; `reason` names the first differing member). Read-only. Same data as \
         `results transfer --config <C> --json`.",
         annotations(read_only_hint = true)
     )]

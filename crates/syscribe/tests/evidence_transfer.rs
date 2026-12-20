@@ -6,6 +6,10 @@
 //! TC-TRS-EVXFER-004 / REQ-TRS-EVXFER-005 — `results transfer` and MCP `results_transfer`.
 //! TC-TRS-EVXFER-005 / REQ-TRS-EVXFER-006 — `W618` divergence and `W619` malformed settings.
 //! TC-TRS-EVXFER-006 / REQ-TRS-EVXFER-007 — baseline manifest disclosure and `--no-transferred`.
+//! TC-TRS-EVXFER-008 / REQ-TRS-EVXFER-008 — a global pass counts only on an invariant slice (ADR-SYS-EVXFER-002).
+//! TC-TRS-EVXFER-009 / REQ-TRS-EVXFER-009 — a withheld global verdict is marked, explained and raised as `W620`.
+//! TC-TRS-EVXFER-010 / REQ-TRS-EVXFER-010 — the config-less ingest notice and MCP `ingest_results` `config`.
+//! TC-TRS-EVXFER-011 / REQ-TRS-EVXFER-011 — `results attach`.
 
 mod common;
 
@@ -36,6 +40,11 @@ struct Opts<'a> {
     staged: bool,
     /// An approved plan over `CONF-XB` that runs on `TE-XF-001`.
     plan: bool,
+    /// `status:` of `TC-XF-001` (default `active`).
+    tc_status: &'a str,
+    /// A second, invariant chain: `REQ-XF-002` satisfied by `Arch::Light`, verified by `TC-XF-002`, whose
+    /// `testFunctions:` names `tests::shared`.
+    second: bool,
 }
 
 impl Line {
@@ -58,8 +67,20 @@ impl Line {
         l.w("Arch/Brake.md", &format!("---\ntype: PartDef\nname: Brake\ndomain: software\nsatisfies: [REQ-XF-001]\n{gated}---\n\nBrakes.\n"));
         l.w(
             "TC-XF-001.md",
-            &format!("---\nid: TC-XF-001\ntype: TestCase\nname: t\nstatus: active\ntestLevel: L2\nverifies: [REQ-XF-001]\n{}---\n\n```gherkin\nFeature: f\n  Scenario: S\n    Then ok\n```\n", o.tc_extra),
+            &format!(
+                "---\nid: TC-XF-001\ntype: TestCase\nname: t\nstatus: {}\ntestLevel: L2\nverifies: [REQ-XF-001]\n{}---\n\n```gherkin\nFeature: f\n  Scenario: S\n    Then ok\n```\n",
+                if o.tc_status.is_empty() { "active" } else { o.tc_status },
+                o.tc_extra
+            ),
         );
+        if o.second {
+            l.w("REQ-XF-002.md", "---\nid: REQ-XF-002\ntype: Requirement\nname: light\nstatus: approved\nreqDomain: software\nreqClass: system\n---\n\nShall light.\n");
+            l.w("Arch/Light.md", "---\ntype: PartDef\nname: Light\ndomain: software\nsatisfies: [REQ-XF-002]\n---\n\nLights.\n");
+            l.w(
+                "TC-XF-002.md",
+                "---\nid: TC-XF-002\ntype: TestCase\nname: u\nstatus: active\ntestLevel: L2\nverifies: [REQ-XF-002]\ntestFunctions:\n  - function: tests::shared\n---\n\nLight test.\n",
+            );
+        }
         l.w("TE-XF-001.md", "---\nid: TE-XF-001\ntype: TestEnvironment\nname: rig\nstatus: available\nenvironmentKind: hil\n---\n\nRig.\n");
         if o.plan {
             l.w("TP-XF-001.md", "---\ntype: TestPlan\nid: TP-XF-001\nname: plan\nstatus: approved\nscope: hil\nconfigurations: [CONF-XB]\nrunsOn: [TE-XF-001]\ntestCases: [TC-XF-001]\n---\n\nPlan.\n");
@@ -97,6 +118,30 @@ impl Line {
         a.push(&fs);
         let (o, e, c) = self.sy(&a);
         assert_eq!(c, 0, "{o}{e}");
+    }
+
+    /// Ingest `content` in `format` (with `--config` when given); returns (stdout, stderr, exit).
+    fn ingest_fmt(&self, config: Option<&str>, format: &str, content: &str) -> (String, String, i32) {
+        let n = N.fetch_add(1, Ordering::SeqCst);
+        let f = self.root.parent().unwrap().join(format!("r{n}.json"));
+        std::fs::write(&f, content).unwrap();
+        let fs = f.to_string_lossy().into_owned();
+        let mut a = vec!["ingest-results", "--format", format];
+        if let Some(c) = config {
+            a.extend(["--config", c]);
+        }
+        a.push(&fs);
+        self.sy(&a)
+    }
+
+    /// `trace <req> --config <config>`, the row of `tc`.
+    fn trace_of(&self, req: &str, tc: &str, config: &str) -> String {
+        let (o, _, _) = self.sy(&["trace", req, "--config", config]);
+        o.lines().filter(|l| l.contains(tc)).collect::<Vec<_>>().join("\n")
+    }
+
+    fn sidecar_text(&self) -> String {
+        std::fs::read_to_string(self.root.join(".syscribe/results.json")).unwrap()
     }
 
     fn sidecar(&self) -> Value {
@@ -304,7 +349,8 @@ fn a_staged_configuration_neither_gives_nor_receives() {
 }
 
 #[test]
-fn global_evidence_is_unchanged() {
+fn with_transfer_on_an_invariant_global_pass_counts_unmarked() {
+    // ADR-SYS-EVXFER-002 rule 1: the slice of TC-XF-001 is the same in every product, so the global pass counts.
     let l = Line::new(&Opts { toml: CREDIT, ..Default::default() });
     l.ingest(None, "pass", BUILD);
     assert_eq!(l.trace("CONF-XB"), "| TC-XF-001 [pass] | t | L2 | 1 |", "global counts for every Configuration, unmarked");
@@ -511,3 +557,269 @@ fn no_transferred_excludes_it_and_off_leaves_the_manifest_unchanged() {
     assert!(manifest(&l, &[])["readiness"].get("evidenceTransfer").is_none());
 }
 
+
+// ── TC-TRS-EVXFER-008: global evidence on an invariant slice only (ADR-SYS-EVXFER-002) ──
+
+const WITHHELD: &str = "global pass withheld: slice varies (Arch::Brake)";
+
+#[test]
+fn a_global_pass_on_a_varying_slice_is_withheld_from_every_configuration() {
+    let l = Line::new(&Opts { toml: CREDIT, brake_gated: true, ..Default::default() });
+    l.ingest(None, "pass", BUILD);
+    for c in ["CONF-XA", "CONF-XB", "CONF-XC"] {
+        assert_eq!(l.trace(c), format!("| TC-XF-001 [unknown; {WITHHELD}] | t | L2 | 1 |"), "{c}");
+    }
+    // report mode withholds it too
+    l.w(".syscribe.toml", REPORT);
+    assert_eq!(l.trace("CONF-XB"), format!("| TC-XF-001 [unknown; {WITHHELD}] | t | L2 | 1 |"));
+}
+
+#[test]
+fn a_global_failure_on_a_varying_slice_counts_everywhere() {
+    let l = Line::new(&Opts { toml: CREDIT, brake_gated: true, ..Default::default() });
+    l.ingest(None, "fail", BUILD);
+    assert_eq!(l.trace("CONF-XB"), "| TC-XF-001 [fail] | t | L2 | 1 |");
+}
+
+#[test]
+fn with_transfer_off_a_global_pass_on_a_varying_slice_still_counts() {
+    let l = Line::new(&Opts { toml: "", brake_gated: true, ..Default::default() });
+    l.ingest(None, "pass", BUILD);
+    assert_eq!(l.trace("CONF-XB"), "| TC-XF-001 [pass] | t | L2 | 1 |");
+    assert!(l.findings("W620").is_empty());
+}
+
+#[test]
+fn every_global_section_is_checked_and_a_shared_function_counts_for_the_invariant_test() {
+    // function level: TC-XF-001 (varying) and TC-XF-002 (invariant) both name tests::shared
+    let l = Line::new(&Opts { toml: CREDIT, brake_gated: true, second: true, tc_extra: "testFunctions:\n  - function: tests::shared\n", ..Default::default() });
+    let cargo = "{\"type\":\"test\",\"event\":\"ok\",\"name\":\"tests::shared\"}\n";
+    let (o, e, c) = l.ingest_fmt(None, "cargo-json", cargo);
+    assert_eq!(c, 0, "{o}{e}");
+    assert_eq!(l.trace_of("REQ-XF-001", "TC-XF-001", "CONF-XB"), format!("| TC-XF-001 [unknown; {WITHHELD}] | t | L2 | 1 |"));
+    assert_eq!(l.trace_of("REQ-XF-002", "TC-XF-002", "CONF-XB"), "| TC-XF-002 [pass] | u | L2 | 0 |");
+    // session log
+    let l = Line::new(&Opts { toml: CREDIT, brake_gated: true, ..Default::default() });
+    let (o, e, c) = l.ingest_fmt(None, "session-log", r#"[{"testCase":"TC-XF-001","scenario":"S","steps":["looked"],"result":"pass"}]"#);
+    assert_eq!(c, 0, "{o}{e}");
+    assert_eq!(l.trace("CONF-XB"), format!("| TC-XF-001 [unknown; {WITHHELD}] | t | L2 | 1 |"));
+}
+
+#[test]
+fn a_withheld_global_pass_does_not_block_a_transfer() {
+    let l = Line::new(&Opts { toml: CREDIT, brake_gated: true, ..Default::default() });
+    l.ingest(None, "pass", BUILD);
+    l.ingest_raw(Some("CONF-XA"), r#"[{"testCase":"TC-XF-001","scenario":"S","verdict":"pass","provenance":{"build":{"commit":"abc"}}}]"#);
+    let t = l.trace("CONF-XC");
+    assert!(t.starts_with("| TC-XF-001 [pass, transferred from CONF-XA"), "{t}");
+    // a direct record of the Configuration replaces the global one
+    assert!(l.trace("CONF-XA").starts_with("| TC-XF-001 [pass"), "{}", l.trace("CONF-XA"));
+}
+
+#[test]
+fn a_staged_configuration_takes_an_invariant_global_pass_only() {
+    let l = Line::new(&Opts { toml: CREDIT, staged: true, ..Default::default() });
+    l.ingest(None, "pass", BUILD);
+    assert_eq!(l.trace("CONF-XS"), "| TC-XF-001 [pass] | t | L2 | 1 |");
+    let l = Line::new(&Opts { toml: CREDIT, staged: true, brake_gated: true, ..Default::default() });
+    l.ingest(None, "pass", BUILD);
+    assert!(l.trace("CONF-XS").contains("[unknown; global pass withheld"), "{}", l.trace("CONF-XS"));
+}
+
+// ── TC-TRS-EVXFER-009: readers, results transfer, W620, W618 ──────────────────
+
+#[test]
+fn readers_mark_a_withheld_global_pass() {
+    let l = Line::new(&Opts { toml: CREDIT, brake_gated: true, plan: true, ..Default::default() });
+    l.ingest(None, "pass", r#"{"build":{"commit":"abc"},"environment":"TE-XF-001"}"#);
+    // testplan
+    let (o, _, _) = l.sy(&["testplan", "TP-XF-001", "--json"]);
+    let v: Value = serde_json::from_str(&o).unwrap_or_else(|e| panic!("{e}: {o}"));
+    let row = &v["verdictByConfiguration"][0];
+    assert_eq!(row["configuration"], "CONF-XB", "{o}");
+    assert_eq!(row["verdict"], "incomplete", "{o}");
+    assert_eq!(row["withheld"][0]["testCase"], "TC-XF-001", "{o}");
+    assert_eq!(row["withheld"][0]["reason"], "slice varies (Arch::Brake)", "{o}");
+    let w = l.findings("W615");
+    assert!(w.iter().any(|f| f.contains(&format!("TC-XF-001 @ TE-XF-001 in CONF-XB (missing, {WITHHELD})"))), "{w:?}");
+    // matrix --json
+    let (o, _, _) = l.sy(&["matrix", "--json"]);
+    let v: Value = serde_json::from_str(&o).unwrap();
+    let row = &v["rows"][0];
+    assert_eq!(row["cells"]["CONF-XB"], "covered", "{o}");
+    assert_eq!(row["verdicts"]["CONF-XB"]["globalWithheld"], true, "{o}");
+    // show
+    let (o, _, _) = l.sy(&["show", "TC-XF-001"]);
+    assert!(o.contains(&format!("CONF-XB: — ({WITHHELD})")), "{o}");
+    // results failures, with and without a lens
+    let (o, _, _) = l.sy(&["results", "failures", "--config", "CONF-XB"]);
+    assert!(o.contains(&format!("TC-XF-001 @ CONF-XB  {WITHHELD}")), "{o}");
+    let (o, _, _) = l.sy(&["results", "failures"]);
+    assert!(o.contains(&format!("TC-XF-001 @ CONF-XA  {WITHHELD}")) && o.contains(&format!("TC-XF-001 @ CONF-XC  {WITHHELD}")), "{o}");
+    let (o, _, _) = l.sy(&["results", "failures", "--json"]);
+    let v: Value = serde_json::from_str(&o).unwrap();
+    assert_eq!(v["withheld"].as_array().map(Vec::len), Some(3), "{o}");
+}
+
+#[test]
+fn results_transfer_lists_global_evidence_counted_or_withheld() {
+    let l = Line::new(&Opts { toml: CREDIT, brake_gated: true, ..Default::default() });
+    l.ingest(None, "pass", BUILD);
+    let v = l.transfer_json("CONF-XB");
+    let g = &v["global"][0];
+    assert_eq!((g["testCase"].as_str(), g["source"].as_str(), g["state"].as_str()), (Some("TC-XF-001"), Some("global"), Some("withheld")), "{v}");
+    assert_eq!(g["reason"], "slice varies (Arch::Brake)");
+    let (o, _, _) = l.sy(&["results", "transfer", "--config", "CONF-XB"]);
+    assert!(o.contains("TC-XF-001 / S  [pass] from global  withheld: slice varies (Arch::Brake)"), "{o}");
+    let mut mcp = common::Mcp::start(&l.root);
+    mcp.initialize();
+    assert_eq!(mcp.call_tool("results_transfer", json!({"config": "CONF-XB"})), v);
+    let l = Line::new(&Opts { toml: CREDIT, ..Default::default() });
+    l.ingest(None, "pass", BUILD);
+    assert_eq!(l.transfer_json("CONF-XB")["global"][0]["state"], "counted");
+}
+
+#[test]
+fn w620_names_the_configurations_and_the_member() {
+    let l = Line::new(&Opts { toml: CREDIT, brake_gated: true, ..Default::default() });
+    l.ingest(None, "pass", BUILD);
+    let w = l.findings("W620");
+    assert_eq!(w.len(), 1, "{w:?}");
+    assert!(w[0].contains("TC-XF-001") && w[0].contains("CONF-XA, CONF-XB, CONF-XC") && w[0].contains("Arch::Brake"), "{w:?}");
+    // a failure is never withheld
+    l.ingest(None, "fail", BUILD);
+    assert!(l.findings("W620").is_empty());
+    // a draft TestCase is exempt
+    let l = Line::new(&Opts { toml: CREDIT, brake_gated: true, tc_status: "draft", ..Default::default() });
+    l.ingest(None, "pass", BUILD);
+    assert!(l.findings("W620").is_empty());
+    let (o, _, _) = l.sy(&["explain", "W620"]);
+    assert!(o.contains("withheld"), "{o}");
+}
+
+#[test]
+fn w618_compares_a_counted_global_record_with_a_direct_one() {
+    let l = Line::new(&Opts { toml: CREDIT, ..Default::default() });
+    l.ingest(None, "pass", BUILD);
+    l.ingest(Some("CONF-XB"), "fail", BUILD);
+    let w = l.findings("W618");
+    assert_eq!(w.len(), 1, "{w:?}");
+    assert!(w[0].contains("TC-XF-001 / S") && w[0].contains("global") && w[0].contains("CONF-XB"), "{w:?}");
+    // a varying slice is not a divergence
+    let l = Line::new(&Opts { toml: CREDIT, brake_gated: true, ..Default::default() });
+    l.ingest(None, "pass", BUILD);
+    l.ingest(Some("CONF-XB"), "fail", BUILD);
+    assert!(l.findings("W618").is_empty());
+}
+
+// ── TC-TRS-EVXFER-010: the ingest notice and MCP `config` ─────────────────────
+
+const ONE_RECORD: &str = r#"[{"testCase":"TC-XF-001","scenario":"S","verdict":"pass"}]"#;
+
+#[test]
+fn a_global_ingest_into_a_product_line_prints_one_notice() {
+    let l = Line::new(&Opts { toml: "", brake_gated: true, ..Default::default() });
+    let (o, e, c) = l.ingest_fmt(None, "records", ONE_RECORD);
+    assert_eq!(c, 0, "{o}{e}");
+    let notes: Vec<&str> = e.lines().filter(|x| x.starts_with("notice:")).collect();
+    assert_eq!(notes.len(), 1, "{e}");
+    assert!(notes[0].contains("1 of 1 matched TestCase") && notes[0].contains("--config"), "{e}");
+    assert!(!o.contains("notice:"), "{o}");
+    let (_, e, _) = l.ingest_fmt(Some("CONF-XA"), "records", ONE_RECORD);
+    assert!(!e.contains("notice:"), "{e}");
+    // an invariant slice: still one notice, naming none that varies
+    let l = Line::new(&Opts { toml: "", ..Default::default() });
+    let (_, e, _) = l.ingest_fmt(None, "records", ONE_RECORD);
+    assert!(e.contains("notice:") && e.contains("0 of 1 matched TestCase"), "{e}");
+    // fewer than two complete Configurations: not a product line
+    let l = Line::new(&Opts { toml: "", ..Default::default() });
+    std::fs::remove_file(l.root.join("Configurations/CONF-XB.md")).unwrap();
+    std::fs::remove_file(l.root.join("Configurations/CONF-XC.md")).unwrap();
+    let (_, e, c) = l.ingest_fmt(None, "records", ONE_RECORD);
+    assert_eq!(c, 0);
+    assert!(!e.contains("notice:"), "{e}");
+}
+
+#[test]
+fn mcp_ingest_results_accepts_a_configuration_and_returns_the_notice() {
+    let l = Line::new(&Opts { toml: "", brake_gated: true, tc_extra: "testFunctions:\n  - function: tests::brake_ok\n", ..Default::default() });
+    let cargo = "{\"type\":\"test\",\"event\":\"ok\",\"name\":\"tests::brake_ok\"}\n";
+    let mut mcp = common::Mcp::start(&l.root);
+    mcp.initialize();
+    let r = mcp.call_tool("ingest_results", json!({"content": cargo, "format": "cargo-json", "config": "CONF-XA", "dry_run": false}));
+    assert!(r.get("notice").is_none(), "{r}");
+    assert_eq!(l.sidecar()["by_config"]["CONF-XA"]["by_leaf"]["brake_ok"], "pass", "{r}");
+    let bad = mcp.call_tool_raw("ingest_results", json!({"content": cargo, "format": "cargo-json", "config": "CONF-NOPE", "dry_run": false}));
+    assert_eq!(bad["isError"], true, "{bad}");
+    let r = mcp.call_tool("ingest_results", json!({"content": cargo, "format": "cargo-json", "dry_run": true}));
+    assert!(r["notice"].as_str().is_some_and(|n| n.contains("1 of 1 matched TestCase") && n.contains("config")), "{r}");
+}
+
+// ── TC-TRS-EVXFER-011: results attach ──────────────────────────────────────────
+
+#[test]
+fn results_attach_moves_a_global_record_and_stamps_its_slice() {
+    let l = Line::new(&Opts { toml: CREDIT, brake_gated: true, ..Default::default() });
+    l.ingest(None, "pass", BUILD);
+    let before = l.sidecar_text();
+    let (o, e, c) = l.sy(&["results", "attach", "--config", "CONF-XA", "--dry-run"]);
+    assert_eq!(c, 0, "{o}{e}");
+    assert!(o.contains("TC-XF-001"), "{o}");
+    assert_eq!(before, l.sidecar_text(), "--dry-run writes nothing");
+    let (o, e, c) = l.sy(&["results", "attach", "--config", "CONF-XA", "--json"]);
+    assert_eq!(c, 0, "{o}{e}");
+    let v: Value = serde_json::from_str(&o).unwrap_or_else(|x| panic!("{x}: {o}"));
+    assert_eq!(v["moved"][0]["testCase"], "TC-XF-001", "{o}");
+    let s = l.sidecar();
+    assert!(s.get("records").is_none_or(|r| r.as_array().unwrap().is_empty()), "{s}");
+    assert!(s["by_config"]["CONF-XA"]["records"][0]["sliceHash"].as_str().unwrap().starts_with("blake3:"), "{s}");
+    assert_eq!(l.trace("CONF-XA"), "| TC-XF-001 [pass] | t | L2 | 1 |");
+    assert!(l.findings("W620").is_empty());
+}
+
+#[test]
+fn results_attach_refuses_stale_records_out_of_projection_and_shared_functions() {
+    // stale (W091): the TestCase changed after the ingest
+    let l = Line::new(&Opts { toml: CREDIT, ..Default::default() });
+    l.ingest(None, "pass", BUILD);
+    l.w("TC-XF-001.md", "---\nid: TC-XF-001\ntype: TestCase\nname: t\nstatus: active\ntestLevel: L2\nverifies: [REQ-XF-001]\n---\n\n```gherkin\nFeature: f\n  Scenario: S\n    Then something else\n```\n");
+    let before = l.sidecar_text();
+    let (o, e, c) = l.sy(&["results", "attach", "--config", "CONF-XA"]);
+    assert_eq!(c, 1, "{o}{e}");
+    assert!(format!("{o}{e}").contains("stale"), "{o}{e}");
+    assert_eq!(before, l.sidecar_text());
+    let (o, e, c) = l.sy(&["results", "attach", "--config", "CONF-XA", "--skip-refused"]);
+    assert_eq!(c, 0, "{o}{e}");
+    assert_eq!(l.sidecar()["records"].as_array().map(Vec::len), Some(1), "the refused record stays global");
+    // not in the Configuration's projection
+    let l = Line::new(&Opts { toml: CREDIT, tc_extra: "appliesWhen: Features::Camera\n", ..Default::default() });
+    l.ingest(None, "pass", BUILD);
+    let (o, e, c) = l.sy(&["results", "attach", "--config", "CONF-XB", "--test", "TC-XF-001"]);
+    assert_eq!(c, 1, "{o}{e}");
+    assert!(format!("{o}{e}").contains("not in CONF-XB's projection"), "{o}{e}");
+    // a function another TestCase also names
+    let l = Line::new(&Opts { toml: CREDIT, second: true, tc_extra: "testFunctions:\n  - function: tests::shared\n", ..Default::default() });
+    let (_, _, c) = l.ingest_fmt(None, "cargo-json", "{\"type\":\"test\",\"event\":\"ok\",\"name\":\"tests::shared\"}\n");
+    assert_eq!(c, 0);
+    let (o, e, c) = l.sy(&["results", "attach", "--config", "CONF-XA", "--test", "TC-XF-001"]);
+    assert_eq!(c, 1, "{o}{e}");
+    assert!(format!("{o}{e}").contains("TC-XF-002"), "{o}{e}");
+}
+
+#[test]
+fn results_attach_moves_function_level_and_session_log_evidence() {
+    let l = Line::new(&Opts { toml: CREDIT, tc_extra: "testFunctions:\n  - function: tests::brake_ok\n", ..Default::default() });
+    let (_, _, c) = l.ingest_fmt(None, "cargo-json", "{\"type\":\"test\",\"event\":\"ok\",\"name\":\"tests::brake_ok\"}\n");
+    assert_eq!(c, 0);
+    let (_, _, c) = l.ingest_fmt(None, "session-log", r#"[{"testCase":"TC-XF-001","scenario":"S","steps":["looked"],"result":"pass"}]"#);
+    assert_eq!(c, 0);
+    let (o, e, c) = l.sy(&["results", "attach", "--config", "CONF-XA", "--test", "TC-XF-001"]);
+    assert_eq!(c, 0, "{o}{e}");
+    let s = l.sidecar();
+    assert!(s["by_leaf"].as_object().unwrap().is_empty(), "{s}");
+    assert!(s["by_scenario"].as_object().unwrap().is_empty(), "{s}");
+    assert_eq!(s["by_config"]["CONF-XA"]["by_leaf"]["brake_ok"], "pass", "{s}");
+    assert_eq!(s["by_config"]["CONF-XA"]["by_scenario"]["TC-XF-001::S"], "pass", "{s}");
+    let (o, _, _) = l.sy(&["help", "results"]);
+    assert!(o.contains("results attach"), "{o}");
+}

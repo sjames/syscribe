@@ -1409,7 +1409,8 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
     // W618 (ADR-SYS-EVXFER-001 rule 11): two Configurations whose verification slices of a TestCase are identical hold
     // direct records that disagree, pass against fail. Raised only when transfer is on; the base model only (a lensed
     // view has no per-Configuration sections).
-    if let Some(results) = config.results.as_ref().filter(|r| config.transfer.on() && r.by_config.len() > 1) {
+    // ADR-SYS-EVXFER-002 rule 9: also a counted global record against a direct one.
+    if let Some(results) = config.results.as_ref().filter(|r| config.transfer.on() && r.view_of.is_none() && (r.by_config.len() > 1 || (!r.by_config.is_empty() && !r.records.is_empty()))) {
         for d in xfer.divergences(results) {
             let file = elements
                 .iter()
@@ -1423,6 +1424,19 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
             if let Some(e) = &d.environment {
                 key.push_str(&format!(" @ {e}"));
             }
+            if d.source == crate::evidence_transfer::GLOBAL {
+                findings.push(warning(
+                    "W618",
+                    &file,
+                    &format!(
+                        "{key}: a global (config-less) record says {} and {}'s own record says {}, although the verification slice is the same in every complete Configuration that contains the TestCase: the model misses something that differs between the products, or the test is not deterministic. Model the difference, ingest per Configuration (`results attach --config`), or fix the test",
+                        crate::results::verdict_name(d.source_verdict),
+                        d.target,
+                        crate::results::verdict_name(d.target_verdict)
+                    ),
+                ));
+                continue;
+            }
             findings.push(warning(
                 "W618",
                 &file,
@@ -1434,6 +1448,26 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
                     crate::results::verdict_name(d.source_verdict),
                     d.target,
                     crate::results::verdict_name(d.target_verdict)
+                ),
+            ));
+        }
+    }
+
+    // W620 (ADR-SYS-EVXFER-002, REQ-TRS-EVXFER-009): a global (config-less) pass or waiver withheld from at least one
+    // Configuration because the TestCase's verification slice varies between products. Raised only with transfer on,
+    // on the stored results (a Configuration's view has its own), and not for a draft TestCase.
+    if let Some(results) = config.results.as_ref().filter(|r| config.transfer.on() && r.view_of.is_none() && r.has_global()) {
+        for (tc, (configs, why)) in xfer.withheld_everywhere(results) {
+            let Some(e) = elements.iter().find(|e| e.frontmatter.element_type == Some(ElementType::TestCase) && crate::result_join::canonical(e) == tc) else { continue };
+            if e.frontmatter.status.as_deref() == Some("draft") {
+                continue;
+            }
+            findings.push(warning(
+                "W620",
+                &e.file_path,
+                &format!(
+                    "{tc}: its global (config-less) pass is withheld from {} because its verification {why}: a result that names no product counts only when the slice is the same in every product. Ingest it per Configuration (`ingest-results --config <CONF>`, or `results attach --config <CONF>` for what is stored), or make the slice the same",
+                    configs.into_iter().collect::<Vec<_>>().join(", ")
                 ),
             ));
         }
@@ -2435,7 +2469,7 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
                         for tf in fns {
                             if let serde_yaml::Value::Mapping(map) = tf {
                                 if let Some(serde_yaml::Value::String(func)) = map.get(&func_key) {
-                                    let v = results.verdict_for(func);
+                                    let v = results.tc_function_verdict(tc, func);
                                     if matches!(v, FnVerdict::Fail | FnVerdict::Missing | FnVerdict::Flaky) {
                                         let tc_id = tc
                                             .frontmatter
@@ -2447,7 +2481,12 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
                                             FnVerdict::Flaky => "flaky",
                                             _ => "missing",
                                         };
-                                        bad.push((tc_id.to_string(), format!("{func}{in_cfg}"), what.to_string()));
+                                        // A global pass withheld from this Configuration says why (ADR-SYS-EVXFER-002).
+                                        let what = match results.withheld.get(&crate::result_join::canonical(tc)).filter(|w| w.functions.contains(func.as_str())) {
+                                            Some(w) => format!("{what}, {}", w.suffix()),
+                                            None => what.to_string(),
+                                        };
+                                        bad.push((tc_id.to_string(), format!("{func}{in_cfg}"), what));
                                     }
                                 }
                             }
@@ -2457,7 +2496,8 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
                     // without `testFunctions:` is judged on its recorded results there; a rig with no passing result
                     // is missing exactly as an absent function is, and a failure on it is a failure.
                     let envs = crate::result_join::runs_on_ids(elem, elements, &resolver);
-                    if !envs.is_empty() && results.has_records() {
+                    // A view whose global records were all withheld (ADR-SYS-EVXFER-002) still judges its rigs.
+                    if !envs.is_empty() && (results.has_records() || !results.withheld.is_empty()) {
                         let unhealthy = crate::result_join::unhealthy_environments(elements);
                         for env in &envs {
                             let view = results.view_for_env(env, &unhealthy);
@@ -2472,6 +2512,11 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
                                 let what = match results.transfers.get(&crate::result_join::canonical(tc)) {
                                     Some(n) if n.rests_on_transfer() || !n.uncredited.is_empty() => format!("{what}, {}", n.suffix()),
                                     _ => what.to_string(),
+                                };
+                                // A global pass withheld from this Configuration says why (ADR-SYS-EVXFER-002).
+                                let what = match results.withheld.get(&crate::result_join::canonical(tc)) {
+                                    Some(w) if what == "missing" => format!("{what}, {}", w.suffix()),
+                                    _ => what,
                                 };
                                 bad.push((tc_id.to_string(), format!("@ {env}{in_cfg}"), what));
                             }

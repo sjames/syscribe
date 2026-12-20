@@ -836,14 +836,15 @@ The `lint-docs` command scans external `.md`/`.svg` docs, and the other text fil
 
 A duplicate `TestPlan` `id` is the generic `E101` (duplicate stable id).
 
-## Evidence transfer (W618, W619, ADR-SYS-EVXFER-001)
+## Evidence transfer (W618–W620, ADR-SYS-EVXFER-001, ADR-SYS-EVXFER-002)
 
 Dormant unless `[results] transfer` is set; see `docs/model-guide/evidence-transfer.md`.
 
 | Code | Severity | Condition |
 |---|---|---|
-| `W618` | warning | two Configurations hold direct records for the same key (test, scenario, environment) of a TestCase whose stored slices are identical (`ADR-SYS-EVXFER-001`, `[results] transfer` on), and one records `pass` while the other records `fail`: the model misses a difference between the products, or the test is not deterministic. One finding per key, on the TestCase, naming both Configurations. Not raised with transfer `off`, for a `transferable: false` TestCase, or for a staged Configuration (REQ-TRS-EVXFER-006) |
+| `W618` | warning | two Configurations hold direct records for the same key (test, scenario, environment) of a TestCase whose stored slices are identical (`ADR-SYS-EVXFER-001`, `[results] transfer` on), and one records `pass` while the other records `fail`: the model misses a difference between the products, or the test is not deterministic. Also a global (config-less) record and a Configuration's direct record of the same key that disagree when the TestCase's slice is the same in every complete Configuration (`ADR-SYS-EVXFER-002` rule 9; named `global`). One finding per key, on the TestCase, naming both. Not raised with transfer `off`, for a `transferable: false` TestCase (between Configurations), or for a staged Configuration (REQ-TRS-EVXFER-006, REQ-TRS-EVXFER-009) |
 | `W619` | warning | a malformed `[results] transfer` / `transfer_max_asil` / `transfer_max_sil` / `transfer_max_dal` entry in `.syscribe.toml` (the default applies), or a `transferable:` on a TestCase that is not `true`/`false` (read as false) (REQ-TRS-EVXFER-006) |
+| `W620` | warning | with `[results] transfer` on, a non-draft TestCase's global (config-less, `ingest-results` without `--config`) `pass` or `waived` verdict is withheld from at least one Configuration because its verification slice is not the same in every complete Configuration that contains it (`ADR-SYS-EVXFER-002`): a result that names no product counts only on an invariant slice. One finding per TestCase, naming the Configurations and the first differing slice member. Failure-class verdicts always count and raise nothing. Fix: ingest per Configuration (`ingest-results --config`, or `results attach --config <CONF>` for stored evidence), or make the slice the same. Not raised with transfer `off` (REQ-TRS-EVXFER-009) |
 
 ## User-defined link types (E630–E636, W630, W631, ADR-SYS-LINKTYPE-001)
 

@@ -46,6 +46,15 @@ turning transfer on later needs no re-ingest; with transfer on, another Configur
 hashes identically may count the record (`help results`, "EVIDENCE TRANSFER"). Records ingested
 without `--config`, and sidecars written before this feature, carry no slice and never transfer.
 
+**Ingesting without `--config` into a product line (ADR-SYS-EVXFER-002).** In a model with two or more complete
+Configurations, an ingest without `--config` prints one line on stderr — `notice: … <n> of <m> matched
+TestCase(s) have a verification slice that varies between them …` — suggesting `--config`. It is not a finding;
+the exit status, stdout and the sidecar are unchanged, whatever the transfer mode. With `[results] transfer` on, a
+global `pass` of a TestCase whose slice varies counts for no product (`W620`; `help results`, "GLOBAL EVIDENCE");
+`results attach --config <CONF>` moves stored global evidence into one Configuration's section later. A global
+ingest stays right for host unit tests that do not vary. MCP `ingest_results` takes the same `config` and returns
+the notice as `notice`.
+
 Two source shapes, feeding two different verdict axes:
 
 - **`cargo-json`/`junit`** — automated test output, reduced to a per-**function**

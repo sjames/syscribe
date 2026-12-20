@@ -272,7 +272,9 @@ fn transfer_rule(g: &Guide) -> Option<String> {
         "Evidence transfer is on here (`[results] transfer = \"{mode}\"`): a verdict marked `transferred from CONF-A` was recorded on another product \
          whose verification slice is identical, never run on this one. Ingest results with `--config <CONF>` so they carry a slice; \
          `syscribe -m {root} results transfer --config <CONF>` explains why each record does or does not transfer. Set `transferable: false` on a TestCase \
-         whose outcome depends on something the model does not capture; treat `W618` (slice-identical records disagree) as a model gap or a flaky test, never silence it."
+         whose outcome depends on something the model does not capture; treat `W618` (slice-identical records disagree) as a model gap or a flaky test, never silence it. \
+         A result ingested without `--config` counts for a product only when the TestCase's slice is the same in every product (`W620` when it is withheld): \
+         ingest per product with `--config`, or move stored global evidence with `syscribe -m {root} results attach --config <CONF> --dry-run` first."
     ))
 }
 

@@ -272,6 +272,8 @@ pub(crate) struct ConfigStanding {
     pub gaps: Vec<syscribe_model::plan_coverage::Gap>,
     /// Members whose evidence in this view rests on another Configuration's (ADR-SYS-EVXFER-001): id → suffix.
     pub transferred: std::collections::BTreeMap<String, String>,
+    /// Members whose global pass is withheld from this view (ADR-SYS-EVXFER-002): id → reason.
+    pub withheld: std::collections::BTreeMap<String, String>,
 }
 
 /// The plan judged once per result view (GH #528, REQ-TRS-PLANCFG-001): a plan that names its
@@ -298,7 +300,7 @@ pub(crate) fn plan_standings(
         } else {
             "incomplete"
         };
-        ConfigStanding { config, verdict, gaps, transferred: Default::default() }
+        ConfigStanding { config, verdict, gaps, transferred: Default::default(), withheld: Default::default() }
     };
     match results {
         None => vec![one(None, &configs, None)],
@@ -312,6 +314,7 @@ pub(crate) fn plan_standings(
                 .map(|v| {
                     let mut st = one(v.config_id(), &v.configs, Some(&*v.results));
                     st.transferred = v.results.transfers.iter().filter(|(t, _)| members.contains(*t)).map(|(t, n)| (t.clone(), n.suffix())).collect();
+                    st.withheld = v.results.withheld.iter().filter(|(t, _)| members.contains(*t)).map(|(t, n)| (t.clone(), n.reason.clone())).collect();
                     st
                 })
                 .collect()
@@ -648,6 +651,8 @@ pub fn cmd_testplan_detail(
     let per_config: Vec<(&String, &'static str)> = standings.iter().filter_map(|s| s.config.as_ref().map(|c| (c, s.verdict))).collect();
     // Members whose verdict in a Configuration rests on another's evidence (ADR-SYS-EVXFER-001).
     let transferred_of = |c: &String| standings.iter().find(|s| s.config.as_ref() == Some(c)).map(|s| s.transferred.clone()).unwrap_or_default();
+    // Members whose global pass is withheld from a Configuration (ADR-SYS-EVXFER-002).
+    let withheld_of = |c: &String| standings.iter().find(|s| s.config.as_ref() == Some(c)).map(|s| s.withheld.clone()).unwrap_or_default();
 
     let demonstrates: Vec<String> =
         plan.frontmatter.demonstrates.clone().unwrap_or_default();
@@ -689,6 +694,10 @@ pub fn cmd_testplan_detail(
                 if !t.is_empty() {
                     row["transferred"] = json!(t.iter().map(|(tc, sfx)| json!({"testCase": tc, "note": sfx, "direct": false})).collect::<Vec<_>>());
                 }
+                let w = withheld_of(c);
+                if !w.is_empty() {
+                    row["withheld"] = json!(w.iter().map(|(tc, why)| json!({"testCase": tc, "reason": why})).collect::<Vec<_>>());
+                }
                 row
             }).collect::<Vec<_>>()),
             "requiredCoverage": declared.as_ref().map(|c| json!({
@@ -726,10 +735,11 @@ pub fn cmd_testplan_detail(
         if demonstrates.is_empty() { "—".to_string() } else { demonstrates.join(", ") }
     );
     println!("- Verdict: {verdict}");
-    if per_config.len() > 1 || per_config.iter().any(|(c, _)| !transferred_of(c).is_empty()) {
+    if per_config.len() > 1 || per_config.iter().any(|(c, _)| !transferred_of(c).is_empty() || !withheld_of(c).is_empty()) {
         for (c, v) in &per_config {
-            let t = transferred_of(c);
-            let note = if t.is_empty() { String::new() } else { format!(" ({})", t.iter().map(|(tc, sfx)| format!("{tc} {sfx}")).collect::<Vec<_>>().join("; ")) };
+            let mut notes: Vec<String> = transferred_of(c).iter().map(|(tc, sfx)| format!("{tc} {sfx}")).collect();
+            notes.extend(withheld_of(c).iter().map(|(tc, why)| format!("{tc} [unknown; global pass withheld: {why}]")));
+            let note = if notes.is_empty() { String::new() } else { format!(" ({})", notes.join("; ")) };
             println!("  - {c}: {v}{note}");
         }
     }

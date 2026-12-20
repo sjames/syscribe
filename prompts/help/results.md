@@ -7,6 +7,7 @@
     syscribe -m <root> results campaigns [--json]
     syscribe -m <root> results campaigns diff <subject[@config]> [<runA> <runB>] [--json]
     syscribe -m <root> results transfer --config <CONF-id> [--test <TC-id>] [--json]
+    syscribe -m <root> results attach --config <CONF-id> [--test <TC-id>]... [--dry-run] [--skip-refused] [--json]
 
 ## DESCRIPTION
 Retain a run with `syscribe -m <root> ingest-results --run <run-id> <file>`.
@@ -87,7 +88,7 @@ in `.syscribe.toml` (default `off`, every reader exactly as before).
   `B`, so ASIL D, SIL 4 and DAL A are refused), or a slice that differs.
 - Several sources: the worst verdict, every source listed. Transfer is computed when read and never
   written, so a model edit that breaks the equality removes it on the next read.
-- Global records (no `--config`) are unchanged: they count for every Configuration as before.
+- Global records (no `--config`) never transfer; see GLOBAL EVIDENCE below.
 
 Readers mark it: `trace` `TC-X [pass, transferred from CONF-A]` (`[unknown, transferred pass from
 CONF-A not credited: <reason>]` without credit), `matrix` `passing*` (`✓*`, with a footnote), `show
@@ -99,8 +100,31 @@ fail), and `W619` for a malformed setting or `transferable:`.
 `results transfer --config <C>` explains it read-only: every record of another Configuration as a
 candidate for `C`, `transferred` (credited or not, with the reason) or `refused: <reason>` (naming the
 first slice member that differs). `--test <TC>` narrows to one TestCase; `--json` gives `{configuration,
-mode, thresholds, candidates[]}`. MCP: `results_transfer {config, test?}`. A baseline manifest
+mode, thresholds, candidates[], global[]}`. MCP: `results_transfer {config, test?}`. A baseline manifest
 discloses what its readiness rests on (`help baseline`, `--no-transferred`).
+
+## GLOBAL EVIDENCE
+Evidence ingested without `--config` is global: it names no product (`ADR-SYS-EVXFER-002`). With transfer `off`
+it counts for every Configuration, as always. With `report` or `credit`, a global `pass` or `waived` verdict of a
+TestCase counts for a Configuration only when the TestCase's verification slice is the same in every complete
+Configuration that contains it; otherwise it is **withheld**: shown, never counted. All three global sections are
+checked (function-level through `testFunctions:`, session-log, records); failure verdicts always count; a staged
+Configuration takes only an invariant pass equal to its own slice. Readers show `TC-X [unknown; global pass
+withheld: slice varies (<member>)]` (`trace`, `testplan`, `show`, `results failures`, `W615`, LSP hover), `matrix
+--json` `globalWithheld: true`, and `results transfer --config <C>` lists each global result under `global` as
+`counted` or `withheld: <reason>`. `validate` raises `W620` once per non-draft TestCase whose global pass is
+withheld (`explain W620`), and `W618` also compares a counted global record with a direct one.
+
+`ingest-results` without `--config` in a model with two or more complete Configurations prints one `notice:` line
+on stderr with the number of matched TestCases whose slice varies (not a finding; exit status unchanged).
+
+`results attach --config <C> [--test <TC>]...` moves the global evidence of the named TestCases (all with global
+evidence by default) into `C`'s section as if it had been ingested with `--config C`: records are stamped with
+their slice in `C`; function-level and session-log verdicts move with their keys. Refused and listed: a record
+`W091` reports stale, a TestCase not in `C`'s projection, a function another TestCase not being moved also names,
+a key `C` already holds. Any refusal writes nothing (exit 1) unless `--skip-refused`. `--dry-run` lists what would
+move; `--json` gives `{configuration, dryRun, moved[], refused[]}`. The alternative is to re-ingest the report
+(`records_meta.source` names it) with `--config`.
 
 ## SEE ALSO
     ingest-results, audit, matrix, baseline

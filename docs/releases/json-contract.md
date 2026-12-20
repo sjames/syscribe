@@ -49,6 +49,17 @@ parse the response (`ADR-SYS-GEN-002`, GH #592), so they cannot drift from the c
   whose window closes exactly at the Configuration's stage, and no longer lists a parameter decided through `bindTo:`.
   The shapes are unchanged; `params export` hashes of affected models change (`W751` until re-exported).
 
+- GH #587 (`ADR-SYS-EVXFER-002`, `REQ-TRS-EVXFER-009`): with `[results] transfer` on, a `matrix` row's
+  `verdicts.<CONF>` entry gained an optional `globalWithheld: true` when a covering TestCase's global (config-less)
+  pass is withheld from that Configuration because its verification slice varies between products; such an entry is
+  now also present for a cell that is not passing or failing. Outside the published contracts: `results transfer
+  --json` and MCP `results_transfer` gained `global[]` (`{testCase, function, scenario, environment, condition,
+  unit, verdict, source: "global", state: "counted" | "withheld", reason}`); `testplan --json`
+  `verdictByConfiguration[]` gained an optional `withheld[]` (`{testCase, reason}`); `results failures --json`
+  gained an optional `withheld[]` (`{testCase, configuration, reason}`); MCP `ingest_results` gained the `config`
+  argument and returns `config` and `notice` when they apply; `results attach --json` is new
+  (`{configuration, dryRun, moved[], refused[]}`).
+
 - `matrix` gained `gaps` (GH #424): one entry per cell needing work, with the action to take, the linked tests and, for `create-test`, a suggested test id. Existing properties are unchanged.
 
 - `diff` gained `changes` (GH #423): each differing element with its type, side and `location` (file and line).

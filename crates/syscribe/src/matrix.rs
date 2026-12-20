@@ -70,6 +70,9 @@ thread_local! {
     /// The cells of the last grid whose verdict rests on transferred evidence (ADR-SYS-EVXFER-001):
     /// (requirement, configuration) → source Configurations. Empty with transfer off.
     static TRANSFERRED: std::cell::RefCell<BTreeMap<(String, String), BTreeSet<String>>> = const { std::cell::RefCell::new(BTreeMap::new()) };
+    /// The cells of the last grid with a covering TestCase whose global pass is withheld from that Configuration
+    /// (ADR-SYS-EVXFER-002): (requirement, configuration). Empty with transfer off.
+    static WITHHELD: std::cell::RefCell<BTreeSet<(String, String)>> = const { std::cell::RefCell::new(BTreeSet::new()) };
     /// `matrix --repos` (GH #543): the rows that are peer requirements, display id → repo alias. Empty without it.
     static PEERS: std::cell::RefCell<std::collections::HashMap<String, String>> = std::cell::RefCell::new(std::collections::HashMap::new());
 }
@@ -220,9 +223,11 @@ pub fn cmd_matrix_features(elements: &[RawElement], json: bool) {
     println!("Legend: ✓ selected");
 }
 
-/// One participating TestCase of a column: `(effective appliesWhen, verifies, verdict, is_draft, transferred from)`. The last
-/// names the Configurations whose evidence the verdict rests on (ADR-SYS-EVXFER-001); empty for direct evidence.
-type ColTc = (Option<FeatureExpr>, Vec<String>, TcVerdict, bool, Vec<String>);
+/// One participating TestCase of a column: `(effective appliesWhen, verifies, verdict, is_draft, transferred from,
+/// global pass withheld)`. `transferred from` names the Configurations whose evidence the verdict rests on
+/// (ADR-SYS-EVXFER-001), empty for direct evidence; the last is true when the column withholds the TestCase's global
+/// pass (ADR-SYS-EVXFER-002).
+type ColTc = (Option<FeatureExpr>, Vec<String>, TcVerdict, bool, Vec<String>, bool);
 
 /// Classify one (requirement, configuration-selection) cell as
 /// `"na" | "covered" | "passing" | "gap"`. Single definition shared by the
@@ -258,7 +263,7 @@ fn cell_state(
     let mut any_pass = false;
     let mut any_direct_pass = false;
     let mut any_fail = false;
-    for (texpr, ver, verdict, is_draft, from) in tcs {
+    for (texpr, ver, verdict, is_draft, from, _) in tcs {
         if !ver.iter().any(|v| rkeys.iter().any(|k| k == v)) {
             continue;
         }
@@ -333,12 +338,14 @@ fn participating_tcs(
                 .filter(|n| n.rests_on_transfer())
                 .map(|n| n.counted.iter().cloned().collect())
                 .unwrap_or_default();
+            let withheld = evidence.is_some_and(|ev| ev.withheld.contains_key(&syscribe_model::result_join::canonical(e)));
             (
                 variability::effective_expr_canon(e, pkg, feat_alias),
                 e.frontmatter.verifies.clone().unwrap_or_default(),
                 tc_verdict(e, evidence),
                 e.frontmatter.status.as_deref() == Some("draft"),
                 from,
+                withheld,
             )
         })
         .collect()
@@ -354,9 +361,10 @@ fn column_tcs(
     evidence: Option<&ResultsData>,
     ids: &[String],
 ) -> Vec<Vec<ColTc>> {
-    let per_config = evidence.is_some_and(|e| !e.by_config.is_empty());
-    // ADR-SYS-EVXFER-001: with `[results] transfer` on, a column also reads the evidence other Configurations transfer.
+    // ADR-SYS-EVXFER-001: with `[results] transfer` on, a column also reads the evidence other Configurations transfer,
+    // and global evidence counts for it only on an invariant slice (ADR-SYS-EVXFER-002).
     let settings = syscribe_model::evidence_transfer::active();
+    let per_config = evidence.is_some_and(|e| syscribe_model::evidence_transfer::needs_config_views(e, &settings));
     let xfer = syscribe_model::evidence_transfer::Transfer::new(elements, &settings);
     ids.iter()
         .map(|id| {
@@ -466,20 +474,33 @@ fn active_grid(
 
     // The sources of every evidenced cell that rests on transfer, for the footnote and `--json`.
     let mut transferred: BTreeMap<(String, String), BTreeSet<String>> = BTreeMap::new();
+    let mut withheld: BTreeSet<(String, String)> = BTreeSet::new();
     for r in &reqs {
         let rkeys = keys(r);
-        for ((cid, _), tcs) in cfg_sel.iter().zip(col_tcs.iter()) {
-            for (_, ver, _, is_draft, from) in tcs {
-                if !*is_draft && !from.is_empty() && ver.iter().any(|v| rkeys.iter().any(|k| k == v)) {
+        for ((cid, sel), tcs) in cfg_sel.iter().zip(col_tcs.iter()) {
+            for (texpr, ver, _, is_draft, from, held) in tcs {
+                if *is_draft || !ver.iter().any(|v| rkeys.iter().any(|k| k == v)) {
+                    continue;
+                }
+                if !from.is_empty() {
                     transferred.entry((disp_id(r), cid.clone())).or_default().extend(from.iter().cloned());
+                }
+                if *held && texpr.as_ref().is_none_or(|e| e.eval(&|q: &str| sel.get(q).copied().unwrap_or(false))) {
+                    withheld.insert((disp_id(r), cid.clone()));
                 }
             }
         }
     }
     TRANSFERRED.with(|t| *t.borrow_mut() = transferred);
+    WITHHELD.with(|t| *t.borrow_mut() = withheld);
 
     let coverage = Coverage::compute(&cfg_sel, &grid);
     (cfg_sel, grid, coverage)
+}
+
+/// A covering TestCase of the cell has its global pass withheld from the Configuration (ADR-SYS-EVXFER-002).
+fn cell_withheld(req: &str, config: &str) -> bool {
+    WITHHELD.with(|t| t.borrow().contains(&(req.to_string(), config.to_string())))
 }
 
 /// The source Configurations of a cell whose verdict rests on transferred evidence, from the last grid.
@@ -613,9 +634,15 @@ pub fn matrix_json(
             let mut verdicts = serde_json::Map::new();
             for ((cid, _), s) in cfg_sel.iter().zip(cells) {
                 cell_map.insert(cid.clone(), json!(*s));
-                if xfer_on && matches!(*s, "passing" | "passing*" | "failing") {
+                let held = xfer_on && cell_withheld(id, cid);
+                if xfer_on && (held || matches!(*s, "passing" | "passing*" | "failing")) {
                     let from: Vec<String> = cell_transfers(id, cid).map(|f| f.into_iter().collect()).unwrap_or_default();
-                    verdicts.insert(cid.clone(), json!({ "direct": *s == "passing" || (from.is_empty()), "transferredFrom": from }));
+                    let mut v = json!({ "direct": *s == "passing" || (from.is_empty()), "transferredFrom": from });
+                    // ADR-SYS-EVXFER-002 rule 6: a global pass of a covering TestCase is withheld from this column.
+                    if held {
+                        v["globalWithheld"] = json!(true);
+                    }
+                    verdicts.insert(cid.clone(), v);
                 }
             }
             let mut row = json!({ "id": id, "cells": cell_map });

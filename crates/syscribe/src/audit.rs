@@ -361,7 +361,7 @@ pub fn cmd_audit_all_configs(
         };
         // Each variant is judged on its own evidence (GH #258, REQ-TRS-CFGRES-001).
         let own;
-        let cfg_config = if config.results.as_ref().is_some_and(|r| !r.by_config.is_empty()) {
+        let cfg_config = if config.results.as_ref().is_some_and(|r| syscribe_model::evidence_transfer::needs_config_views(r, &config.transfer)) {
             let mut c = config.clone();
             // ADR-SYS-EVXFER-001: with `[results] transfer` on, also the evidence other Configurations transfer.
             c.results = c.results.as_ref().map(|r| syscribe_model::evidence_transfer::Transfer::new(elements, &config.transfer).effective_for_config(r, &cid));

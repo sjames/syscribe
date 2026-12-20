@@ -35,4 +35,10 @@ What to notice:
 - Ingest a `fail` of `TC-ET-001` for `CONF-ET-BASE` while the camera product passes: `validate` raises
   `W618`. The two products are identical as far as the model knows, so either the model misses a
   difference or the test is flaky.
+- Ingest `cam.json` **without** `--config` (`ADR-SYS-EVXFER-002`): `ingest-results` prints a `notice:` line,
+  since this is a product line. While the slices are the same the global pass counts for both products,
+  unmarked. Give `Architecture::BrakeController` the camera-only feature as above and the global pass is
+  withheld from both: `trace … --config CONF-ET-BASE` shows `[unknown; global pass withheld: slice varies
+  (Architecture::BrakeController)]` and `validate` raises `W620`. `results attach --config CONF-ET-CAM
+  --dry-run` shows how the stored global evidence would become the camera product's own.
 - Do not commit `model/.syscribe/` from trying this out.

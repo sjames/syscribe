@@ -470,6 +470,8 @@ impl RunRecord {
             unmatched: Vec::new(),
             slices: Default::default(),
             transfers: Default::default(),
+            withheld: Default::default(),
+            view_of: None,
             by_config: self
                 .by_config
                 .iter()
@@ -493,6 +495,8 @@ impl RunRecord {
                         unmatched: Vec::new(),
                         slices: Default::default(),
                         transfers: Default::default(),
+                        withheld: Default::default(),
+                        view_of: None,
                     };
                     r.count = r.by_leaf.len() + r.by_scenario.len();
                     (c.clone(), r)

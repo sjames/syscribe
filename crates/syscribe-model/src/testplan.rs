@@ -243,12 +243,13 @@ pub fn result_views<'a, 'r>(
 ) -> Vec<ResultView<'a, 'r>> {
     use std::borrow::Cow;
     let named = plan.frontmatter.configurations.as_ref().is_some_and(|c| !c.is_empty()) && !configs.is_empty();
-    if !named || results.by_config.is_empty() {
+    // With evidence transfer on (ADR-SYS-EVXFER-001), another Configuration's evidence can reach the plan's, and global
+    // evidence counts for a Configuration only on an invariant slice (ADR-SYS-EVXFER-002), so each needs its own view.
+    let xfer = xfer.filter(|x| x.settings().on());
+    if !named || (results.by_config.is_empty() && !(xfer.is_some() && results.has_global())) {
         return vec![ResultView { config: None, configs: configs.to_vec(), results: Cow::Borrowed(results) }];
     }
     let id = |c: &RawElement| c.frontmatter.id.clone().unwrap_or_else(|| c.qualified_name.clone());
-    // With evidence transfer on (ADR-SYS-EVXFER-001), another Configuration's evidence can reach the plan's.
-    let xfer = xfer.filter(|x| x.settings().on());
     if xfer.is_none() && !configs.iter().any(|c| results.by_config.contains_key(&id(c))) {
         // Only other Configurations have evidence of their own: the plan's all read the global sections.
         return vec![ResultView { config: None, configs: configs.to_vec(), results: Cow::Owned(results.for_config("")) }];

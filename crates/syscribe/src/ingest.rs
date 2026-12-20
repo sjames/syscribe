@@ -352,6 +352,13 @@ pub fn cmd_ingest_results(model_root: &Path, format: Option<&str>, file: &str, r
     };
     match merged {
         Ok((path, _merged)) => {
+            // ADR-SYS-EVXFER-002 rule 7 (REQ-TRS-EVXFER-010): a config-less ingest into a product line says, once, how many
+            // of its TestCases vary between products, and suggests --config. Not a finding; the exit status is unchanged.
+            if config_key.is_none() {
+                if let Some(n) = syscribe_model::evidence_transfer::ingest_notice(elems, &data) {
+                    eprintln!("{n}");
+                }
+            }
             if let (Some((plan, keep)), Some(r)) = (history_plan.take(), run) {
                 let dropped = plan.dropped.clone();
                 match plan.commit() {

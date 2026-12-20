@@ -181,7 +181,9 @@ pub(super) fn section(store: &LspStore, cov: &Coverage, ix: &TraceIndex, view: O
         if let Some(l) = tc.frontmatter.test_level.as_deref() {
             what.push(l);
         }
-        md.push_str(&format!("\n- `{}` {}: {}", key(tc), what.join(" · "), verdict_word(tc_verdict(tc, cov.results.as_ref()))));
+        // A global pass withheld from the selected Configuration says why (ADR-SYS-EVXFER-002).
+        let held = cov.results.as_ref().and_then(|r| r.withheld.get(&syscribe_model::result_join::canonical(tc))).map(|w| format!(" ({})", w.suffix())).unwrap_or_default();
+        md.push_str(&format!("\n- `{}` {}: {}{held}", key(tc), what.join(" · "), verdict_word(tc_verdict(tc, cov.results.as_ref()))));
     }
     md
 }

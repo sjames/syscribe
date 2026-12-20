@@ -138,6 +138,16 @@ pub struct ResultsData {
     /// mark. Never stored.
     #[serde(skip)]
     pub transfers: std::collections::BTreeMap<String, crate::evidence_transfer::TransferNote>,
+    /// In a read-time view only: the TestCases whose global (config-less) `pass`/`waived` evidence is withheld from
+    /// this Configuration because their verification slice varies between products (ADR-SYS-EVXFER-002). Withheld
+    /// session-log and record verdicts are already gone from the view; withheld function-level passes are listed here,
+    /// because one function can count for one TestCase and be withheld from another. Never stored.
+    #[serde(skip)]
+    pub withheld: std::collections::BTreeMap<String, crate::evidence_transfer::WithheldNote>,
+    /// In a read-time view only: the Configuration this view was taken for ([`ResultsData::for_config`]); `None` for
+    /// the stored sidecar. Never stored.
+    #[serde(skip)]
+    pub view_of: Option<String>,
 }
 
 /// The name a verdict is written with (`not-run`, `pass`, …).
@@ -308,7 +318,7 @@ pub fn testcase_verdict(tc: &crate::element::RawElement, results: Option<&Result
         let mut all_pass = true;
         let mut waived = false;
         for f in &funcs {
-            match results.verdict_for(f) {
+            match results.tc_function_verdict(tc, f) {
                 FnVerdict::Fail => return V::Fail,
                 FnVerdict::Pass => {}
                 FnVerdict::Waived => waived = true,
@@ -513,8 +523,15 @@ impl ResultsData {
     /// other section, every other configuration and the global sections stay. With no sidecar yet the
     /// global sections start empty.
     pub fn merge_config_into_sidecar(&self, model_root: &Path, config: &str) -> std::io::Result<(PathBuf, ResultsData)> {
-        let existing = Self::load_sidecar(model_root);
-        let mut out = existing.clone().unwrap_or_else(|| ResultsData {
+        let out = self.merged_config_over(Self::load_sidecar(model_root).as_ref(), config);
+        let path = out.write_sidecar(model_root)?;
+        Ok((path, out))
+    }
+
+    /// [`Self::merge_config_into_sidecar`] without the disk: this ingest merged over `existing` as the evidence of
+    /// Configuration `config`.
+    pub fn merged_config_over(&self, existing: Option<&ResultsData>, config: &str) -> ResultsData {
+        let mut out = existing.cloned().unwrap_or_else(|| ResultsData {
             // No global ingest has happened: say so rather than borrowing this ingest's format and source.
             format: "per-configuration".to_string(),
             source: String::new(),
@@ -536,8 +553,7 @@ impl ResultsData {
         own.by_config = Default::default();
         let merged = own.merged_over(out.by_config.get(config));
         out.by_config.insert(config.to_string(), merged);
-        let path = out.write_sidecar(model_root)?;
-        Ok((path, out))
+        out
     }
 
     /// The results as Configuration `config` sees them: the global sections overlaid with that
@@ -546,6 +562,7 @@ impl ResultsData {
     pub fn for_config(&self, config: &str) -> ResultsData {
         let mut out = self.clone();
         out.by_config = Default::default();
+        out.view_of = Some(config.to_string());
         if let Some(c) = self.by_config.get(config) {
             out.by_leaf.extend(c.by_leaf.iter().map(|(k, v)| (k.clone(), *v)));
             out.by_scenario.extend(c.by_scenario.iter().map(|(k, v)| (k.clone(), *v)));
@@ -602,6 +619,57 @@ impl ResultsData {
         if Self::fn_rank(&b) > Self::fn_rank(&a) { b } else { a }
     }
 
+    /// The verdict of function `function_ref` as evidence for TestCase `tc`: [`Self::verdict_for`], except that a pass
+    /// or waiver this view withholds from `tc` (ADR-SYS-EVXFER-002) reads as missing.
+    pub fn tc_function_verdict(&self, tc: &crate::element::RawElement, function_ref: &str) -> FnVerdict {
+        let v = self.verdict_for(function_ref);
+        if matches!(v, FnVerdict::Pass | FnVerdict::Waived)
+            && !self.withheld.is_empty()
+            && self.withheld.get(&crate::result_join::canonical(tc)).is_some_and(|w| w.functions.contains(function_ref))
+        {
+            return FnVerdict::Missing;
+        }
+        v
+    }
+
+    /// There is evidence in the global (config-less) sections.
+    pub fn has_global(&self) -> bool {
+        !self.by_leaf.is_empty() || !self.by_scenario.is_empty() || !self.records.is_empty()
+    }
+
+    /// The raw stored verdict of a `testFunctions[].function` reference in this layer's own `by_leaf`, looked up as
+    /// [`Self::verdict_for`] does.
+    pub fn leaf_verdict_here(&self, function_ref: &str) -> Option<Verdict> {
+        let mut qualified = function_ref.replace('#', "::");
+        if !qualified.contains("::") {
+            if let Some((class, name)) = qualified.rsplit_once('.') {
+                qualified = format!("{class}::{name}");
+            }
+        }
+        let hit = if qualified.contains("::") { self.by_leaf.get(&qualified) } else { None };
+        hit.or_else(|| self.by_leaf.get(function_leaf(function_ref))).copied()
+    }
+
+    /// The `by_leaf` keys a `testFunctions[].function` reference reads in this layer: the class-qualified key and the
+    /// leaf, those present.
+    pub fn leaf_keys_here(&self, function_ref: &str) -> Vec<String> {
+        let mut qualified = function_ref.replace('#', "::");
+        if !qualified.contains("::") {
+            if let Some((class, name)) = qualified.rsplit_once('.') {
+                qualified = format!("{class}::{name}");
+            }
+        }
+        let mut out = Vec::new();
+        if qualified.contains("::") && self.by_leaf.contains_key(&qualified) {
+            out.push(qualified);
+        }
+        let leaf = function_leaf(function_ref).to_string();
+        if self.by_leaf.contains_key(&leaf) && !out.contains(&leaf) {
+            out.push(leaf);
+        }
+        out
+    }
+
     /// Verdict for a `testFunctions[].function` reference. With per-Configuration evidence present
     /// (`by_config`, GH #258) and no configuration chosen this is the worst outcome over the global
     /// sections and every configuration, so a failure on any variant is never hidden; a view taken
@@ -618,17 +686,10 @@ impl ResultsData {
     fn verdict_here(&self, function_ref: &str) -> FnVerdict {
         // A class-qualified reference (`C#N`, `C::N`) is looked up exactly first; JUnit
         // ingestion stores `classname::name` beside the leaf (GH #259). A leaf never
-        // contains `:`, so qualified keys cannot collide with leaves.
-        let mut qualified = function_ref.replace('#', "::");
-        if !qualified.contains("::") {
-            // `com.A.test_x` → `com.A::test_x` (the last dot separates class and test).
-            if let Some((class, name)) = qualified.rsplit_once('.') {
-                qualified = format!("{class}::{name}");
-            }
-        }
-        let hit = if qualified.contains("::") { self.by_leaf.get(&qualified) } else { None };
-        match hit.or_else(|| self.by_leaf.get(function_leaf(function_ref))) {
-            Some(v) => fn_verdict(*v),
+        // contains `:`, so qualified keys cannot collide with leaves. `com.A.test_x` →
+        // `com.A::test_x` (the last dot separates class and test).
+        match self.leaf_verdict_here(function_ref) {
+            Some(v) => fn_verdict(v),
             None => FnVerdict::Missing,
         }
     }

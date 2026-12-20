@@ -1450,14 +1450,15 @@ a `SafetyGoal`'s `ftti:` string counts as an `ftti` quantity.
 
 A duplicate `TestPlan` `id` is the generic `E101`.
 
-## Evidence transfer (W618, W619)
+## Evidence transfer (W618, W619, W620)
 
-Dormant unless `[results] transfer` is set in `.syscribe.toml` (`ADR-SYS-EVXFER-001`; see [Evidence transfer](../model-guide/evidence-transfer.md)).
+Dormant unless `[results] transfer` is set in `.syscribe.toml` (`ADR-SYS-EVXFER-001`, `ADR-SYS-EVXFER-002`; see [Evidence transfer](../model-guide/evidence-transfer.md)).
 
 | Code | Condition |
 |---|---|
-| <a id="w618"></a>W618 | two Configurations hold direct records for the same key (test, scenario, environment) of a TestCase whose stored slices are identical (`ADR-SYS-EVXFER-001`, `[results] transfer` on), and one records `pass` while the other records `fail`: the model misses a difference between the products, or the test is not deterministic. One finding per key, on the TestCase, naming both Configurations. Not raised with transfer `off`, for a `transferable: false` TestCase, or for a staged Configuration (REQ-TRS-EVXFER-006) |
+| <a id="w618"></a>W618 | two Configurations hold direct records for the same key (test, scenario, environment) of a TestCase whose stored slices are identical (`ADR-SYS-EVXFER-001`, `[results] transfer` on), and one records `pass` while the other records `fail`: the model misses a difference between the products, or the test is not deterministic. Also a global (config-less) record and a Configuration's direct record of the same key that disagree when the TestCase's slice is the same in every complete Configuration (`ADR-SYS-EVXFER-002`; named `global`). One finding per key, on the TestCase, naming both. Not raised with transfer `off`, for a `transferable: false` TestCase (between Configurations), or for a staged Configuration (REQ-TRS-EVXFER-006, REQ-TRS-EVXFER-009) |
 | <a id="w619"></a>W619 | a malformed `[results] transfer` / `transfer_max_asil` / `transfer_max_sil` / `transfer_max_dal` entry in `.syscribe.toml` (the default applies), or a `transferable:` on a TestCase that is not `true`/`false` (read as false) (REQ-TRS-EVXFER-006) |
+| <a id="w620"></a>W620 | with `[results] transfer` on, a non-draft TestCase's global (config-less) `pass` or `waived` verdict is withheld from at least one Configuration because its verification slice is not the same in every complete Configuration that contains it (`ADR-SYS-EVXFER-002`). One finding per TestCase, naming the Configurations and the first differing slice member. Failures always count and raise nothing. Fix: ingest per Configuration (`--config`, or `results attach --config <CONF>`), or make the slice the same. Not raised with transfer `off` (REQ-TRS-EVXFER-009) |
 
 ## Custom fields (W041)
 

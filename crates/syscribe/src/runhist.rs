@@ -84,7 +84,7 @@ pub fn load_results(model_root: &Path) -> Option<syscribe_model::results::Result
     as_of().cloned().or_else(|| syscribe_model::results::ResultsData::load_sidecar(model_root)).map(lensed)
 }
 
-const USAGE: &str = "Usage: syscribe --model <root> results runs [--json] | results failures [--json] | results transfer --config <C> [--test <TC>] [--json] | results diff <runA> <runB> [--json] [--fail-on-regression] | results campaigns [--json] | results campaigns diff <subject[@config]> [<runA> <runB>] [--json]";
+const USAGE: &str = "Usage: syscribe --model <root> results runs [--json] | results failures [--json] | results transfer --config <C> [--test <TC>] [--json] | results attach --config <C> [--test <TC>]... [--dry-run] [--skip-refused] [--json] | results diff <runA> <runB> [--json] [--fail-on-regression] | results campaigns [--json] | results campaigns diff <subject[@config]> [<runA> <runB>] [--json]";
 
 fn v(x: Option<Verdict>) -> &'static str {
     match x {
@@ -183,6 +183,25 @@ fn failures(model_root: &Path, elems: &[syscribe_model::element::RawElement], js
     }
     recs.sort_by(|a, b| a.0.cmp(&b.0));
     recs.dedup_by(|a, b| a.0 == b.0 && a.1 == b.1);
+    // Global passes withheld from a Configuration because the TestCase's slice varies (ADR-SYS-EVXFER-002): under a lens
+    // the lensed view says so, without one every Configuration is asked.
+    let mut held: std::collections::BTreeSet<(String, String, String)> = Default::default();
+    match lens_config() {
+        Some(c) => {
+            for (tc, w) in &data.withheld {
+                held.insert((tc.clone(), c.to_string(), w.reason.clone()));
+            }
+        }
+        None if settings.on() && data.has_global() => {
+            let xfer = syscribe_model::evidence_transfer::Transfer::new(elems, &settings);
+            for (tc, (cfgs, why)) in xfer.withheld_everywhere(&data) {
+                for c in cfgs {
+                    held.insert((tc.clone(), c, why.clone()));
+                }
+            }
+        }
+        None => {}
+    }
     if json_out {
         let list: Vec<_> = rows
             .iter()
@@ -194,7 +213,12 @@ fn failures(model_root: &Path, elems: &[syscribe_model::element::RawElement], js
             .map(|r| json!({"testCase": r.test_case, "scenario": r.scenario, "verdict": v(Some(r.verdict))}))
             .collect();
         let records: Vec<_> = recs.iter().map(|(n, vd, env)| json!({"record": n, "verdict": v(Some(*vd)), "environment": env})).collect();
-        println!("{}", serde_json::to_string_pretty(&json!({ "failures": list, "records": records, "unmatched": unmatched })).unwrap_or_default());
+        let withheld: Vec<_> = held.iter().map(|(tc, c, why)| json!({"testCase": tc, "configuration": c, "reason": why})).collect();
+        let mut doc = json!({ "failures": list, "records": records, "unmatched": unmatched });
+        if !withheld.is_empty() {
+            doc["withheld"] = json!(withheld);
+        }
+        println!("{}", serde_json::to_string_pretty(&doc).unwrap_or_default());
     } else if rows.is_empty() && recs.is_empty() {
         println!("No failing, skipped or flaky functions.");
     } else {
@@ -214,6 +238,12 @@ fn failures(model_root: &Path, elems: &[syscribe_model::element::RawElement], js
             println!("  {n}  {}", v(Some(*vd)));
         }
     }
+    if !json_out && !held.is_empty() {
+        println!("Global passes withheld ({}), the TestCase's verification slice varies between products:", held.len());
+        for (tc, c, why) in &held {
+            println!("  {tc} @ {c}  global pass withheld: {why}");
+        }
+    }
     // Records that named no TestCase of the model (REQ-TRS-RESJOIN-001): evidence for nothing, so they are listed.
     if !json_out && !data.unmatched.is_empty() {
         println!("Unmatched records ({}), they name no TestCase of this model:", data.unmatched.len());
@@ -228,6 +258,9 @@ fn failures(model_root: &Path, elems: &[syscribe_model::element::RawElement], js
 pub fn cmd_results(model_root: &Path, elems: &[syscribe_model::element::RawElement], args: &[String]) -> i32 {
     if args.first().map(String::as_str) == Some("transfer") {
         return transfer(model_root, elems, &args[1..]);
+    }
+    if args.first().map(String::as_str) == Some("attach") {
+        return attach(model_root, elems, &args[1..]);
     }
     let json_out = args.iter().any(|a| a == "--json");
     let gate = args.iter().any(|a| a == "--fail-on-regression");
@@ -489,4 +522,91 @@ fn transfer(model_root: &Path, elems: &[syscribe_model::element::RawElement], ar
         print!("{}", syscribe_model::evidence_transfer::to_text(&a, &settings, tc.as_deref()));
     }
     0
+}
+
+const ATTACH_USAGE: &str = "Usage: syscribe -m <root> results attach --config <C> [--test <TC>]... [--dry-run] [--skip-refused] [--json]";
+
+/// `results attach` (ADR-SYS-EVXFER-002 rule 8, REQ-TRS-EVXFER-011): move global evidence into one Configuration's
+/// section, stamping its slice, through the guarded write layer. Refusals block the write unless `--skip-refused`.
+fn attach(model_root: &Path, elems: &[syscribe_model::element::RawElement], args: &[String]) -> i32 {
+    let (mut config, mut tests, mut json_out, mut dry, mut skip) = (None, Vec::new(), false, false, false);
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--json" => json_out = true,
+            "--dry-run" => dry = true,
+            "--skip-refused" => skip = true,
+            "--config" | "--test" if i + 1 < args.len() => {
+                if args[i] == "--config" {
+                    config = Some(args[i + 1].clone());
+                } else {
+                    tests.push(args[i + 1].clone());
+                }
+                i += 1;
+            }
+            other => {
+                eprintln!("results attach: unexpected argument '{other}'\n{ATTACH_USAGE}");
+                return 1;
+            }
+        }
+        i += 1;
+    }
+    let Some(c) = config else {
+        eprintln!("results attach: --config <C> names the Configuration the global evidence moves to\n{ATTACH_USAGE}");
+        return 1;
+    };
+    let Some(key) = config_key(elems, &c) else {
+        eprintln!("results attach: --config '{c}' is not a Configuration of this model; nothing was written.");
+        return 1;
+    };
+    let mut wanted = std::collections::BTreeSet::new();
+    for t in &tests {
+        match syscribe_model::result_join::testcase_lookup(elems)(t) {
+            Some(e) => {
+                wanted.insert(syscribe_model::result_join::canonical(e));
+            }
+            None => {
+                eprintln!("results attach: --test '{t}' is not a TestCase of this model; nothing was written.");
+                return 1;
+            }
+        }
+    }
+    let Some(data) = syscribe_model::results::ResultsData::load_sidecar(model_root) else {
+        eprintln!("results attach: no results sidecar; nothing to move.");
+        return 1;
+    };
+    let plan = syscribe_model::evidence_transfer::attach(&data, elems, &key, (!tests.is_empty()).then_some(&wanted), skip);
+    let blocked = !plan.refused.is_empty() && !skip;
+    if json_out {
+        println!("{}", serde_json::to_string_pretty(&plan.to_json(dry || blocked)).unwrap_or_default());
+    } else {
+        let verb = if dry || blocked { "Would move" } else { "Moved" };
+        println!("{verb} {} item(s) of global evidence into {key}:", plan.moved.len());
+        for m in &plan.moved {
+            println!("  {} {}  ({})", m.kind, m.key, m.test_case);
+        }
+        if !plan.refused.is_empty() {
+            println!("Refused ({}):", plan.refused.len());
+            for (m, why) in &plan.refused {
+                println!("  {} {}  ({}): {why}", m.kind, m.key, m.test_case);
+            }
+        }
+        if plan.moved.is_empty() && plan.refused.is_empty() {
+            println!("No global evidence of {} to move.", if tests.is_empty() { "any TestCase".to_string() } else { tests.join(", ") });
+        }
+    }
+    if blocked {
+        eprintln!("results attach: {} item(s) refused; nothing was written. Fix them, re-ingest the report with --config {key}, or pass --skip-refused to move the rest.", plan.refused.len());
+        return 1;
+    }
+    if dry || plan.moved.is_empty() {
+        return 0;
+    }
+    match plan.data.write_sidecar(model_root) {
+        Ok(_) => 0,
+        Err(e) => {
+            eprintln!("Cannot write results sidecar: {e}");
+            1
+        }
+    }
 }

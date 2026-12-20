@@ -618,7 +618,7 @@ fn review_suffix(
 /// off or no per-Configuration records.
 fn transfer_results_cell(elements: &[RawElement], config: &syscribe_model::config::ValidateConfig, tc: &RawElement) -> Option<String> {
     use syscribe_model::results::verdict_name;
-    let results = config.results.as_ref().filter(|r| config.transfer.on() && !r.by_config.is_empty())?;
+    let results = config.results.as_ref().filter(|r| config.transfer.on() && syscribe_model::evidence_transfer::needs_config_views(r, &config.transfer))?;
     let id = syscribe_model::result_join::canonical(tc);
     let xfer = syscribe_model::evidence_transfer::Transfer::new(elements, &config.transfer);
     let mut cells = Vec::new();
@@ -627,6 +627,14 @@ fn transfer_results_cell(elements: &[RawElement], config: &syscribe_model::confi
         let view = xfer.effective_for_config(results, &cid);
         let worst = view.records.iter().filter(|r| r.test_case == id).map(|r| r.verdict).reduce(syscribe_model::result_records::worst);
         let note = view.transfers.get(&id);
+        // A global pass withheld from this Configuration (ADR-SYS-EVXFER-002) is shown, never counted.
+        if let Some(w) = view.withheld.get(&id) {
+            match worst {
+                Some(v) => cells.push(format!("{cid}: {} ({})", verdict_name(v), w.suffix())),
+                None => cells.push(format!("{cid}: — ({})", w.suffix())),
+            }
+            continue;
+        }
         match (worst, note) {
             (Some(v), Some(n)) if n.rests_on_transfer() => cells.push(format!("{cid}: {} ({})", verdict_name(v), n.suffix())),
             (Some(v), Some(n)) if !n.uncredited.is_empty() => cells.push(format!("{cid}: {} ({})", verdict_name(v), n.suffix())),
@@ -2362,10 +2370,15 @@ pub fn cmd_trace(
                         };
                         // A verdict that rests on another Configuration's evidence is never shown as a direct one
                         // (ADR-SYS-EVXFER-001 rule 8): `TC-X [pass, transferred from CONF-A]`.
-                        let label = match res.transfers.get(&syscribe_model::result_join::canonical(tc)) {
-                            Some(n) => format!("{tc_id} [{word}, {}]", n.suffix()),
-                            None => format!("{tc_id} [{word}]"),
+                        let mut inner = match res.transfers.get(&syscribe_model::result_join::canonical(tc)) {
+                            Some(n) => format!("{word}, {}", n.suffix()),
+                            None => word.to_string(),
                         };
+                        // A global pass withheld from this Configuration says why (ADR-SYS-EVXFER-002 rule 6).
+                        if let Some(w) = res.withheld.get(&syscribe_model::result_join::canonical(tc)) {
+                            inner.push_str(&format!("; {}", w.suffix()));
+                        }
+                        let label = format!("{tc_id} [{inner}]");
                         // A result older than a change to the test or to what it verifies says so (REQ-TRS-RESJOIN-001).
                         let canonical = syscribe_model::result_join::canonical(tc);
                         let label = if syscribe_model::result_join::stale_reasons(tc, res.records_for(&canonical), elements, resolver).is_empty() {
@@ -4056,7 +4069,7 @@ pub fn validate_all_configs_rows(
         let sel = cfg.frontmatter.feature_selections();
         // Each variant is judged on its own evidence (GH #258, REQ-TRS-CFGRES-001).
         let own;
-        let config = if config.results.as_ref().is_some_and(|r| !r.by_config.is_empty()) {
+        let config = if config.results.as_ref().is_some_and(|r| syscribe_model::evidence_transfer::needs_config_views(r, &config.transfer)) {
             let mut c = config.clone();
             // ADR-SYS-EVXFER-001: with `[results] transfer` on, also the evidence other Configurations transfer.
             c.results = c.results.as_ref().map(|r| syscribe_model::evidence_transfer::Transfer::new(elements, &config.transfer).effective_for_config(r, &cfg_id(cfg)));
