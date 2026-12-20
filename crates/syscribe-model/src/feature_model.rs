@@ -670,9 +670,11 @@ pub struct ConstraintState {
 /// `appliesWhen:` holds, every referenced parameter exists), evaluated three-valued on its
 /// partial binding. Used by `residual`.
 pub fn constraint_states(elements: &[RawElement], cfg_idx: usize) -> Vec<ConstraintState> {
-    let feat_alias = crate::variability::feature_id_to_qname(elements);
-    let sel = crate::variability::canon_selection(&elements[cfg_idx].frontmatter.feature_selections(), &feat_alias);
-    constraint_entries(elements, cfg_idx, &|q| Some(sel.get(q).copied().unwrap_or(false)))
+    // The selection includes what the feature tree implies (a mandatory feature, a parent of a
+    // selected child), as in the resolved contract (GH #606); an undecided feature counts as off.
+    let ctx = crate::staging::StageContext::new(elements);
+    let selected = crate::resolved_variability::feature_states(&ctx, elements, cfg_idx, ctx.stage(cfg_idx)).selected();
+    constraint_entries(elements, cfg_idx, &|q| Some(selected.contains(q)))
         .into_iter()
         .filter(|e| e.applies == Some(true))
         .map(|e| e.state)

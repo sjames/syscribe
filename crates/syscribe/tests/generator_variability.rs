@@ -752,3 +752,188 @@ fn a_platform_file_follows_a_late_bound_feature_end_to_end() {
     assert_eq!(run(&model, &["generate", "aconfig", "--check"]).2, 0);
     assert!(!codes(&model).contains("W554"));
 }
+
+// ── GH #606: window edge, implied selection, bindTo openness (TC-TRS-GENVAR-003/004) ──
+
+/// Keys of every item `residual --json` lists as closed.
+fn residual_closed_keys(root: &Path, conf: &str) -> Vec<String> {
+    let (o, e, c) = run(root, &["residual", "--config", conf, "--json"]);
+    assert_eq!(c, 0, "{e}");
+    let r: Value = serde_json::from_str(&o).unwrap();
+    let mut k: Vec<String> = r["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|g| g["closed"] == true)
+        .flat_map(|g| g["items"].as_array().unwrap().iter().map(|i| i["key"].as_str().unwrap().to_string()))
+        .collect();
+    k.sort();
+    k
+}
+
+/// The `provenance` of `configure <conf> --json` (what `show` prints).
+fn configure_provenance(root: &Path, conf: &str) -> Value {
+    let (o, e, c) = run(root, &["configure", conf, "--json"]);
+    assert_eq!(c, 0, "{e}");
+    serde_json::from_str::<Value>(&o).unwrap()["provenance"].clone()
+}
+
+fn assert_agrees_with_residual(root: &Path, conf: &str) {
+    let v = variability(root, conf, &[]);
+    assert_eq!(open_keys(&v), residual_keys(root, conf), "{conf} in {}", root.display());
+}
+
+/// Telemetry left undecided at `load`, its window closing exactly at `load`.
+fn window_closing_at_load() -> PathBuf {
+    let r = undecided_telemetry();
+    edit(&r, "Features/Telemetry.md", "bindingTime: load\nlatestBindingTime: runtime\nparameters:", "bindingTime: load\nlatestBindingTime: load\nparameters:");
+    r
+}
+
+#[test]
+fn a_window_closing_at_the_stage_deselects_and_closes_the_feature() {
+    let root = window_closing_at_load();
+    for conf in ["CONF-UAV-DEPLOY-001", "CONF-UAV-FLIGHT-001"] {
+        let v = variability(&root, conf, &[]);
+        let t = feature(&v, "Features::Telemetry");
+        assert_eq!((t["state"].as_str(), t["open"].as_bool()), (Some("deselected"), Some(false)), "{conf}: {t}");
+        assert!(param(&v, "Features::Telemetry.mode")["value"].is_null(), "{conf}");
+    }
+    // residual lists it as closed, not as bindable at load
+    assert!(!residual_keys(&root, "CONF-UAV-DEPLOY-001").contains(&"Features::Telemetry".to_string()));
+    assert!(residual_closed_keys(&root, "CONF-UAV-DEPLOY-001").contains(&"Features::Telemetry".to_string()));
+    assert_agrees_with_residual(&root, "CONF-UAV-DEPLOY-001");
+    // params export writes it off and drops its parameters
+    let (o, e, c) = export(&root, "CONF-UAV-DEPLOY-001", &[]);
+    assert_eq!(c, 0, "{e}");
+    assert!(o.contains("FEAT-UAV-TELEM: false  # unselected"), "{o}");
+    assert!(!o.contains("mode:"), "{o}");
+    // and nothing can bind its parameters any more
+    edit(&root, DEPLOY, "  Features::Propulsion.maxCurrentA: 45\n", "  Features::Propulsion.maxCurrentA: 45\n  Features::Telemetry.mode: sport\n");
+    let out = codes(&root);
+    assert!(out.lines().any(|l| l.contains("E203") && l.contains("CONF-UAV-DEPLOY-001")), "{out}");
+}
+
+#[test]
+fn a_mandatory_feature_no_configuration_names_is_selected() {
+    let root = staged();
+    edit(&root, "Configurations/CONF-UAV-BUILD-001.md", "features:\n  Features::Propulsion: true\n", "");
+    assert!(!codes(&root).contains("E203"), "binding a mandatory feature's parameters is valid");
+    for conf in ["CONF-UAV-BUILD-001", "CONF-UAV-DEPLOY-001", "CONF-UAV-FLIGHT-001"] {
+        let v = variability(&root, conf, &[]);
+        let p = feature(&v, "Features::Propulsion");
+        assert_eq!((p["state"].as_str(), p["open"].as_bool(), p["source"].as_str()), (Some("selected"), Some(false), Some("mandatory")), "{conf}: {p}");
+        assert!(schema_errors("generator-request", &request(&root, "probe", &["--config", conf])).is_none());
+    }
+    let v = variability(&root, "CONF-UAV-DEPLOY-001", &[]);
+    assert_eq!(param(&v, "Features::Propulsion.motorKV")["value"], 1000);
+    // the export is the one naming it gives
+    let (implied, e, c) = export(&root, "CONF-UAV-DEPLOY-001", &[]);
+    assert_eq!(c, 0, "{e}");
+    let (named, _e, _c) = export(&staged(), "CONF-UAV-DEPLOY-001", &[]);
+    assert_eq!(implied, named);
+    // configure (and show) list the selection and its parameters
+    let prov = configure_provenance(&root, "CONF-UAV-BUILD-001");
+    let s = prov["selections"].as_array().unwrap().iter().find(|s| s["feature"] == "Features::Propulsion").unwrap_or_else(|| panic!("{prov}"));
+    assert_eq!((s["selected"].as_bool(), s["source"]["kind"].as_str()), (Some(true), Some("mandatory")));
+    let prov = configure_provenance(&root, "CONF-UAV-DEPLOY-001");
+    assert!(prov["parameters"].as_array().unwrap().iter().any(|p| p["key"] == "Features::Propulsion.motorKV" && p["value"] == 1000), "{prov}");
+}
+
+/// A `Lora` child of `Telemetry` (window load..runtime), selected by `conf_file`; Telemetry named nowhere.
+fn lora_selected_by(conf_file: &str, anchor: &str, replacement: &str) -> PathBuf {
+    let root = undecided_telemetry();
+    write(
+        &root,
+        "Features/Lora.md",
+        "---\ntype: FeatureDef\nid: FEAT-UAV-LORA\nname: Lora\nparentFeature: Features::Telemetry\nbindingTime: load\nlatestBindingTime: runtime\n---\n\nA LoRa radio.\n",
+    );
+    edit(&root, conf_file, anchor, replacement);
+    root
+}
+
+#[test]
+fn a_parent_implied_by_a_selected_child_is_selected() {
+    // the child selected at load: the parent is selected and closed, decided where the child is
+    let root = lora_selected_by(DEPLOY, "derivedFrom: CONF-UAV-BUILD-001\n", "derivedFrom: CONF-UAV-BUILD-001\nfeatures:\n  Features::Lora: true\n");
+    edit(&root, DEPLOY, "  Features::Propulsion.maxCurrentA: 45\n", "  Features::Propulsion.maxCurrentA: 45\n  Features::Telemetry.mode: sport\n");
+    assert!(!codes(&root).contains("E203"), "binding a parameter of an implied parent is valid");
+    for conf in ["CONF-UAV-DEPLOY-001", "CONF-UAV-FLIGHT-001"] {
+        let v = variability(&root, conf, &[]);
+        let t = feature(&v, "Features::Telemetry");
+        assert_eq!(
+            (t["state"].as_str(), t["open"].as_bool(), t["source"].as_str(), t["decidedBy"].as_str(), t["stage"].as_str()),
+            (Some("selected"), Some(false), Some("implied"), Some("CONF-UAV-DEPLOY-001"), Some("load")),
+            "{conf}: {t}"
+        );
+        assert_eq!(param(&v, "Features::Telemetry.mode")["value"], "sport");
+        assert!(schema_errors("generator-request", &request(&root, "probe", &["--config", conf])).is_none());
+    }
+    assert!(!residual_keys(&root, "CONF-UAV-DEPLOY-001").contains(&"Features::Telemetry".to_string()));
+    assert_agrees_with_residual(&root, "CONF-UAV-DEPLOY-001");
+    let (o, e, c) = export(&root, "CONF-UAV-FLIGHT-001", &[]);
+    assert_eq!(c, 0, "{e}");
+    assert!(o.contains("FEAT-UAV-TELEM: true  # implied by Features::Lora (load)"), "{o}");
+    assert!(o.contains("    mode: sport") && o.contains("    rateHz: 10"), "{o}");
+
+    // the child selected at runtime is an initial value: the parent is selected and stays open
+    let root = lora_selected_by(FLIGHT, "derivedFrom: CONF-UAV-DEPLOY-001\n", "derivedFrom: CONF-UAV-DEPLOY-001\nfeatures:\n  Features::Lora: true\n");
+    let v = variability(&root, "CONF-UAV-FLIGHT-001", &[]);
+    let t = feature(&v, "Features::Telemetry");
+    assert_eq!((t["state"].as_str(), t["open"].as_bool(), t["stage"].as_str()), (Some("selected"), Some(true), Some("runtime")), "{t}");
+    let v = variability(&root, "CONF-UAV-DEPLOY-001", &[]);
+    assert_eq!(feature(&v, "Features::Telemetry")["state"], "undecided");
+}
+
+/// Telemetry gets `downlinkA`, spread from `Features::Propulsion.maxCurrentA` by `bindTo:` (written `target`).
+fn bind_to(target: &str) -> PathBuf {
+    let root = staged();
+    edit(
+        &root,
+        "Features/Telemetry.md",
+        "parameters:\n",
+        &format!("parameters:\n  - name: downlinkA\n    type: ScalarValues::Real\n    unit: A\n    range: \"0..60\"\n    bindTo: {target}\n    bindingTime: load\n    latestBindingTime: runtime\n"),
+    );
+    root
+}
+
+#[test]
+fn binding_the_bind_to_source_closes_the_parameters_it_spreads_to() {
+    for target in ["Features::Propulsion.maxCurrentA", "FEAT-UAV-PROP.maxCurrentA"] {
+        let root = bind_to(target);
+        let out = codes(&root);
+        assert!(!out.contains("E202") && !out.contains("E229"), "{out}");
+        for conf in ["CONF-UAV-DEPLOY-001", "CONF-UAV-FLIGHT-001"] {
+            let v = variability(&root, conf, &[]);
+            let d = param(&v, "Features::Telemetry.downlinkA");
+            assert_eq!(
+                (d["value"].as_i64(), d["source"].as_str(), d["decidedBy"].as_str(), d["stage"].as_str(), d["open"].as_bool()),
+                (Some(45), Some("bindTo"), Some("CONF-UAV-DEPLOY-001"), Some("load"), Some(false)),
+                "{target} {conf}: {d}"
+            );
+        }
+        assert!(!residual_keys(&root, "CONF-UAV-DEPLOY-001").contains(&"Features::Telemetry.downlinkA".to_string()));
+        assert_agrees_with_residual(&root, "CONF-UAV-DEPLOY-001");
+        // show and configure give the same source and stage
+        let prov = configure_provenance(&root, "CONF-UAV-DEPLOY-001");
+        let p = prov["parameters"].as_array().unwrap().iter().find(|p| p["key"] == "Features::Telemetry.downlinkA").unwrap_or_else(|| panic!("{prov}"));
+        assert_eq!((p["value"].as_i64(), p["source"]["kind"].as_str(), p["stage"].as_str()), (Some(45), Some("bindTo"), Some("load")));
+        let (o, e, c) = export(&root, "CONF-UAV-FLIGHT-001", &[]);
+        assert_eq!(c, 0, "{e}");
+        assert!(o.contains(&format!("    downlinkA: 45  # unit: A; range: 0..60; source: bindTo {target} (load)")), "{o}");
+    }
+
+    // the source unbound: the parameter stays open and residual lists it
+    let root = bind_to("Features::Propulsion.maxCurrentA");
+    edit(&root, DEPLOY, "  Features::Propulsion.maxCurrentA: 45\n", "");
+    let v = variability(&root, "CONF-UAV-DEPLOY-001", &[]);
+    assert_eq!(param(&v, "Features::Telemetry.downlinkA")["open"], true);
+    assert!(residual_keys(&root, "CONF-UAV-DEPLOY-001").contains(&"Features::Telemetry.downlinkA".to_string()));
+    assert_agrees_with_residual(&root, "CONF-UAV-DEPLOY-001");
+
+    // the source bound at runtime is an initial value: the parameter takes it and stays open
+    edit(&root, FLIGHT, "  Features::Telemetry.rateHz: 20\n", "  Features::Telemetry.rateHz: 20\n  Features::Propulsion.maxCurrentA: 50\n");
+    let v = variability(&root, "CONF-UAV-FLIGHT-001", &[]);
+    let d = param(&v, "Features::Telemetry.downlinkA");
+    assert_eq!((d["value"].as_i64(), d["stage"].as_str(), d["open"].as_bool()), (Some(50), Some("runtime"), Some(true)), "{d}");
+}

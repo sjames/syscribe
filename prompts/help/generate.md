@@ -43,11 +43,15 @@ name, description, `extRef`, parent, `groupKind`, `mandatory`, `isAbstract`, `re
 filtered: compile-only items and the parameters of a feature that is off are sent too.
 - `state` is `selected`, `deselected` or `undecided` — no Configuration of the chain decided the
   feature and a later stage still can (its window reaches a later stage, or `runtime` at runtime).
+  A window that closes exactly at the stage is `deselected` and closed. A feature no Configuration
+  names is `selected` when a selected child is below it (`source: implied`), and a mandatory one
+  takes its parent's state (`source: mandatory`).
 - `open` is true when the item's window reaches a later stage or contains `runtime` and no
   Configuration of a stage before `runtime` decided it. A value set by a `runtime`-stage
   Configuration is an initial value and stays open; a fixed or derived parameter, an item with no
-  window, and a default or fallback alone never close or open anything. Without a stage nothing is
-  undecided or open.
+  window, and a default or fallback alone never close or open anything. A `bindTo:` parameter whose
+  source is bound takes that binding's Configuration and stage, so it closes with it. Without a
+  stage nothing is undecided or open.
 
 **Response** (one JSON object on its stdout):
 

@@ -19,6 +19,7 @@ tags:
 ## Behavior
 
 - **Parameters of an undecided feature.** `params export` includes the parameters of a feature that is `undecided`, subject to the same stage filter as any other parameter, because the system can still select the feature. The parameters of a `deselected` feature stay out of the file.
+- **Implied selections.** The parameters of a mandatory feature no Configuration names, and of a parent selected through a selected child, are exported like those of any selected feature (`REQ-TRS-GENVAR-003`); such a parent's toggle names the child it is implied by.
 - **Undecided is visible.** The values file keeps one boolean per feature toggle. An `undecided` feature is written as `false` with the comment `undecided`, distinct from a deselected one.
 - **Hash.** `projection-hash` covers each item's state and openness, so a deselected and an undecided feature give different hashes.
 - **Required values.** A required parameter of an undecided feature with no value, default or fallback makes the export fail, naming it, unless `--allow-open` is given (`REQ-TRS-BT-025`).

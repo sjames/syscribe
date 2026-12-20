@@ -309,21 +309,32 @@ The same model gives a byte-identical object.
 `value` is the effective value — the chain's binding, the fixed value, the derived value, `bindTo:`,
 the `default:`, then the `fallback:` — with its `source` (`own`, `inherited`, `subConfiguration`,
 `bindTo`, `derived`, `fixed`, `default`, `fallback`), the Configuration that bound it
-(`decidedBy`) and that Configuration's `stage`. It is `null` when nothing supplies one, and for a
-parameter of a deselected feature that is closed.
+(`decidedBy`) and that Configuration's `stage`; for `bindTo`, the Configuration and stage that bound
+the source parameter. It is `null` when nothing supplies one, and for a parameter of a deselected
+feature that is closed. A feature's `source` is `own`, `inherited`, `abstract`, `mandatory` (named
+by no Configuration, it takes its parent's state) or `implied` (selected because a selected child is
+below it; `decidedBy` and `stage` are the child's).
 
 ### State and openness — one rule
 
 - A feature is **`undecided`** when no Configuration of the `derivedFrom:` chain names it, it is a
   real choice (neither abstract nor mandatory), and its window reaches a stage later than the
-  contract's stage — or the contract's stage is `runtime` and the window contains `runtime`. Any
-  other feature the effective selection does not select is **`deselected`**.
+  contract's stage — or the contract's stage is `runtime` and the window contains `runtime`. A
+  window that closes exactly at the contract's stage (before `runtime`) reaches no later stage: the
+  feature is `deselected` and closed, and `residual` lists it as closed. Any other feature the
+  effective selection does not select is **`deselected`**.
+- A feature no Configuration names is **`selected`** when a selected child is below it (and closed
+  when that child is), and a **mandatory** feature takes its parent's state — `selected` at a root
+  or under a selected parent. A mandatory feature is never open: it changes only with its parent.
 - A feature or parameter is **`open`** when its window reaches a later stage or contains `runtime`,
   and no Configuration of a stage **before `runtime`** decided it. A value set by a `runtime`-stage
   Configuration is an *initial value*: the item keeps it and stays open. A value decided earlier is
   closed — consistent with `E754`. A fixed or derived parameter and an item with no window are never
   open; a `default:` or `fallback:` alone decides nothing. A parameter of a deselected, closed
   feature is not open.
+- Openness follows **`bindTo:`**: a parameter whose `bindTo:` source is bound takes that binding's
+  Configuration and stage, so binding the source before `runtime` closes it; a source bound at
+  `runtime` is an initial value and leaves it open.
 - "Before `runtime`" is read in the effective stage order, so a stage a project declares between
   `load` and `runtime` closes what it decides.
 - Without a stage (an unstaged Configuration and no `--stage`) nothing is undecided and nothing is

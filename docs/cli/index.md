@@ -1763,7 +1763,7 @@ $ syscribe -m model/ residual --config <Configuration> [--json]
 $ syscribe -m model/ configure <Configuration> --stage <stage> [--json]
 ```
 
-`residual` lists every feature and parameter with a binding window that the Configuration's effective selection and bindings do not decide, grouped by the stage each can next be bound at and by that stage's `binder`; items whose window already closed are listed apart, and each applicable `parameterConstraints:` entry is shown as `satisfied`, `violated` or `undetermined` on the partial binding (MCP equivalent: the read-only `residual` tool). `configure --stage` restricts the forced/free report to features whose window contains the stage. See `ADR-SYS-BT-001` and spec §9.8.
+`residual` lists every feature and parameter with a binding window that the Configuration's effective selection and bindings do not decide, grouped by the stage each can next be bound at and by that stage's `binder`; items no later stage can bind (a window that closed before or closes exactly at the Configuration's stage, or an item decided before `runtime`) are listed apart as closed, exactly the items the resolved variability contract calls closed, and each applicable `parameterConstraints:` entry is shown as `satisfied`, `violated` or `undetermined` on the partial binding (MCP equivalent: the read-only `residual` tool). `configure --stage` restricts the forced/free report to features whose window contains the stage. See `ADR-SYS-BT-001` and spec §9.8.
 
 ### The coverage grid at a binding stage (`matrix --stage`)
 

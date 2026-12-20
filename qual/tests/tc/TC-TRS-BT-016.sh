@@ -14,8 +14,8 @@ tc_TRS_BT_016() {
         && pass "load: Sensor and Motor.spin" || fail "load group wrong: $out"
     printf '%s' "$out" | jq -e '[.groups[]|select(.stage=="runtime")|.items[].key]==["Features::Motor.gain"]' >/dev/null \
         && pass "runtime: Motor.gain" || fail "runtime group wrong"
-    printf '%s' "$out" | jq -e '[.groups[]|select(.stage=="compile")|.items[].key]|sort==["Features::Motor.cc","Features::Radio"]' >/dev/null \
-        && pass "compile: still bindable now" || fail "compile group wrong"
+    printf '%s' "$out" | jq -e '[.groups[]|select(.closed)|.items[].key]|sort==["Features::Motor.cc","Features::Radio"]' >/dev/null \
+        && pass "compile-bound items: closed, not bindable later (GH #606)" || fail "compile-bound items not closed: $out"
     printf '%s' "$out" | jq -e '[.groups[].items[].key]|(index("Features::Motor.kv")==null) and (index("Features::Motor.lim")==null)' >/dev/null \
         && pass "bound and fixed items are not listed" || fail "a bound or fixed item is listed"
 
@@ -26,7 +26,7 @@ tc_TRS_BT_016() {
 
     _scn "output is stable and sorted"
     [ "$(res "$B/chain" CONF-BT-A1)" = "$(res "$B/chain" CONF-BT-A1)" ] && pass "identical across runs" || fail "output differs between runs"
-    printf '%s' "$(res "$B/chain" CONF-BT-A1)" | jq -e '[.groups[]|select(.closed|not)|.stage]==["compile","load","runtime"]' >/dev/null \
+    printf '%s' "$(res "$B/chain" CONF-BT-A1)" | jq -e '[.groups[]|select(.closed|not)|.stage]==["load","runtime"]' >/dev/null \
         && pass "groups ordered earliest to latest" || fail "groups not ordered"
     rc=0; "$SYSCRIBE" -m "$B/chain" residual --config CONF-NOPE >/dev/null 2>&1 || rc=$?
     [ "$rc" -ne 0 ] && pass "an unknown Configuration fails" || fail "unknown Configuration accepted"

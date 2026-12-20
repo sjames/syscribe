@@ -11,11 +11,15 @@ effective (inherited plus own) selection and bindings do not decide — the
 
 Open items are grouped by the stage at which they can next be bound (the later of
 the window's start and the Configuration's `bindingStage:`) and by that stage's
-`binder`. An item whose window closed before the Configuration's stage cannot be
-bound by any later stage; it is listed apart as *closed*. A feature takes part only
-when it is a real choice (not abstract or mandatory), a parameter only when its
-feature is selected and it is not fixed or derived. Items with no window are not
-listed.
+`binder`. An item no later stage can bind is listed apart as *closed*: its window
+closed before the Configuration's stage or closes exactly at it, or what decides it
+was decided before `runtime`. These are exactly the items the resolved variability
+contract (`generate --print-request`, `params export`) calls closed. A feature takes
+part only when it is a real choice (not abstract or mandatory); a parent the feature
+tree selects through a selected child is listed only while it is still open. A
+parameter takes part only when its feature is selected (a mandatory or implied one
+included) or still undecided, and it is not fixed, derived, bound, or given its value
+through `bindTo:` by a bound source parameter. Items with no window are not listed.
 
 Also shows the state of each applicable `parameterConstraints:` entry on the
 partial binding: `satisfied` or `violated` whatever the open parameters become, or

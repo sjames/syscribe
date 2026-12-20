@@ -17,7 +17,9 @@ The file is YAML with two sections, keyed by stable `FEAT-*` id:
                    a feature no stage has decided yet is written `false  # undecided`
     parameters:    FEAT-id → parameter name → value, for every parameter of a selected
                    or undecided feature whose window contains the stage (a later stage
-                   can still select an undecided one, so the system needs its values)
+                   can still select an undecided one, so the system needs its values);
+                   a mandatory feature no Configuration names, and a parent of a
+                   selected child, count as selected
 
 Each value is the effective value for the Configuration: its own or inherited binding,
 the fixed `value:`, a `bindTo:` propagation, the `default:`, then the `fallback:`. A

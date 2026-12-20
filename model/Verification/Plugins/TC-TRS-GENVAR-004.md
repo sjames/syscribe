@@ -29,6 +29,18 @@ Feature: params export includes an undecided feature and tells it from a deselec
     Given an undecided feature with a required parameter that has no value, default or fallback
     Then the export fails naming it, and --allow-open writes a placeholder
 
+  Scenario: mandatory feature named by no Configuration
+    Given the mandatory Propulsion left out of every Configuration
+    Then the export is identical to the one naming it
+
+  Scenario: parent implied by a selected child
+    Given a child of Telemetry selected at load and Telemetry named by no Configuration
+    Then the export writes Telemetry true, implied by the child at load, with its parameters
+
+  Scenario: window closing at the stage
+    Given Telemetry named by no Configuration and its window closing at load
+    Then the load export writes it false and leaves out its parameters
+
   Scenario: round trip
     Given the exported file
     Then params check and the exported schema accept it

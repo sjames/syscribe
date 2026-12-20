@@ -128,7 +128,7 @@ pub enum SourceKind {
     Inherited,
     /// A `subConfigurations:` tier.
     SubConfiguration,
-    /// Propagated from the system parameter named by `bindTo:`.
+    /// Propagated from the system parameter named by `bindTo:`; `decidedBy` and `stage` are those of the binding of that parameter, which closes this one when made before `runtime`.
     BindTo,
     /// Computed from the parameter's `derivedFrom:` expression.
     Derived,
@@ -140,6 +140,10 @@ pub enum SourceKind {
     Fallback,
     /// An abstract feature, selected when one of its concrete features is.
     Abstract,
+    /// A mandatory feature no Configuration names: it takes its parent's state, and is selected at a root.
+    Mandatory,
+    /// A feature no Configuration names, selected because a selected child is below it; `decidedBy` and `stage` are those of that child.
+    Implied,
 }
 
 impl SourceKind {
@@ -154,6 +158,8 @@ impl SourceKind {
             "default" => Self::Default,
             "fallback" => Self::Fallback,
             "abstract" => Self::Abstract,
+            "mandatory" => Self::Mandatory,
+            "implied" => Self::Implied,
             _ => return None,
         })
     }
@@ -193,7 +199,7 @@ pub struct VariabilityFeature {
     pub open: bool,
     /// Where the selection came from; null when nothing decided it.
     pub source: Option<SourceKind>,
-    /// The Configuration that decided it (`own` and `inherited`).
+    /// The Configuration that decided it (`own` and `inherited`; for `implied`, the one that decided the child).
     pub decided_by: Option<String>,
     /// The `bindingStage:` of that Configuration.
     pub stage: Option<String>,
@@ -238,7 +244,7 @@ pub struct VariabilityParameter {
     pub open: bool,
     /// Where the value came from; null when there is none.
     pub source: Option<SourceKind>,
-    /// The Configuration that bound it (`own` and `inherited`).
+    /// The Configuration that bound it (`own` and `inherited`; for `bindTo`, the one that bound the source parameter).
     pub decided_by: Option<String>,
     /// The `bindingStage:` of that Configuration.
     pub stage: Option<String>,

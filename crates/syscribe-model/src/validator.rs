@@ -12205,6 +12205,14 @@ pub fn parameter_binding_findings(
         // REQ-TRS-GENVAR-005: a parameter of a feature a later stage can still select may be bound
         // now; E203 stays for a deselected feature (and every unstaged Configuration).
         let undecided = crate::resolved_variability::undecided_at(&stage_ctx, elements, cfg_idx, cfg_stage);
+        // GH #606: a mandatory feature no Configuration names takes its parent's state (selected at
+        // a root), like in the resolved contract.
+        let tree_selected: HashSet<String> = crate::resolved_variability::feature_states(&stage_ctx, elements, cfg_idx, cfg_stage)
+            .state
+            .into_iter()
+            .filter(|(_, s)| *s != crate::resolved_variability::FeatureState::Deselected)
+            .map(|(q, _)| q)
+            .collect();
         let file = &cfg.file_path;
         let mut bound: HashSet<String> = HashSet::new();
         // Populated lazily — only the first time a dotted key doesn't resolve
@@ -12281,7 +12289,7 @@ pub fn parameter_binding_findings(
                 // transitively-resolved parameter is instead checked against
                 // *its own owning tier's* selection via `E519` below (see
                 // this function's doc comment).
-                if !is_transitive && !is_selected_or_implied(feat) && !undecided.contains(feat) {
+                if !is_transitive && !is_selected_or_implied(feat) && !tree_selected.contains(feat) && !undecided.contains(feat) {
                     findings.push(error("E203", file, &format!(
                         "parameterBindings binds '{}' but feature '{}' is not selected{}", path, feat,
                         if cfg_stage.is_some() { " and no later stage can select it" } else { "" })));

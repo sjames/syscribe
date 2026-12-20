@@ -36,6 +36,10 @@ pub enum Source {
     Default,
     /// An abstract feature whose selection follows from the concrete ones.
     AbstractFollows,
+    /// A mandatory feature no Configuration names: it follows its parent (`REQ-TRS-GENVAR-003`).
+    Mandatory,
+    /// A feature no Configuration names, selected because the selected child `by` is below it.
+    Implied { by: String },
 }
 
 impl Source {
@@ -49,6 +53,8 @@ impl Source {
             Source::Fixed => "fixed",
             Source::Default => "default",
             Source::AbstractFollows => "abstract",
+            Source::Mandatory => "mandatory",
+            Source::Implied { .. } => "implied",
         }
     }
 
@@ -63,6 +69,8 @@ impl Source {
             Source::Fixed => "fixed".into(),
             Source::Default => "default".into(),
             Source::AbstractFollows => "follows the concrete features".into(),
+            Source::Mandatory => "mandatory".into(),
+            Source::Implied { by } => format!("implied by {by}"),
         }
     }
 
@@ -72,6 +80,9 @@ impl Source {
         match self {
             Source::Inherited { from } | Source::BindTo { from } => {
                 m.insert("from".into(), from.clone().into());
+            }
+            Source::Implied { by } => {
+                m.insert("by".into(), by.clone().into());
             }
             Source::SubConfiguration { tiers } => {
                 m.insert("tiers".into(), tiers.clone().into());
@@ -167,7 +178,8 @@ pub fn provenance_including(elements: &[RawElement], cfg_idx: usize, also: &std:
 
     let mut out = ConfigProvenance { stage: stage_name(cfg_idx), ..Default::default() };
 
-    // Selections.
+    // Selections: the effective ones, then the features no Configuration names that are selected
+    // anyway — a mandatory feature and a parent of a selected child (`REQ-TRS-GENVAR-003`).
     let derived = cfg.frontmatter.inherited.as_ref().map(|h| h.derived.clone()).unwrap_or_default();
     for (feature, selected) in ctx.effective_selection(cfg_idx) {
         let (source, stage) = if derived.contains(&feature) {
@@ -177,6 +189,13 @@ pub fn provenance_including(elements: &[RawElement], cfg_idx: usize, also: &std:
         };
         out.selections.push(SelectionProvenance { feature, selected, source, stage });
     }
+    let states = crate::resolved_variability::feature_states(&ctx, elements, cfg_idx, ctx.stage(cfg_idx));
+    for (feature, why) in &states.implied {
+        if states.state.get(feature) == Some(&crate::resolved_variability::FeatureState::Selected) {
+            out.selections.push(SelectionProvenance { feature: feature.clone(), selected: true, source: why.source(), stage: None });
+        }
+    }
+    out.selections.sort_by(|a, b| a.feature.cmp(&b.feature));
 
     // Parameters bound by a Configuration in the chain (local or reaching a lower tier).
     let params = local_params(elements);
@@ -204,16 +223,17 @@ pub fn provenance_including(elements: &[RawElement], cfg_idx: usize, also: &std:
         out.parameters.push(ParameterProvenance { key: key.clone(), value: value.clone(), source, stage });
     }
 
-    // Parameters of selected features that no Configuration bound: model-level values.
-    let selected: HashMap<String, bool> = ctx.effective_selection(cfg_idx).into_iter().collect();
+    // Parameters of selected features (a mandatory or implied one included) that no Configuration
+    // bound: model-level values.
     for (key, def) in &params {
         if bound.contains_key(key) {
             continue;
         }
         let feat = key.rsplit_once('.').map_or(key.as_str(), |(f, _)| f);
-        if selected.get(feat) != Some(&true) && !also.contains(feat) {
+        if states.state.get(feat) != Some(&crate::resolved_variability::FeatureState::Selected) && !also.contains(feat) {
             continue;
         }
+        let mut stage = None;
         let (value, source) = if let Some(v) = &def.fixed {
             (v.clone(), Source::Fixed)
         } else if let Some(e) = &def.derived {
@@ -227,14 +247,16 @@ pub fn provenance_including(elements: &[RawElement], cfg_idx: usize, also: &std:
                 }))
                 .unwrap_or_else(|| Value::String(e.clone()));
             (value, Source::Derived { expr: e.clone() })
-        } else if let Some(v) = def.bind_to.as_ref().and_then(|t| bound.get(t)) {
+        } else if let Some((t, v)) = def.bind_to.as_ref().map(|t| ctx.canon_key(t)).and_then(|t| bound.get(&t).map(|v| (t, v))) {
+            // The stage is the one the source parameter was bound at (`REQ-TRS-GENVAR-003`).
+            stage = origin(&|i| ctx.own_bindings(i).contains_key(&t)).and_then(|(_, s)| s);
             (v.clone(), Source::BindTo { from: def.bind_to.clone().unwrap_or_default() })
         } else if let Some(v) = &def.default {
             (v.clone(), Source::Default)
         } else {
             continue;
         };
-        out.parameters.push(ParameterProvenance { key: key.clone(), value, source, stage: None });
+        out.parameters.push(ParameterProvenance { key: key.clone(), value, source, stage });
     }
     out.parameters.sort_by(|a, b| a.key.cmp(&b.key));
     out

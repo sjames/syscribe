@@ -8,6 +8,11 @@ tags:
   - generators
   - variability
   - binding-time
+amendments:
+  - date: 2026-12-20
+    by: sjames
+    reason: 'Edges of the contract: window closing at the stage, mandatory and implied selections, bindTo openness (owner decisions, GH #606).'
+    kind: clarification
 ---
 
 ## Context
@@ -111,3 +116,15 @@ The owner accepted the recommendation on each of the three questions this ADR ra
 3. **Validity of late-bound combinations:** specified separately from the plugin work, as
    `REQ-TRS-BT-040` (checking a values file) and `REQ-TRS-BT-041` (reporting what open choices can
    break). Both are useful without plugins.
+
+## Addendum (2026-12-20): edges of the contract (GH #606)
+
+- A feature or parameter whose binding window closes exactly at the Configuration's stage (before
+  `runtime`) and that is not selected or bound there is `deselected` and closed: no later stage can
+  decide it. `configure --stage S` still offers it as a free choice at `S`, since it is `S`'s own
+  decision.
+- A mandatory feature that no Configuration names takes its parent's state (`selected` at a root or
+  under a selected parent, `undecided` under an undecided one, never open), and a parent implied by
+  a selected child is `selected`.
+- Openness follows `bindTo:`: a binding of the source parameter decides the parameters it spreads
+  to.

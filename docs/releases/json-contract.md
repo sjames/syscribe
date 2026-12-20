@@ -41,6 +41,13 @@ parse the response (`ADR-SYS-GEN-002`, GH #592), so they cannot drift from the c
   (`.syscribe-generated.json`) gained an optional `stage`, written only when `--stage` is given.
 - `residual` lists the parameters of a feature that is still `undecided` (a later stage can select it, so they can be
   bound now: REQ-TRS-GENVAR-005). The shape is unchanged.
+- GH #606 (REQ-TRS-GENVAR-003): in `generator-request`, a feature's `source` may also be `mandatory` or `implied`
+  (a mandatory feature no Configuration names, and a parent selected through a selected child, are now `selected`), and
+  a `bindTo` parameter carries the `decidedBy` and `stage` of the binding of its source parameter, which closes it when
+  made before `runtime`. `configure --json` and `timeline` list those selections with `source.kind` `mandatory` or
+  `implied` (`implied` also has `by`, the child), and a `bindTo` value's `stage`. `residual` lists as closed a feature
+  whose window closes exactly at the Configuration's stage, and no longer lists a parameter decided through `bindTo:`.
+  The shapes are unchanged; `params export` hashes of affected models change (`W751` until re-exported).
 
 - `matrix` gained `gaps` (GH #424): one entry per cell needing work, with the action to take, the linked tests and, for `create-test`, a suggested test id. Existing properties are unchanged.
 

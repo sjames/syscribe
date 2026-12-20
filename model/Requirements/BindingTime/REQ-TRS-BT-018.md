@@ -16,4 +16,4 @@ tags:
 
 **Acceptance criteria:**
 - Items whose window excludes `S` are not listed as choices.
-- Output agrees with `residual` for the same Configuration.
+- Output agrees with `residual` for the same Configuration: every free choice is a `residual` item, open — or closed when its window closes at `S`, the Configuration's own stage, which is the last stage that can make it (`REQ-TRS-GENVAR-003`).

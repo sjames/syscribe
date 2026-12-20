@@ -5,14 +5,21 @@
 //! effective (inherited plus own) selection and bindings do not decide is *open*. Open
 //! items are grouped by the stage at which they can next be bound — the later of the
 //! window's start and the Configuration's own stage — and by that stage's `binder`. An
-//! item whose window closed before the Configuration's stage can no longer be bound by
-//! any later stage; it is listed apart as *closed*.
+//! item that no later stage can bind any more is listed apart as *closed*: its window
+//! closed before the Configuration's stage, or closes exactly at it (GH #606), or what
+//! decides it was decided before `runtime`.
+//!
+//! Which items are still bindable is read from the resolved variability contract
+//! ([`crate::resolved_variability::resolve`]), so `residual` lists exactly the items the
+//! contract calls `open` (`REQ-TRS-GENVAR-003`).
 //!
 //! Only a feature that is a real choice takes part (not an abstract or mandatory one,
-//! which no Configuration decides), and a parameter only when its feature is selected — or
-//! still `undecided`, so a later stage can select it (`REQ-TRS-GENVAR-005`) — and the
-//! parameter is not fixed or derived. An item with no window is outside binding-time
-//! analysis and is not listed.
+//! which no Configuration decides), and not one the feature tree selects because a selected
+//! child is below it, unless that is still open. A parameter takes part only when its feature
+//! is selected (a mandatory or implied one included) — or still `undecided`, so a later stage
+//! can select it (`REQ-TRS-GENVAR-005`) — and the parameter is not fixed or derived, not
+//! bound, and not decided through `bindTo:` by a bound source parameter. An item with no window
+//! is outside binding-time analysis and is not listed.
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -21,6 +28,7 @@ use serde_yaml::Value;
 use crate::binding_time::{active, BindingTime, BindingWindow};
 use crate::element::{ElementType, RawElement};
 use crate::feature_model::{constraint_states, ConstraintState};
+use crate::resolved_variability::FeatureState;
 use crate::staging::{label, StageContext};
 
 /// One open feature selection or parameter value.
@@ -70,19 +78,27 @@ pub fn residual(elements: &[RawElement], cfg_idx: usize) -> Residual {
         _ => HashSet::new(),
     };
 
-    let undecided = crate::resolved_variability::undecided_at(&ctx, elements, cfg_idx, stage);
-    let mut items: Vec<Item> = Vec::new();
+    let resolved = crate::resolved_variability::resolve(elements, cfg_idx, stage);
+    let rfeature = |q: &str| resolved.features.iter().find(|f| f.qname == q);
+    let rparam = |q: &str, name: &str| resolved.params.iter().find(|p| p.feature_qname == q && p.name == name);
+    // Whether a later stage can still bind the item (only with a stage; without one nothing is closed).
+    let open_feature = |q: &str| rfeature(q).is_some_and(|f| f.open);
+    let open_param = |q: &str, name: &str| rparam(q, name).is_some_and(|p| p.open);
+    let mut items: Vec<(Item, bool)> = Vec::new();
     for fd in elements.iter().filter(|e| matches!(e.frontmatter.element_type, Some(ElementType::FeatureDef))) {
         let fm = &fd.frontmatter;
         let q = fd.qualified_name.as_str();
         let id = fm.id.clone();
         let is_choice = fm.is_abstract != Some(true) && fm.mandatory != Some(true) && fm.group_kind.as_deref() != Some("mandatory");
-        if let (true, false, (Some(window), _)) = (
+        let rf = rfeature(q);
+        let implied_closed = rf.is_some_and(|f| f.decision.as_ref().is_some_and(|d| d.source == "implied") && !f.open);
+        if let (true, false, false, (Some(window), _)) = (
             is_choice,
             sel.contains_key(q),
+            implied_closed,
             BindingWindow::read(fm.binding_time.as_deref(), fm.latest_binding_time.as_deref()),
         ) {
-            items.push(Item {
+            items.push((Item {
                 kind: "feature",
                 key: q.to_string(),
                 id: id.clone(),
@@ -90,9 +106,9 @@ pub fn residual(elements: &[RawElement], cfg_idx: usize) -> Residual {
                 window,
                 required: false,
                 has_default: false,
-            });
+            }, open_feature(q)));
         }
-        if sel.get(q) != Some(&true) && !undecided.contains(q) {
+        if !rf.is_some_and(|f| f.state != FeatureState::Deselected) {
             continue;
         }
         for p in fm.parameters.iter().flatten() {
@@ -103,10 +119,12 @@ pub fn residual(elements: &[RawElement], cfg_idx: usize) -> Residual {
             let fixed = get("isFixed").and_then(|v| v.as_bool()).unwrap_or(false) || get("value").is_some() || get("derivedFrom").is_some();
             let (window, _) = BindingWindow::read(get("bindingTime").and_then(|v| v.as_str()), get("latestBindingTime").and_then(|v| v.as_str()));
             let Some(window) = window else { continue };
-            if fixed || bound.contains(&key) {
+            let by_bind_to = rparam(q, name).and_then(|p| p.decision.as_ref()).is_some_and(|d| d.source == "bindTo");
+            if fixed || bound.contains(&key) || by_bind_to {
                 continue;
             }
-            items.push(Item {
+            let open = open_param(q, name);
+            items.push((Item {
                 kind: "parameter",
                 key,
                 id: id.clone(),
@@ -114,7 +132,7 @@ pub fn residual(elements: &[RawElement], cfg_idx: usize) -> Residual {
                 window,
                 required: get("isRequired").and_then(|v| v.as_bool()).unwrap_or(false),
                 has_default: get("default").is_some(),
-            });
+            }, open));
         }
     }
 
@@ -122,9 +140,9 @@ pub fn residual(elements: &[RawElement], cfg_idx: usize) -> Residual {
     let vocab = active();
     let mut open: BTreeMap<usize, Vec<Item>> = BTreeMap::new();
     let mut closed: Vec<Item> = Vec::new();
-    for it in items {
+    for (it, open_now) in items {
         match stage {
-            Some(st) if it.window.latest < st => closed.push(it),
+            Some(_) if !open_now => closed.push(it),
             _ => {
                 let next = stage.map_or(it.window.earliest, |st| it.window.earliest.max(st));
                 open.entry(next.rank()).or_default().push(it);

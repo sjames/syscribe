@@ -21,11 +21,12 @@ fn residual_groups_open_items_by_next_stage_and_lists_closed_apart() {
     let els = load("016", "chain");
     let r = residual(&els, cfg(&els, "CONF-BT-A1"));
     let stages: Vec<_> = r.groups.iter().map(|g| (g.closed, g.stage.map(|s| s.name()), g.items.iter().map(|i| i.key.as_str()).collect::<Vec<_>>())).collect();
-    assert_eq!(stages[0], (false, Some("compile".into()), vec!["Features::Motor.cc", "Features::Radio"]));
-    assert_eq!(stages[1], (false, Some("load".into()), vec!["Features::Motor.spin", "Features::Sensor"]));
-    assert_eq!(stages[2], (false, Some("runtime".into()), vec!["Features::Motor.gain"]));
+    assert_eq!(stages[0], (false, Some("load".into()), vec!["Features::Motor.spin", "Features::Sensor"]));
+    assert_eq!(stages[1], (false, Some("runtime".into()), vec!["Features::Motor.gain"]));
+    // GH #606: a window that closes at the Configuration's own stage reaches no later stage.
+    assert_eq!(stages[2], (true, None, vec!["Features::Motor.cc", "Features::Radio"]));
     assert!(!r.open_keys().contains("Features::Motor.kv"), "a bound parameter is not open");
-    assert_eq!(r.groups[2].binder.as_deref(), Some("system"), "the runtime stage's binder");
+    assert_eq!(r.groups[1].binder.as_deref(), Some("system"), "the runtime stage's binder");
 
     let rb = residual(&els, cfg(&els, "CONF-BT-B1"));
     let closed: Vec<_> = rb.groups.iter().filter(|g| g.closed).flat_map(|g| g.items.iter().map(|i| i.key.as_str())).collect();

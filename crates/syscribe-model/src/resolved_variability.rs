@@ -15,14 +15,22 @@
 //!
 //! **Undecided.** A feature is undecided when no Configuration of the `derivedFrom:` chain names it,
 //! it is a real choice (not abstract, not mandatory), and its binding window reaches a stage later
-//! than the contract's stage — or the contract's stage is `runtime` and the window contains it.
+//! than the contract's stage — or the contract's stage is `runtime` and the window contains it. A
+//! window that closes exactly at the contract's stage (before `runtime`) reaches no later stage: the
+//! feature is deselected and closed (GH #606).
+//!
+//! **Implied.** A feature no Configuration names is selected when a selected child is below it, and
+//! a mandatory one follows its parent (selected at a root); see [`feature_states`] (GH #606).
 //!
 //! **Open.** A feature or parameter is open when its window reaches a later stage or contains
 //! `runtime`, and no Configuration of a stage before `runtime` decided it. A value set by a
 //! `runtime`-stage Configuration is an initial value: the item stays open. A fixed or derived
 //! parameter and an item with no window are never open; a default or fallback decides nothing. A
 //! parameter of a deselected feature that is closed is not open either (nothing can bind it any
-//! more, `E203`). Without a stage nothing is undecided and nothing is open.
+//! more, `E203`). A parameter whose `bindTo:` source is bound is decided by that binding: it is
+//! closed when the source was bound before `runtime` (GH #606). A parent implied by a selected
+//! child is closed when that child is. A mandatory feature is never open: it changes only with its
+//! parent. Without a stage nothing is undecided and nothing is open.
 
 use std::collections::{HashMap, HashSet};
 
@@ -216,6 +224,100 @@ pub fn undecided_features(elements: &[RawElement], cfg_idx: usize) -> HashSet<St
     undecided_at(&ctx, elements, cfg_idx, stage)
 }
 
+/// Why a feature that no Configuration of the chain names has its state.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Implication {
+    /// A mandatory feature: it follows its parent, and is selected at a root.
+    Mandatory,
+    /// Selected because the selected child (qualified name) is below it.
+    ByChild(String),
+}
+
+impl Implication {
+    pub fn source(&self) -> Source {
+        match self {
+            Implication::Mandatory => Source::Mandatory,
+            Implication::ByChild(c) => Source::Implied { by: c.clone() },
+        }
+    }
+}
+
+/// Every feature's state for Configuration `cfg_idx` at `stage`, with what the feature tree implies
+/// about the features no Configuration of the chain names (GH #606, `REQ-TRS-GENVAR-003`).
+pub struct FeatureStates {
+    /// Keyed by qualified name.
+    pub state: HashMap<String, FeatureState>,
+    /// The features whose state comes from the tree rather than a Configuration.
+    pub implied: HashMap<String, Implication>,
+}
+
+impl FeatureStates {
+    /// The qualified names of every selected feature.
+    pub fn selected(&self) -> HashSet<String> {
+        self.state.iter().filter(|(_, s)| **s == FeatureState::Selected).map(|(q, _)| q.clone()).collect()
+    }
+}
+
+/// The state of every `FeatureDef` for Configuration `cfg_idx` at `stage`.
+///
+/// A feature the effective selection names keeps that value; an unnamed one is `undecided` when
+/// [`undecided_at`] says so, else `deselected` — and then, until nothing changes:
+///
+/// * a feature with a selected child is `selected` (selecting a feature selects its parents);
+/// * a mandatory feature takes its parent's state, and is `selected` at a root.
+pub fn feature_states(ctx: &StageContext, elements: &[RawElement], cfg_idx: usize, stage: Option<BindingTime>) -> FeatureStates {
+    let sel = ctx.effective_selection(cfg_idx);
+    let undecided = undecided_at(ctx, elements, cfg_idx, stage);
+    let tree = crate::feature_tree::feature_tree(elements);
+    let mut state: HashMap<String, FeatureState> = tree
+        .iter()
+        .map(|n| {
+            let s = if undecided.contains(&n.qname) {
+                FeatureState::Undecided
+            } else if sel.get(&n.qname) == Some(&true) {
+                FeatureState::Selected
+            } else {
+                FeatureState::Deselected
+            };
+            (n.qname.clone(), s)
+        })
+        .collect();
+    let mut implied: HashMap<String, Implication> = HashMap::new();
+    // Each step only moves a feature up (deselected → undecided → selected), so this ends.
+    loop {
+        let mut changed = false;
+        for n in &tree {
+            if sel.contains_key(&n.qname) {
+                continue;
+            }
+            let now = state[&n.qname];
+            let by_child = n.children.iter().find(|c| state.get(*c) == Some(&FeatureState::Selected));
+            let (next, why) = if let Some(c) = by_child {
+                (FeatureState::Selected, Implication::ByChild(c.clone()))
+            } else if n.mandatory {
+                let parent = n.parent.as_ref().and_then(|p| state.get(p)).copied();
+                (if n.parent.is_none() { FeatureState::Selected } else { parent.unwrap_or(FeatureState::Deselected) }, Implication::Mandatory)
+            } else {
+                continue;
+            };
+            let rank = |s: FeatureState| match s {
+                FeatureState::Deselected => 0,
+                FeatureState::Undecided => 1,
+                FeatureState::Selected => 2,
+            };
+            if rank(next) > rank(now) {
+                state.insert(n.qname.clone(), next);
+                implied.insert(n.qname.clone(), why);
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    FeatureStates { state, implied }
+}
+
 fn strings(v: Option<&Value>) -> Vec<String> {
     match v {
         Some(Value::String(s)) => vec![s.clone()],
@@ -255,10 +357,11 @@ pub fn resolve(elements: &[RawElement], cfg_idx: usize, stage: Option<BindingTim
     let me = label(cfg);
     let chain: Vec<usize> = std::iter::once(cfg_idx).chain(ctx.ancestors(cfg_idx)).collect();
     let sel = ctx.effective_selection(cfg_idx);
-    let undecided = undecided_at(&ctx, elements, cfg_idx, stage);
+    let states = feature_states(&ctx, elements, cfg_idx, stage);
     let feature_decider = |q: &str| chain.iter().copied().find(|&c| ctx.own_selection(c).contains_key(q));
-    let tree: HashMap<String, crate::feature_tree::FeatureNode> =
-        crate::feature_tree::feature_tree(elements).into_iter().map(|n| (n.qname.clone(), n)).collect();
+    let tree_list = crate::feature_tree::feature_tree(elements);
+    let tree_order: Vec<String> = tree_list.iter().map(|n| n.qname.clone()).collect();
+    let tree: HashMap<String, crate::feature_tree::FeatureNode> = tree_list.into_iter().map(|n| (n.qname.clone(), n)).collect();
 
     // Features first: a parameter's values and openness depend on its feature.
     let mut features = Vec::new();
@@ -267,17 +370,14 @@ pub fn resolve(elements: &[RawElement], cfg_idx: usize, stage: Option<BindingTim
         let q = fd.qualified_name.clone();
         let node = tree.get(&q);
         let window = window_of(fd);
-        let state = if undecided.contains(&q) {
-            FeatureState::Undecided
-        } else if sel.get(&q) == Some(&true) {
-            FeatureState::Selected
-        } else {
-            FeatureState::Deselected
-        };
+        let state = states.state.get(&q).copied().unwrap_or(FeatureState::Deselected);
         let by = feature_decider(&q);
         let derived = cfg.frontmatter.inherited.as_ref().is_some_and(|h| h.derived.contains(&q));
         let decision = if derived && sel.contains_key(&q) {
             Some(decision(&Source::AbstractFollows, None, &me))
+        } else if let Some(why) = states.implied.get(&q) {
+            // The stage and Configuration of an implied parent are filled in below, from its child.
+            Some(decision(&why.source(), None, &me))
         } else {
             by.map(|b| {
                 let src = if b == cfg_idx { Source::Own } else { Source::Inherited { from: label(&elements[b]) } };
@@ -306,6 +406,37 @@ pub fn resolve(elements: &[RawElement], cfg_idx: usize, stage: Option<BindingTim
             decision,
         });
     }
+    // A parent implied by a selected child is decided where that child is, and is open only while
+    // every selected child is (children before parents, so an implied child is already settled).
+    for n in tree_order.iter().rev() {
+        let Some(Implication::ByChild(named)) = states.implied.get(n) else { continue };
+        let Some(node) = tree.get(n) else { continue };
+        let kids: Vec<(String, bool, Option<Decision>)> = features
+            .iter()
+            .filter(|f| node.children.contains(&f.qname) && f.state == FeatureState::Selected)
+            .map(|f| (f.qname.clone(), f.open, f.decision.clone()))
+            .collect();
+        let all_open = kids.iter().all(|(_, o, _)| *o);
+        // The child named by `feature_states`, unless it is open and another child closes the parent.
+        let named_kid = kids.iter().find(|(q, _, _)| q == named);
+        let from = match named_kid {
+            Some(k) if !k.1 || all_open => Some(k),
+            _ => kids.iter().find(|(_, o, _)| !*o),
+        };
+        if let Some(f) = features.iter_mut().find(|f| &f.qname == n) {
+            f.open = f.open && all_open;
+            if let Some((child, _, d)) = from {
+                let src = Source::Implied { by: child.clone() };
+                let st = d.as_ref().and_then(|d| d.stage.clone());
+                f.decision = Some(Decision {
+                    source: src.kind().to_string(),
+                    by: d.as_ref().and_then(|d| d.by.clone()),
+                    label: source_label(&src, st.as_deref()),
+                    stage: st,
+                });
+            }
+        }
+    }
     features.sort_by(|a, b| a.key().cmp(b.key()));
 
     // Values: the parameters of a selected or undecided feature, and of a deselected one that is
@@ -331,7 +462,7 @@ pub fn resolve(elements: &[RawElement], cfg_idx: usize, stage: Option<BindingTim
             let fixed = get("isFixed").and_then(|v| v.as_bool()).unwrap_or(false) || get("value").is_some();
             let derived_from = get("derivedFrom").and_then(|v| v.as_str()).map(str::to_string);
             let fallback = get("fallback").cloned();
-            let (value, decision) = if live.contains(&f.qname) {
+            let (value, mut decision) = if live.contains(&f.qname) {
                 match prov.parameters.iter().find(|x| x.key == key) {
                     Some(x) => (Some(x.value.clone()), Some(decision(&x.source, x.stage.as_deref(), &me))),
                     None => match &fallback {
@@ -342,7 +473,18 @@ pub fn resolve(elements: &[RawElement], cfg_idx: usize, stage: Option<BindingTim
             } else {
                 (None, None)
             };
-            let by = chain.iter().copied().filter(|_| effective.contains(&key)).find(|&c| ctx.own_bindings(c).contains_key(&key));
+            let bound_by = |k: &str| chain.iter().copied().filter(|_| effective.contains(k)).find(|&c| ctx.own_bindings(c).contains_key(k));
+            let mut by = bound_by(&key);
+            // Openness follows `bindTo:`: the binding of the source parameter decides this one
+            // (GH #606), so it closes it when made before `runtime`.
+            if by.is_none() && decision.as_ref().is_some_and(|d| d.source == Source::BindTo { from: String::new() }.kind()) {
+                if let Some(t) = get("bindTo").and_then(|v| v.as_str()).map(|t| ctx.canon_key(t)) {
+                    by = bound_by(&t);
+                    if let (Some(d), Some(b)) = (decision.as_mut(), by) {
+                        d.by = Some(label(&elements[b]));
+                    }
+                }
+            }
             let open = match (stage, window) {
                 (Some(st), Some(w)) => {
                     !fixed
