@@ -164,6 +164,10 @@ pub struct ElementDetailTemplate {
     /// ADR-SYS-OVERLAY-001 point 8 / REQ-TRS-OVERLAY-009 — the import provenance of an element of an
     /// `importedFrom:` package; `None` for every native element, so its panel is unchanged.
     pub imported: Option<ImportedPanel>,
+    /// GH #601 (REQ-TRS-VARVAL-005 #show) — the values that differ between products: every alternative of an
+    /// `appliesWhen:`-gated group with its condition, and every value bound to a feature parameter, as
+    /// `(attribute, value, condition)`. Empty for an element with neither, so its panel is unchanged.
+    pub variant_values: Vec<(String, String, String)>,
 }
 
 /// The import provenance block of the detail panel (REQ-TRS-OVERLAY-009).
@@ -444,6 +448,10 @@ pub async fn element_detail(
                 peer_file: String::new(),
                 linked_from: Vec::new(),
                 imported: ImportedPanel::of(e, &store),
+                variant_values: syscribe_model::variant_values::variant_values(&store.elements, &store.resolver, e)
+                    .into_iter()
+                    .map(|v| (v.path, v.value, v.when.unwrap_or_else(|| "(ungated)".into())))
+                    .collect(),
             };
             Html(tmpl.render().unwrap_or_default())
         }
@@ -494,6 +502,7 @@ fn peer_detail_html(
         peer_file: e.file_path.clone(),
         linked_from,
         imported: None,
+        variant_values: Vec::new(),
     };
     tmpl.render().unwrap_or_default()
 }

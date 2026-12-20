@@ -1095,10 +1095,24 @@ fn main() {
                 // `actorIn` reverse index is available to surface (REQ-TRS-MG-002).
                 let mut show_cfg = vcfg.clone();
                 show_cfg.magicgrid = true;
-                let result = validator::validate_with_config(&elems, &show_cfg);
                 let rest = subcommand_args.get(1..).unwrap_or(&[]);
                 let show_related = !rest.iter().any(|a| a == "--no-related");
-                query::cmd_show(&elems, &resolver, &result, &show_cfg, key, show_related);
+                // `--config <C>` (GH #601, REQ-TRS-VARVAL-005 #show): the element as projected onto C — its gated
+                // entries reduced to C's, bound values and placeholders substituted. `contentHash` stays the base file's.
+                let config = rest.windows(2).find(|w| w[0] == "--config").map(|w| w[1].as_str());
+                let key = first_positional(rest, &["--config"]).unwrap_or("");
+                match config {
+                    Some(c) => {
+                        let view = lensed_for_key(&elems, Some(c), key);
+                        let vres = Resolver::new(&view);
+                        let result = validator::validate_with_config(&view, &show_cfg);
+                        query::cmd_show(&view, &vres, &result, &show_cfg, key, show_related, Some(c));
+                    }
+                    None => {
+                        let result = validator::validate_with_config(&elems, &show_cfg);
+                        query::cmd_show(&elems, &resolver, &result, &show_cfg, key, show_related, None);
+                    }
+                }
             }
             "ls" => {
                 let rest = subcommand_args.get(1..).unwrap_or(&[]);

@@ -1251,7 +1251,9 @@ left as written in prose (it never renders an arbitrary alternative); in an expr
 checked by `validate` at its first alternative and refused in a run with
 ``… is variant-dependent — `attr` is 253 V when …, 132 V when …: run with --config <CONF>``.
 `refs Elem.attr` lists every alternative with its condition, and the parameter a bound one reads
-(`alternatives` in `--json`). `W095`/`W096` compare a literal with every alternative's value.
+(`alternatives` in `--json`). `W095`/`W096` compare a literal with every alternative's value. `show
+--config <C>` and MCP `get_element` with `config` render the references with C's values (§9.10,
+*Readers*).
 
 **Rendering.** `show`, the web detail panel and `export-html` replace each resolvable reference by
 the value as written followed by its unit (`47244 B`); the file keeps the raw form. The MCP
@@ -1305,7 +1307,18 @@ any scenario step, or a constraint expression of an element the holder links to.
 
 The grade, best to worst: `killed` (a near probe noticed), `loose` (only far or knockout probes),
 `exported` (a build variable changed), `mentioned-only` (a Requirement or TestCase cites it),
-`unnoticed`, `not-screened`. The score is (killed + loose) ÷ (counted − not-screened) over the values
+`unnoticed`, `not-screened`.
+
+A design value is addressed by the index path of its `features:` entry, not by its name, so the
+in-memory probe, the projected view and the re-validated file change the same entry. On the base model
+each entry of an alternative group (§9.10) is its own subject, keyed `Elem.attr[when <condition>]`
+(`[ungated]` for an ungated member; the key also names it as an argument), and is screened in its holder
+reduced to that alternative, so the checks and the references read that alternative's value; under a
+Configuration the projected entry is the subject, keyed `Elem.attr`. A value bound to a feature
+parameter is `not-screened` with `bound to <Feature>.<param>`; that parameter's subject is probed
+instead, the checks reading the substituted value (GH #601, `REQ-TRS-VARVAL-007`).
+
+The score is (killed + loose) ÷ (counted − not-screened) over the values
 cited as `{{X.y}}` and the feature parameters; `[references] knockout_ring = "near"` stops counting
 `loose`. `knockout --record` keeps each grade in `<model>/.syscribe/knockout.json` with a BLAKE3 hash
 over the normative projection of every element it rests on (the holder, the elements whose checks
@@ -6693,9 +6706,13 @@ features:
   - {name: holdMs, value: "{{Features::Inverter.holdMs}}"}   # takes the parameter's unit
 ```
 
-**Bound values.** The `value:` and `default:` of a `features:` entry, an `Attribute`'s `value:` and an `AttributeDef`'s `default:` may be a quoted string that is exactly one feature-parameter placeholder (`"{{Features::F.p}}"` or `"{{FEAT-X.p}}"`, no `|unit`, nothing around it; any other text stays a string value). In a projection that matches a stored `Configuration` the value is the binding, else the parameter's fixed `value:`, else its derived value, else its `default:`, typed as a number, Boolean or string as a tagged value is (§9.7); an unresolved one stays as written. The base model keeps the placeholder. The placeholder diagnostics apply as for a body placeholder (`E240`–`E243`, `W245`, `W246`), with the entry's own condition and its enclosing entries' counting for `E242`; a value outside the parameter's `range:`/`enumValues:` is `E247`. An entry's `unit:` must equal the parameter's `unit:` (`SI::` ignored), else **`E254`**; an entry with no `unit:` takes the parameter's. The owner is a consumer of the parameter (`feature <F>`, `refs <F>`, `links`). A data-type range (`E681`/`E682`) is checked on the substituted value, under `--config`.
+**Bound values.** The `value:` and `default:` of a `features:` entry, an `Attribute`'s `value:` and an `AttributeDef`'s `default:` may be a quoted string that is exactly one feature-parameter placeholder (`"{{Features::F.p}}"` or `"{{FEAT-X.p}}"`, no `|unit`, nothing around it; any other text stays a string value). In a projection that matches a stored `Configuration` the value is the binding, else the parameter's fixed `value:`, else its derived value, else its `default:`, typed as a number, Boolean or string as a tagged value is (§9.7); an unresolved one stays as written. The base model keeps the placeholder. The placeholder diagnostics apply as for a body placeholder (`E240`–`E243`, `W245`, `W246`), with the entry's own condition and its enclosing entries' counting for `E242`; a value outside the parameter's `range:`/`enumValues:` is `E247`. An entry's `unit:` must equal the parameter's `unit:` (`SI::` ignored), else **`E254`**; an entry with no `unit:` takes the parameter's, and when the parameter declares no unit the entry's `unit:` is accepted and gives the value its meaning. The owner is a consumer of the parameter (`feature <F>`, `refs <F>`, `links`). A data-type range (`E681`/`E682`) is checked on the substituted value, under `--config`.
 
-**Readers.** `--config` views (`export --config`, `validate --config`, the generator request, diagrams, baselines with `frozenScope.config`) see the projected, substituted entry. Without `--config`, a value reference (§5.8) to an attribute held by an alternative group or bound to a parameter is left as written in prose, reads as the placeholder it holds in an expression (bound), and is refused in an execution with a message that asks for `--config` (gated); `refs Elem.attr` lists every alternative with its condition and the parameter a bound one reads.
+**Readers.** `--config` views (`show --config`, MCP `get_element` with `config`, `export --config`, `validate --config`, the generator request, diagrams, baselines with `frozenScope.config`) see the projected, substituted entry; `show --config` and `get_element` keep `contentHash` (and `get_element` `doc`) the base file's. Without `--config`, `show`'s features table has `Value` and `When` columns and lists every alternative with its value and condition (a bound value with its placeholder), and the web detail panel lists them under *Variant values*; a value reference (§5.8) to an attribute held by an alternative group or bound to a parameter is left as written in prose, reads as the placeholder it holds in an expression (bound), and is refused in an execution with a message that asks for `--config` (gated); `refs Elem.attr` lists every alternative with its condition and the parameter a bound one reads. `diff --config A --config B` lists a `features:` entry present in both products whose `value:`, `unit:`, `type:` or `typedBy:` differs (`~ Arch::Inverter features:maxV: 253 V -> 132 V`; `usages[].changed` in `--json`).
+
+**Hashes.** The base model hashes the entries as written: a `parameterBindings:` change raises no `W090` and changes no owner's suspect or full-model baseline hash (only the Configuration's own). A `frozenScope.config` baseline, an evidence-transfer slice and a machine hash read the projected, substituted entries, so a binding change of one Configuration drifts that Configuration's baselines and slices and no other's; editing one alternative changes the owner's base hash and the products where it is active (`REQ-TRS-VARVAL-008`).
+
+**Knockout** screens each alternative on the base model as its own subject and a bound value through its parameter (§5.8.1).
 
 ### 9.10.1 Opt-in (the variability dimension is dormant by default)
 

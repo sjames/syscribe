@@ -645,6 +645,7 @@ pub fn cmd_show(
     config: &syscribe_model::config::ValidateConfig,
     key: &str,
     show_related: bool,
+    lens: Option<&str>,
 ) {
     let Some(elem) = resolve(elements, resolver, key) else {
         eprintln!("Element not found: {key}");
@@ -664,6 +665,10 @@ pub fn cmd_show(
     // For an overlaid imported element it covers the base and the overlay (REQ-TRS-OVERLAY-008).
     if let Some(h) = syscribe_model::overlay::content_hash(elem) {
         println!("| **contentHash** | {} |", h);
+    }
+    // `show --config` (GH #601, REQ-TRS-VARVAL-005 #show): the fields below are the projected ones.
+    if let Some(c) = lens {
+        println!("| **config** | {c} — the element as projected onto it (gated entries reduced, bound values substituted); contentHash is the base file's |");
     }
     // An imported element (ADR-SYS-OVERLAY-001 point 8, REQ-TRS-OVERLAY-009): its source, its overlay and
     // where each field came from. Nothing is added for a native element.
@@ -1081,8 +1086,10 @@ pub fn cmd_show(
             println!();
             println!("## Features");
             println!();
-            println!("| Name | Type | typedBy | Multiplicity | Direction |");
-            println!("|---|---|---|---|---|");
+            // Value and When (GH #601, REQ-TRS-VARVAL-005 #show): every alternative of a gated group with its own
+            // value and condition, a bound value with its placeholder.
+            println!("| Name | Type | typedBy | Multiplicity | Direction | Value | When |");
+            println!("|---|---|---|---|---|---|---|");
             for feat in feats {
                 let name = feat.get("name").and_then(|v| v.as_str()).unwrap_or("—");
                 let ftype = feat.get("type").and_then(|v| v.as_str()).unwrap_or("—");
@@ -1103,7 +1110,10 @@ pub fn cmd_show(
                     .unwrap_or_default();
                 let mult = feat.get("multiplicity").and_then(|v| v.as_str()).unwrap_or("1");
                 let dir = feat.get("direction").and_then(|v| v.as_str()).unwrap_or("—");
-                println!("| {} | {} | {} | {} | {} |", name, ftype, typed, mult, dir);
+                let cell = |t: Option<String>| t.map(|t| t.replace('|', "\\|")).unwrap_or_else(|| "—".into());
+                let value = cell(feat.as_mapping().and_then(syscribe_model::variant_values::entry_value_text));
+                let when = cell(feat.get("appliesWhen").and_then(|a| syscribe_model::variant_values::condition_text(&[a])));
+                println!("| {} | {} | {} | {} | {} | {} | {} |", name, ftype, typed, mult, dir, value, when);
             }
         }
     }
@@ -2880,7 +2890,9 @@ pub fn refs_value(elements: &[RawElement], resolver: &Resolver, model_root: &std
     // GH #530: uses in the external documents `[documents] paths` names.
     let doc_uses = crate::docrender::uses_in_documents(elements, model_root, &tlabel, &attr.path);
     // GH #585: the knockout grade (the cheap checks, raised by a fresh `knockout --record` entry).
-    let ko_line = knockout_line(full_model, model_root, &full_key);
+    // On the base model an alternative group has one subject per alternative (GH #601): `ko_line` is the first.
+    let ko_lines = knockout_lines(full_model, model_root, &full_key);
+    let ko_line = ko_lines.first().cloned();
     if json {
         let v = serde_json::json!({
             "knockout": ko_line.as_ref().map(|l| serde_json::json!({"grade": l.grade, "lens": l.lens, "source": l.source})),
@@ -2899,6 +2911,10 @@ pub fn refs_value(elements: &[RawElement], resolver: &Resolver, model_root: &std
                 serde_json::json!({"element": who(e), "file": e.file_path, "line": c.literal.line + 1, "literal": c.literal.text, "previous": pv, "commit": sha, "status": e.frontmatter.status})
             }).collect::<Vec<_>>(),
         });
+        let mut v = v;
+        if ko_lines.len() > 1 {
+            v["knockoutAlternatives"] = serde_json::json!(ko_lines.iter().map(|l| serde_json::json!({"subject": l.subject, "grade": l.grade, "lens": l.lens, "source": l.source})).collect::<Vec<_>>());
+        }
         println!("{}", serde_json::to_string_pretty(&v).unwrap_or_default());
         return true;
     }
@@ -2920,7 +2936,16 @@ pub fn refs_value(elements: &[RawElement], resolver: &Resolver, model_root: &std
     } else {
         println!("Value: {}{} ({})", attr.rendered().unwrap_or_else(|| "(no scalar value)".into()), attr.when.as_deref().map(|w| format!(" when {w}")).unwrap_or_default(), attr.file);
     }
-    if let Some(l) = &ko_line {
+    for l in ko_lines.iter().filter(|_| ko_lines.len() > 1) {
+        println!(
+            "Knockout: {} {} in {} ({})",
+            l.subject,
+            l.grade.label(),
+            if l.lens == syscribe_model::knockout::BASE_LENS { "the base model".to_string() } else { l.lens.clone() },
+            if l.source == "record" { "recorded by `knockout --record`, still fresh" } else { "constraint, budget and parameter-constraint checks; run `knockout` for scenarios" }
+        );
+    }
+    if let Some(l) = ko_line.as_ref().filter(|_| ko_lines.len() <= 1) {
         println!(
             "Knockout: {} in {} ({})",
             l.grade.label(),
@@ -3042,10 +3067,11 @@ pub fn trace_knockout(view: &[RawElement], full: &[RawElement], val: &Validation
 }
 
 /// The knockout grade of one subject in the current lens (GH #585).
-pub(crate) fn knockout_line(elements: &[RawElement], model_root: &std::path::Path, key: &str) -> Option<syscribe_model::knockout::GradeLine> {
+/// The knockout grades of `key`: one, or one per alternative of a gated group on the base model (GH #601).
+pub(crate) fn knockout_lines(elements: &[RawElement], model_root: &std::path::Path, key: &str) -> Vec<syscribe_model::knockout::GradeLine> {
     let near = syscribe_model::req_items::ReferencesConfig::load(model_root).knockout_ring_near;
     let cfg = syscribe_model::projection::current_config();
-    syscribe_model::knockout::grades(elements, model_root, cfg.as_deref(), &[key.to_string()], near).into_iter().next()
+    syscribe_model::knockout::grades(elements, model_root, cfg.as_deref(), &[key.to_string()], near)
 }
 
 pub fn cmd_refs(elements: &[RawElement], resolver: &Resolver, key: &str) {
@@ -4183,13 +4209,49 @@ pub fn cmd_diff(elements: &[RawElement], a: &str, b: &str, json: bool, all: bool
         v.sort();
         v
     };
-    let mut usage_diff: Vec<(String, Vec<String>, Vec<String>)> = Vec::new();
+    // A `features:` entry present in both whose value, unit, type or typedBy differs (GH #601, REQ-TRS-VARVAL-005
+    // #diff): two alternatives of a gated group, or a value bound to a parameter the products bind differently.
+    // Keyed by its path (`features:outer.inner`); the first entry of a path in each product.
+    let values_of = |e: &RawElement| -> Vec<(String, serde_json::Value, String)> {
+        let mut out: Vec<(String, serde_json::Value, String)> = Vec::new();
+        for en in syscribe_model::variant_values::entries(&e.frontmatter) {
+            if en.list != "features" || en.name.is_none() {
+                continue;
+            }
+            let key = format!("features:{}", en.path);
+            if out.iter().any(|(k, _, _)| *k == key) {
+                continue;
+            }
+            let m = en.map;
+            let mut side = serde_json::Map::new();
+            for (field, v) in [("value", m.get("value").or_else(|| m.get("default"))), ("unit", m.get("unit")), ("type", m.get("type")), ("typedBy", m.get("typedBy"))] {
+                if let Some(v) = v.filter(|v| !v.is_null()) {
+                    side.insert(field.into(), serde_json::to_value(v).unwrap_or(serde_json::Value::Null));
+                }
+            }
+            let mut text = syscribe_model::variant_values::entry_value_text(m).unwrap_or_else(|| "(no value)".into());
+            if let Some(t) = m.get("typedBy").or_else(|| m.get("type")).and_then(|v| v.as_str()) {
+                text.push_str(&format!(" : {t}"));
+            }
+            out.push((key, serde_json::Value::Object(side), text));
+        }
+        out
+    };
+    let mut usage_diff: Vec<(String, Vec<String>, Vec<String>, Vec<(String, serde_json::Value, serde_json::Value, String)>)> = Vec::new();
     for ea in &view_a {
         let Some(eb) = view_b.iter().find(|x| x.qualified_name == ea.qualified_name) else { continue };
         let (da, db) = (entries_of(ea), entries_of(eb));
         let (oa, ob): (Vec<String>, Vec<String>) = (da.iter().filter(|x| !db.contains(x)).cloned().collect(), db.iter().filter(|x| !da.contains(x)).cloned().collect());
-        if !oa.is_empty() || !ob.is_empty() {
-            usage_diff.push((ea.qualified_name.clone(), oa, ob));
+        let vb = values_of(eb);
+        let changed: Vec<(String, serde_json::Value, serde_json::Value, String)> = values_of(ea)
+            .into_iter()
+            .filter_map(|(k, a, ta)| {
+                let (_, b, tb) = vb.iter().find(|(kb, _, _)| *kb == k)?;
+                (a != *b).then(|| (k, a, b.clone(), format!("{ta} -> {tb}")))
+            })
+            .collect();
+        if !oa.is_empty() || !ob.is_empty() || !changed.is_empty() {
+            usage_diff.push((ea.qualified_name.clone(), oa, ob, changed));
         }
     }
 
@@ -4221,7 +4283,13 @@ pub fn cmd_diff(elements: &[RawElement], a: &str, b: &str, json: bool, all: bool
         if !usage_diff.is_empty() {
             out["usages"] = serde_json::json!(usage_diff
                 .iter()
-                .map(|(e, a, b)| serde_json::json!({"element": e, "onlyInA": a, "onlyInB": b}))
+                .map(|(e, a, b, ch)| {
+                    let mut u = serde_json::json!({"element": e, "onlyInA": a, "onlyInB": b});
+                    if !ch.is_empty() {
+                        u["changed"] = serde_json::json!(ch.iter().map(|(k, va, vb, _)| serde_json::json!({"entry": k, "a": va, "b": vb})).collect::<Vec<_>>());
+                    }
+                    u
+                })
                 .collect::<Vec<_>>());
         }
         if !meta_diff.is_empty() {
@@ -4249,8 +4317,13 @@ pub fn cmd_diff(elements: &[RawElement], a: &str, b: &str, json: bool, all: bool
         if !usage_diff.is_empty() {
             println!();
             println!("Inline usages and connections that differ ({}):", usage_diff.len());
-            for (e, da, db) in &usage_diff {
-                println!("  ~ {e}: only in {a}: [{}]; only in {b}: [{}]", da.join(", "), db.join(", "));
+            for (e, da, db, ch) in &usage_diff {
+                if !da.is_empty() || !db.is_empty() {
+                    println!("  ~ {e}: only in {a}: [{}]; only in {b}: [{}]", da.join(", "), db.join(", "));
+                }
+                for (k, _, _, text) in ch {
+                    println!("  ~ {e} {k}: {text}");
+                }
             }
         }
         if !meta_diff.is_empty() {

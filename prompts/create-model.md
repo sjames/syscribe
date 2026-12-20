@@ -1139,7 +1139,7 @@ appliesWhen: "(Features::A or Features::B) and not Features::A"
 
 Every operand must resolve to a `FeatureDef` (else `E209`).
 
-**A value that differs between products stays in one element (GH #601).** Never copy an element per variant. If the value follows a feature *selection*, write same-name `features:` entries gated by `appliesWhen:` (each is in a product only where its own condition, its enclosing entries' and the element's hold; `E209` checks the operands). If it is a product *parameter*, bind it once: `value: "{{Features::F.p}}"` (a whole quoted placeholder; also an `Attribute`'s `value:` and an `AttributeDef`'s `default:`), substituted per `Configuration`; omit `unit:` to take the parameter's (a different one is `E254`).
+**A value that differs between products stays in one element (GH #601).** Never copy an element per variant. If the value follows a feature *selection*, write same-name `features:` entries gated by `appliesWhen:` (each is in a product only where its own condition, its enclosing entries' and the element's hold; `E209` checks the operands). If it is a product *parameter*, bind it once: `value: "{{Features::F.p}}"` (a whole quoted placeholder; also an `Attribute`'s `value:` and an `AttributeDef`'s `default:`), substituted per `Configuration`; omit `unit:` to take the parameter's (a different one is `E254`; a parameter with no unit takes the entry's). To read one product's values run `show <elem> --config <CONF>` (MCP `get_element` with `config`); `diff --config A --config B` lists the entries whose values differ.
 
 ```yaml
 features:
@@ -1559,7 +1559,7 @@ When you add a `satisfies:`, `verifies:`, `derivedFrom:` or `refines:`, it is yo
 | E252 | Two same-name `features:` entries (one at least gated) are active in a stored `Configuration` | Make their `appliesWhen:` conditions exclusive |
 | W252 | Two same-name `features:` entries, none gated (a plain duplicate) | Rename one, or gate them as exclusive alternatives |
 | W253 | (`feature-check --deep`) some valid product has two active entries of an alternative group, or none | Make the conditions exclusive and exhaustive, or add an ungated default |
-| E254 | A value bound to a parameter (`value: "{{Features::F.p}}"`) has a `unit:` other than the parameter's | Use the parameter's unit, or omit `unit:` |
+| E254 | A value bound to a parameter (`value: "{{Features::F.p}}"`) has a `unit:` other than the parameter's (both declare one) | Use the parameter's unit, or omit `unit:` |
 | W015 | Requirement active in a `Configuration` with no covering in-config TestCase | Add a `TestCase` whose `appliesWhen:` holds in that config and `verifies:` the requirement (see Part 9b) |
 | W016 | `Configuration` parsed no feature selections (e.g. used `selections:`) | Use a `features:` map of `<FeatureDef>: true/false` (run `template Configuration`) |
 | E203–E206 / E222 | Bad `parameterBindings`: unselected feature / fixed param / out of range / not in enum / undeclared (or legacy-`::`) path | Bind only selected, configurable params with in-range, in-enum values keyed `<FeatureDef>.<param>` (dotted) |

@@ -55,6 +55,18 @@
     </table>
   </div>
   {% endif %}
+  {% if !variant_values.is_empty() %}
+  <div class="detail-custom-fields detail-variant-values">
+    <div class="detail-section-label">Variant values</div>
+    <p class="detail-empty">These values differ between products; run with a Configuration (<code>show --config</code>) to see one product's.</p>
+    <table class="custom-fields-table">
+      <tr><th>Attribute</th><th>Value</th><th>When</th></tr>
+      {% for v in variant_values %}
+      <tr><td>{{ v.0 }}</td><td>{{ v.1 }}</td><td>{{ v.2 }}</td></tr>
+      {% endfor %}
+    </table>
+  </div>
+  {% endif %}
   {% if show_members %}
   <div class="detail-members">
     <div class="detail-section-label">Members ({{ members.len() }})</div>

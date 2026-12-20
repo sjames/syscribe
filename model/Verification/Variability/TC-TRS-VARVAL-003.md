@@ -21,8 +21,9 @@ Feature: Bound values
     And validate reports no placeholder, range, unit or data-type finding
 
   Scenario: diagnostics
-    Given a mistyped parameter, an ungated and a gated entry bound to an optional feature, a runtime parameter and a unit that differs from the parameter's
+    Given a mistyped parameter, an ungated and a gated entry bound to an optional feature, a runtime parameter, a unit that differs from the parameter's and a unit on an entry whose parameter declares none
     Then E241, one E242 for the ungated entry, W246 and E254 are reported, and text around a placeholder is a plain string
+    And a unit on an entry bound to a parameter that declares no unit is accepted
 
   Scenario: range
     Given a Configuration that binds the parameter outside its range

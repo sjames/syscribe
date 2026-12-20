@@ -290,20 +290,66 @@ fn open_features_for(elements: &[RawElement], sel: &Selection) -> HashSet<String
         .unwrap_or_default()
 }
 
+/// Whether an inline entry is kept in the projection onto `sel`: its own `appliesWhen:` does not fail.
+fn entry_holds(entry: &serde_yaml::Value, sel: &Selection, alias: &std::collections::HashMap<String, String>, open: &HashSet<String>) -> bool {
+    let Some(aw) = entry.as_mapping().and_then(|m| m.get("appliesWhen")) else { return true };
+    match variability::applies_when_expr(aw) {
+        Ok(Some(expr)) => {
+            let expr = expr.canonicalize(&|q: &str| variability::canon_feature_ref(q, alias));
+            // A feature a staged Configuration leaves open is undecided: keep the entry (as for elements).
+            expr.eval_tri(&|q: &str| if open.contains(q) { None } else { Some(sel.get(q).copied().unwrap_or(false)) }) != Some(false)
+        }
+        _ => true,
+    }
+}
+
+/// Where the `features:` entries of an element end up in a projection (GH #601, `REQ-TRS-VARVAL-007` #slot): the
+/// knockout screen probes the projected entry in memory and edits the file's, so it needs both positions.
+pub struct EntryMap {
+    sel: Selection,
+    alias: std::collections::HashMap<String, String>,
+    open: HashSet<String>,
+}
+
+impl EntryMap {
+    pub fn new(elements: &[RawElement], sel: &Selection) -> Self {
+        let alias = variability::feature_id_to_qname(elements);
+        let sel = variability::canon_selection(sel, &alias);
+        let open = open_features_for(elements, &sel);
+        EntryMap { sel, alias, open }
+    }
+
+    /// For every `features:` entry of `e` (as written) that the projection keeps, its index path in `e` and in the
+    /// projected element, outermost first.
+    pub fn retained_feature_paths(&self, e: &RawElement) -> Vec<(Vec<usize>, Vec<usize>)> {
+        fn walk(m: &EntryMap, list: &[serde_yaml::Value], at: &[usize], pat: &[usize], out: &mut Vec<(Vec<usize>, Vec<usize>)>) {
+            let mut kept = 0;
+            for (i, x) in list.iter().enumerate() {
+                if !entry_holds(x, &m.sel, &m.alias, &m.open) {
+                    continue;
+                }
+                let (mut a, mut p) = (at.to_vec(), pat.to_vec());
+                a.push(i);
+                p.push(kept);
+                kept += 1;
+                out.push((a.clone(), p.clone()));
+                if let Some(serde_yaml::Value::Sequence(sub)) = x.as_mapping().and_then(|mm| mm.get("features")) {
+                    walk(m, sub, &a, &p, out);
+                }
+            }
+        }
+        let mut out = Vec::new();
+        if let Some(l) = e.frontmatter.features.as_deref() {
+            walk(self, l, &[], &[], &mut out);
+        }
+        out
+    }
+}
+
 /// Remove from `e`'s inline `features:`, `connections:`, `flowConnections:`, `bindingConnections:` and
 /// `successionConnections:` lists the mapping entries whose `appliesWhen:` is false under `sel`.
 fn drop_inactive_entries(e: &mut RawElement, sel: &Selection, alias: &std::collections::HashMap<String, String>, open: &HashSet<String>) {
-    let holds = |entry: &serde_yaml::Value| -> bool {
-        let Some(aw) = entry.as_mapping().and_then(|m| m.get("appliesWhen")) else { return true };
-        match variability::applies_when_expr(aw) {
-            Ok(Some(expr)) => {
-                let expr = expr.canonicalize(&|q: &str| variability::canon_feature_ref(q, alias));
-                // A feature a staged Configuration leaves open is undecided: keep the entry (as for elements).
-                expr.eval_tri(&|q: &str| if open.contains(q) { None } else { Some(sel.get(q).copied().unwrap_or(false)) }) != Some(false)
-            }
-            _ => true,
-        }
-    };
+    let holds = |entry: &serde_yaml::Value| -> bool { entry_holds(entry, sel, alias, open) };
     let retain = |list: &mut Option<Vec<serde_yaml::Value>>| {
         if let Some(l) = list.as_mut() {
             l.retain(|x| holds(x));

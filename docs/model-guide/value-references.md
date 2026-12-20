@@ -191,8 +191,9 @@ An attribute held by an **alternative group** (same-name `features:` entries gat
 `appliesWhen:`, see [variability](variability.md)) or **bound** to a feature parameter has a
 value per product (GH #601, `REQ-TRS-VARVAL-006`):
 
-- **With `--config`** every reader (`export --config`, `export --resolved --config`, the generator
-  request, `simulate`/`compile` under `--config`) reads the projected, substituted entry:
+- **With `--config`** every reader (`show --config`, MCP `get_element` with `config`, `export --config`,
+  `export --resolved --config`, the generator request, `simulate`/`compile` under `--config`) reads the
+  projected, substituted entry:
   `Trips at {{Inverter.maxV}}` renders `Trips at 132 V` for the US product.
 - **Without `--config`** a reference in a body is left as written (`show`, `export`, the web
   panel, MCP `docRendered`) rather than rendering an arbitrary alternative. In a machine or a
@@ -201,7 +202,9 @@ value per product (GH #601, `REQ-TRS-VARVAL-006`):
   ``… is variant-dependent — `maxV` is 253 V when Features::Grid::EU, 132 V when Features::Grid::US: run with --config <CONF>``
   (a bound one with the feature parameter's own `reads feature parameter …` message).
 - **`refs Elem.attr`** lists every alternative with its condition, and the parameter a bound one
-  reads (`alternatives` in `--json`).
+  reads (`alternatives` in `--json`), with one knockout grade per alternative (`knockoutAlternatives`).
+  `show`'s features table and the web detail panel list every alternative with its value and
+  condition (GH #601, `REQ-TRS-VARVAL-005`).
 - **Copies.** `W095` and `W096` compare a literal with every alternative's value.
 
 A plain duplicate (same-name entries, none gated, `W252`) is not variant-dependent: readers take

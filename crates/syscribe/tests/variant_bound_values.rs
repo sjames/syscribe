@@ -40,7 +40,7 @@ fn the_placeholder_diagnostics_apply_to_a_bound_value() {
     let m = Model::new("diag");
     m.write(
         "Arch/Diag.md",
-        "---\ntype: PartDef\nname: Diag\nfeatures:\n  - {name: typo, value: \"{{Features::Inv.limtV}}\", unit: V}\n  - {name: boost, value: \"{{Features::Extra.boostV}}\", unit: V}\n  - {name: boostGated, value: \"{{Features::Extra.boostV}}\", unit: V, appliesWhen: Features::Extra}\n  - {name: live, value: \"{{Features::Inv.live}}\"}\n  - {name: milli, value: \"{{Features::Inv.limitV}}\", unit: mV}\n  - {name: si, value: \"{{Features::Inv.limitV}}\", unit: SI::V}\n  - {name: text, value: \"limit {{Features::Inv.limitV}} V\"}\n---\n\nDiagnostics.\n",
+        "---\ntype: PartDef\nname: Diag\nfeatures:\n  - {name: typo, value: \"{{Features::Inv.limtV}}\", unit: V}\n  - {name: boost, value: \"{{Features::Extra.boostV}}\", unit: V}\n  - {name: boostGated, value: \"{{Features::Extra.boostV}}\", unit: V, appliesWhen: Features::Extra}\n  - {name: live, value: \"{{Features::Inv.live}}\"}\n  - {name: milli, value: \"{{Features::Inv.limitV}}\", unit: mV}\n  - {name: si, value: \"{{Features::Inv.limitV}}\", unit: SI::V}\n  - {name: free, value: \"{{Features::Inv.req}}\", unit: kW}\n  - {name: text, value: \"limit {{Features::Inv.limitV}} V\"}\n---\n\nDiagnostics.\n",
     );
     let (out, code) = m.run(&["validate"]);
     assert_eq!(code, 1, "{out}");
@@ -53,6 +53,8 @@ fn the_placeholder_diagnostics_apply_to_a_bound_value() {
     let e254 = rows(&out, "E254");
     assert_eq!(e254.len(), 1, "{out}");
     assert!(e254[0].contains("milli") && e254[0].contains("mV") && e254[0].contains("`V`"), "{out}");
+    // a parameter that declares no unit takes the entry's (owner refinement): no E254 for `free`
+    assert!(!e254.iter().any(|l| l.contains("free")), "{out}");
     // text around a placeholder is a string value, as today: no finding of its own
     assert!(!out.lines().any(|l| l.contains("Diag.md") && l.contains("`text`")), "{out}");
 }

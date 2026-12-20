@@ -70,6 +70,34 @@ that hard-codes it (the step then catches the machine), but to check a machine t
 you still need a scenario that states the expected value independently, such as `When 599 s elapses
 / Then MpptTracker is in state Tracking`.
 
+## Values that differ between products
+
+A value that follows a feature selection is written as same-name `features:` entries gated by
+`appliesWhen:` (an *alternative group*), and a value that is a product parameter is bound to it with
+`value: "{{Features::F.p}}"` ([variability](variability.md#a-value-that-differs-between-products-gh-601),
+GH #601, `REQ-TRS-VARVAL-007`). The screen handles both:
+
+- **By position.** A design value is addressed by the position of its `features:` entry, not by its
+  name, so the in-memory probe, the projected view and the edited file `--findings` re-validates all
+  change the same entry.
+- **Each alternative on the base model.** Without `--config` every entry of an alternative group is its
+  own subject, keyed `Elem.attr[when <condition>]` (`[ungated]` for an ungated member). It is screened
+  in its holder reduced to that alternative, so a constraint, a machine or a step reading
+  `{{Elem.attr}}` reads this alternative's value. On the unreduced base model such a reference is
+  variant-dependent, so its scenarios are listed as failing before any probe, with the reason.
+- **The projected entry under `--config`.** The subject is `Elem.attr`, holding the product's value.
+- **A bound value is its parameter's.** It is `not-screened` with `bound to <Feature>.<param>`; probe
+  the parameter (`knockout Features::Inv.limitV --config CONF-US`), and the checks read the
+  substituted value.
+
+```bash
+syscribe -m model/ knockout Inverter.maxV                                  # one subject per alternative
+syscribe -m model/ knockout 'Inverter.maxV[when Features::Grid::US]'       # one alternative
+syscribe -m model/ knockout Inverter.maxV --config CONF-US                 # the US product's entry
+```
+
+`refs Inverter.maxV` shows one knockout grade per alternative.
+
 ## Grades and score
 
 | Grade | Meaning |

@@ -96,6 +96,9 @@ pub struct Attr {
     pub when: Option<String>,
     /// The feature-parameter placeholder the value is bound to (`{{Features::F.p}}`, GH #601), when it is one.
     pub bound: Option<String>,
+    /// For a `features:` entry, its index path in the element's `features:` (outermost first): which of two
+    /// same-name entries it is (GH #601, knockout addresses an entry by position). Empty for any other attribute.
+    pub pos: Vec<usize>,
 }
 
 impl Attr {
@@ -130,8 +133,8 @@ fn bound_of(value: Option<&str>) -> Option<String> {
     value.filter(|v| v.contains("{{")).and_then(crate::placeholders::parse_whole).map(|p| p.raw)
 }
 
-fn feature_attrs<'a>(list: &'a [Y], prefix: &str, gates: &[&'a Y], file: &str, out: &mut Vec<Attr>) {
-    for f in list {
+fn feature_attrs<'a>(list: &'a [Y], prefix: &str, at: &[usize], gates: &[&'a Y], file: &str, out: &mut Vec<Attr>) {
+    for (i, f) in list.iter().enumerate() {
         let Some(name) = f.get("name").and_then(Y::as_str) else { continue };
         let path = if prefix.is_empty() { name.to_string() } else { format!("{prefix}.{name}") };
         let value = f.get("value").and_then(scalar).or_else(|| f.get("default").and_then(scalar));
@@ -139,9 +142,11 @@ fn feature_attrs<'a>(list: &'a [Y], prefix: &str, gates: &[&'a Y], file: &str, o
         let mut g = gates.to_vec();
         g.extend(f.get("appliesWhen").filter(|a| !a.is_null()));
         let bound = bound_of(value.as_deref());
-        out.push(Attr { path: path.clone(), value, unit, kind: AttrKind::Feature, file: file.to_string(), own_path: path.clone(), when: crate::variant_values::condition_text(&g), bound });
+        let mut pos = at.to_vec();
+        pos.push(i);
+        out.push(Attr { path: path.clone(), value, unit, kind: AttrKind::Feature, file: file.to_string(), own_path: path.clone(), when: crate::variant_values::condition_text(&g), bound, pos: pos.clone() });
         if let Some(Y::Sequence(sub)) = f.get("features") {
-            feature_attrs(sub, &path, &g, file, out);
+            feature_attrs(sub, &path, &pos, &g, file, out);
         }
     }
 }
@@ -153,14 +158,14 @@ pub fn own_attributes(elements: &[RawElement], resolver: &Resolver, e: &RawEleme
     let file = e.file_path.as_str();
     let mut out = Vec::new();
     if let Some(fs) = fm.features.as_ref() {
-        feature_attrs(fs, "", &[], file, &mut out);
+        feature_attrs(fs, "", &[], &[], file, &mut out);
     }
     if matches!(fm.element_type, Some(ElementType::Attribute | ElementType::AttributeDef)) {
         for (k, v) in [("value", &fm.value), ("default", &fm.default)] {
             if let Some(v) = v {
                 let value = scalar(v);
                 let bound = bound_of(value.as_deref());
-                out.push(Attr { path: k.into(), value, unit: fm.unit.clone(), kind: AttrKind::Field, file: file.into(), own_path: k.into(), when: None, bound });
+                out.push(Attr { path: k.into(), value, unit: fm.unit.clone(), kind: AttrKind::Field, file: file.into(), own_path: k.into(), when: None, bound, pos: Vec::new() });
             }
         }
     }
@@ -183,7 +188,7 @@ pub fn own_attributes(elements: &[RawElement], resolver: &Resolver, e: &RawEleme
     ];
     for (k, v) in fields {
         if let Some(v) = v {
-            out.push(Attr { path: k.into(), value: Some(v), unit: None, kind: AttrKind::Field, file: file.into(), own_path: k.into(), when: None, bound: None });
+            out.push(Attr { path: k.into(), value: Some(v), unit: None, kind: AttrKind::Field, file: file.into(), own_path: k.into(), when: None, bound: None, pos: Vec::new() });
         }
     }
     if fm.metadata.as_ref().is_some_and(|m| !m.is_empty()) {
@@ -195,7 +200,7 @@ pub fn own_attributes(elements: &[RawElement], resolver: &Resolver, e: &RawEleme
             for (k, v) in &app.values {
                 let path = format!("{label}.{k}");
                 let unit = specs.iter().find(|s| &s.name == k).and_then(|s| s.unit.clone());
-                out.push(Attr { path: path.clone(), value: scalar(v), unit, kind: AttrKind::Tagged, file: file.into(), own_path: path, when: None, bound: None });
+                out.push(Attr { path: path.clone(), value: scalar(v), unit, kind: AttrKind::Tagged, file: file.into(), own_path: path, when: None, bound: None, pos: Vec::new() });
             }
         }
     }
@@ -247,6 +252,7 @@ pub fn attributes_of(elements: &[RawElement], resolver: &Resolver, children: &Ch
             own_path: own_path.into(),
             when: None,
             bound,
+            pos: Vec::new(),
         });
     }
     out
@@ -1354,7 +1360,7 @@ mod tests {
     }
 
     fn attr(value: &str, unit: Option<&str>) -> Attr {
-        Attr { path: "x".into(), value: Some(value.into()), unit: unit.map(String::from), kind: AttrKind::Feature, file: String::new(), own_path: "x".into(), when: None, bound: None }
+        Attr { path: "x".into(), value: Some(value.into()), unit: unit.map(String::from), kind: AttrKind::Feature, file: String::new(), own_path: "x".into(), when: None, bound: None, pos: Vec::new() }
     }
 
     #[test]

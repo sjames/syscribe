@@ -57,7 +57,20 @@ come first.
 **Product lines.** `--config C` screens the projection of C (a holder gated out is
 `not-screened: inactive`; a parameter probe replaces C's binding). Without it the base model
 is screened, feature parameters at their defaults with the constraint and budget detectors
-only. `--all-configs` screens every Configuration (staged ones with open features are skipped)
+only. A design value is addressed by the position of its `features:` entry, so the
+probe, the projected view and `--findings`' edited file all change the same entry.
+
+**Values that differ between products** (GH #601). On the base model each entry of an
+*alternative group* (same-name `features:` entries gated by `appliesWhen:`) is its own subject,
+keyed `Elem.attr[when <condition>]` (`[ungated]` for an ungated member); it is screened in its
+holder reduced to that alternative, so a constraint, a machine or a step that reads
+`{{Elem.attr}}` reads that alternative's value (a scenario that reads it fails on the
+unreduced base model, where the reference is variant-dependent, and is listed with the reason).
+Name one alternative by its key: `knockout 'Inverter.maxV[when Features::Grid::US]'`. Under
+`--config` the projected entry is the subject, keyed `Elem.attr`. A value bound to a feature
+parameter (`value: "{{Features::F.p}}"`) is not a subject of its own: it is `not-screened` with
+`bound to <Feature>.<param>`, and that parameter is probed instead; under `--config` the checks
+read the substituted value. `refs Elem.attr` shows one knockout grade per alternative. `--all-configs` screens every Configuration (staged ones with open features are skipped)
 and prints a subject × Configuration matrix; the overall grade is the worst.
 
 **Record.** `--record` keeps each graded subject in `<model>/.syscribe/knockout.json` with a

@@ -45,9 +45,49 @@
     },
     "usages": {
       "type": "array",
-      "description": "Inline `features:`/`connections:` entries (gated by their own `appliesWhen:`) that differ between the variants, per element (GH #448).",
+      "description": "Inline `features:`/`connections:` entries (gated by their own `appliesWhen:`) that differ between the variants, per element (GH #448). `changed` lists the `features:` entries present in both whose value, unit, type or typedBy differs (GH #601).",
       "items": {
-        "type": "object"
+        "type": "object",
+        "properties": {
+          "element": {
+            "type": "string"
+          },
+          "onlyInA": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "onlyInB": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "changed": {
+            "type": "array",
+            "description": "Additive (GH #601): `entry` is `features:<path>`; `a`/`b` hold the entry's `value` (else `default`), `unit`, `type` and `typedBy` as each variant has them, absent keys omitted.",
+            "items": {
+              "type": "object",
+              "required": [
+                "entry",
+                "a",
+                "b"
+              ],
+              "properties": {
+                "entry": {
+                  "type": "string"
+                },
+                "a": {
+                  "type": "object"
+                },
+                "b": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "schemaVersion": {

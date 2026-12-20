@@ -409,10 +409,10 @@ $ syscribe -m model_auto/ show System::Software::SafetyMonitor
 
 ## Features
 
-| Name | Type | typedBy | Multiplicity | Direction |
-|---|---|---|---|---|
-| monitorCycleMs | ScalarValues::Integer |  | 1 | — |
-| tpsDivergenceThresholdPct | ScalarValues::Real |  | 1 | — |
+| Name | Type | typedBy | Multiplicity | Direction | Value | When |
+|---|---|---|---|---|---|---|
+| monitorCycleMs | — | ScalarValues::Integer | 1 | — | — | — |
+| tpsDivergenceThresholdPct | — | ScalarValues::Real | 1 | — | — | — |
 
 ## Documentation
 
@@ -425,6 +425,11 @@ Related:
   syscribe n2             System::Software::SafetyMonitor      N² interface matrix
   syscribe refs           System::Software::SafetyMonitor      inbound references
 ```
+
+`Value` is an entry's `value:` (else `default:`) with its unit and `When` its own `appliesWhen:`: each
+alternative of a value that differs between products is its own row, and a value bound to a feature
+parameter shows its placeholder (GH #601). `show <elem> --config <C>` shows the element as projected onto
+Configuration C (gated entries reduced, bound values substituted); `contentHash` stays the base file's.
 
 The trailing "Related:" footer (suppress with `--no-related`) suggests the type-appropriate
 traceability follow-up commands — `trace`/`who-verifies`/`impact`/`refs` for a `Requirement`

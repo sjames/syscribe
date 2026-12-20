@@ -568,8 +568,9 @@ fn parse_range(s: &str) -> Option<(Dec, Dec)> {
 /// Where a subject's value is written.
 #[derive(Debug, Clone)]
 enum Slot {
-    /// A `features:` entry, by the names along its dotted path.
-    Feature(Vec<String>),
+    /// A `features:` entry, by its index path (outermost first) and its `name:` (GH #601, `REQ-TRS-VARVAL-007`
+    /// #slot: by position, so two same-name entries are told apart; the name guards against a file that differs).
+    Feature(Vec<usize>, String),
     /// A frontmatter field (`value`, `default`, a budget field).
     Field(String),
     /// A tagged value of an explicit stereotype application.
@@ -607,6 +608,14 @@ struct Subject {
     /// Feature parameter: `(feature qname, param)`; design value: `(file, own path)`.
     ident: (String, String),
     members: Vec<String>,
+    /// The slot in the projected view when it differs from [`Subject::slot`] (a Configuration lens drops the
+    /// entries gated out, so a `features:` entry has another index there).
+    view_slot: Option<Slot>,
+    /// On the base model, a member of an alternative group (GH #601): the holder with the group's other members
+    /// removed, so the checks read this alternative, and the slot in it.
+    alt: Option<(RawElement, Slot)>,
+    /// The feature-parameter placeholder the value is bound to: not screened itself (the parameter is).
+    bound: Option<String>,
 }
 
 fn is(e: &RawElement, t: ElementType) -> bool {
@@ -630,23 +639,47 @@ fn yscalar(v: &Y) -> Option<String> {
     }
 }
 
-/// The `features:` entry along `path` (names), if any.
-fn feature_entry<'a>(list: &'a [Y], path: &[String]) -> Option<&'a serde_yaml::Mapping> {
-    let (first, rest) = path.split_first()?;
-    let m = list.iter().filter_map(Y::as_mapping).find(|m| m.get("name").and_then(Y::as_str) == Some(first))?;
+/// The `features:` entry at index path `at`, if any and if it is named `name`.
+fn feature_entry<'a>(list: &'a [Y], at: &[usize], name: &str) -> Option<&'a serde_yaml::Mapping> {
+    let (first, rest) = at.split_first()?;
+    let m = list.get(*first)?.as_mapping()?;
     if rest.is_empty() {
-        return Some(m);
+        return (m.get("name").and_then(Y::as_str) == Some(name)).then_some(m);
     }
-    feature_entry(m.get("features")?.as_sequence()?, rest)
+    feature_entry(m.get("features")?.as_sequence()?, rest, name)
 }
 
-fn feature_entry_mut<'a>(list: &'a mut [Y], path: &[String]) -> Option<&'a mut serde_yaml::Mapping> {
-    let (first, rest) = path.split_first()?;
-    let m = list.iter_mut().filter_map(Y::as_mapping_mut).find(|m| m.get("name").and_then(Y::as_str) == Some(first))?;
+fn feature_entry_mut<'a>(list: &'a mut [Y], at: &[usize], name: &str) -> Option<&'a mut serde_yaml::Mapping> {
+    let (first, rest) = at.split_first()?;
+    let m = list.get_mut(*first)?.as_mapping_mut()?;
     if rest.is_empty() {
-        return Some(m);
+        return (m.get("name").and_then(Y::as_str) == Some(name)).then_some(m);
     }
-    feature_entry_mut(m.get_mut("features")?.as_sequence_mut()?, rest)
+    feature_entry_mut(m.get_mut("features")?.as_sequence_mut()?, rest, name)
+}
+
+/// Remove the `features:` entries at `paths` (index paths of the same depth, as alternative groups have).
+fn remove_feature_entries(list: &mut Vec<Y>, paths: &[Vec<usize>]) {
+    fn remove_at(list: &mut Vec<Y>, p: &[usize]) {
+        match p {
+            [] => {}
+            [last] => {
+                if *last < list.len() {
+                    list.remove(*last);
+                }
+            }
+            [first, rest @ ..] => {
+                if let Some(Y::Sequence(sub)) = list.get_mut(*first).and_then(Y::as_mapping_mut).and_then(|m| m.get_mut("features")) {
+                    remove_at(sub, rest);
+                }
+            }
+        }
+    }
+    let mut ps: Vec<&Vec<usize>> = paths.iter().collect();
+    ps.sort();
+    for p in ps.into_iter().rev() {
+        remove_at(list, p);
+    }
 }
 
 /// The literals of an `EnumerationDef` a type reference names.
@@ -690,8 +723,8 @@ fn classify(value: Option<&str>, yaml_number: bool, type_ref: Option<&str>, enum
 fn slot_yaml(e: &RawElement, slot: &Slot) -> Option<Y> {
     let fm = &e.frontmatter;
     match slot {
-        Slot::Feature(path) => {
-            let m = feature_entry(fm.features.as_deref()?, path)?;
+        Slot::Feature(at, name) => {
+            let m = feature_entry(fm.features.as_deref()?, at, name)?;
             m.get("value").or_else(|| m.get("default")).cloned()
         }
         Slot::Field(f) => field_get(e, f),
@@ -804,9 +837,9 @@ fn set_binding(map: &mut Option<Y>, feature: &str, param: &str, keys: &[String],
 /// Write `v` into `slot` of `e` (in memory).
 fn apply(e: &mut RawElement, slot: &Slot, v: Y) -> bool {
     match slot {
-        Slot::Feature(path) => {
+        Slot::Feature(at, name) => {
             let Some(list) = e.frontmatter.features.as_mut() else { return false };
-            let Some(m) = feature_entry_mut(list, path) else { return false };
+            let Some(m) = feature_entry_mut(list, at, name) else { return false };
             let key = if m.contains_key("value") { "value" } else { "default" };
             m.insert(Y::from(key), v);
             true
@@ -832,7 +865,7 @@ fn edited_text(file: &str, slot: &Slot, v: &Y) -> Option<String> {
     let mut root: Y = serde_yaml::from_str(yaml).ok()?;
     let m = root.as_mapping_mut()?;
     let ok = match slot {
-        Slot::Feature(path) => m.get_mut("features").and_then(Y::as_sequence_mut).and_then(|l| feature_entry_mut(l, path)).map(|f| {
+        Slot::Feature(at, name) => m.get_mut("features").and_then(Y::as_sequence_mut).and_then(|l| feature_entry_mut(l, at, name)).map(|f| {
             let key = if f.contains_key("value") { "value" } else { "default" };
             f.insert(Y::from(key), v.clone());
         }),
@@ -1384,19 +1417,53 @@ impl<'r, 'a> Engine<'r, 'a> {
             _ => {
                 let fi = self.full.iter().position(|e| e.qualified_name == s.holder && e.file_path == s.file)?;
                 let before = self.full[fi].clone();
-                if !apply(&mut self.full[fi], &s.slot, v.clone()) {
+                // An alternative is probed in the holder reduced to it (see [`Engine::enter_alternative`]).
+                let full_slot = s.alt.as_ref().map(|(_, sl)| sl).unwrap_or(&s.slot);
+                if !apply(&mut self.full[fi], full_slot, v.clone()) {
                     return None;
                 }
                 let mut view_items = Vec::new();
                 if self.cfg.is_some() {
                     if let Some(vi) = self.view.iter().position(|e| e.qualified_name == s.holder && e.file_path == s.file) {
                         view_items.push((vi, self.view[vi].clone()));
-                        apply(&mut self.view[vi], &s.slot, v.clone());
+                        apply(&mut self.view[vi], s.view_slot.as_ref().unwrap_or(&s.slot), v.clone());
                     }
                 }
                 Some(Undo { full: vec![(fi, before)], view: None, view_items })
             }
         }
+    }
+
+    /// On the base model, put the holder of alternative `s` in its place reduced to that alternative, and take the
+    /// unperturbed outcomes there, so D1–D4 read this alternative (a reference to the group resolves to it). `None`
+    /// when `s` is not an alternative. Undone by [`Engine::leave_alternative`].
+    fn enter_alternative(&mut self, s: &Subject) -> Option<AltSaved> {
+        let (reduced, _) = s.alt.as_ref()?;
+        let fi = self.full.iter().position(|e| e.qualified_name == s.holder && e.file_path == s.file)?;
+        let elem = std::mem::replace(&mut self.full[fi], reduced.clone());
+        let base = self.outcomes(None);
+        let saved = AltSaved {
+            fi,
+            elem,
+            base: std::mem::replace(&mut self.base, base),
+            execs: std::mem::take(&mut self.execs),
+            passing: std::mem::take(&mut self.passing),
+            baseline_failing: std::mem::take(&mut self.baseline_failing),
+            not_run: std::mem::take(&mut self.not_run),
+        };
+        if self.req.detectors.scenarios {
+            self.baseline_scenarios();
+        }
+        Some(saved)
+    }
+
+    fn leave_alternative(&mut self, a: AltSaved) {
+        self.full[a.fi] = a.elem;
+        self.base = a.base;
+        self.execs = a.execs;
+        self.passing = a.passing;
+        self.baseline_failing = a.baseline_failing;
+        self.not_run = a.not_run;
     }
 
     fn restore(&mut self, u: Undo) {
@@ -1458,6 +1525,17 @@ impl<'r, 'a> Engine<'r, 'a> {
     }
 }
 
+/// What [`Engine::enter_alternative`] replaced.
+struct AltSaved {
+    fi: usize,
+    elem: RawElement,
+    base: Outcomes,
+    execs: Vec<Exec>,
+    passing: BTreeMap<String, (String, String)>,
+    baseline_failing: Vec<ScenarioNote>,
+    not_run: Vec<ScenarioNote>,
+}
+
 struct Undo {
     full: Vec<(usize, RawElement)>,
     view: Option<Vec<RawElement>>,
@@ -1484,8 +1562,15 @@ fn mention_index(elements: &[RawElement], resolver: &Resolver) -> HashMap<(Strin
         let m = Mention { element: vr::label(e), element_type: type_label(e), status: e.frontmatter.status.clone(), qname: e.qualified_name.clone() };
         let mut keys: BTreeSet<(String, String)> = BTreeSet::new();
         for r in vr::scan(&e.doc) {
-            if let vr::Resolution::Value { attr, .. } = vr::resolve(elements, resolver, &children, &r) {
-                keys.insert((attr.file.clone(), attr.own_path.clone()));
+            match vr::resolve(elements, resolver, &children, &r) {
+                vr::Resolution::Value { attr, .. } => {
+                    keys.insert((attr.file.clone(), attr.own_path.clone()));
+                }
+                // a reference to an alternative group mentions every alternative (GH #601)
+                vr::Resolution::Variant { alternatives, .. } => {
+                    keys.extend(alternatives.iter().map(|a| (a.file.clone(), a.own_path.clone())));
+                }
+                _ => {}
             }
         }
         for ph in crate::placeholders::find(&e.doc) {
@@ -1582,13 +1667,29 @@ fn unwired_copies(lens: &[RawElement], resolver: &Resolver, holder: Option<&RawE
 /// A subject argument as resolved against the model.
 #[derive(Debug, Clone)]
 pub enum Named {
-    Design { holder: String, path: String },
+    /// `alt`: the alternative named by a `[when <condition>]` / `[ungated]` suffix (GH #601), its text inside the
+    /// brackets.
+    Design { holder: String, path: String, alt: Option<String> },
     Param { feature: String, param: String },
 }
 
-/// Resolve `<Elem>.<attr>` / `<Feature>.<param>` like `refs` does; the error lists candidates.
+/// How an alternative of a group is told apart in its subject key: `when <condition>`, or `ungated` (GH #601,
+/// owner decision 8: `Elem.attr[when <condition>]`).
+fn alt_tag(a: &vr::Attr) -> String {
+    match &a.when {
+        Some(w) => format!("when {w}"),
+        None => "ungated".into(),
+    }
+}
+
+/// Resolve `<Elem>.<attr>` / `<Feature>.<param>` like `refs` does; the error lists candidates. A design value of an
+/// alternative group may name one alternative by the suffix its subject key carries: `Inverter.maxV[when Features::Grid::US]`.
 pub fn resolve_arg(elements: &[RawElement], resolver: &Resolver, arg: &str) -> Result<Named, String> {
     let arg = arg.trim().trim_start_matches("{{").trim_end_matches("}}").trim();
+    let (arg, alt) = match arg.strip_suffix(']').and_then(|a| a.rsplit_once('[')) {
+        Some((a, tag)) if tag.starts_with("when ") || tag == "ungated" => (a.trim(), Some(tag.trim().to_string())),
+        _ => (arg, None),
+    };
     let Some((elem, path)) = arg.split_once('.') else {
         return Err(format!("'{arg}' is not <Elem>.<attr> or <Feature>.<param>"));
     };
@@ -1604,8 +1705,19 @@ pub fn resolve_arg(elements: &[RawElement], resolver: &Resolver, arg: &str) -> R
         vr::ElemMatch::Found(t) => {
             let children = vr::ChildIndex::new(elements);
             let attrs = vr::attributes_of(elements, resolver, &children, t);
+            if let Some(tag) = &alt {
+                let alts = vr::alternatives(&attrs, path);
+                if !alts.iter().any(|a| alt_tag(a) == *tag) {
+                    let have: Vec<String> = alts.iter().map(|a| format!("{}.{path}[{}]", vr::label(t), alt_tag(a))).collect();
+                    return Err(if have.is_empty() {
+                        format!("{}.{path} is not an alternative group, so it takes no [{tag}] suffix", vr::label(t))
+                    } else {
+                        format!("{}.{path} has no alternative [{tag}] (it has: {})", vr::label(t), have.join(", "))
+                    });
+                }
+            }
             match vr::lookup(&attrs, path) {
-                Some(a) => Ok(Named::Design { holder: t.qualified_name.clone(), path: a.path.clone() }),
+                Some(a) => Ok(Named::Design { holder: t.qualified_name.clone(), path: a.path.clone(), alt }),
                 None => Err(format!("{} has no attribute `{path}` — attributes with a value: {}", vr::label(t), vr::available(&attrs).join(", "))),
             }
         }
@@ -1621,19 +1733,64 @@ fn under(e_qname: &str, pkg: Option<&str>) -> bool {
     }
 }
 
-/// Build the design-value subject of `attr` held by `owner` (raw lens elements).
-fn design_subject(lens: &[RawElement], resolver: &Resolver, owner: &RawElement, attr: &vr::Attr) -> Subject {
-    let key = format!("{}.{}", vr::label(owner), attr.path);
+/// Where a lens's entries are in the model as written: a Configuration lens drops the entries gated out.
+struct LensCtx<'m> {
+    /// The model as written.
+    full: &'m [RawElement],
+    /// `Some` for a Configuration lens.
+    map: Option<crate::projection::EntryMap>,
+}
+
+/// Build the design-value subject of `attr` held by `owner` (raw lens elements). `alts` are the members of the
+/// alternative group `attr` belongs to, on the base model (empty otherwise, or under a Configuration).
+fn design_subject(lens: &[RawElement], resolver: &Resolver, owner: &RawElement, attr: &vr::Attr, ctx: &LensCtx<'_>, alts: &[vr::Attr]) -> Subject {
+    let mut key = format!("{}.{}", vr::label(owner), attr.path);
+    if !alts.is_empty() {
+        key.push_str(&format!("[{}]", alt_tag(attr)));
+    }
     // the element whose file holds the value
     let holder = if attr.kind == vr::AttrKind::AttributeElement { lens.iter().find(|e| e.file_path == attr.file).unwrap_or(owner) } else { owner };
+    let mut view_slot = None;
+    let mut alt = None;
     let (slot, type_ref, range, enum_lits) = match attr.kind {
         vr::AttrKind::Feature => {
-            let path: Vec<String> = attr.own_path.split('.').map(str::to_string).collect();
-            let entry = holder.frontmatter.features.as_deref().and_then(|l| feature_entry(l, &path));
+            let leaf = attr.own_path.rsplit('.').next().unwrap_or(&attr.own_path).to_string();
+            let entry = holder.frontmatter.features.as_deref().and_then(|l| feature_entry(l, &attr.pos, &leaf));
             let ty = entry.and_then(|m| m.get("typedBy").or_else(|| m.get("type"))).and_then(Y::as_str).map(str::to_string);
             let range = entry.and_then(|m| m.get("range")).and_then(Y::as_str).and_then(parse_range);
             let lits = ty.as_deref().and_then(|t| enum_literals(lens, resolver, t));
-            (Slot::Feature(path), ty, range, lits)
+            let here = Slot::Feature(attr.pos.clone(), leaf.clone());
+            // Under a Configuration the lens entry has its projected position; the file (and the model as written,
+            // which D5 re-reads) has the entry at its written position (REQ-TRS-VARVAL-007 #slot).
+            let slot = match (&ctx.map, ctx.full.iter().find(|e| e.qualified_name == holder.qualified_name && e.file_path == holder.file_path)) {
+                (Some(map), Some(written)) => match map.retained_feature_paths(written).into_iter().find(|(_, p)| *p == attr.pos) {
+                    Some((at, _)) => {
+                        view_slot = Some(here);
+                        Slot::Feature(at, leaf)
+                    }
+                    None => here,
+                },
+                _ => {
+                    // An alternative on the base model: probed in its holder reduced to it (REQ-TRS-VARVAL-007 #alternatives).
+                    if !alts.is_empty() {
+                        let others: Vec<Vec<usize>> = alts.iter().filter(|a| a.pos != attr.pos).map(|a| a.pos.clone()).collect();
+                        let mut reduced = holder.clone();
+                        if let Some(l) = reduced.frontmatter.features.as_mut() {
+                            remove_feature_entries(l, &others);
+                        }
+                        let mut at = attr.pos.clone();
+                        if let Some((last, parent)) = attr.pos.split_last() {
+                            let before = others.iter().filter(|o| o.split_last().is_some_and(|(ol, op)| op == parent && ol < last)).count();
+                            if let Some(x) = at.last_mut() {
+                                *x -= before;
+                            }
+                        }
+                        alt = Some((reduced, Slot::Feature(at, leaf)));
+                    }
+                    here
+                }
+            };
+            (slot, ty, range, lits)
         }
         vr::AttrKind::AttributeElement | vr::AttrKind::Field => {
             let ty = holder.frontmatter.typed_by.as_ref().and_then(Y::as_str).map(str::to_string);
@@ -1645,7 +1802,7 @@ fn design_subject(lens: &[RawElement], resolver: &Resolver, owner: &RawElement, 
             (Slot::Tagged { label: label.to_string(), key: k.to_string() }, None, None, None)
         }
     };
-    let yv = slot_yaml(holder, &slot);
+    let yv = slot_yaml(holder, view_slot.as_ref().unwrap_or(&slot));
     let mut vkind = classify(attr.value.as_deref(), matches!(yv, Some(Y::Number(_))), type_ref.as_deref(), enum_lits);
     if vkind.is_ok() && yv.is_none() {
         vkind = Err(match attr.kind {
@@ -1666,6 +1823,9 @@ fn design_subject(lens: &[RawElement], resolver: &Resolver, owner: &RawElement, 
         range,
         ident: (attr.file.clone(), attr.own_path.clone()),
         members: vec![owner.qualified_name.clone(), holder.qualified_name.clone()],
+        view_slot,
+        alt,
+        bound: attr.bound.as_deref().map(|b| b.trim_start_matches('{').trim_end_matches('}').trim().to_string()),
     }
 }
 
@@ -1719,18 +1879,25 @@ fn param_subject(full: &[RawElement], resolver: &Resolver, fd: &RawElement, para
         range,
         ident: (format!("param:{}", fd.qualified_name), param.to_string()),
         members,
+        view_slot: None,
+        alt: None,
+        bound: None,
     })
 }
 
-/// Every design value of `e` (deduplicated by slot in `seen`).
-fn design_subjects_of(lens: &[RawElement], resolver: &Resolver, children: &vr::ChildIndex<'_>, e: &RawElement, seen: &mut BTreeSet<(String, String)>) -> Vec<(vr::Attr, Subject)> {
+/// Every design value of `e` (deduplicated by slot in `seen`). On the base model each member of an alternative
+/// group is its own subject (GH #601); a plain duplicate (`W252`) is screened once, at its first entry, as before.
+fn design_subjects_of(lens: &[RawElement], resolver: &Resolver, children: &vr::ChildIndex<'_>, e: &RawElement, seen: &mut BTreeSet<(String, String, Vec<usize>)>, ctx: &LensCtx<'_>) -> Vec<(vr::Attr, Subject)> {
     let mut out = Vec::new();
-    for a in vr::attributes_of(lens, resolver, children, e) {
-        if !seen.insert((a.file.clone(), a.own_path.clone())) {
+    let attrs = vr::attributes_of(lens, resolver, children, e);
+    for a in &attrs {
+        let alts: Vec<vr::Attr> = if ctx.map.is_none() && a.kind == vr::AttrKind::Feature { vr::alternatives(&attrs, &a.path).into_iter().cloned().collect() } else { Vec::new() };
+        let at = if alts.is_empty() { Vec::new() } else { a.pos.clone() };
+        if !seen.insert((a.file.clone(), a.own_path.clone(), at)) {
             continue;
         }
-        let s = design_subject(lens, resolver, e, &a);
-        out.push((a, s));
+        let s = design_subject(lens, resolver, e, a, ctx, &alts);
+        out.push((a.clone(), s));
     }
     out
 }
@@ -1769,6 +1936,7 @@ pub fn screen(full: &[RawElement], req: &Request<'_>) -> Result<Report, String> 
     let mentions = mention_index(&lens, &resolver);
     let cfg = eng.cfg.clone();
     let in_lens = |q: &str| lens.iter().any(|e| e.qualified_name == q);
+    let ctx = LensCtx { full, map: cfg.as_ref().map(|c| crate::projection::EntryMap::new(full, &c.sel)) };
 
     // the subjects, with whether each was named and whether its holder is in the lens
     let mut subjects: Vec<(Subject, bool, Option<String>)> = Vec::new();
@@ -1780,7 +1948,7 @@ pub fn screen(full: &[RawElement], req: &Request<'_>) -> Result<Report, String> 
             if matches!(e.frontmatter.element_type, Some(ElementType::FeatureDef | ElementType::Configuration)) || is_draft(e) || !under(&e.qualified_name, req.under.as_deref()) {
                 continue;
             }
-            for (a, s) in design_subjects_of(&lens, &resolver, &children, e, &mut seen) {
+            for (a, s) in design_subjects_of(&lens, &resolver, &children, e, &mut seen, &ctx) {
                 if a.value.is_none() {
                     no_value += 1;
                     continue;
@@ -1799,16 +1967,28 @@ pub fn screen(full: &[RawElement], req: &Request<'_>) -> Result<Report, String> 
     } else {
         for n in &named {
             match n {
-                Named::Design { holder, path } => {
+                Named::Design { holder, path, alt } => {
                     let Some(owner) = resolver_full.get(full, holder) else { continue };
                     let lens_owner = lens.iter().find(|e| e.qualified_name == owner.qualified_name);
                     let (els, res): (&[RawElement], &Resolver) = if lens_owner.is_some() { (&lens, &resolver) } else { (full, &resolver_full) };
                     let base = lens_owner.unwrap_or(owner);
                     let ch = vr::ChildIndex::new(els);
                     let attrs = vr::attributes_of(els, res, &ch, base);
-                    let Some(a) = vr::lookup(&attrs, path).cloned() else { continue };
-                    let s = design_subject(els, res, base, &a);
                     let inactive = (!in_lens(&owner.qualified_name)).then(|| format!("inactive in {lens_label}"));
+                    // On the base model, each alternative of a group (or the one named by its suffix) is a subject.
+                    let alts: Vec<vr::Attr> = if ctx.map.is_none() { vr::alternatives(&attrs, path).into_iter().cloned().collect() } else { Vec::new() };
+                    if !alts.is_empty() {
+                        for a in alts.iter().filter(|a| alt.as_deref().is_none_or(|t| alt_tag(a) == t)) {
+                            subjects.push((design_subject(els, res, base, a, &ctx, &alts), true, inactive.clone()));
+                        }
+                        continue;
+                    }
+                    let Some(a) = vr::lookup(&attrs, path).cloned() else { continue };
+                    let s = design_subject(els, res, base, &a, &ctx, &[]);
+                    // Under a Configuration an alternative named by its suffix is in the lens only if it is the one kept.
+                    let inactive = inactive.or_else(|| {
+                        alt.as_ref().filter(|t| a.when.is_some() && alt_tag(&a) != **t).map(|t| format!("inactive in {lens_label} (the alternative [{t}] is not this product's)"))
+                    });
                     subjects.push((s, true, inactive));
                 }
                 Named::Param { feature, param } => {
@@ -1838,6 +2018,13 @@ pub fn screen(full: &[RawElement], req: &Request<'_>) -> Result<Report, String> 
             reports.push(not_screened(&s, why, counted));
             continue;
         }
+        // A value bound to a feature parameter is the parameter's: that subject is probed (REQ-TRS-VARVAL-007 #bound).
+        if let Some(b) = &s.bound {
+            let mut r = not_screened(&s, format!("bound to {b}: screen that parameter (its subject is `{b}`)"), counted);
+            r.indicators.mentions = ms;
+            reports.push(r);
+            continue;
+        }
         let over_cap = req.max_subjects.is_some_and(|m| n >= m);
         let late = req.deadline.is_some_and(|d| Instant::now() >= d);
         if over_cap || late {
@@ -1855,7 +2042,11 @@ pub fn screen(full: &[RawElement], req: &Request<'_>) -> Result<Report, String> 
                 continue;
             }
         };
+        let saved = eng.enter_alternative(&s);
         reports.push(screen_subject(&mut eng, &lens, &resolver, &s, &kind, counted, ms));
+        if let Some(a) = saved {
+            eng.leave_alternative(a);
+        }
     }
     reports.sort_by(|a, b| (a.grade.survivor() as u8 ^ 1, a.grade, &a.subject).cmp(&(b.grade.survivor() as u8 ^ 1, b.grade, &b.subject)));
     let (score, counted, verified) = score_of(reports.iter().map(|r| (r.counted, r.grade)), req.near_only);
@@ -2345,6 +2536,9 @@ mod tests {
             range: range.and_then(parse_range),
             ident: (String::new(), String::new()),
             members: Vec::new(),
+            view_slot: None,
+            alt: None,
+            bound: None,
         };
         (s, k)
     }

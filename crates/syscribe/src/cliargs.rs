@@ -180,7 +180,7 @@ fn spec_for(cmd: &str) -> Option<Spec> {
             ("--repos", Switch),
             ("--json", Switch),
         ],
-        "show" => &[("--no-related", Switch)],
+        "show" => &[("--no-related", Switch), LENS],
         "diagram" => &[("--format", Value), ("--out", Value), ("--all", Switch), ("--check", Switch), ("--out-dir", Value), LENS],
         "trace" => &[("--linked-only", Switch), LENS],
         "why" | "who-verifies" | "links" => &[LENS],

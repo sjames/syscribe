@@ -53,6 +53,16 @@ parse the response (`ADR-SYS-GEN-002`, GH #592), so they cannot drift from the c
 
 - `diff` gained `changes` (GH #423): each differing element with its type, side and `location` (file and line).
 
+- GH #601 (`REQ-TRS-VARVAL-005`, `-007`): a `diff` `usages[]` entry gained an optional `changed` list —
+  `{entry: "features:<path>", a: {value, unit?, type?, typedBy?}, b: {…}}` for a `features:` entry in both products
+  whose value, unit, type or typedBy differs — and a `usages[]` entry is now also present for an element whose only
+  difference is such a change (its `onlyInA`/`onlyInB` then `[]`). MCP `get_element` gained the `config` argument
+  and echoes `config` in its result when given. `refs <Elem>.<attr> --json` gained `knockoutAlternatives`
+  (`[{subject, grade, lens, source}]`) when an alternative group has one knockout subject per alternative. In
+  `knockout --json`, an alternative of a gated group on the base model is keyed `Elem.attr[when <condition>]`
+  (`[ungated]` for an ungated member), and a value bound to a feature parameter is `not-screened` with a `reason`
+  starting `bound to <Feature>.<param>`. Every other key is unchanged.
+
 ## 1.0 — first published version
 
 - `features`, `feature`, `configure`, `residual` and `diff` gained `schemaVersion: "1.0"`; the other fields are unchanged.

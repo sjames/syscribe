@@ -383,6 +383,58 @@ pub fn gated_entries(e: &RawElement, feature_qname: &str, alias: &HashMap<String
     out
 }
 
+// ── readers (REQ-TRS-VARVAL-005) ────────────────────────────────────────────────────────────────────────────
+
+fn scalar_text(v: &Y) -> Option<String> {
+    match v {
+        Y::String(s) => Some(s.trim().to_string()),
+        Y::Number(n) => Some(n.to_string()),
+        Y::Bool(b) => Some(b.to_string()),
+        _ => None,
+    }
+}
+
+/// An entry's `value:` (else `default:`) with its `unit:` (`SI::` dropped), as readers show it: `253 V`, or the
+/// placeholder of a value bound to a parameter (`{{Features::Inv.limitV}} V`). `None` when it holds no scalar.
+pub fn entry_value_text(m: &serde_yaml::Mapping) -> Option<String> {
+    let v = m.get("value").and_then(scalar_text).or_else(|| m.get("default").and_then(scalar_text))?;
+    let unit = m.get("unit").and_then(scalar_text).map(|u| u.strip_prefix("SI::").map(str::to_string).unwrap_or(u)).filter(|u| !u.is_empty());
+    Some(match unit {
+        Some(u) => format!("{v} {u}"),
+        None => v,
+    })
+}
+
+/// One variant-dependent value of an element, for a reader that lists them (`show`, the web detail panel): a member
+/// of an alternative group, or a value bound to a feature parameter.
+#[derive(Debug, Clone, PartialEq)]
+pub struct VariantValue {
+    /// The attribute path (`maxV`, `outer.inner`, `value`).
+    pub path: String,
+    /// `253 V`, or `bound to Features::Inv.limitV` for a bound one.
+    pub value: String,
+    /// The conditions gating it (its own and its enclosing entries'), joined with `and`.
+    pub when: Option<String>,
+}
+
+/// The variant-dependent values held in `e`'s own file, in written order: every member of an alternative group (two
+/// or more same-name entries, one gated at least) and every value bound to a feature parameter.
+pub fn variant_values(elements: &[RawElement], resolver: &Resolver, e: &RawElement) -> Vec<VariantValue> {
+    let attrs = crate::value_refs::own_attributes(elements, resolver, e);
+    attrs
+        .iter()
+        .filter(|a| a.bound.is_some() || (a.kind == crate::value_refs::AttrKind::Feature && !crate::value_refs::alternatives(&attrs, &a.path).is_empty()))
+        .map(|a| VariantValue {
+            path: a.path.clone(),
+            value: match &a.bound {
+                Some(b) => format!("bound to {}", b.trim_start_matches('{').trim_end_matches('}').trim()),
+                None => a.rendered().unwrap_or_else(|| "(no value)".into()),
+            },
+            when: a.when.clone(),
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

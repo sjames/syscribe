@@ -1078,24 +1078,18 @@ pub fn findings(elements: &[RawElement], resolver: &Resolver) -> Vec<(bool, &'st
                     format!("{at}placeholder '{}' references a runtime binding-time parameter, which has no value at projection time", ph.raw),
                 ));
             }
-            // E254: a bound value's unit is the parameter's (owner decision 6); an entry with none takes it.
-            if let Some(u) = used.as_ref().and_then(|u| u.unit.as_deref()) {
-                let pu = unit_of(&d);
-                if !pu.as_deref().is_some_and(|pu| same_unit(u, pu)) {
+            // E254: a bound value's unit is the parameter's (owner decision 6); an entry with none takes it. A parameter
+            // that declares no unit takes the entry's (the ADR addendum): only two declared units that differ clash.
+            if let (Some(u), Some(pu)) = (used.as_ref().and_then(|u| u.unit.as_deref()), unit_of(&d)) {
+                if !same_unit(u, &pu) {
                     out.push((
                         true,
                         "E254",
                         e.file_path.clone(),
-                        match pu {
-                            Some(pu) => format!(
-                                "{at}unit `{u}` differs from the unit `{pu}` of parameter {}.{} — write `unit: {pu}`, or omit `unit:` to take the parameter's",
-                                d.feature_qname, ph.param
-                            ),
-                            None => format!(
-                                "{at}unit `{u}` is given, but parameter {}.{} declares no unit — declare `unit: {u}` on the parameter, or omit `unit:` here",
-                                d.feature_qname, ph.param
-                            ),
-                        },
+                        format!(
+                            "{at}unit `{u}` differs from the unit `{pu}` of parameter {}.{} — write `unit: {pu}`, or omit `unit:` to take the parameter's",
+                            d.feature_qname, ph.param
+                        ),
                     ));
                 }
             }

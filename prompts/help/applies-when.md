@@ -43,7 +43,10 @@ apply. Same-name `features:` entries gated this way are alternatives, one per pr
 active in a stored Configuration is E252, an ungated duplicate W252, and
 `feature-check --deep` reports W253 for any product with two or none. A value that is a
 product parameter is bound instead: `value: "{{Features::F.p}}"`. `feature <F>` lists
-gated entries under Gates; `list --feature <F>` lists their owners.
+gated entries under Gates; `list --feature <F>` lists their owners. `show <elem>` lists
+every alternative with its value and condition; `show <elem> --config <C>` (MCP
+`get_element` `config`) shows one product's; `diff --config A --config B` lists the values
+that differ.
 
 ## OPTIONS
     (no flag)        Read mode: show the element's own and effective gate.

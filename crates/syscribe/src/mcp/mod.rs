@@ -77,6 +77,11 @@ struct GetElementArgs {
     #[serde(default)]
     #[allow(dead_code)]
     fields: Option<Vec<String>>,
+    /// A Configuration (id or qualified name): the frontmatter and `docRendered` are the element as projected onto
+    /// it — gated entries reduced, bound values and placeholders substituted. `doc` and `contentHash` stay the base
+    /// file's (GH #601).
+    #[serde(default)]
+    config: Option<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -1994,7 +1999,11 @@ impl SyscribeMcp {
         Summary by default; pass detail=true to include the Markdown body and frontmatter, \
         or fields=[..] to project a chosen subset of frontmatter keys. With detail, a body \
         holding value references ({{Elem.attr}}) also returns docRendered, the body with each \
-        reference replaced by its value and unit (doc stays raw). An element imported from another \
+        reference replaced by its value and unit (doc stays raw); a reference to a value that differs \
+        between products (an appliesWhen-gated alternative or a value bound to a feature parameter) \
+        stays as written unless config names a Configuration. config=<CONF> returns the element as \
+        projected onto that Configuration (gated entries reduced, bound values substituted; config \
+        echoed in the result; contentHash and doc stay the base file's). An element imported from another \
         tool (an importedFrom package) also returns imported {label, origin?}, overlay {path, baseHash, \
         state} and fieldOrigins (base | overlay | default per field); file stays its read-only base file.",
         annotations(read_only_hint = true)
@@ -2005,7 +2014,34 @@ impl SyscribeMcp {
     ) -> Result<CallToolResult, ErrorData> {
         let store = self.store.read().await;
         match store.resolver.resolve_ref(&store.elements, &args.r#ref) {
-            Some(e) => {
+            Some(base) => {
+                // `config` (GH #601, REQ-TRS-VARVAL-005 #mcp): read the element as projected onto a Configuration.
+                let projected: Option<(Vec<syscribe_model::element::RawElement>, String)> = match args.config.as_deref() {
+                    None => None,
+                    Some(c) => match syscribe_model::projection::resolve_config_flag(&store.elements, c) {
+                        syscribe_model::projection::SelectionOutcome::Dormant => None,
+                        syscribe_model::projection::SelectionOutcome::Error(m) => return tool_error(m),
+                        syscribe_model::projection::SelectionOutcome::Resolved(sel) => Some((syscribe_model::projection::project(&store.elements, &sel), c.to_string())),
+                    },
+                };
+                let view_resolver = projected.as_ref().map(|(v, _)| syscribe_model::resolver::Resolver::new(v));
+                let (elements, resolver): (&[syscribe_model::element::RawElement], &syscribe_model::resolver::Resolver) = match (&projected, &view_resolver) {
+                    (Some((v, _)), Some(r)) => (v, r),
+                    _ => (&store.elements, &store.resolver),
+                };
+                let Some(e) = elements.iter().find(|x| x.qualified_name == base.qualified_name) else {
+                    return tool_error(format!(
+                        "'{}' is not active in configuration '{}' — its appliesWhen does not hold for that selection",
+                        args.r#ref,
+                        args.config.as_deref().unwrap_or_default()
+                    ));
+                };
+                let lens = |mut v: Value| -> Value {
+                    if let (Some((_, c)), Some(obj)) = (&projected, v.as_object_mut()) {
+                        obj.insert("config".into(), Value::String(c.clone()));
+                    }
+                    v
+                };
                 // A `fields` projection wins: return only the requested frontmatter
                 // keys, and no doc body (the most token-frugal view).
                 if let Some(fields) = args.fields.as_ref().filter(|f| !f.is_empty()) {
@@ -2020,20 +2056,22 @@ impl SyscribeMcp {
                     if let Some(obj) = out.as_object_mut() {
                         obj.insert("frontmatter".into(), Value::Object(fm));
                     }
-                    ok(with_stereotypes(&store, e, with_imported(e, out)))
+                    ok(lens(with_stereotypes(&store, base, with_imported(base, out))))
                 } else if args.detail {
-                    let mut d = with_imported(e, elem_detail(e));
+                    let mut d = with_imported(base, elem_detail(e));
                     // Value references `{{Elem.attr}}` (GH #452): `doc` stays raw; the body with
-                    // each reference replaced by its value and unit is added when it differs.
-                    let rendered = syscribe_model::value_refs::render(&store.elements, &store.resolver, &e.doc);
-                    if rendered != e.doc {
-                        if let Some(obj) = d.as_object_mut() {
+                    // each reference replaced by its value and unit is added when it differs. Under
+                    // `config` it is the projected body (feature placeholders substituted too).
+                    let rendered = syscribe_model::value_refs::render(elements, resolver, &e.doc);
+                    if let Some(obj) = d.as_object_mut() {
+                        obj.insert("doc".into(), Value::String(base.doc.clone()));
+                        if rendered != base.doc {
                             obj.insert("docRendered".into(), Value::String(rendered));
                         }
                     }
-                    ok(with_stereotypes(&store, e, d))
+                    ok(lens(with_stereotypes(&store, base, d)))
                 } else {
-                    ok(with_stereotypes(&store, e, with_imported(e, elem_summary(e))))
+                    ok(lens(with_stereotypes(&store, base, with_imported(base, elem_summary(e)))))
                 }
             }
             // A reference only a peer element matches (REQ-TRS-REPO-008): that element,
