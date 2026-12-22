@@ -650,6 +650,8 @@ pub fn validate_projected(
                 None => canonical_selection(full, e) == wanted,
             }
     });
+    // What the stored Configuration consolidates is judged over the whole model (GH #633).
+    let consolidation = own.as_deref().and_then(|q| consolidation_findings(full, config, &resolver, q));
     // Machines are checked at this variant's parameter values (GH #328). Only the machine-check view substitutes
     // them: the elements themselves keep their symbolic text, which suspect links and baselines hash.
     let mut config = config.clone();
@@ -684,9 +686,38 @@ pub fn validate_projected(
             .into_iter()
             // The `[coverage]` table's own findings are about the file, not the variant: reported once by
             // plain `validate`, not once per projected configuration.
-            .filter(|f| !LENS_SUPPRESS.contains(&f.code) && !(f.code == "E898" && f.file.ends_with(".syscribe.toml"))),
+            .filter(|f| !LENS_SUPPRESS.contains(&f.code) && !(f.code == "E898" && f.file.ends_with(".syscribe.toml")))
+            // The lens's own consolidation codes of the Configuration are replaced by the whole-model ones.
+            .filter(|f| !consolidation.as_ref().is_some_and(|(file, _)| f.file == *file && CONSOLIDATION_CODES.contains(&f.code))),
     );
+    if let Some((_, own_codes)) = consolidation {
+        findings.extend(own_codes);
+    }
     findings
+}
+
+/// The codes about what a Configuration consolidates through `subConfigurations:` (REQ-TRS-HPLE-001..004).
+pub const CONSOLIDATION_CODES: &[&str] = &["E516", "E517", "E518", "E519", "E523", "W513"];
+
+/// The consolidation codes of the stored Configuration `qname`, judged over the whole model `full`, with its file
+/// (GH #633, REQ-TRS-CFGVAL-012). The lens keeps that Configuration only, so a local Configuration it consolidates
+/// is not in the projected set: there it would not resolve (a false `E516`) and its own errors could not make this
+/// one's `E518`. `None` when no `subConfigurations:` entry resolves in the model itself: a peer entry is judged
+/// the same in the lens, and the whole-model run is not needed.
+fn consolidation_findings(full: &[RawElement], config: &ValidateConfig, resolver: &Resolver, qname: &str) -> Option<(String, Vec<Finding>)> {
+    let cfg = full
+        .iter()
+        .find(|e| e.frontmatter.element_type.as_ref() == Some(&ElementType::Configuration) && e.qualified_name == qname)?;
+    let entries = cfg.frontmatter.sub_configurations.as_ref()?;
+    if !entries.iter().any(|sc| !sc.trim().is_empty() && resolver.resolve_ref(full, sc.trim()).is_some()) {
+        return None;
+    }
+    // A local target's validity is read off the errors plain `validate` raises on its file, so the whole model is
+    // validated, as plain `validate` does; only this Configuration's consolidation codes are taken from it.
+    let whole = validator::validate_with_config(full, config);
+    crate::stage_timer::mark("consolidation");
+    let own = whole.findings.into_iter().filter(|f| f.file == cfg.file_path && CONSOLIDATION_CODES.contains(&f.code)).collect();
+    Some((cfg.file_path.clone(), own))
 }
 
 #[cfg(test)]

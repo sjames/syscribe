@@ -3,6 +3,9 @@
 //! - `validate --config <C>` and the `<C>` row of `validate --all-configs` report no finding raised
 //!   on another stored Configuration, not even one with the same selection (`REQ-TRS-CFGVAL-012`,
 //!   `TC-TRS-CFGVAL-013`).
+//! - The consolidation codes of `<C>` (`E516`–`E519`, `E523`, `W513`) are judged over the whole
+//!   model: a local Configuration `<C>` consolidates is not "missing" because the lens keeps `<C>`
+//!   only, and an error on it is `<C>`'s `E518` (GH #633, `REQ-TRS-CFGVAL-012`, `TC-TRS-CFGVAL-013`).
 //! - `build-config --config <C>` refuses on an error of `<C>`, of a Configuration `<C>` consolidates
 //!   (`subConfigurations:`), or of the feature model itself, never on another Configuration's;
 //!   `build-config --all-configs` reports each Configuration's errors in its own entry
@@ -10,7 +13,8 @@
 //!
 //! Fixtures: `fixtures/config_lens_scope/model` (the twins `CONF-LS-DRAFT` and `CONF-LS-NAV`, which
 //! select the same features, `NAV` binding a value over a parameter limit (`E221`); `CONF-LS-GPSOFF`
-//! deselecting a mandatory member (`E216`); `CONF-LS-TOP` consolidating it; the valid `CONF-LS-FULL`)
+//! deselecting a mandatory member (`E216`); `CONF-LS-TOP` consolidating it; `CONF-LS-PAIR` consolidating
+//! its twin `CONF-LS-DRAFT`; the valid `CONF-LS-FULL`)
 //! and `fixtures/config_lens_scope/model_level` (a feature-model error, `E213`, about no Configuration).
 
 use serde_json::Value;
@@ -77,7 +81,47 @@ fn all_configs_counts_a_finding_in_its_own_configurations_row_only() {
     assert_eq!(all_configs_row(&out, "CONF-LS-FULL"), "| CONF-LS-FULL | 0 | 0 | pass |");
     assert_eq!(all_configs_row(&out, "CONF-LS-NAV"), "| CONF-LS-NAV | 1 | 0 | error |");
     assert_eq!(all_configs_row(&out, "CONF-LS-GPSOFF"), "| CONF-LS-GPSOFF | 1 | 0 | error |");
+    // The consolidating Configuration counts its own E518 once; the twin it consolidates is valid.
+    assert_eq!(all_configs_row(&out, "CONF-LS-TOP"), "| CONF-LS-TOP | 1 | 0 | error |");
+    assert_eq!(all_configs_row(&out, "CONF-LS-PAIR"), "| CONF-LS-PAIR | 0 | 0 | pass |");
     assert_eq!(o.status.code(), Some(1));
+}
+
+// ── REQ-TRS-CFGVAL-012 #consolidation (GH #633) ──────────────────────────────
+
+/// `(code, file stem, message)` of every finding of `validate --config <cfg> --json`.
+fn json_findings(model: &Path, cfg: &str) -> (Vec<(String, String, String)>, Option<i32>) {
+    let o = run(model, &["validate", "--config", cfg, "--json"]);
+    let v: Value = serde_json::from_str(&text(&o.stdout)).unwrap_or_else(|e| panic!("{e}: {}", text(&o.stdout)));
+    let list = v.get("findings").and_then(Value::as_array).or_else(|| v.as_array()).cloned().unwrap_or_default();
+    let out = list
+        .iter()
+        .map(|f| {
+            let s = |k: &str| f[k].as_str().unwrap_or_default().to_string();
+            let stem = Path::new(&s("file")).file_stem().map(|x| x.to_string_lossy().into_owned()).unwrap_or_default();
+            (s("code"), stem, s("message"))
+        })
+        .collect();
+    (out, o.status.code())
+}
+
+#[test]
+fn the_lens_judges_a_consolidated_local_configuration_over_the_whole_model() {
+    let (f, code) = json_findings(&fixture("model"), "CONF-LS-TOP");
+    assert!(!f.iter().any(|(c, _, _)| c == "E516"), "{f:?}");
+    let e518: Vec<_> = f.iter().filter(|(c, s, _)| c == "E518" && s == "CONF-LS-TOP").collect();
+    assert_eq!(e518.len(), 1, "{f:?}");
+    assert!(e518[0].2.contains("CONF-LS-GPSOFF") && e518[0].2.contains("E216"), "{f:?}");
+    // The consolidated Configuration's own finding stays in its own judgement.
+    assert!(!f.iter().any(|(_, s, _)| s.starts_with("CONF-") && s != "CONF-LS-TOP"), "{f:?}");
+    assert_eq!(code, Some(1));
+}
+
+#[test]
+fn the_lens_resolves_a_consolidated_twin_of_the_configuration() {
+    let (f, code) = json_findings(&fixture("model"), "CONF-LS-PAIR");
+    assert!(f.is_empty(), "{f:?}");
+    assert_eq!(code, Some(0));
 }
 
 /// A `--config` that lists features names no stored Configuration: every stored Configuration
