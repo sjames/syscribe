@@ -139,8 +139,10 @@ GitHub issue hierarchy fills today, made durable and structurally part of the tr
 A strict **single-parent tree** (`parent:`, at most one — not a DAG); a top-level item (no
 `parent:`) must set `achieves:` (one or more `Requirement`s (or a goal, ADR, argument, plan or baseline) this branch of work exists to realise,
 deliberately a separate field from `satisfies:`, which stays scoped to architecture semantics).
-`status` (`todo`/`in_progress`/`blocked`/`done`) and `itemType` (`bug`/`task`/`feature`) reuse
-GitHub's own current vocabulary verbatim. `blockedBy:` names one or more elements it's waiting on —
+`status` (`todo`/`in_progress`/`blocked`/`done`), `itemType` (`bug`/`task`/`feature`) and the optional
+`priority` (`urgent`/`high`/`medium`/`low`, absent = `medium`, `E729` otherwise; GH #622) reuse
+GitHub's own current vocabulary verbatim. `next` offers the most pressing item first, by an effective
+priority inherited from the open work waiting on an item (computed, never written). `blockedBy:` names one or more elements it's waiting on —
 resolved permissively like `evidence.ref:` below, not restricted to `PlanningItem`, or a question
 `PI-X#Qn` the item waits to see answered or deferred (GH #595) — with dangling
 and cycle checks; a non-empty `blockedBy:` while `status` isn't `blocked` warns (likely stale), but

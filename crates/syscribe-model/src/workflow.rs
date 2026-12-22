@@ -27,6 +27,8 @@ pub struct Candidate {
     pub expired_claim: Option<(String, String)>,
     /// What taking the item means: work a leaf, or close a composite whose steps are all done (GH #604).
     pub kind: CandidateKind,
+    /// Own and effective priority, with what raised it (GH #622, `REQ-TRS-PLANITEM-012`).
+    pub priority: crate::priority::Effective,
 }
 
 /// What an offered item asks of the agent (GH #604, `REQ-TRS-NEXT-002`).
@@ -91,11 +93,13 @@ pub struct Skipped {
     pub id: String,
     pub kind: SkipKind,
     pub reason: String,
+    /// Own and effective priority, with what raised it (GH #622).
+    pub priority: crate::priority::Effective,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct NextReport {
-    /// Offered work, best first: resumable items, then by id.
+    /// Offered work, best first: effective priority (GH #622), then resumable items, then by id.
     pub candidates: Vec<Candidate>,
     pub skipped: Vec<Skipped>,
 }
@@ -187,12 +191,14 @@ fn open_questions(item: &RawElement, default_human: bool) -> Vec<(String, bool)>
 /// older than `lease.ttl` no longer holds its item (GH #485): the item is offered, marked.
 pub fn next(elements: &[RawElement], default_human: bool, lease: Lease) -> NextReport {
     let resolver = Resolver::new(elements);
+    let priorities = crate::priority::compute_with(elements, &resolver);
     let active: Vec<&RawElement> = elements.iter().filter(|e| is_active(e, lease)).collect();
     let mut report = NextReport::default();
     for item in elements.iter().filter(|e| is_planning_item(e)) {
         let id = label(item);
         let status = item.frontmatter.status.clone().unwrap_or_default();
-        let mut skip = |kind: SkipKind, reason: String| report.skipped.push(Skipped { id: id.clone(), kind, reason });
+        let priority = priorities.of(item);
+        let mut skip = |kind: SkipKind, reason: String| report.skipped.push(Skipped { id: id.clone(), kind, reason, priority: priority.clone() });
         if status == "done" {
             continue;
         }
@@ -254,9 +260,13 @@ pub fn next(elements: &[RawElement], default_human: bool, lease: Lease) -> NextR
             hazards,
             expired_claim,
             kind,
+            priority,
         });
     }
-    report.candidates.sort_by(|a, b| b.resumable.cmp(&a.resumable).then_with(|| a.id.cmp(&b.id)));
+    // GH #622 (`REQ-TRS-PLANITEM-013`): the most pressing first; within a level, resumable then id.
+    report.candidates.sort_by(|a, b| {
+        b.priority.effective.cmp(&a.priority.effective).then_with(|| b.resumable.cmp(&a.resumable)).then_with(|| a.id.cmp(&b.id))
+    });
     report.skipped.sort_by(|a, b| a.id.cmp(&b.id));
     report
 }

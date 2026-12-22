@@ -91,8 +91,9 @@ Prose that quotes the old name by hand is not rewritten; the command lists where
 
 **Generic fields.** `<scalar>=<value>` sets one of: name (see above), assignedTo, responsibility,
 breakdownAdr, asilLevel, reqDomain, reqClass, requirementKind,
-verificationMethod, testLevel, itemType (replaced in place, or appended when
-absent). `<list>.add <value>` appends to one of: tags, blockedBy, derivedFrom,
+verificationMethod, testLevel, itemType, priority (replaced in place, or appended when
+absent). On a PlanningItem `priority` is `urgent`, `high`, `medium` or `low` (GH #622; another
+value is refused with `E729`); on a software part it is the integer scheduling priority. `<list>.add <value>` appends to one of: tags, blockedBy, derivedFrom,
 verifies, satisfies, confirms, hazardousEvents, and on a TestPlan configurations,
 testCases and runsOn (runsOn also on a TestCase) (an existing item is a no-op).
 `<list>.remove <value>` takes the entry out of any of these lists (an emptied list

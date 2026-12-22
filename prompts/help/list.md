@@ -3,7 +3,7 @@
 ## SYNOPSIS
     syscribe -m <root> list <Type> [scope]
         [--tag <t>] [--feature <F>] [--metadata <D>] [--config <C>]
-        [--status <s>] [--sil <v>] [--has-wcet] [--open-questions] [--rate-status <s>]
+        [--status <s>] [--sil <v>] [--has-wcet] [--open-questions] [--priority <levels>] [--rate-status <s>]
         [--where custom.<key>[<op><value>]]... [--repos] [--json]
 
 ## DESCRIPTION
@@ -33,6 +33,12 @@ unknown type prints the full list).
     --has-wcet       Keep only elements that declare a non-empty wcet:.
     --open-questions Keep only PlanningItems with at least one open `questions:` entry (see `questions`);
                      the --json form of PlanningItem carries an `openQuestions` count.
+    --priority <l>[,<l>] Keep only PlanningItems whose own `priority:` is one of the levels
+                     (urgent, high, medium, low; GH #622). `medium` also matches an item with no
+                     `priority:`. It matches what is written, as --status does; `next` is the view of
+                     the effective priority. Another level is a usage error (exit 1). The --json form of
+                     PlanningItem carries `priority` (null when absent), `effectivePriority`, `raisedBy`
+                     and `raisedVia`.
     --rate-status <s> Keep only the fault-tree events and FMEA rows whose rateStatus: is s
                      (verified, secondary, unverified; `none` for a rate with no status). Only
                      FaultTreeEvent and FMEA rows are filtered; on any other type it is a
@@ -50,7 +56,7 @@ unknown type prints the full list).
                      (ADR-SYS-REPO-001), each under its mount path (or its peer-native
                      qualified name) tagged `[repo <alias>]`; in --json each carries
                      `"repo"`, `peerQualifiedName` and `file`. Peer elements are read-only.
-                     `--feature`, `--metadata`, `--where` and `--open-questions` need the local
+                     `--feature`, `--metadata`, `--where`, `--open-questions` and `--priority` need the local
                      model, so with any of them no peer element is listed.
                      Without --repos, list stays local.
     --json           Emit a JSON array (qualifiedName,type,name,id,status,silLevel,asilLevel,wcet);

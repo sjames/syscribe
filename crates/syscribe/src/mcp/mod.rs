@@ -1433,6 +1433,7 @@ pub(crate) fn type_field_specs(type_name: &str) -> Vec<Value> {
             field_spec("name", true, "string", None),
             field_spec("status", true, "enum", Some(&["todo", "in_progress", "blocked", "done"])),
             field_spec("itemType", false, "enum", Some(&["bug", "task", "feature"])),
+            field_spec("priority", false, "enum (absent = medium; `next` orders by the effective priority, GH #622)", Some(syscribe_model::priority::LEVELS)),
             field_spec("parent", false, "ref", None),
             field_spec("achieves", false, "list<ref>", None),
             field_spec("evidence", false, "list<{ref|path|commit, repo? (with commit), rationale?}>", None),
@@ -3070,7 +3071,7 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "The PlanningItem to take next (unclaimed, unblocked leaf, resumable work first) with its hazards, \
+        description = "The PlanningItem to take next (unclaimed, unblocked leaf, most pressing first) with its hazards, \
         and every item not offered with the reason. Take it with the CLI `claim`, never a tool.",
         annotations(read_only_hint = true)
     )]

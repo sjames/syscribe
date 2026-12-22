@@ -396,6 +396,11 @@ pub fn validator_warnings(elements: &[RawElement], config: &ValidateConfig, root
 /// user-defined link-type errors (REQ-TRS-LINKTYPE-002..005).
 const GATED_VALIDATOR_ERRORS: &[&str] = &["E630", "E631", "E632", "E633", "E634", "E635", "E636"];
 
+/// Value errors that gate a guarded write: a PlanningItem `priority:` outside urgent/high/medium/low
+/// (`E729`, GH #622, `REQ-TRS-PLANITEM-011`). A wrong priority is never an incomplete draft — it silently
+/// reorders `next` for every agent — so it is refused rather than reported.
+const GATED_VALUE_ERRORS: &[&str] = &["E729"];
+
 /// Validator error codes that say a reference on a gated field points at the wrong
 /// kind of element, or (`E716`) that an unwaived `evidence[].ref` points at nothing
 /// (GH #603, `REQ-TRS-MCP-008`). Each one is about the target of a reference, never
@@ -410,11 +415,12 @@ const GATED_TARGET_ERRORS: &[&str] = &["E104", "E105", "E235", "E311", "E711", "
 
 /// Whether an error code can refuse a guarded commit: an unresolved reference (`EREF`),
 /// a reference to the wrong kind of element or an unwaived dangling evidence `ref`
-/// ([`GATED_TARGET_ERRORS`]), or a user-defined link-type error (`E630`–`E636`). Every
+/// ([`GATED_TARGET_ERRORS`]), a user-defined link-type error (`E630`–`E636`), or a
+/// PlanningItem priority outside its four values ([`GATED_VALUE_ERRORS`]). Every
 /// other validator error is still reported in the delta (GH #187) but never blocks —
 /// incremental authoring of incomplete drafts must stay possible (`REQ-TRS-MCP-008`).
 pub fn is_gating_error(code: &str) -> bool {
-    code == "EREF" || GATED_VALIDATOR_ERRORS.contains(&code) || GATED_TARGET_ERRORS.contains(&code)
+    code == "EREF" || GATED_VALIDATOR_ERRORS.contains(&code) || GATED_TARGET_ERRORS.contains(&code) || GATED_VALUE_ERRORS.contains(&code)
 }
 
 /// One validator run, normalised: `(all errors, all warnings)`.
@@ -798,6 +804,9 @@ where
         }
         if has(GATED_VALIDATOR_ERRORS) {
             kinds.push(if kinds.is_empty() { "a link-type error (E630–E636; see newErrors)" } else { "a link-type error" });
+        }
+        if has(GATED_VALUE_ERRORS) {
+            kinds.push("a PlanningItem priority outside urgent, high, medium, low (E729)");
         }
         let mut why = kinds.join(" and ");
         if kinds.len() > 1 {

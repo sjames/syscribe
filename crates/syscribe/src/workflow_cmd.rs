@@ -27,7 +27,7 @@ pub fn next_json(model_root: &Path, elements: &[RawElement], limit: usize) -> Va
         .iter()
         .take(limit)
         .map(|c| {
-            json!({
+            let mut v = json!({
                 "id": c.id, "qualifiedName": c.qualified_name, "name": c.name, "status": c.status,
                 "resumable": c.resumable, "achieves": c.achieves, "hazards": c.hazards,
                 "expiredClaim": c.expired_claim.as_ref().map(|(by, at)| json!({"by": by, "at": at})),
@@ -36,7 +36,9 @@ pub fn next_json(model_root: &Path, elements: &[RawElement], limit: usize) -> Va
                 "stepsDone": match c.kind { workflow::CandidateKind::Close { steps } => Some(steps), workflow::CandidateKind::Work => None },
                 "note": c.kind.note(),
                 "brief": format!("syscribe -m {} context {}", model_root.display(), c.id),
-            })
+            });
+            with_priority(&mut v, &c.priority);
+            v
         })
         .collect();
     json!({
@@ -44,8 +46,25 @@ pub fn next_json(model_root: &Path, elements: &[RawElement], limit: usize) -> Va
         "next": shown.first().cloned().unwrap_or(Value::Null),
         "candidates": shown,
         "candidateCount": report.candidates.len(),
-        "skipped": report.skipped.iter().map(|s| json!({"id": s.id, "kind": s.kind.name(), "reason": s.reason})).collect::<Vec<_>>(),
+        "skipped": report
+            .skipped
+            .iter()
+            .map(|s| {
+                let mut v = json!({"id": s.id, "kind": s.kind.name(), "reason": s.reason});
+                with_priority(&mut v, &s.priority);
+                v
+            })
+            .collect::<Vec<_>>(),
     })
+}
+
+/// Add `priority`, `effectivePriority`, `raisedBy` and `raisedVia` (GH #622, `REQ-TRS-PLANITEM-013`).
+fn with_priority(v: &mut Value, p: &syscribe_model::priority::Effective) {
+    if let Some(o) = v.as_object_mut() {
+        for (k, x) in p.json_fields() {
+            o.insert(k.to_string(), x);
+        }
+    }
 }
 
 pub fn cmd_next(model_root: &Path, elements: &[RawElement], args: &[String]) -> i32 {
@@ -83,13 +102,17 @@ pub fn cmd_next(model_root: &Path, elements: &[RawElement], args: &[String]) -> 
     } else {
         println!("# Next\n");
         for (k, c) in cands.iter().enumerate() {
+            // GH #622: the effective priority beside the status, and what raised it.
+            let raised = c["raisedBy"].as_str().map(|by| format!(", raised by {by}")).unwrap_or_default();
             println!(
-                "{}. {} — {}  [{}{}]",
+                "{}. {} — {}  [{}{}, {}{}]",
                 k + 1,
                 c["id"].as_str().unwrap_or(""),
                 c["name"].as_str().unwrap_or(""),
                 c["status"].as_str().unwrap_or(""),
-                if c["resumable"] == true { ", resumable" } else { "" }
+                if c["resumable"] == true { ", resumable" } else { "" },
+                c["effectivePriority"].as_str().unwrap_or("medium"),
+                raised
             );
             if let Some(note) = c["note"].as_str() {
                 println!("     > {note} (`done {}` says whether it may be closed)", c["id"].as_str().unwrap_or(""));

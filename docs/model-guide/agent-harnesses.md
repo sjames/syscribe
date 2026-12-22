@@ -209,6 +209,34 @@ syscribe -m model/ context PI-X-001           # the briefing
 `claimed`, `openSteps`, `blocked`, `waitingOnPerson`); an orchestrator should branch on `kind`, not on the prose
 `reason` (GH #604).
 
+### Which item comes first: priority
+
+`next` offers the most pressing item first (GH #622, `ADR-SYS-PLANITEM-002`), so two harnesses on one model
+choose the same item. A PlanningItem may set `priority: urgent | high | medium | low` (GitHub's default
+Priority field; absent ranks as `medium`, another value is `E729`):
+
+```bash
+syscribe -m model/ set PI-REL-012 priority=urgent
+syscribe -m model/ list PlanningItem --priority urgent,high
+```
+
+The candidates are sorted by **effective** priority, then unclaimed `in_progress` work, then id. The effective
+priority is the highest own priority of the item and of every open item that waits on it, directly or
+transitively:
+
+- an open PlanningItem named in a waiting item's `blockedBy:`;
+- an open step of a composite (the composite waits on its steps, and `next` offers the steps);
+- the open PlanningItem whose `achieves:` names an unmet blocker that is not a PlanningItem, such as an
+  undecided ADR.
+
+A met blocker and a cited question (`PI-X#Q1`) raise nothing. So when an urgent bug is blocked by a low
+refactoring whose one open step has no priority, `next` offers that step first, marked
+`[todo, urgent, raised by PI-REL-012]`; `next --json` gives `priority: null`, `effectivePriority: "urgent"`,
+`raisedBy: "PI-REL-012"` and `raisedVia: ["PI-REL-012", "PI-REL-007"]`. Nothing is written: once the bug is
+done, the step is `medium` again. Priority changes only the order, never which items are offered, and has no
+effect on claims, `W311` or `done`. Set it on the item that matters; never copy it onto its blockers.
+`steps`, `show` and `context` show the own and effective priority and what raised it.
+
 For a PlanningItem, `context` gives one bounded briefing. On top of the item's own state, it adds:
 
 - **Requirements**: each `achieves:` requirement's full text, its `breakdownAdr`, and its `derivedFrom` ancestors,

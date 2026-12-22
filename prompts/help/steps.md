@@ -10,7 +10,8 @@ the item's children recursively with each node's status, `assignedTo`, `claimedB
 still hold the item back), the number of open questions (`?N`) and, for a `done` leaf, whether it has any
 evidence, and the commits it names as evidence (`commit <sha>`, GH #455, `commit <sha> in <repo>` for a
 commit of another git repository, GH #588; `(unknown)`, `(ambiguous)`, `(malformed)` or `(repo-unavailable)`
-when one does not resolve). The header gives the roll-up: `N of M leaves done` and the counts still in progress,
+when one does not resolve). A node whose effective priority is not `medium` is marked `[high]`, or
+`[urgent, raised by PI-X]` when the open work waiting on it raised it (GH #622; see `next`). The header gives the roll-up: `N of M leaves done` and the counts still in progress,
 blocked or not started.
 
 The parent's status is not derived from its children and no rule ties them together. Where a
@@ -25,7 +26,9 @@ unaffected.
                   evidence carries `commits: [{commit, repo?, sha?, subject?, status, problem?}]`,
                   `status` one of resolved, unknown, ambiguous, not-a-commit, malformed, unchecked
                   (no git), repo-unavailable (the entry's `repo:` is malformed, not checked out
-                  (W334) or not a git repository of its own; `problem` says which).
+                  (W334) or not a git repository of its own; `problem` says which). Every node
+                  carries `priority` (own, null when absent), `effectivePriority`, `raisedBy`
+                  and `raisedVia` (GH #622).
 
 An unknown item, or one that is not a PlanningItem, exits 1.
 

@@ -257,8 +257,9 @@ local elements reference, judged by local test cases and derivations only). With
   `syscribe propagate --json`.
 - `steps {item, open?}` — a PlanningItem's child items as a tree with status, owner, claim, blockers,
   open questions and a roll-up of leaves done; parent/leaf disagreements are `hints`, not findings.
-- `next_item {limit?}` — the PlanningItem to take next (unclaimed, unblocked, leaf; unclaimed `in_progress`
-  first), each candidate's hazards, and every item not offered with the reason; an item whose claim is older
+- `next_item {limit?}` — the PlanningItem to take next (unclaimed, unblocked, leaf; the most pressing
+  effective `priority` first, GH #622, then unclaimed `in_progress`, then id; each item carries `priority`,
+  `effectivePriority`, `raisedBy`, `raisedVia`), each candidate's hazards, and every item not offered with the reason; an item whose claim is older
   than `[agents] claim_ttl` is offered with `expiredClaim`. Ownership is the CLI `claim`, never a tool. Same data as `syscribe next --json`.
 - `done_check {item}` — whether a PlanningItem may be called done and exactly what is missing (steps,
   questions, blockers, evidence, validate, gates, trace-code; `handoff` when the policy reserves `done`
@@ -517,7 +518,8 @@ native Requirement), `E235` (a Configuration's `derivedFrom` base not a
 Configuration), `E311` (`breakdownAdr` not an ADR), `E711` (`parent` not a
 PlanningItem) and `E715` (`achieves` not an achievable kind); `E716` is a
 PlanningItem `evidence[].ref` with no `rationale:` that resolves to nothing (a
-waived entry commits). An element an unwaived evidence `ref` names is a referrer
+waived entry commits). A PlanningItem `priority:` outside `urgent`, `high`, `medium`, `low`
+(`E729`, GH #622) is gating too: it would silently reorder `next`. An element an unwaived evidence `ref` names is a referrer
 for `delete_element`. The refusal's `reason` names the first gating error. Every other new error (for example `E310`, a
 derived requirement with no `breakdownAdr`) is reported with `gating: false`
 and does not block, so incomplete drafts stay creatable — read `newErrors` and

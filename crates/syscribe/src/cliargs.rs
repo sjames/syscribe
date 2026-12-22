@@ -177,6 +177,7 @@ fn spec_for(cmd: &str) -> Option<Spec> {
             ("--rate-status", Value),
             ("--has-wcet", Switch),
             ("--open-questions", Switch),
+            ("--priority", Value),
             ("--repos", Switch),
             ("--json", Switch),
         ],

@@ -691,6 +691,9 @@ const SCALAR_FIELDS: &[&str] = &[
     "verificationMethod",
     "testLevel",
     "itemType",
+    // PlanningItem urgent|high|medium|low (GH #622; E729 refuses another value), or a software part's
+    // integer scheduling priority (REQ-TRS-BUD-004).
+    "priority",
     "earsPattern",
 ];
 

@@ -1601,7 +1601,8 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
                 (fm.replicated.is_some(), "replicated"),
                 (fm.period.is_some(), "period"),
                 (fm.deadline.is_some(), "deadline"),
-                (fm.priority.is_some(), "priority"),
+                // On a PlanningItem `priority:` is the urgent/high/medium/low enum (GH #622, E729).
+                (fm.priority.is_some() && !matches!(fm.element_type, Some(ElementType::PlanningItem)), "priority"),
                 (fm.cpu_margin.is_some(), "cpuMargin"),
                 (fm.scheduling.is_some(), "scheduling"),
             ] {
@@ -4040,6 +4041,11 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
                 if !PI_ITEM_TYPES.contains(&item_type.as_str()) {
                     findings.push(error("E709", &file, &format!("unknown PlanningItem itemType '{}'", item_type)));
                 }
+            }
+            // E729: priority enum (optional field) — GitHub's default Priority field, lowercased
+            // (GH #622, ADR-SYS-PLANITEM-002 decision 1). Absent ranks as medium.
+            if let Err(raw) = crate::priority::own(elem) {
+                findings.push(error("E729", &file, &crate::priority::e729_message(&raw)));
             }
             // E713: a top-level PlanningItem (no `parent:`) must set at least one
             // `achieves:` entry — its reason for existing (REQ-TRS-PLANITEM-003).

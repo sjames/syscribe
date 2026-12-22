@@ -186,6 +186,18 @@ pub fn build(elements: &[RawElement], results: Option<&ResultsData>, findings: &
     let mut planning = Vec::new();
     if root.frontmatter.element_type == Some(ElementType::PlanningItem) {
         let f = &root.frontmatter;
+        // GH #622 (REQ-TRS-PLANITEM-014): own and effective priority, and what raised it.
+        let p = syscribe_model::priority::compute_with(elements, &resolver).of(root);
+        let mut text = format!("effective {} (own {}", p.effective.name(), p.own.map(|l| l.name()).unwrap_or("not set, medium"));
+        if let (Some(by), Some(via)) = (&p.raised_by, &p.raised_via) {
+            text.push_str(&format!("; raised by {by} via {}", via.join(", ")));
+        }
+        text.push(')');
+        let mut prio = json!({"role": "priority", "text": text});
+        for (k, v) in p.json_fields() {
+            prio[k] = v;
+        }
+        planning.push(prio);
         if let Some(p) = f.parent.as_deref().and_then(|p| resolver.resolve_ref(elements, p)) {
             planning.push(with(brief(p), "role", json!("parent")));
         }

@@ -51,7 +51,7 @@ computed by the tool and never authored.
 | `ram`, `flash`, `nvm`, `stack` | PartDef/Part | size | absent | Static memory a software part uses; `stack` counts toward RAM (GH #368) |
 | `ramCapacity`, `flashCapacity`, `nvmCapacity` | PartDef/Part | size | absent | Memory a hardware part offers (GH #368) |
 | `period`, `deadline` | PartDef/Part | duration | absent | Timing of a software part, e.g. `10 ms`; with `wcet` it is a task (GH #368) |
-| `priority` | PartDef/Part | integer | absent | Scheduling priority of a software part (GH #368) |
+| `priority` | PartDef/Part | integer | absent | Scheduling priority of a software part (GH #368); on a PlanningItem the key is `urgent`/`high`/`medium`/`low` (see PlanningItem fields) |
 | `cpuMargin` | PartDef/Part | percent | absent | Percentage of the schedulability bound a hardware part's tasks may use; opts in to the CPU check (GH #368) |
 | `scheduling` | PartDef/Part | `edf`\|`rate-monotonic` | `edf` | Schedulability bound of a hardware part (GH #368) |
 | `margin` | PartDef/Part | percent | `[budgets] margin`, else 100 | Percentage of capacity that may be used (GH #368) |
@@ -272,6 +272,7 @@ Derived-diagram view fields (`type: Diagram`, spec §8.16.10): `include` (a map 
 | `parent` | string | At most one other `PlanningItem` (strict tree; cycle `E712`) |
 | `achieves` | string or list | What this work realises — a `Requirement`, or a `SafetyGoal`/`CybersecurityGoal`/`ADR`/`Argument`/`TestPlan`/`Baseline` — **required** on a top-level item (`E713`–`E715`; `W315` when `done` but the target is still draft/review/proposed) |
 | `itemType` | string | `bug` · `task` · `feature` (`E709`) |
+| `priority` | string | `urgent` · `high` · `medium` · `low` (`E729`; absent ranks as `medium`). `next` orders by the effective priority — the highest own priority of the item and of the open work waiting on it (`blockedBy:`, a composite on its steps, an unmet ADR blocker on the item that `achieves:` it); computed, never written (GH #622, §23.12). On a software `PartDef`/`Part` the key is the integer scheduling priority instead |
 | `blockedBy` | string or list | Any elements it waits on, or a question `PI-X#Qn` it waits to see answered (`E720` dangling, `E721` cycle, `W308` if an element entry is set while not `blocked`; a cited question never raises it) |
 | `assignedTo` | string | Unix-style username (`E723`); checked against `[users]` when that roster is non-empty (`E722`) |
 | `evidence` | list | `{ref: <element>}`, `{path: <file>}` or `{commit: <sha>, repo?: <dir>}` (7–40 hex, resolved against git — `E728`; GH #455; `repo:` names the git repository holding it, a directory relative to the repository root such as a submodule or a sibling checkout under `repo_root`, GH #588; one that is not checked out is `W334`, not `E728`), each with optional waiving `rationale:`; a leaf `done` item needs one valid entry (`E719`). `[planning]` in `.syscribe.toml` can also require a commit on a done leaf (`W321`) and check it touches the item's paths (`W320`) |

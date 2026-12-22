@@ -22,6 +22,7 @@ or `syscribe help --search <keyword>` to find a command by what it does.
     Commits that delivered an item   syscribe -m model/ log --item <PI-id>
     Rename or move, fixing refs      syscribe -m model/ move <src> <dest> [--dry-run]
     What to work on next             syscribe -m model/ next                 (unclaimed, unblocked items, with the reason for each skip)
+    Pick the most pressing work      syscribe -m model/ set PI-X priority=urgent   (urgent|high|medium|low; next orders by it, and the work PI-X waits on inherits it)
     May I call this item done        syscribe -m model/ done <PI-id>         (steps, questions, blockers, evidence, validate, gates, trace-code; exit 2 = something missing)
     Claim / release shared work      syscribe -m model/ claim <PI-id> --by <agent>  /  release <PI-id>
     Let abandoned claims expire      [agents] claim_ttl = "8h"   (default 24h; an expired claim is offered by next and taken over by claim)

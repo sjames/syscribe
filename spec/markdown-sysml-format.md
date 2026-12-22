@@ -5784,7 +5784,7 @@ A malformed rule is `E662` and is not evaluated; a selector that chooses no comp
 | `ramCapacity`, `flashCapacity`, `nvmCapacity` | hardware part | Memory offered, a size |
 | `period`, `deadline` | software part | Durations (`10 ms`, `120 us`, `0.5 s`) |
 | `wcet` | software part | Read as a duration when it is one; an opaque claim (`O(1)`) is left alone |
-| `priority` | software part | Integer |
+| `priority` | software part | Integer (on a `PlanningItem` the same key is `urgent`/`high`/`medium`/`low` instead — §23.12) |
 | `cpuMargin` | hardware part | Percentage of the schedulability bound that may be used, 0–100 |
 | `scheduling` | hardware part | `edf` (default, bound 1) or `rate-monotonic` (Liu–Layland bound) |
 | `margin` | hardware part | Percentage of capacity that may be used, 0–100 (number or `"80%"`); default `[budgets] margin` in `.syscribe.toml`, else 100 |
@@ -7570,7 +7570,7 @@ A finding code's first letter is its severity: `E` = error, `W` = warning, `I` =
 | `W091` | Stale results | §11.12, `ingest-results --format records`; `REQ-TRS-RESJOIN-001` |
 | `I910`–`I913` | Workflow hints (`validate --hints`, opt-in, informational): a hand-edited claim, a duplicate evidence entry, a status outside the type's vocabulary | catalogue; `syscribe explain <code>` |
 | `W099`–`W103` | Documentation linting (`lint-docs`) | §4.3 (`W103`); catalogue |
-| `W308`–`W311`, `W317`–`W323`, `W334`, `E706`–`E728` | Native `PlanningItem` (`E718` is a non-scalar `Argument.evidence` entry; `E728` is commit evidence, `W334` a commit evidence `repo:` that is not checked out; `W319`–`W322` are the opt-in `[planning]` gates) | §23.4, §23.7–§23.11; §8.18.6 for `E718` |
+| `W308`–`W311`, `W317`–`W323`, `W334`, `E706`–`E729` | Native `PlanningItem` (`E718` is a non-scalar `Argument.evidence` entry; `E728` is commit evidence, `W334` a commit evidence `repo:` that is not checked out; `W319`–`W322` are the opt-in `[planning]` gates; `E729` a bad `priority:`) | §23.4, §23.7–§23.12; §8.18.6 for `E718` |
 | `E400`–`E405`, `W400`–`W422` | Diagram elements | §8.16.2, §8.16.7, §8.16.8.2, §8.16.8.13, §8.16.9, §8.16.10 |
 | `E516`–`E519`, `E523`, `W513` | Hierarchical product-line composition | §14.7 |
 | `E520`–`E522`, `W520` | Release baselines | §8.19 |
@@ -10430,6 +10430,7 @@ Examples: `PI-HPLE-001`, `PI-RTH-IMPL-SW-002`
 | `name` | string | **Required** | — | Free-prose label. |
 | `status` | enum | **Required** | — | `todo` / `in_progress` / `blocked` / `done` — GitHub Projects' three built-in defaults plus `blocked`, needed so a consumer (human or LLM) can distinguish "not started" from "can't proceed." |
 | `itemType` | enum | optional | absent | `bug` / `task` / `feature` — exactly GitHub's own current default Issue Types. |
+| `priority` | enum | optional | absent (ranks as `medium`) | `urgent` / `high` / `medium` / `low` — GitHub's default Priority field, lowercased (GH #622). `next` orders by the effective priority computed from it — see §23.12. |
 | `parent` | string | optional | absent | A single other `PlanningItem` (id or qname) this one is a child of. Absent means top-level. Resolved like `derivedFrom:`; cycles are detected the same way. |
 | `achieves` | string or list | conditionally required | absent | One or more native `Requirement`s — or a `SafetyGoal`, `CybersecurityGoal`, `ADR`, `Argument`, `TestPlan` or `Baseline` (GH #240) — (id or qname) this branch of work exists to realise. **Required (non-empty) on a top-level item** (no `parent:`); optional on a non-top-level item. Deliberately a distinct field from `satisfies:`, which carries architecture-specific machinery (`E312`–`E315`) that does not apply here. |
 | `blockedBy` | string or list | optional | absent | One or more elements this item is waiting on before it can proceed — most commonly another `PlanningItem`, but resolved permissively like `evidence.ref:` (§23.3), unrestricted by kind — or a question `PI-X#Qn` of a `PlanningItem` (GH #595), which holds the item back while it is `open` and no longer once it is `answered` or `deferred` (§23.10). A dangling entry or a cycle (through other `PlanningItem`s, back to itself) is an error; a non-empty `blockedBy:` while `status` isn't `blocked` is a warning (likely stale). `status: blocked` with an empty/absent `blockedBy:` raises nothing — see §23.4. |
@@ -10475,6 +10476,7 @@ evidence:
 | `E707` | `PlanningItem` missing `id:`, `name:`, or `status:` |
 | `E708` | `PlanningItem.status` not in `todo \| in_progress \| blocked \| done` |
 | `E709` | `PlanningItem.itemType` (if present) not in `bug \| task \| feature` |
+| `E729` | `PlanningItem.priority` (if present) not in `urgent \| high \| medium \| low`; the message names the nearest value (`normal` → `medium`) — see §23.12 |
 | `E710` | `parent:` reference does not resolve to any element |
 | `E711` | `parent:` resolves to a real element that is not a `PlanningItem` |
 | `E712` | A `parent:` chain forms a cycle |
@@ -10639,6 +10641,24 @@ require_commit_evidence = true     # W321
 A malformed entry — `[planning]` not a table, an unknown key, or a value that is not `true`/`false` — is `W322`; the entry is ignored and that gate stays off.
 
 `W319` exists for the reverse direction of `E719`: `E719` says a done item needs proof; `W319` says delivered, tested work should be recorded against some item. A project that turns it on with an existing backlog accepts the current gap with the finding baseline (`validate --write-baseline <f>` then `validate --baseline-file <f>`, or `--new-since <rev>`, GH #431) and fails only on new ones. `coverage --json` (and the MCP `coverage` tool) report the same set as `testCasesWithoutPlanningEvidence` whether or not the warning is on, and plain `coverage` lists it.
+
+### 23.12 Priority and the order of `next` (GH #622, `ADR-SYS-PLANITEM-002`, `REQ-TRS-PLANITEM-011..014`)
+
+**Own priority.** A `PlanningItem` may set `priority: urgent | high | medium | low` — GitHub's default Priority field, lowercased, as `status:` and `itemType:` take GitHub's vocabulary. Absent means "not triaged" and ranks as `medium`. Any other value (a different word, a capitalised one, a number) is **`E729`**, whose message lists the four values and names the nearest one (`normal` → `medium`, `P0` → `urgent`, `Highest` → `urgent`). The key is type-specific: on a software `PartDef`/`Part` it stays the integer scheduling priority (§8.21, `E691`), and on every other type it is `W047`.
+
+**Effective priority.** Computed for every open `PlanningItem` (`status` not `done`) and never written. Item *W* **waits on** item *B* when:
+
+1. *B* is named in *W*'s `blockedBy:` (by id or qualified name) and is an open `PlanningItem`;
+2. *B* is an open child of *W* (`parent: W`) — a composite cannot close before its steps, and `next` offers the steps, not the composite;
+3. *W*'s `blockedBy:` names an element that is not a `PlanningItem` and is not met (the `next` rule: an ADR not `accepted`, a Requirement not `implemented`/`verified`, …), and *B* is an open `PlanningItem` whose `achieves:` names that element — usually the item that decides an undecided ADR.
+
+A met blocker, an unresolved `blockedBy:` entry and a cited question (`PI-X#Qn`) raise nothing; done items take part neither as waiters nor on a path. The effective priority of *B* is the highest own priority of *B* and of every open item from which *B* is reachable over "waits on" edges, directly or transitively; it is never lower than *B*'s own. The computation is a maximum over a reachability closure, so a `blockedBy:` cycle (`E721`) or `parent:` cycle (`E712`) needs no extra rule: every item in the cycle gets the highest priority that reaches it. When the effective priority is higher than the own one, **`raisedBy`** names the origin — the open item at the effective level with the fewest edges to *B*, ties broken by id — and **`raisedVia`** lists the items on that path from the origin, *B* itself excluded; otherwise both are null.
+
+**`next` order.** `next` and the MCP `next_item` sort their candidates by effective priority (`urgent` first), then unclaimed `in_progress` (resumable) first, then by id. Priority never changes the candidate set — an item with an unmet blocker, a live claim, open steps or a question reserved to a person is not offered whatever its priority — and a model with no `priority:` gets exactly the resumable-then-id order. Each candidate and skipped item in `next --json`/`next_item` carries `priority` (own, null when absent), `effectivePriority`, `raisedBy` and `raisedVia`; the text output shows the effective priority beside the status with `raised by PI-X`. `next_item` gains no parameter.
+
+**Other commands.** `set <PI> priority=<level>` writes it and refuses `E729` before writing; the MCP guarded write refuses a change introducing `E729` (a gating error), and the MCP field specification lists the four values. `list PlanningItem --priority <level>[,<level>]` keeps items whose **own** priority is one of the levels (`medium` also matches an absent one; another level is a usage error), and `list --json` carries `priority`, `effectivePriority`, `raisedBy`, `raisedVia`. `steps` marks a node whose effective priority is not `medium` (`[high]`, `[urgent, raised by PI-X]`) and `steps --json` carries the fields; `show` prints `priority` and `effectivePriority` rows, and `context` a `priority` line. Priority has no effect on `claim`, `release`, claim expiry, `W311`, `done <PI>` or the agent policy.
+
+Worked example: an urgent bug `PI-REL-012` is `blockedBy: [PI-REL-007]`, a `low` composite whose one open step `PI-REL-008` has no priority. `next` offers neither `PI-REL-012` (blocked) nor `PI-REL-007` (open step); it offers `PI-REL-008` ahead of every `high`, `medium` and `low` item, with `effectivePriority: urgent`, `raisedBy: PI-REL-012`, `raisedVia: [PI-REL-012, PI-REL-007]`. When `PI-REL-012` is done, `PI-REL-008` returns to `medium` without any file being edited.
 
 ## Appendix A: Frontmatter Field Reference
 
@@ -10806,7 +10826,7 @@ A malformed entry — `[planning]` not a table, an unknown key, or a value that 
 | Multi-repo, plugins, annotated source, SysMLv2 ingestion | `repoImports`, `foreignFormat`, `annotationFormat`, `marker`, `include`, `exclude`, `sysmlSubmodel` | 14.3; `docs/model-guide/stdio-plugins.md`, `annotated-source.md`, `sysmlv2-submodel.md` |
 | `TradeStudy` | `criteria`, `alternatives`, `scores`, `decision` | 15.2 |
 | `ReviewRecord` | `reviewType`, `reviewDate`, `reviewedBy`, `reviews`, `items`, `recordedAt` | 19.2 |
-| `PlanningItem` | `parent`, `achieves`, `itemType`, `evidence`, `blockedBy`, `assignedTo`, `claimedBy`, `claimedAt` | 23 |
+| `PlanningItem` | `parent`, `achieves`, `itemType`, `priority`, `evidence`, `blockedBy`, `assignedTo`, `claimedBy`, `claimedAt` | 23 |
 | Removed | `title` — parsed only to report `E025` | 3.1 |
 
 ---

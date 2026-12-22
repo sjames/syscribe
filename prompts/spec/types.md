@@ -308,6 +308,7 @@ id: PI-RTH-IMPL-SW-002       # required; PI(-[A-Z0-9]{2,12})*-[0-9]{3,8}
 name: "..."                 # required
 status: blocked              # required; todo | in_progress | blocked | done
 itemType: task                # optional; bug | task | feature
+priority: high                # optional; urgent | high | medium | low (absent = medium, E729); next orders by the effective priority
 parent: PI-RTH-IMPL-001       # optional; single scalar (strict single-parent tree, not a DAG)
 achieves: [REQ-RTH-002]       # required (non-empty) when parent: is absent (top-level)
 blockedBy: PI-RTH-DESIGN-001  # optional; any element, unrestricted by kind (like evidence.ref: below), or a question PI-X#Qn

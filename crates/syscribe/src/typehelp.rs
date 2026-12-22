@@ -283,7 +283,14 @@ fn type_notes(ty: &str) -> Option<&'static str> {
             "Questions are citable from any element body as `PI-X#Q3`. validate: W092 the question does not\n\
              exist; W093 an element past draft cites a question that is still open; W094 an answered question\n\
              is cited with \"to confirm\"-style wording ([references] open_markers). `check-ref PI-X#Q3` prints\n\
-             its status and answer; `refs PI-X#Q3` lists who cites it.",
+             its status and answer; `refs PI-X#Q3` lists who cites it.\n\
+             \n\
+             Priority (GH #622): optional `priority: urgent | high | medium | low` (absent = medium; another\n\
+             value is E729 — `normal` means medium). `next` offers the most pressing item first, by the\n\
+             effective priority: the highest own priority of the item and of every open item waiting on it\n\
+             (blockedBy:, a composite on its open steps, an item blocked by an unmet ADR on the item that\n\
+             achieves: it). Computed, never written; `set PI-X priority=high`, `list PlanningItem --priority\n\
+             high`, and `steps`/`show`/`context` show what raised it.",
         ),
         _ => None,
     }

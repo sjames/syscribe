@@ -860,6 +860,7 @@ id: PI-BRAKE-001
 name: Implement brake-pressure monitor
 status: in_progress          # todo | in_progress | blocked | done
 itemType: feature            # bug | task | feature (optional)
+priority: high               # urgent | high | medium | low (optional; absent = medium)
 achieves: [REQ-BRAKE-001]    # top-level only; a child sets parent: PI-… instead
 assignedTo: jdoe             # optional Unix-style username
 evidence:                    # a leaf claiming status: done needs ≥1 resolving entry (E719)
@@ -870,11 +871,14 @@ evidence:                    # a leaf claiming status: done needs ≥1 resolving
 ---
 ```
 
-Validation: `E708`/`E709` (status / itemType enums), `E712` (parent cycle), `E713`–`E715`
+Validation: `E708`/`E709`/`E729` (status / itemType / priority enums), `E712` (parent cycle), `E713`–`E715`
 (`achieves:` missing / unresolved / not a Requirement), `E719` (done leaf without evidence),
 `E720`/`E721` (`blockedBy:` dangling / cycle; an entry may cite a question `PI-X#Q1`), `W308` (an element `blockedBy:` entry set but not `blocked`; a cited question never raises it),
 `W310` (done, but the achieved Requirement lacks the required TestCase), `W311` (two active items
-overlap). Mark progress with `set <PI-id> status=done` / `set <PI-id> evidence.add ref=<TC-id>`.
+overlap). `next` offers the most pressing item first: the open work an item waits on (its
+`blockedBy:` items, a composite's open steps, the item that `achieves:` an unmet ADR blocker) inherits
+its priority, computed and never written — set `priority:` only on the item that matters, never copy it
+down onto its blockers. Mark progress with `set <PI-id> status=done` / `set <PI-id> evidence.add ref=<TC-id>`.
 If `.syscribe.toml` has `[planning] require_testcase_evidence = true`, every `active` TestCase you
 deliver must be named by some item's `evidence: - ref:` (`W319`; `coverage --json` lists the
 unplanned ones as `testCasesWithoutPlanningEvidence`). Record the commit that delivered an item with

@@ -85,6 +85,7 @@ pub mod peer_view;
 pub mod outbound;
 pub mod provenance;
 pub mod model_delta;
+pub mod priority;
 pub mod questions;
 pub mod amendments;
 pub mod overlay;

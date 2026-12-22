@@ -1926,7 +1926,7 @@ fn main() {
             }
             "list" => {
                 if key.is_empty() {
-                    eprintln!("Usage: syscribe --model <root> list <type> [scope] [--tag <t>]... [--config <c>] [--feature <F>] [--status <s>] [--sil <v>] [--json]");
+                    eprintln!("Usage: syscribe --model <root> list <type> [scope] [--tag <t>]... [--config <c>] [--feature <F>] [--status <s>] [--sil <v>] [--priority <level>[,<level>]] [--json]");
                     eprintln!("       --tag may be repeated; all tags must be present (AND)");
                     std::process::exit(1);
                 }
@@ -1965,6 +1965,20 @@ fn main() {
                     .map(|w| w[1].as_str());
                 let has_wcet = rest.iter().any(|a| a == "--has-wcet");
                 let open_questions = rest.iter().any(|a| a == "--open-questions");
+                // `--priority <level>[,<level>]` (GH #622, REQ-TRS-PLANITEM-014): a PlanningItem's own priority.
+                let mut priority: Vec<syscribe_model::priority::Level> = Vec::new();
+                for w in rest.windows(2).filter(|w| w[0] == "--priority") {
+                    for v in w[1].split(',').map(str::trim).filter(|v| !v.is_empty()) {
+                        match syscribe_model::priority::Level::parse(v) {
+                            Some(l) => priority.push(l),
+                            None => {
+                                let hint = syscribe_model::priority::suggestion(v).map(|s| format!(" (did you mean '{s}'?)")).unwrap_or_default();
+                                eprintln!("Error: --priority '{v}' is not one of {}{hint}", syscribe_model::priority::LEVELS.join(", "));
+                                std::process::exit(1);
+                            }
+                        }
+                    }
+                }
                 let json = rest.iter().any(|a| a == "--json");
                 // `--repos` (REQ-TRS-REPO-004): add the peer elements of the type, tagged with their repo.
                 let peers = rest.iter().any(|a| a == "--repos").then_some(&vcfg);
@@ -1995,7 +2009,7 @@ fn main() {
                     if matches!(
                         rest[i].as_str(),
                         "--tag" | "--config" | "--feature" | "--metadata" | "--status" | "--sil"
-                            | "--where" | "--rate-status"
+                            | "--where" | "--rate-status" | "--priority"
                     ) {
                         i += 2;
                         continue;
@@ -2008,14 +2022,14 @@ fn main() {
                     break;
                 }
                 match config {
-                    None => query::cmd_list(&elems, key, scope, &tags, feature, &metadata, status, sil, has_wcet, open_questions, &wheres, json, peers, vcfg.claim_ttl()),
+                    None => query::cmd_list(&elems, key, scope, &tags, feature, &metadata, status, sil, has_wcet, open_questions, &wheres, json, peers, vcfg.claim_ttl(), &priority),
                     Some(c) => match syscribe_model::projection::resolve_config_flag(&elems, c) {
                         syscribe_model::projection::SelectionOutcome::Dormant => {
-                            query::cmd_list(&elems, key, scope, &tags, feature, &metadata, status, sil, has_wcet, open_questions, &wheres, json, peers, vcfg.claim_ttl())
+                            query::cmd_list(&elems, key, scope, &tags, feature, &metadata, status, sil, has_wcet, open_questions, &wheres, json, peers, vcfg.claim_ttl(), &priority)
                         }
                         syscribe_model::projection::SelectionOutcome::Resolved(sel) => {
                             let view = syscribe_model::projection::project(&elems, &sel);
-                            query::cmd_list(&view, key, scope, &tags, feature, &metadata, status, sil, has_wcet, open_questions, &wheres, json, peers, vcfg.claim_ttl());
+                            query::cmd_list(&view, key, scope, &tags, feature, &metadata, status, sil, has_wcet, open_questions, &wheres, json, peers, vcfg.claim_ttl(), &priority);
                         }
                         syscribe_model::projection::SelectionOutcome::Error(m) => {
                             eprintln!("{m}");

@@ -157,6 +157,23 @@ finishes and `PI-RTH-TEST-001`'s own `status:` is never updated to reflect it, t
 exactly the `W308` this rule exists to catch — the field is a plain, author-maintained
 cross-reference, not computed from anything.
 
+## `priority:` and the order of `next` (`REQ-TRS-PLANITEM-011..014`, GH #622)
+
+`PI-RTH-TEST-001` also sets `priority: high` (one of `urgent`, `high`, `medium`, `low`; absent means
+`medium`). It is blocked, so `next` never offers it, but its priority passes to the open work it
+waits on: `PI-RTH-IMPL-001` through `blockedBy:`, and from that composite to its open step
+`PI-RTH-IMPL-SW-002`. `next` therefore offers the step first:
+
+```text
+1. PI-RTH-IMPL-SW-002 — Implement home-position flight-path replanner  [todo, high, raised by PI-RTH-TEST-001]
+2. PI-RTH-CLOUDLOG-001 — …  [todo, medium]
+```
+
+The effective priority is computed, never written: no file of `PI-RTH-IMPL-*` carries it, and once
+`PI-RTH-TEST-001` is done they are `medium` again. `steps PI-RTH-001` marks the raised nodes
+(`[high, raised by PI-RTH-TEST-001]`) and `list PlanningItem --priority high` finds the item that
+set it.
+
 ## `assignedTo:` (`REQ-TRS-PLANITEM-008`)
 
 `model/.syscribe.toml` declares a `[users]` roster:

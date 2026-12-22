@@ -839,6 +839,19 @@ pub fn cmd_show(
     // were previously absent from `show`'s field dump entirely (evidence: and
     // status: were already generic; these were not).
     if let Some(ref it) = fm.item_type { println!("| **itemType** | {} |", it); }
+    // GH #622 (REQ-TRS-PLANITEM-014): own and effective priority, and what raised it.
+    if fm.element_type == Some(ElementType::PlanningItem) {
+        match syscribe_model::priority::own(elem) {
+            Ok(Some(l)) => println!("| **priority** | {} |", l.name()),
+            Ok(None) => println!("| **priority** | medium (not set) |"),
+            Err(raw) => println!("| **priority** | {} (not a priority, E729; ranks as medium) |", raw.replace('|', "\\|")),
+        }
+        let p = syscribe_model::priority::compute_with(elements, resolver).of(elem);
+        match (&p.raised_by, &p.raised_via) {
+            (Some(by), Some(via)) => println!("| **effectivePriority** | {} (raised by {by} via {}) |", p.effective.name(), via.join(", ")),
+            _ => println!("| **effectivePriority** | {} |", p.effective.name()),
+        }
+    }
     if let Some(ref p) = fm.parent { println!("| **parent** | {} |", p); }
     if let Some(ref ach) = fm.achieves { if !ach.is_empty() { println!("| **achieves** | {} |", ach.join(", ")); } }
     if let Some(ref bs) = fm.blocked_by { if !bs.is_empty() { println!("| **blockedBy** | {} |", bs.join(", ")); } }
@@ -1735,6 +1748,7 @@ pub fn cmd_list(
     json: bool,
     peers: Option<&syscribe_model::config::ValidateConfig>,
     claim_ttl: i64,
+    priority: &[syscribe_model::priority::Level],
 ) {
     // `--feature <F>`: keep only elements whose `appliesWhen:` names F as an
     // operand. The feature must resolve to a known FeatureDef.
@@ -1801,6 +1815,13 @@ pub fn cmd_list(
         .filter(|e| !has_wcet || e.frontmatter.wcet.as_deref().is_some_and(|w| !w.trim().is_empty()))
         // `--open-questions` (GH #436): only PlanningItems with at least one `open` question.
         .filter(|e| !open_questions || syscribe_model::questions::parse(e).0.iter().any(|q| q.status == "open"))
+        // `--priority <levels>` (GH #622, REQ-TRS-PLANITEM-014): PlanningItems whose own priority is one of
+        // them; an absent priority ranks (and matches) as medium.
+        .filter(|e| {
+            priority.is_empty()
+                || (e.frontmatter.element_type == Some(syscribe_model::element::ElementType::PlanningItem)
+                    && priority.contains(&syscribe_model::priority::own_rank(e)))
+        })
         // `--where custom.<key>…` (GH #39): custom-field predicates, ANDed.
         .filter(|e| wheres.iter().all(|w| where_matches(elements, e, w, false)))
         .collect();
@@ -1813,7 +1834,7 @@ pub fn cmd_list(
     // keep peer elements out; the others apply as they do locally.
     let mut peer_rows: Vec<(&RawElement, String, &str)> = Vec::new();
     if let Some(vcfg) = peers {
-        let local_only = feature.is_some() || !metadata.is_empty() || !wheres.is_empty() || open_questions;
+        let local_only = feature.is_some() || !metadata.is_empty() || !wheres.is_empty() || open_questions || !priority.is_empty();
         for repo in vcfg.repos.iter().filter(|_| !local_only) {
             for e in &repo.model.elements {
                 if !type_matches(e.frontmatter.element_type.as_ref(), type_filter) {
@@ -1847,6 +1868,7 @@ pub fn cmd_list(
     // generic set.
     if json {
         let list_resolver = Resolver::new(elements);
+        let priorities = if is_planning_item { syscribe_model::priority::compute_with(elements, &list_resolver) } else { Default::default() };
         let items: Vec<_> = matches
             .iter()
             .map(|e| {
@@ -1911,6 +1933,8 @@ pub fn cmd_list(
                             serde_json::json!(syscribe_model::questions::parse(e).0.iter().filter(|q| q.status == "open").count()),
                         ),
                     ]);
+                    // GH #622: own and effective priority, and what raised it.
+                    obj.as_object_mut().unwrap().extend(priorities.of(e).json_fields().map(|(k, v)| (k.to_string(), v)));
                 }
                 obj
             })
@@ -4711,6 +4735,8 @@ id: PI-PREFIX-001
 name: "Short description of the work"
 status: todo               # todo | in_progress | blocked | done
 itemType: task              # bug | task | feature (optional)
+# priority: urgent | high | medium | low   (optional, absent = medium, E729 otherwise; `next` offers
+#                            # the most pressing first, and an item inherits the priority of the open work waiting on it)
 # A top-level item (no parent:) MUST set achieves: (E713/E714/E715): a Requirement, or a
 # SafetyGoal | CybersecurityGoal | ADR | Argument | TestPlan | Baseline.
 achieves:

@@ -35,6 +35,11 @@ pub struct Node {
     pub open_questions: usize,
     /// A `done` leaf with no evidence entry at all (`E719` territory) — shown, not judged here.
     pub done_without_evidence: bool,
+    /// Own priority (null when absent), effective priority and what raised it (GH #622, `REQ-TRS-PLANITEM-014`).
+    pub priority: Option<&'static str>,
+    pub effective_priority: &'static str,
+    pub raised_by: Option<String>,
+    pub raised_via: Option<Vec<String>>,
     pub children: Vec<Node>,
 }
 
@@ -98,14 +103,17 @@ pub fn tree(elements: &[RawElement], root: &str) -> Result<Node, String> {
             (e.qualified_name.as_str(), (syscribe_model::workflow::unmet_blockers(elements, &resolver, e), shown))
         })
         .collect();
+    let priorities = syscribe_model::priority::compute_with(elements, &resolver);
     type Blocking<'a> = HashMap<&'a str, (Vec<String>, Vec<String>)>;
-    fn build(e: &RawElement, kids: &HashMap<&str, Vec<&RawElement>>, seen: &mut Vec<String>, cc: &syscribe_model::commit_evidence::CommitCheck, blocking: &Blocking) -> Node {
+    type Ctx<'a, 'b> = (&'b syscribe_model::commit_evidence::CommitCheck, &'b Blocking<'a>, &'b syscribe_model::priority::Priorities);
+    fn build(e: &RawElement, kids: &HashMap<&str, Vec<&RawElement>>, seen: &mut Vec<String>, ctx: Ctx) -> Node {
+        let (cc, blocking, priorities) = ctx;
         seen.push(e.qualified_name.clone());
         // `seen` guards against a `parent:` cycle (E712), which must not hang the view.
         let mut children: Vec<Node> = Vec::new();
         for c in kids.get(e.qualified_name.as_str()).into_iter().flatten() {
             if !seen.contains(&c.qualified_name) {
-                children.push(build(c, kids, seen, cc, blocking));
+                children.push(build(c, kids, seen, ctx));
             }
         }
         let commits = e
@@ -119,7 +127,12 @@ pub fn tree(elements: &[RawElement], root: &str) -> Result<Node, String> {
         let evidence = e.frontmatter.evidence.as_ref().map(|v| v.len()).unwrap_or(0);
         let status = e.frontmatter.status.clone().unwrap_or_default();
         let leaf = children.is_empty();
+        let p = priorities.of(e);
         Node {
+            priority: p.own.map(syscribe_model::priority::Level::name),
+            effective_priority: p.effective.name(),
+            raised_by: p.raised_by,
+            raised_via: p.raised_via,
             id: label(e),
             qualified_name: e.qualified_name.clone(),
             name: e.frontmatter.name.clone().unwrap_or_default(),
@@ -136,7 +149,7 @@ pub fn tree(elements: &[RawElement], root: &str) -> Result<Node, String> {
             children,
         }
     }
-    Ok(build(r, &kids, &mut Vec::new(), &commits, &blocking))
+    Ok(build(r, &kids, &mut Vec::new(), (&commits, &blocking, &priorities)))
 }
 
 /// Leaves of the tree (a childless root is its own only leaf).
@@ -188,6 +201,13 @@ pub fn prune_done(n: &Node, is_root: bool) -> Option<Node> {
 
 fn suffix(n: &Node) -> String {
     let mut s = format!("  [{}]", n.status);
+    // GH #622: mark a node whose effective priority is not medium.
+    if n.effective_priority != "medium" {
+        match &n.raised_by {
+            Some(by) => s.push_str(&format!("  [{}, raised by {by}]", n.effective_priority)),
+            None => s.push_str(&format!("  [{}]", n.effective_priority)),
+        }
+    }
     if let Some(a) = &n.assigned_to {
         s.push_str(&format!("  @{a}"));
     }
