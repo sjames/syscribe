@@ -262,7 +262,7 @@ local elements reference, judged by local test cases and derivations only). With
   `effectivePriority`, `raisedBy`, `raisedVia`), each candidate's hazards, and every item not offered with the reason; an item whose claim is older
   than `[agents] claim_ttl` is offered with `expiredClaim`. Ownership is the CLI `claim`, never a tool. Same data as `syscribe next --json`.
 - `done_check {item}` — whether a PlanningItem may be called done and exactly what is missing (steps,
-  questions, blockers, evidence, validate, gates, trace-code; `handoff` when the policy reserves `done`
+  questions, blockers, evidence, acceptance criteria, validate, gates, trace-code; `handoff` when the policy reserves `done`
   for a person); read-only. Same data as `syscribe done --json`.
 - `impact {ref | files | since, direction?, depth?}` — from one element, or from changed `files` / a git
   `since` revision: each file is mapped to the elements that own, implement, test or cite it and
@@ -481,7 +481,7 @@ a failed commit leaves the write in place and returns `commitError`. `apply_chan
 When the project declares an `[agents]` policy (`syscribe policy`), every write tool is held to it: a
 `protected_paths` match, a `human_only_status`, an answer to a question reserved to a person (`human_only_answers`,
 or a question's own `answerBy: human` — this one applies even without `[agents]`), or a PlanningItem set `done` before `require_before_done`
-holds is refused with the rule named (protecting `.syscribe/**` also refuses recorded-results writes unless `[agents] sidecar_writers` names the writer; `help policy`), in each operation of an `apply_changes` batch too. There is no
+holds (including one leaving an acceptance criterion unmet, `E737`), or a removed or reworded PlanningItem acceptance criterion (an agent may add criteria, GH #624) is refused with the rule named (protecting `.syscribe/**` also refuses recorded-results writes unless `[agents] sidecar_writers` names the writer; `help policy`), in each operation of an `apply_changes` batch too. There is no
 `--as-human` over MCP — a person uses the CLI or edits the file.
 
 All write tools default to `dry_run: true`: they report the validation delta of

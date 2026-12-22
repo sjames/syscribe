@@ -381,7 +381,11 @@ pub fn cmd_impact(elements: &[RawElement], vcfg: &syscribe_model::config::Valida
 
     let item_label = item_root.as_ref().map(|(t, p)| {
         let id = t.frontmatter.id.clone().unwrap_or_else(|| t.qualified_name.clone());
-        let kind = if matches!(p, syscribe_model::req_items::Part::Question(_)) { "question" } else { "item" };
+        let kind = match p {
+            syscribe_model::req_items::Part::Question(_) => "question",
+            syscribe_model::req_items::Part::Criterion(_) => "criterion",
+            _ => "item",
+        };
         (format!("{id}{}", p.suffix()), kind)
     });
     let type_of = |q: &str| -> String {

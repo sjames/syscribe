@@ -398,8 +398,11 @@ const GATED_VALIDATOR_ERRORS: &[&str] = &["E630", "E631", "E632", "E633", "E634"
 
 /// Value errors that gate a guarded write: a PlanningItem `priority:` outside urgent/high/medium/low
 /// (`E729`, GH #622, `REQ-TRS-PLANITEM-011`). A wrong priority is never an incomplete draft — it silently
-/// reorders `next` for every agent — so it is refused rather than reported.
-const GATED_VALUE_ERRORS: &[&str] = &["E729"];
+/// reorders `next` for every agent — so it is refused rather than reported. Likewise a malformed
+/// `acceptance:` list (`E734`), a duplicate criterion id (`E735`) and an evidence `criterion:` that is
+/// malformed or names no criterion of the item (`E736`, GH #624, `REQ-TRS-PLANITEM-018` #mcp-gate): an
+/// unreadable or mistyped criterion silently lets an item pass with a part missing.
+const GATED_VALUE_ERRORS: &[&str] = &["E729", "E734", "E735", "E736"];
 
 /// Validator error codes that say a reference on a gated field points at the wrong
 /// kind of element, or (`E716`) that an unwaived `evidence[].ref` points at nothing
@@ -806,7 +809,12 @@ where
             kinds.push(if kinds.is_empty() { "a link-type error (E630–E636; see newErrors)" } else { "a link-type error" });
         }
         if has(GATED_VALUE_ERRORS) {
-            kinds.push("a PlanningItem priority outside urgent, high, medium, low (E729)");
+            if has(&["E729"]) {
+                kinds.push("a PlanningItem priority outside urgent, high, medium, low (E729)");
+            }
+            if has(&["E734", "E735", "E736"]) {
+                kinds.push("a malformed PlanningItem acceptance criterion or an evidence `criterion:` naming none of the item's (E734–E736)");
+            }
         }
         let mut why = kinds.join(" and ");
         if kinds.len() > 1 {

@@ -81,7 +81,7 @@ fn item_line(target: &RawElement, part: &Part) -> Option<usize> {
     let it = match part {
         Part::Anchor(s) => items.iter().find(|i| i.anchor.as_deref() == Some(s.as_str())),
         Part::Number(n) => items.iter().find(|i| i.number == *n),
-        Part::Question(_) => None,
+        Part::Question(_) | Part::Criterion(_) => None,
     }?;
     Some(body_from + it.line + 1)
 }

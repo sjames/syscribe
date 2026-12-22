@@ -22,8 +22,9 @@ A `PlanningItem` `evidence:` entry of any form (`ref:`, `path:`, `commit:`) shal
    - carries no non-empty `rationale:` and resolves by the test `E719` applies, except that a `ref:`
      naming a `PlanningItem` shall count only when that item has `status: done`; or
    - carries a non-empty `rationale:` (a waived entry).
-3. {#variant} In a projected variant, an evidence entry that is inactive shall not count toward a
-   criterion, as it does not count for `E719`.
+3. {#variant} In a projected variant, an evidence entry whose target is inactive shall not count toward
+   a criterion, as it does not count for `E719`; the variant lens shall report it as the `W019` escape and
+   not as `E737`, as it does for `E719`.
 4. {#general} An evidence entry without `criterion:` on an item that declares `acceptance:` shall
    raise no finding.
 

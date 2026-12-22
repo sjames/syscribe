@@ -5,6 +5,8 @@
     syscribe -m <root> set <qname|id> evidence.add ref=<id> [rationale=<text>] [--dry-run]
     syscribe -m <root> set <qname|id> evidence.add path=<path> [rationale=<text>] [--dry-run]
     syscribe -m <root> set <qname|id> evidence.add commit=<sha> [repo=<dir>] [rationale=<text>] [--dry-run]
+    syscribe -m <root> set <PI> evidence.add ref=<id>|path=<path>|commit=<sha> criterion=<A1>[,<A2>…] [--dry-run]
+    syscribe -m <root> set <PI> acceptance.add [id=<A<n>>] text=<what the item must deliver> [--dry-run]
     syscribe -m <root> set <qname|id> achieves.add <req-id> [--dry-run]
     syscribe -m <root> set <PI> question.add text=<question> [recommended=<proposal>] [--dry-run]
     syscribe -m <root> set <PI> question.answer <Qn> text=<answer> [by=<actor>] [--dry-run]
@@ -41,6 +43,19 @@ is refused (exit 1, nothing written). A question reserved to a person (`answerBy
 question under `[agents] human_only_answers = true` unless it says `answerBy: any`) cannot be answered by
 an agent (`--by` without `--as-human`): `question.answer` is refused naming `human_only_answers`, also
 under `--dry-run`. A person answers it without `--by`, or with `--by <person> --as-human`.
+
+**`acceptance.add`** (GH #624, `ADR-SYS-PLANITEM-003`) appends one acceptance criterion `{id, text}` to a
+`PlanningItem`'s `acceptance:` — a deliverable of the work, not a product obligation (that is a `Requirement`).
+The id defaults to the next `A<n>` above every id in use; `id=A<n>` sets it, and an id in use is refused (an id
+is never reused for another criterion). An empty text, a malformed id or a non-PlanningItem is refused (exit 1,
+nothing written); on a `done` item the new criterion has no evidence yet, so a note says `E737` follows. Under
+the `[agents]` policy an agent may add criteria but no write of an agent may remove or reword one.
+
+**`criterion=<A1>[,<A2>…]`** on `evidence.add` names the acceptance criteria the entry proves, written as
+`criterion: A1` (one) or `criterion: [A1, A2]` (several); an id the item does not define is refused with
+`E736`'s message. When an entry with the same target already exists, the ids are added to that entry's
+`criterion:` (only that line changes, or one line is added) instead of the reported no-op; ids it already names,
+or no `criterion=` at all, stay the no-op.
 
 **`amendment.add`** (GH #454) records a change to an accepted `ADR` or a confirmed `Requirement`:
 it appends `{date, by, reason, ref?, kind}` to `amendments:`. `date` defaults to today (UTC) and `by`

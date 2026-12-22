@@ -33,6 +33,10 @@ pub struct Node {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub commits: Vec<serde_json::Value>,
     pub open_questions: usize,
+    /// The item's acceptance criteria with their state (GH #624, `REQ-TRS-PLANITEM-019` #steps):
+    /// `[{id, text, state, evidence}]`; absent when it declares none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub acceptance: Vec<serde_json::Value>,
     /// A `done` leaf with no evidence entry at all (`E719` territory) — shown, not judged here.
     pub done_without_evidence: bool,
     /// Own priority (null when absent), effective priority and what raised it (GH #622, `REQ-TRS-PLANITEM-014`).
@@ -60,7 +64,7 @@ fn is_pi(e: &RawElement) -> bool {
 }
 
 /// Build the tree rooted at `root` (id or qualified name). `Err` if it is not found or not a PlanningItem.
-pub fn tree(elements: &[RawElement], root: &str) -> Result<Node, String> {
+pub fn tree(elements: &[RawElement], config: &syscribe_model::config::ValidateConfig, root: &str) -> Result<Node, String> {
     let resolver = Resolver::new(elements);
     let r = resolver.resolve_ref(elements, root).ok_or_else(|| format!("element not found: {root}"))?;
     if !is_pi(r) {
@@ -104,10 +108,16 @@ pub fn tree(elements: &[RawElement], root: &str) -> Result<Node, String> {
         })
         .collect();
     let priorities = syscribe_model::priority::compute_with(elements, &resolver);
+    // GH #624: each declaring item's criteria with their state, resolved as `validate` resolves evidence.
+    let acceptance: HashMap<&str, Vec<serde_json::Value>> = elements
+        .iter()
+        .filter(|e| is_pi(e) && e.frontmatter.acceptance.is_some())
+        .map(|e| (e.qualified_name.as_str(), syscribe_model::acceptance::evaluate_with_config(e, elements, &resolver, config).iter().map(|x| x.to_json()).collect()))
+        .collect();
     type Blocking<'a> = HashMap<&'a str, (Vec<String>, Vec<String>)>;
-    type Ctx<'a, 'b> = (&'b syscribe_model::commit_evidence::CommitCheck, &'b Blocking<'a>, &'b syscribe_model::priority::Priorities);
+    type Ctx<'a, 'b> = (&'b syscribe_model::commit_evidence::CommitCheck, &'b Blocking<'a>, &'b syscribe_model::priority::Priorities, &'b HashMap<&'a str, Vec<serde_json::Value>>);
     fn build(e: &RawElement, kids: &HashMap<&str, Vec<&RawElement>>, seen: &mut Vec<String>, ctx: Ctx) -> Node {
-        let (cc, blocking, priorities) = ctx;
+        let (cc, blocking, priorities, acceptance) = ctx;
         seen.push(e.qualified_name.clone());
         // `seen` guards against a `parent:` cycle (E712), which must not hang the view.
         let mut children: Vec<Node> = Vec::new();
@@ -146,10 +156,11 @@ pub fn tree(elements: &[RawElement], root: &str) -> Result<Node, String> {
             evidence,
             commits,
             open_questions: questions::parse(e).0.iter().filter(|q| q.status == "open").count(),
+            acceptance: acceptance.get(e.qualified_name.as_str()).cloned().unwrap_or_default(),
             children,
         }
     }
-    Ok(build(r, &kids, &mut Vec::new(), (&commits, &blocking, &priorities)))
+    Ok(build(r, &kids, &mut Vec::new(), (&commits, &blocking, &priorities, &acceptance)))
 }
 
 /// Leaves of the tree (a childless root is its own only leaf).
@@ -220,6 +231,11 @@ fn suffix(n: &Node) -> String {
     if n.open_questions > 0 {
         s.push_str(&format!("  ?{}", n.open_questions));
     }
+    // GH #624: criteria met (by proof or a waiver) of those declared.
+    if !n.acceptance.is_empty() {
+        let met = n.acceptance.iter().filter(|a| a["state"] != "unmet").count();
+        s.push_str(&format!("  acceptance {met}/{}", n.acceptance.len()));
+    }
     if n.done_without_evidence {
         s.push_str("  no evidence");
     }
@@ -261,7 +277,7 @@ fn count(n: &Node) -> usize {
 }
 
 /// `args` are the tokens after `steps`: `<PI> [--open] [--depth N] [--json]`. Returns the exit code.
-pub fn cmd_steps(elements: &[RawElement], args: &[String]) -> i32 {
+pub fn cmd_steps(elements: &[RawElement], config: &syscribe_model::config::ValidateConfig, args: &[String]) -> i32 {
     let json = args.iter().any(|a| a == "--json");
     let open = args.iter().any(|a| a == "--open");
     let depth = match args.windows(2).find(|w| w[0] == "--depth") {
@@ -290,7 +306,7 @@ pub fn cmd_steps(elements: &[RawElement], args: &[String]) -> i32 {
         eprintln!("Usage: syscribe -m <root> steps <PI-id> [--open] [--depth N] [--json]");
         return 1;
     };
-    let full = match tree(elements, item) {
+    let full = match tree(elements, config, item) {
         Ok(t) => t,
         Err(m) => {
             eprintln!("steps: {m}");

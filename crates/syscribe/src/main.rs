@@ -2022,14 +2022,14 @@ fn main() {
                     break;
                 }
                 match config {
-                    None => query::cmd_list(&elems, key, scope, &tags, feature, &metadata, status, sil, has_wcet, open_questions, &wheres, json, peers, vcfg.claim_ttl(), &priority),
+                    None => query::cmd_list(&elems, key, scope, &tags, feature, &metadata, status, sil, has_wcet, open_questions, &wheres, json, peers, &vcfg, &priority),
                     Some(c) => match syscribe_model::projection::resolve_config_flag(&elems, c) {
                         syscribe_model::projection::SelectionOutcome::Dormant => {
-                            query::cmd_list(&elems, key, scope, &tags, feature, &metadata, status, sil, has_wcet, open_questions, &wheres, json, peers, vcfg.claim_ttl(), &priority)
+                            query::cmd_list(&elems, key, scope, &tags, feature, &metadata, status, sil, has_wcet, open_questions, &wheres, json, peers, &vcfg, &priority)
                         }
                         syscribe_model::projection::SelectionOutcome::Resolved(sel) => {
                             let view = syscribe_model::projection::project(&elems, &sel);
-                            query::cmd_list(&view, key, scope, &tags, feature, &metadata, status, sil, has_wcet, open_questions, &wheres, json, peers, vcfg.claim_ttl(), &priority);
+                            query::cmd_list(&view, key, scope, &tags, feature, &metadata, status, sil, has_wcet, open_questions, &wheres, json, peers, &vcfg, &priority);
                         }
                         syscribe_model::projection::SelectionOutcome::Error(m) => {
                             eprintln!("{m}");
@@ -2681,7 +2681,7 @@ fn main() {
                 }
                 match peerview::peer_lookup(&elems, &resolver, &vcfg, key) {
                     Some(pe) => peerview::check_ref(&vcfg, &pe),
-                    None => query::cmd_check_ref(&elems, &resolver, key),
+                    None => query::cmd_check_ref(&elems, &resolver, &vcfg, key),
                 }
             }
             "next-id" => {
@@ -2810,7 +2810,7 @@ fn main() {
                 }
             }
             "steps" => {
-                let code = steps::cmd_steps(&elems, subcommand_args.get(1..).unwrap_or(&[]));
+                let code = steps::cmd_steps(&elems, &vcfg, subcommand_args.get(1..).unwrap_or(&[]));
                 if code != 0 {
                     std::process::exit(code);
                 }

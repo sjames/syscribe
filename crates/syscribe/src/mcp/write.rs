@@ -243,8 +243,14 @@ where
     // `[reqLint] human_waivers = true` (ADR-SYS-REQLINT-001, owner decision 5): nor may it write a lint waiver.
     let waivers_before = (syscribe_model::req_lint::ReqLintConfig::load(&store.model_root).human_waivers && !extra.contains_key("dest"))
         .then(|| syscribe_model::req_lint::collect_waivers(&store.elements));
+    // Under the `[agents]` policy, nor may it remove or reword a PlanningItem acceptance criterion (GH #624,
+    // ADR-SYS-PLANITEM-003 decision 8); adding one is free. A move renames the item and changes no criterion.
+    let acceptance_before = (policy.is_some() && !extra.contains_key("dest")).then(|| syscribe_model::acceptance::snapshot(&store.elements));
     let check = move |elems: &[syscribe_model::element::RawElement]| {
         syscribe_model::agent_policy::check_answer_change(&before, &syscribe_model::questions::collect(elems), default_human).map_err(|r| ("human_only_answers", r.to_string()))?;
+        if let Some(b) = &acceptance_before {
+            syscribe_model::acceptance::check_change(b, &syscribe_model::acceptance::snapshot(elems)).map_err(|m| ("acceptance criteria", m))?;
+        }
         if let Some(b) = &waivers_before {
             syscribe_model::req_lint::check_waiver_change(b, &syscribe_model::req_lint::collect_waivers(elems)).map_err(|r| ("human_waivers", r))?;
         }

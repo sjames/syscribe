@@ -1436,7 +1436,8 @@ pub(crate) fn type_field_specs(type_name: &str) -> Vec<Value> {
             field_spec("priority", false, "enum (absent = medium; `next` orders by the effective priority, GH #622)", Some(syscribe_model::priority::LEVELS)),
             field_spec("parent", false, "ref", None),
             field_spec("achieves", false, "list<ref>", None),
-            field_spec("evidence", false, "list<{ref|path|commit, repo? (with commit), rationale?}>", None),
+            field_spec("evidence", false, "list<{ref|path|commit, repo? (with commit), criterion? (A<n> or list: the acceptance criteria it proves), rationale?}>", None),
+            field_spec("acceptance", false, "list<{id: A<n>, text}> (what the item must deliver; a done item meets each through an evidence entry naming it with criterion:, E737; an agent may add a criterion but not remove or reword one under the [agents] policy)", None),
             field_spec("blockedBy", false, "list<ref | PI-X#Qn question>", None),
             field_spec("assignedTo", false, "string", None),
             field_spec("questions", false, "list<{id, text, recommended?, status: open|answered|deferred, answer?, answeredBy?, answeredAt?, answerBy?: human|any}> (edit with `question`; answerBy human = only a person answers it — an agent's answer is refused)", None),
@@ -3059,7 +3060,7 @@ impl SyscribeMcp {
     )]
     async fn steps(&self, Parameters(args): Parameters<StepsArgs>) -> Result<CallToolResult, ErrorData> {
         let store = self.store.read().await;
-        match crate::steps::tree(&store.elements, &args.item) {
+        match crate::steps::tree(&store.elements, &store.config, &args.item) {
             Ok(full) => {
                 let roll = crate::steps::rollup(&full);
                 let notes = crate::steps::hints(&full);

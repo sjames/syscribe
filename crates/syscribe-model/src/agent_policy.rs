@@ -289,6 +289,16 @@ impl Policy {
                 ),
             });
         }
+        // GH #624 (REQ-TRS-PLANITEM-017 #policy): an item that declares acceptance criteria is done only with every
+        // one met (E737), as it is done only with proof (E719).
+        if self.require_before_done.iter().any(|r| r == "evidence") {
+            if let Some(f) = found.iter().find(|f| f.code == "E737" && f.file == target.file_path) {
+                return Err(Refusal {
+                    rule: "require_before_done",
+                    message: format!("`evidence` is required before an item is done, and {} does not meet its acceptance criteria: {} (E737).", label(target), f.message),
+                });
+            }
+        }
         if self.require_before_done.iter().any(|r| r == "validate") {
             let earlier = crate::validator::validate_with_config(before, config).findings;
             let known: std::collections::HashSet<(&str, &str, &str)> = earlier.iter().map(|f| (f.code, f.file.as_str(), f.message.as_str())).collect();
@@ -322,8 +332,22 @@ impl Policy {
                 .cloned()
         };
         let (Some(_), Some(target)) = (done(before), done(after)) else { return Ok(()) };
-        let e719 = |els: &[RawElement], file: &str| crate::validator::validate_with_config(els, config).findings.iter().any(|f| f.code == "E719" && f.file == file);
-        if !e719(after, &target.file_path) || e719(before, &target.file_path) {
+        let after_found = crate::validator::validate_with_config(after, config).findings;
+        let before_found = crate::validator::validate_with_config(before, config).findings;
+        let has = |found: &[Finding], code: &str| found.iter().any(|f| f.code == code && f.file == target.file_path);
+        // GH #624: nor may it remove or waive the evidence an acceptance criterion was met with (E737).
+        if has(&after_found, "E737") && !has(&before_found, "E737") {
+            let rule = if self.require_before_done.iter().any(|r| r == "evidence") { "`evidence`" } else { "`validate`" };
+            let msg = after_found.iter().find(|f| f.code == "E737" && f.file == target.file_path).map(|f| f.message.clone()).unwrap_or_default();
+            return Err(Refusal {
+                rule: "require_before_done",
+                message: format!(
+                    "{} is already done, and {rule} is required of a done item: this change would leave an acceptance criterion unmet: {msg} (E737). Keep the evidence that meets it, or set another status first.",
+                    label(&target)
+                ),
+            });
+        }
+        if !has(&after_found, "E719") || has(&before_found, "E719") {
             return Ok(());
         }
         let rule = if self.require_before_done.iter().any(|r| r == "evidence") { "`evidence`" } else { "`validate`" };

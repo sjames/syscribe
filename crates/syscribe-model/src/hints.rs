@@ -77,6 +77,28 @@ fn has_questions_heading(doc: &str) -> bool {
     })
 }
 
+/// A Markdown heading "Acceptance criteria" or "Definition of done" (any level, any case), or a task-list line
+/// (`- [ ]` / `- [x]`) outside fenced code (GH #624).
+fn has_acceptance_prose(doc: &str) -> bool {
+    let mut in_fence = false;
+    doc.lines().any(|l| {
+        let t = l.trim_start();
+        if t.starts_with("```") || t.starts_with("~~~") {
+            in_fence = !in_fence;
+            return false;
+        }
+        if in_fence {
+            return false;
+        }
+        if t.starts_with('#') {
+            let h = t.trim_start_matches('#').trim().trim_end_matches(':').to_lowercase();
+            return h == "acceptance criteria" || h == "definition of done";
+        }
+        let item = t.strip_prefix("- ").or_else(|| t.strip_prefix("* ")).map(str::trim_start);
+        item.is_some_and(|r| r.starts_with("[ ]") || r.starts_with("[x]") || r.starts_with("[X]"))
+    })
+}
+
 /// All hints for `elements`.
 pub fn hint_findings(elements: &[RawElement]) -> Vec<Finding> {
     let mut out = Vec::new();
@@ -118,6 +140,15 @@ pub fn hint_findings(elements: &[RawElement]) -> Vec<Finding> {
                 "I913",
                 &e.file_path,
                 format!("{id} has a Questions heading in its body but no `questions:` entries; record each with `syscribe set {id} question.add text=…` so `syscribe questions` can list and track it"),
+            ));
+        }
+
+        // I914 — a prose acceptance section or task list while `acceptance:` is empty (GH #624).
+        if *et == ElementType::PlanningItem && has_acceptance_prose(&e.doc) && crate::acceptance::parse(e).0.is_empty() {
+            out.push(hint(
+                "I914",
+                &e.file_path,
+                format!("{id} has an acceptance section or a task list in its body but no `acceptance:` criteria; record each with `syscribe set {id} acceptance.add text=…` and attribute evidence to it with `criterion=`, so `validate` and `done` check it"),
             ));
         }
 

@@ -3,6 +3,7 @@
   "doc": "The system shall stay native.\n",
   "file": "<MODEL>/Native/REQ-NAT-001.md",
   "frontmatter": {
+    "acceptance": null,
     "achieves": null,
     "allocatedTo": null,
     "appliesWhen": null,

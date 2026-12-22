@@ -15,7 +15,8 @@
 //!
 //! Three operations, matching the issue's own proposed shape exactly:
 //!   syscribe set <id> status=<value>
-//!   syscribe set <id> evidence.add ref=<id> | path=<path> | commit=<sha> [rationale=<text>]
+//!   syscribe set <id> evidence.add ref=<id> | path=<path> | commit=<sha> [criterion=<A1>[,<A2>…]] [rationale=<text>]
+//!   syscribe set <PI> acceptance.add [id=<A<n>>] text=<what the item must deliver>
 //!   syscribe set <id> achieves.add <req-id>
 //!   syscribe set <ADR|REQ> amendment.add kind=clarification|scope-change reason=<text> [ref=<ref>] [by=<who>] [date=<YYYY-MM-DD>]
 //!   syscribe set <REQ> lintWaiver.add code=W110 reason=<text> [match=<word>] [item=<anchor|n>] [by=<who>]
@@ -344,8 +345,11 @@ fn cmd_evidence_add(
     let mut commit: Option<&str> = None;
     let mut repo: Option<&str> = None;
     let mut rationale: Option<&str> = None;
+    let mut criterion: Option<&str> = None;
     for a in kv_args {
-        if let Some(v) = a.strip_prefix("ref=") {
+        if let Some(v) = a.strip_prefix("criterion=") {
+            criterion = Some(v);
+        } else if let Some(v) = a.strip_prefix("ref=") {
             r#ref = Some(v);
         } else if let Some(v) = a.strip_prefix("path=") {
             path = Some(v);
@@ -356,7 +360,7 @@ fn cmd_evidence_add(
         } else if let Some(v) = a.strip_prefix("rationale=") {
             rationale = Some(v);
         } else {
-            eprintln!("evidence.add: unrecognized argument '{a}' (expected ref=<id>, path=<path>, commit=<sha> [repo=<dir>], or rationale=<text>)");
+            eprintln!("evidence.add: unrecognized argument '{a}' (expected ref=<id>, path=<path>, commit=<sha> [repo=<dir>], criterion=<A1>[,<A2>…] or rationale=<text>)");
             std::process::exit(1);
         }
     }
@@ -388,9 +392,22 @@ fn cmd_evidence_add(
         }
     };
 
+    // GH #624: `criterion=` names acceptance criteria the item defines (the bar `E736` applies).
+    let criteria: Vec<String> = match criterion {
+        None => Vec::new(),
+        Some(c) => match check_criteria(elem, c) {
+            Ok(ids) => ids,
+            Err(m) => {
+                eprintln!("Refusing to add evidence on {}: {m}", elem.qualified_name);
+                std::process::exit(1);
+            }
+        },
+    };
+
     // GH #455: a commit must be well formed (7–40 hex) and, when the model is in a git repository,
     // name exactly one commit there — the bar `E728` applies; with `repo=`, in that repository (GH #588).
-    if let Some(c) = commit {
+    let merging_commit = !criteria.is_empty() && existing_entry(elem, r#ref, path, commit, repo.as_deref()).is_some();
+    if let Some(c) = commit.filter(|_| !merging_commit) {
         let mut m = serde_yaml::Mapping::new();
         m.insert(serde_yaml::Value::String("commit".into()), serde_yaml::Value::String(c.to_string()));
         if let Some(r) = &repo {
@@ -413,7 +430,9 @@ fn cmd_evidence_add(
         }
     }
 
-    if let Some(r) = r#ref {
+    // GH #624: attributing an entry already present to criteria adds no target, so it is not re-checked.
+    let merging = !criteria.is_empty() && existing_entry(elem, r#ref, path, commit, repo.as_deref()).is_some();
+    if let Some(r) = r#ref.filter(|_| !merging) {
         if resolver.resolve_ref(elements, r).is_none() {
             eprintln!(
                 "Refusing to add evidence ref='{}' on {} — it does not resolve to any model element.",
@@ -422,7 +441,7 @@ fn cmd_evidence_add(
             std::process::exit(1);
         }
     }
-    if let Some(p) = path {
+    if let Some(p) = path.filter(|_| !merging) {
         // GH #502: resolved exactly as `validate` resolves an evidence `path:` (and `implementedBy:`, `W023`): a
         // `repo:` path is repository-relative, `model:` and a bare path are model-relative, a URI or a package
         // reference is external. Without this, code outside a model that is a subfolder of its repository could
@@ -449,21 +468,12 @@ fn cmd_evidence_add(
         std::process::exit(1);
     };
     let existing = elem.frontmatter.evidence.as_deref().unwrap_or(&[]);
-    if existing.iter().any(|e| {
-        if target_key == "commit" {
-            // The same hash in another repository is another entry (GH #588).
-            let same_repo = match (syscribe_model::commit_evidence::repo_field(e), &repo) {
-                (None, None) => true,
-                (Some(Ok(a)), Some(b)) => &a == b,
-                _ => false,
-            };
-            return same_repo && syscribe_model::commit_evidence::commit_value(e).is_some_and(|c| c.eq_ignore_ascii_case(target));
+    if let Some(at) = existing_entry(elem, r#ref, path, commit, repo.as_deref()) {
+        // GH #624 (REQ-TRS-PLANITEM-018 #merge): with `criterion=`, the ids are added to that entry instead.
+        if !criteria.is_empty() {
+            merge_criteria(model_root, elem, existing, at, &criteria, target_key, target, dry_run);
+            return;
         }
-        e.as_mapping()
-            .and_then(|m| m.get(serde_yaml::Value::String(target_key.to_string())))
-            .and_then(|v| v.as_str())
-            == Some(target)
-    }) {
         crate::say!(
             "{} already has evidence {}='{}' — nothing to do.",
             elem.qualified_name, target_key, target
@@ -477,6 +487,10 @@ fn cmd_evidence_add(
     if let Some(r) = &repo {
         entry.insert("repo".to_string(), Value::String(r.clone()));
         entry_lines.push(format!("repo: {}", line_scalar(r)));
+    }
+    if !criteria.is_empty() {
+        entry.insert("criterion".to_string(), criterion_json(&criteria));
+        entry_lines.push(format!("criterion: {}", criterion_text(&criteria)));
     }
     if let Some(r) = rationale {
         entry.insert("rationale".to_string(), Value::String(r.to_string()));
@@ -500,6 +514,243 @@ fn cmd_evidence_add(
     if committed {
         let kind = if rationale.is_some_and(|r| !r.trim().is_empty()) { "waived evidence entry" } else { "evidence entry" };
         crate::say!("Added {kind} on {}", elem.qualified_name);
+    }
+}
+
+/// The index of the `evidence:` entry of `elem` naming the same target as `ref=`/`path=`/`commit=` (a commit in the
+/// same repository, GH #588), if any.
+fn existing_entry(elem: &RawElement, r#ref: Option<&str>, path: Option<&str>, commit: Option<&str>, repo: Option<&str>) -> Option<usize> {
+    let (target_key, target) = r#ref.map(|r| ("ref", r)).or(path.map(|p| ("path", p))).or(commit.map(|c| ("commit", c)))?;
+    elem.frontmatter.evidence.as_deref().unwrap_or(&[]).iter().position(|e| {
+        if target_key == "commit" {
+            // The same hash in another repository is another entry (GH #588).
+            let same_repo = match (syscribe_model::commit_evidence::repo_field(e), repo) {
+                (None, None) => true,
+                (Some(Ok(a)), Some(b)) => a == b,
+                _ => false,
+            };
+            return same_repo && syscribe_model::commit_evidence::commit_value(e).is_some_and(|c| c.eq_ignore_ascii_case(target));
+        }
+        e.as_mapping().and_then(|m| m.get(serde_yaml::Value::String(target_key.to_string()))).and_then(|v| v.as_str()) == Some(target)
+    })
+}
+
+/// The ids of `criterion=<A1>[,<A2>…]`, each an `A<n>` the PlanningItem `elem` defines (GH #624); `Err` is
+/// `E736`'s message.
+fn check_criteria(elem: &RawElement, raw: &str) -> Result<Vec<String>, String> {
+    use syscribe_model::acceptance;
+    let item = elem.frontmatter.id.as_deref().unwrap_or(&elem.qualified_name);
+    if elem.frontmatter.element_type != Some(ElementType::PlanningItem) {
+        return Err("only a PlanningItem's evidence names acceptance criteria (criterion=).".to_string());
+    }
+    let defined: Vec<String> = acceptance::parse(elem).0.into_iter().map(|c| c.id).collect();
+    let mut ids: Vec<String> = Vec::new();
+    for id in raw.split(',').map(str::trim) {
+        if !acceptance::is_criterion_id(id) {
+            return Err(format!("criterion `{id}` is not a criterion id (`A1`, `A2`, …) (E736)."));
+        }
+        if !defined.iter().any(|d| d == id) {
+            let known = if defined.is_empty() {
+                format!("{item} declares no `acceptance:` criteria — add one first with `syscribe set {item} acceptance.add text=…`")
+            } else {
+                format!("defined: {}", defined.join(", "))
+            };
+            return Err(format!("criterion {id} is not one {item} defines ({known}) (E736)."));
+        }
+        if !ids.iter().any(|x| x == id) {
+            ids.push(id.to_string());
+        }
+    }
+    if ids.is_empty() {
+        return Err("criterion= names no criterion (E736).".to_string());
+    }
+    Ok(ids)
+}
+
+/// `criterion:` as written: a scalar for one id, a flow list for several.
+fn criterion_text(ids: &[String]) -> String {
+    if ids.len() == 1 {
+        ids[0].clone()
+    } else {
+        format!("[{}]", ids.join(", "))
+    }
+}
+
+fn criterion_json(ids: &[String]) -> Value {
+    if ids.len() == 1 {
+        json!(ids[0])
+    } else {
+        json!(ids)
+    }
+}
+
+/// Add `criteria` to the `criterion:` of the existing evidence entry `at` (GH #624, `REQ-TRS-PLANITEM-018` #merge):
+/// only that key's line changes (or one line is added to the entry); every other key of the entry and every
+/// other byte is kept. Ids the entry names already are a reported no-op.
+#[allow(clippy::too_many_arguments)]
+fn merge_criteria(model_root: &Path, elem: &RawElement, existing: &[serde_yaml::Value], at: usize, criteria: &[String], target_key: &str, target: &str, dry_run: bool) {
+    let had = match syscribe_model::acceptance::entry_criteria(&existing[at]) {
+        Ok(h) => h,
+        Err(why) => {
+            eprintln!("Refusing to add criteria to evidence {target_key}='{target}' on {}: its {why} (E736); fix it first.", elem.qualified_name);
+            std::process::exit(1);
+        }
+    };
+    let mut ids = had.clone();
+    for c in criteria {
+        if !ids.contains(c) {
+            ids.push(c.clone());
+        }
+    }
+    if ids.len() == had.len() {
+        crate::say!("{} already has evidence {}='{}' naming {} — nothing to do.", elem.qualified_name, target_key, target, criteria.join(", "));
+        return;
+    }
+    let content = syscribe_model::overlay::read_for_edit(elem);
+    let (yaml, _) = split_frontmatter(&content);
+    let patched = yaml.and_then(|y| patch_entry_key(y, "evidence", at, "criterion", &criterion_text(&ids), &criterion_json(&ids)).map(|n| (y, n)));
+    let new_content = match patched {
+        Some((y, n)) => splice_frontmatter(&content, y, &n),
+        None => {
+            // A layout this cannot patch line-wise: re-serialise the frontmatter with the new list.
+            let mut list: Vec<Value> = existing.iter().map(yaml_to_json).collect();
+            if let Some(Value::Object(m)) = list.get_mut(at) {
+                m.insert("criterion".into(), criterion_json(&ids));
+            }
+            let mut fields = serde_json::Map::new();
+            fields.insert("evidence".into(), json!(list));
+            match apply_update_fields(&content, Some(&Value::Object(fields)), None) {
+                Ok(c) => c,
+                Err(e) => {
+                    eprintln!("Cannot patch {}: {e}", elem.file_path);
+                    std::process::exit(1);
+                }
+            }
+        }
+    };
+    if preview_or_write(model_root, elem, &new_content, dry_run) {
+        crate::say!("Evidence {target_key}: {target} on {} now names {}", elem.qualified_name, ids.join(", "));
+    }
+}
+
+/// Set `key: <raw>` on entry `index` of the top-level block list `list_key:` in the frontmatter `yaml`, touching
+/// only that entry: the key's own line is replaced when it holds a one-line value, else one line is added at the
+/// end of the entry. `None` when the layout is not one this can edit with confidence (a flow list, a multi-line
+/// value) — the caller re-serialises. The result is read back and must carry `expect` at that key.
+fn patch_entry_key(yaml: &str, list_key: &str, index: usize, key: &str, raw: &str, expect: &Value) -> Option<String> {
+    let indent_of = |l: &str| l.len() - l.trim_start_matches([' ', '\t']).len();
+    let lines: Vec<&str> = yaml.lines().collect();
+    let head = format!("{list_key}:");
+    let k = lines.iter().position(|l| l.strip_prefix(head.as_str()).is_some_and(|r| r.trim().is_empty() || r.trim().starts_with('#')))?;
+    let mut end = k + 1;
+    while end < lines.len() && (lines[end].trim().is_empty() || lines[end].starts_with([' ', '\t', '-', '#'])) {
+        end += 1;
+    }
+    while end > k + 1 && (lines[end - 1].trim().is_empty() || lines[end - 1].starts_with('#')) {
+        end -= 1;
+    }
+    let first = (k + 1..end).find(|&i| {
+        let t = lines[i].trim_start();
+        t.starts_with("- ") || t == "-"
+    })?;
+    let dash = indent_of(lines[first]);
+    let starts: Vec<usize> = (first..end)
+        .filter(|&i| {
+            let t = lines[i].trim_start();
+            indent_of(lines[i]) == dash && (t.starts_with("- ") || t == "-")
+        })
+        .collect();
+    let s = *starts.get(index)?;
+    let e = starts.get(index + 1).copied().unwrap_or(end);
+    let key_ind = dash + 2;
+    let mut out: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
+    let found = (s..e).find(|&i| {
+        let body = if i == s { lines[i].trim_start().strip_prefix("- ").unwrap_or("") } else { lines[i].trim_start() };
+        (i == s || indent_of(lines[i]) == key_ind) && body.strip_prefix(key).is_some_and(|r| r.starts_with(':'))
+    });
+    match found {
+        Some(i) => {
+            let t = lines[i].trim_start();
+            let (prefix, body) = if i == s { (format!("{}- ", " ".repeat(dash)), t.strip_prefix("- ").unwrap_or(t)) } else { (" ".repeat(key_ind), t) };
+            let inline = body[key.len() + 1..].trim();
+            if inline.is_empty() || inline.starts_with(['|', '>']) || (i + 1 < e && indent_of(lines[i + 1]) > key_ind && !lines[i + 1].trim().is_empty()) {
+                return None;
+            }
+            out[i] = format!("{prefix}{key}: {raw}");
+        }
+        None => {
+            let mut last = e - 1;
+            while last > s && (lines[last].trim().is_empty() || lines[last].trim_start().starts_with('#')) {
+                last -= 1;
+            }
+            out.insert(last + 1, format!("{}{key}: {raw}", " ".repeat(key_ind)));
+        }
+    }
+    let result = out.join("\n");
+    let v: serde_yaml::Value = serde_yaml::from_str(&result).ok()?;
+    let before: serde_yaml::Value = serde_yaml::from_str(yaml).ok()?;
+    let list = v.get(list_key)?.as_sequence()?;
+    if list.len() != before.get(list_key)?.as_sequence()?.len() || yaml_to_json(list.get(index)?.get(key)?) != *expect {
+        return None;
+    }
+    Some(result)
+}
+
+/// `acceptance.add [id=<A<n>>] text=<t>` (GH #624, `REQ-TRS-PLANITEM-018` #acceptance-add) — appends one criterion
+/// to a PlanningItem's `acceptance:`. The id defaults to the next `A<n>` above every id the item uses; an explicit
+/// one must be `A<n>` and not in use. Refused (exit 1, nothing written) for an empty text or another type.
+fn cmd_acceptance_add(model_root: &Path, elem: &RawElement, kv_args: &[&str], dry_run: bool) {
+    let item = elem.frontmatter.id.clone().unwrap_or_else(|| elem.qualified_name.clone());
+    let mut text: Option<&str> = None;
+    let mut id: Option<&str> = None;
+    for a in kv_args {
+        if let Some(v) = a.strip_prefix("text=") {
+            text = Some(v);
+        } else if let Some(v) = a.strip_prefix("id=") {
+            id = Some(v);
+        } else {
+            eprintln!("acceptance.add: unrecognized argument '{a}' (expected text=<what the item must deliver> and optionally id=<A<n>>)");
+            std::process::exit(1);
+        }
+    }
+    if elem.frontmatter.element_type != Some(ElementType::PlanningItem) {
+        eprintln!("Refusing: {item} is not a PlanningItem — only a PlanningItem has acceptance criteria (a product obligation belongs in a Requirement).");
+        std::process::exit(1);
+    }
+    let Some(text) = text.map(str::trim).filter(|t| !t.is_empty()) else {
+        eprintln!("acceptance.add needs a non-empty text=<what the item must deliver>");
+        std::process::exit(1);
+    };
+    let existing: Vec<serde_yaml::Value> = match &elem.frontmatter.acceptance {
+        None | Some(serde_yaml::Value::Null) => Vec::new(),
+        Some(serde_yaml::Value::Sequence(s)) => s.clone(),
+        Some(_) => {
+            eprintln!("Refusing: `acceptance:` on {item} is not a list; fix that (E734) before adding criteria.");
+            std::process::exit(1);
+        }
+    };
+    let used: Vec<String> = existing.iter().filter_map(|v| v.get("id").and_then(|x| x.as_str()).map(String::from)).collect();
+    let id = match id {
+        Some(i) if !syscribe_model::acceptance::is_criterion_id(i) => {
+            eprintln!("Refusing: `{i}` is not a criterion id (expected `A1`, `A2`, …).");
+            std::process::exit(1);
+        }
+        Some(i) if used.iter().any(|u| u == i) => {
+            eprintln!("Refusing: {item} already has criterion {i}; an id is never reused for another criterion (leave id= out to take the next one).");
+            std::process::exit(1);
+        }
+        Some(i) => i.to_string(),
+        None => format!("A{}", used.iter().filter_map(|u| u.strip_prefix('A').and_then(|n| n.parse::<u64>().ok())).max().unwrap_or(0) + 1),
+    };
+    let mut list: Vec<Value> = existing.iter().map(yaml_to_json).collect();
+    list.push(json!({"id": id, "text": text}));
+    let content = syscribe_model::overlay::read_for_edit(elem);
+    let new_content = append_to_list_field(&content, &elem.file_path, "acceptance", &[vec![format!("id: {id}"), format!("text: {}", line_scalar(text))]], json!(list));
+    if elem.frontmatter.status.as_deref() == Some("done") {
+        eprintln!("note: {item} is `done`, and the new criterion {id} has no evidence yet, so `validate` reports E737 until it does (`syscribe set {item} evidence.add … criterion={id}`).");
+    }
+    if preview_or_write(model_root, elem, &new_content, dry_run) {
+        crate::say!("Added acceptance criterion {item}#{id}");
     }
 }
 
@@ -1218,6 +1469,10 @@ pub fn cmd_set(
             std::process::exit(1);
         }
     }
+    if op == "acceptance.add" {
+        cmd_acceptance_add(model_root, elem, &op_args[1..], dry_run);
+        return;
+    }
     if op == "evidence.add" {
         cmd_evidence_add(model_root, elements, resolver, elem, &op_args[1..], dry_run);
         return;
@@ -1245,7 +1500,7 @@ pub fn cmd_set(
         }
         let hint = crate::suggest::did_you_mean(field, std::iter::once("status").chain(SCALAR_FIELDS.iter().copied()));
         eprintln!(
-            "Unsupported field '{field}' for `set`.{hint} Scalar fields: status, {}. List fields (`<field>.add <value>`, `<field>.remove <value>`): evidence, achieves, {}.",
+            "Unsupported field '{field}' for `set`.{hint} Scalar fields: status, {}. List fields (`<field>.add <value>`, `<field>.remove <value>`): evidence, achieves, acceptance (`.add` only), {}.",
             SCALAR_FIELDS.join(", "),
             LIST_FIELDS.join(", ")
         );
@@ -1267,11 +1522,11 @@ pub fn cmd_set(
         let stem = op.strip_suffix(".add").or_else(|| op.strip_suffix(".remove")).unwrap_or(op);
         let hint = crate::suggest::did_you_mean(
             stem,
-            ["evidence", "achieves", "amendment", "lintWaiver"].into_iter().chain(LIST_FIELDS.iter().copied()),
+            ["evidence", "achieves", "acceptance", "amendment", "lintWaiver"].into_iter().chain(LIST_FIELDS.iter().copied()),
         );
         let hint = if hint.is_empty() || !op.ends_with(".add") { hint } else { format!("{hint} (as '<field>.add')") };
         eprintln!(
-            "Unrecognized `set` operation '{op}'{hint} — expected status=<value>, <scalar>=<value>, evidence.add, achieves.add, amendment.add, lintWaiver.add or <list>.add|<list>.remove <value>. Scalar fields: {}. List fields: {}.",
+            "Unrecognized `set` operation '{op}'{hint} — expected status=<value>, <scalar>=<value>, evidence.add, achieves.add, acceptance.add, amendment.add, lintWaiver.add or <list>.add|<list>.remove <value>. Scalar fields: {}. List fields: {}.",
             SCALAR_FIELDS.join(", "),
             LIST_FIELDS.join(", ")
         );

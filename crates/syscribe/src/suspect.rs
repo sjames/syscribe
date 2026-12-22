@@ -185,6 +185,9 @@ fn plan_accept_item(
         Part::Question(q) => {
             return Err(format!("`{target_ref}` is a question reference ({q}); only requirement items (`REQ-X#slug`) can be baselined"))
         }
+        Part::Criterion(a) => {
+            return Err(format!("`{target_ref}` is an acceptance-criterion reference ({a}); only requirement items (`REQ-X#slug`) can be baselined"))
+        }
     };
     if !ri::applies(target, part) {
         return Err(format!("`{elem_part}` is not a Requirement; item anchors exist only in Requirement bodies"));

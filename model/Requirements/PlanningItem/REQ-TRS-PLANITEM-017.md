@@ -28,7 +28,8 @@ decision 4).
    with its rationale, and `fail` naming each unmet criterion with its `text`. The `validate` check
    shall not count `E737` on the item, and `done --json` shall list each unmet criterion in `missing`.
 5. {#policy} `[agents] require_before_done = ["evidence"]` shall refuse a write that leaves the item
-   `done` with `E737`, as it refuses one that leaves `E719`.
+   `done` with `E737`, as it refuses one that leaves `E719`, including a write to an item already `done`
+   that removes or waives the evidence a criterion was met with.
 6. {#write} `E737` shall not refuse a guarded write on its own.
 
 ## Rationale

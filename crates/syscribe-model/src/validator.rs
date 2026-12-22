@@ -248,7 +248,7 @@ pub fn evidence_path_resolves(config: &ValidateConfig, p: &str) -> bool {
 /// caller's concern — E716/E717 use a waiver to skip *flagging* an entry;
 /// REQ-TRS-PLANITEM-006's leaf rule uses it to exclude the entry from
 /// *counting* as proof — two different questions over the same primitive).
-fn evidence_entry_target_resolves(
+pub(crate) fn evidence_entry_target_resolves(
     entry: &serde_yaml::Value,
     elements: &[RawElement],
     resolver: &Resolver,
@@ -6186,6 +6186,21 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
         }
     }
 
+    // E737 (GH #624, REQ-TRS-PLANITEM-017): a `done` PlanningItem that declares `acceptance:` — leaf or
+    // composite, nothing rolled up from its children — must meet every criterion. An entry resolves by the
+    // test E719 uses (`evidence_entry_target_resolves`, the same commit batch), so the two never disagree.
+    for elem in elements {
+        if !matches!(elem.frontmatter.element_type, Some(ElementType::PlanningItem)) || elem.frontmatter.status.as_deref() != Some("done") {
+            continue;
+        }
+        let evals = crate::acceptance::evaluate(elem, elements, &resolver, &|entry| {
+            evidence_entry_target_resolves(entry, elements, &resolver, config, &commit_check)
+        });
+        if let Some(msg) = crate::acceptance::unmet_message(elem, &evals) {
+            findings.push(error("E737", &elem.file_path, &msg));
+        }
+    }
+
     // W320 (GH #455): `[planning] check_commit_paths = true` — a resolving commit evidence entry
     // touches none of the paths its item names: `evidence: - path:` entries, and for each
     // `evidence: - ref:` the element's own file, its `implementedBy:` and its `sourceFile:`. An
@@ -9714,6 +9729,8 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
 
     // Inline PlanningItem questions (GH #436): E724–E727, W317.
     findings.extend(crate::questions::findings(elements));
+    // PlanningItem acceptance criteria (GH #624): E734–E736, W335 (E737 is judged with E719).
+    findings.extend(crate::acceptance::findings(elements));
 
     // Amendment records on ADRs / Requirements (GH #454): E330, W325, and — behind
     // `[traceability] require_amendments` — W324 from the git history of each accepted /

@@ -61,7 +61,8 @@ unknown type prints the full list).
                      Without --repos, list stays local.
     --json           Emit a JSON array (qualifiedName,type,name,id,status,silLevel,asilLevel,wcet);
                      an element that applies stereotypes also carries `metadata`:
-                     [{def, values, defaulted}] with declared defaults filled in.
+                     [{def, values, defaulted}] with declared defaults filled in. A PlanningItem that
+                     declares acceptance criteria carries `acceptance: {total, met, waived}` (GH #624).
 
 ## EXAMPLES
     syscribe -m model/ list Requirement

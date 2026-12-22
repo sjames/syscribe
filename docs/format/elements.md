@@ -172,7 +172,10 @@ Requirement or an `evidence[].path` warn `W311` (possible duplicate work). For c
 `TestCase` no item's `evidence: - ref:` names, `require_testcase_evidence = true`); a malformed
 entry is `W322` (format spec §23.11). An `evidence:` entry may also be `commit: <sha>` (7–40 hex),
 resolved against the model's git history (`E728`); `[planning]` can require one on a done leaf
-(`W321`) and check it touches the item's paths (`W320`). See `examples/planning-item/` for a complete worked example.
+(`W321`) and check it touches the item's paths (`W320`). An item may state what it must deliver as
+`acceptance: [{id: A1, text}]`, and an evidence entry names the criteria it proves with `criterion:`;
+a `done` item, leaf or composite, must meet each criterion through a resolving or waived entry naming
+it (`E737`; `E734`–`E736` malformed, `W335` on another type; format spec §23.13). See `examples/planning-item/` for a complete worked example.
 
 ## Tier 2 — Safety & cybersecurity elements (own schema)
 

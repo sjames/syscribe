@@ -353,7 +353,7 @@ pub fn item_link_hash(elements: &[RawElement], resolver: &Resolver, key: &str) -
     }
     match crate::req_items::lookup(t, &part).ok()? {
         crate::req_items::Target::Item(it) => Some(crate::req_items::item_hash(&it)),
-        crate::req_items::Target::Question(_) => None,
+        crate::req_items::Target::Question(_) | crate::req_items::Target::Criterion(_) => None,
     }
 }
 

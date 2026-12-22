@@ -548,6 +548,8 @@ pub const LENS_SUPPRESS: &[&str] = &[
     // A `done` leaf PlanningItem whose only evidence is inactive here has no resolving evidence (E719):
     // the same cascade, reported as the W019 escape instead.
     "E719",
+    // Likewise a `done` PlanningItem whose criterion is met only by evidence inactive here (E737, GH #624).
+    "E737",
     // The lens keeps only the stored Configuration being validated (GH #245), so the base it inherits
     // from (`derivedFrom:`) is not in the projected set: a dangling base is reported by whole-model
     // `validate`, not here.

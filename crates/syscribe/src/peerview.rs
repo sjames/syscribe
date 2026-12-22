@@ -76,6 +76,13 @@ pub fn check_item_ref(vcfg: &ValidateConfig, pe: &PeerElement<'_>, key: &str, pa
             println!("repo      {} (read-only)", pe.repo.alias);
             println!("file      {}", pe.elem.file_path);
         }
+        Ok(Target::Criterion(c)) => {
+            println!("resolved  {shown}#{} {}", c.id, tag(pe));
+            println!("type      PlanningItem acceptance criterion");
+            println!("text      {}", c.text);
+            println!("repo      {} (read-only)", pe.repo.alias);
+            println!("file      {}", pe.elem.file_path);
+        }
         Err(why) => {
             println!("unresolved: '{key}' {} — {why}", tag(pe));
             std::process::exit(1);

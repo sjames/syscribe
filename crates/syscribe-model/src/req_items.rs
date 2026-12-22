@@ -306,6 +306,8 @@ pub enum Part {
     Number(usize),
     /// `#Q31`
     Question(String),
+    /// `#A1` — a PlanningItem acceptance criterion (GH #624)
+    Criterion(String),
 }
 
 impl Part {
@@ -315,6 +317,7 @@ impl Part {
             Part::Anchor(s) => format!("#{s}"),
             Part::Number(n) => format!("#{n}"),
             Part::Question(q) => format!("#{q}"),
+            Part::Criterion(a) => format!("#{a}"),
         }
     }
 }
@@ -326,6 +329,9 @@ fn classify(frag: &str) -> Option<Part> {
     }
     if crate::questions::is_question_id(frag) {
         return Some(Part::Question(frag.to_string()));
+    }
+    if crate::acceptance::is_criterion_id(frag) {
+        return Some(Part::Criterion(frag.to_string()));
     }
     let slug = frag.trim_end_matches('-');
     if is_slug(slug) {
@@ -457,7 +463,7 @@ pub fn resolve_elem<'a>(elements: &'a [RawElement], resolver: &Resolver, r: &str
 pub fn applies(target: &RawElement, part: &Part) -> bool {
     match (target.frontmatter.element_type.as_ref(), part) {
         (Some(ElementType::Requirement), Part::Anchor(_) | Part::Number(_)) => true,
-        (Some(ElementType::PlanningItem), Part::Question(_)) => true,
+        (Some(ElementType::PlanningItem), Part::Question(_) | Part::Criterion(_)) => true,
         _ => false,
     }
 }
@@ -467,6 +473,7 @@ pub fn applies(target: &RawElement, part: &Part) -> bool {
 pub enum Target {
     Item(Item),
     Question(crate::questions::Question),
+    Criterion(crate::acceptance::Criterion),
 }
 
 /// Look up `part` on `target`: `Ok` with the item/question, `Err` with why it is missing.
@@ -499,6 +506,15 @@ pub fn lookup(target: &RawElement, part: &Part) -> Result<Target, String> {
                 None => Err(format!("{label} has no question {q}")),
             }
         }
+        Part::Criterion(a) => {
+            let cs = crate::acceptance::parse(target).0;
+            let known: Vec<&str> = cs.iter().map(|c| c.id.as_str()).collect();
+            let why = if known.is_empty() { "it declares no acceptance criteria".to_string() } else { format!("it has {}", known.join(", ")) };
+            match cs.iter().find(|c| &c.id == a) {
+                Some(c) => Ok(Target::Criterion(c.clone())),
+                None => Err(format!("{label} has no acceptance criterion {a} ({why})")),
+            }
+        }
     }
 }
 
@@ -511,14 +527,30 @@ pub struct Citer<'a> {
     pub target_qname: String,
 }
 
+/// The prose of `e` whose citations are checked: its body, then (on a PlanningItem) the `text` of each
+/// acceptance criterion, one per line after the body (GH #624, `REQ-TRS-PLANITEM-015` #citations).
+pub fn cited_text(e: &RawElement) -> std::borrow::Cow<'_, str> {
+    let crits = crate::acceptance::parse(e).0;
+    if crits.is_empty() {
+        return std::borrow::Cow::Borrowed(&e.doc);
+    }
+    let mut s = e.doc.clone();
+    for c in crits {
+        s.push('\n');
+        s.push_str(&c.text.replace('\n', " "));
+    }
+    std::borrow::Cow::Owned(s)
+}
+
 /// Every checked citation in the model (element part resolves and the part applies).
 pub fn all_citations<'a>(elements: &'a [RawElement], resolver: &Resolver) -> Vec<Citer<'a>> {
     let mut out = Vec::new();
     for e in elements {
-        if e.doc.is_empty() {
+        let text = cited_text(e);
+        if text.is_empty() {
             continue;
         }
-        for c in scan_citations(&e.doc) {
+        for c in scan_citations(&text) {
             let Some(t) = resolve_elem(elements, resolver, &c.elem) else { continue };
             if !applies(t, &c.part) {
                 continue;
@@ -625,11 +657,12 @@ pub fn peer_citation_findings<'p>(
 ) -> Vec<Finding> {
     let mut out = Vec::new();
     for e in elements {
-        if e.doc.is_empty() {
+        let text = cited_text(e);
+        if text.is_empty() {
             continue;
         }
         let mut seen: HashSet<String> = HashSet::new();
-        for c in scan_citations(&e.doc) {
+        for c in scan_citations(&text) {
             if resolve_elem(elements, resolver, &c.elem).is_some() {
                 continue;
             }
@@ -679,7 +712,7 @@ pub fn findings(elements: &[RawElement], resolver: &Resolver, cfg: &ReferencesCo
                 format!("{} cites `{}`, which does not exist: {why}", label(src), c.citation.raw),
                 &mut out,
             ),
-            Ok(Target::Item(_)) => {}
+            Ok(Target::Item(_) | Target::Criterion(_)) => {}
             Ok(Target::Question(q)) => {
                 if std::ptr::eq(src, target) {
                     continue; // an item mentioning its own question; W317 covers `done`

@@ -89,6 +89,11 @@ pub fn init(model_root: &Path, command: &str, args: &[String]) -> Result<(), Str
                 if human_waivers {
                     syscribe_model::req_lint::check_waiver_content(old.as_deref(), &new)?;
                 }
+                // ADR-SYS-PLANITEM-003 decision 8 (GH #624): under the `[agents]` policy an agent adds acceptance
+                // criteria but never removes or rewords one.
+                if policy_ref().is_some() {
+                    syscribe_model::acceptance::check_content(old.as_deref(), &new)?;
+                }
             }
             agent_policy::check_answer_content(policy_ref(), old.as_deref(), &new).map_err(|r| r.to_string())
         });

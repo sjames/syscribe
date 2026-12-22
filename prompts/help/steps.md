@@ -12,7 +12,8 @@ evidence, and the commits it names as evidence (`commit <sha>`, GH #455, `commit
 commit of another git repository, GH #588; `(unknown)`, `(ambiguous)`, `(malformed)` or `(repo-unavailable)`
 when one does not resolve). A node whose effective priority is not `medium` is marked `[high]`, or
 `[urgent, raised by PI-X]` when the open work waiting on it raised it (GH #622; see `next`). The header gives the roll-up: `N of M leaves done` and the counts still in progress,
-blocked or not started.
+blocked or not started. A node that declares acceptance criteria shows `acceptance <met>/<total>`, a waived
+criterion counting as met (GH #624).
 
 The parent's status is not derived from its children and no rule ties them together. Where a
 composite item disagrees with its leaves (all leaves done but the item is not; or the item is
@@ -28,7 +29,9 @@ unaffected.
                   (no git), repo-unavailable (the entry's `repo:` is malformed, not checked out
                   (W334) or not a git repository of its own; `problem` says which). Every node
                   carries `priority` (own, null when absent), `effectivePriority`, `raisedBy`
-                  and `raisedVia` (GH #622).
+                  and `raisedVia` (GH #622). A node that declares acceptance criteria carries
+                  `acceptance: [{id, text, state, evidence, waived?, why?}]`, state one of
+                  met, waived, unmet (GH #624).
 
 An unknown item, or one that is not a PlanningItem, exits 1.
 

@@ -927,6 +927,11 @@ pub struct RawFrontmatter {
     /// is reported (`E724`) rather than lost; parsed by [`crate::questions`].
     pub questions: Option<serde_yaml::Value>,
 
+    /// `acceptance:` — a `PlanningItem`'s acceptance criteria, `{id: A<n>, text}` each (GH #624,
+    /// `ADR-SYS-PLANITEM-003`). Kept as the raw YAML value so a malformed list or entry is reported
+    /// (`E734`) rather than lost; parsed by [`crate::acceptance`].
+    pub acceptance: Option<serde_yaml::Value>,
+
     /// §custom-fields (GH #39) — user-defined, freeform metadata attachable to any
     /// element. A flat map of `string -> scalar | list-of-scalars`. Distinct from the
     /// `extra` catch-all below: `custom_fields` is the *intentional, addressable* home

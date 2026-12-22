@@ -290,7 +290,18 @@ fn type_notes(ty: &str) -> Option<&'static str> {
              effective priority: the highest own priority of the item and of every open item waiting on it\n\
              (blockedBy:, a composite on its open steps, an item blocked by an unmet ADR on the item that\n\
              achieves: it). Computed, never written; `set PI-X priority=high`, `list PlanningItem --priority\n\
-             high`, and `steps`/`show`/`context` show what raised it.",
+             high`, and `steps`/`show`/`context` show what raised it.\n\
+             \n\
+             Acceptance criteria (GH #624): optional `acceptance: [{id: A1, text}]` states what the item must\n\
+             deliver (a deliverable of the work; a product obligation belongs in a Requirement). An evidence\n\
+             entry names the criteria it proves with `criterion: A1` (or a list). A criterion is met by a\n\
+             resolving, unwaived entry naming it (a `ref:` to a PlanningItem once that item is done) or by a\n\
+             waived one (shown as waived). E734 malformed, E735 duplicate id, E736 a criterion: naming none of\n\
+             the item's, E737 a done item (leaf or composite) with an unmet criterion, W335 the field on another\n\
+             type, I914 (--hints) a prose acceptance section or task list with no field. `set PI-X\n\
+             acceptance.add text=…`, `set PI-X evidence.add ref=… criterion=A1` (an existing entry gains the\n\
+             criterion); `done` checks them, `check-ref PI-X#A1` prints the state, `show`/`context`/`steps`/`list\n\
+             --json` display them. Under [agents] an agent may add a criterion but not remove or reword one.",
         ),
         _ => None,
     }

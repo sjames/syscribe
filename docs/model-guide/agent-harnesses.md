@@ -239,6 +239,8 @@ effect on claims, `W311` or `done`. Set it on the item that matters; never copy 
 
 For a PlanningItem, `context` gives one bounded briefing. On top of the item's own state, it adds:
 
+- **Acceptance**, first: the item's acceptance criteria, each with its state (`met`, `waived`, `unmet`), so the
+  agent sees what the item must deliver at the start and after a context reset.
 - **Requirements**: each `achieves:` requirement's full text, its `breakdownAdr`, and its `derivedFrom` ancestors,
   nearest first.
 - **Ancestors**: the ancestors' text, when it fits.
@@ -288,6 +290,25 @@ syscribe -m model/ done PI-X-001     # exit 0: ready; exit 2: what is still miss
 - `[agents] require_before_done`.
 
 It never bypasses a status the policy reserves for a person. In that case it reports a handoff.
+
+### Acceptance criteria
+
+An item that asks for several things lists them, before the work starts, as `acceptance:` criteria
+(GH #624, `ADR-SYS-PLANITEM-003`). The agent then records each piece of evidence against the criterion it
+proves:
+
+```bash
+syscribe -m model/ set PI-X-001 acceptance.add text="Each PduR service has an L1 TestCase"   # allocates A1
+syscribe -m model/ set PI-X-001 evidence.add ref=TC-X-011 criterion=A1
+syscribe -m model/ set PI-X-001 evidence.add path=README.md criterion=A3 rationale="moves to PI-X-009"  # a waiver
+```
+
+`done` adds an `acceptance` check that lists each unmet criterion, and `validate` raises `E737` for a done item
+with one. With `[agents] require_before_done = ["evidence"]`, an agent cannot set the item `done` while a
+criterion is unmet. This is the harness practice of a feature list the worker only marks: under the `[agents]`
+policy an agent may add a criterion but may not remove or reword one. If a criterion cannot be met as written,
+the agent records a question (`question.add`) or a waived evidence entry, and a person decides. A product
+obligation belongs in a `Requirement` the item `achieves:`, not in a criterion.
 
 ## See also
 

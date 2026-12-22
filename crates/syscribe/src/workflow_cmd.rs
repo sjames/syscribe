@@ -170,10 +170,13 @@ pub struct Check {
     pub name: &'static str,
     pub verdict: Verdict,
     pub detail: String,
+    /// What a failed check misses, one entry each, when it is a list (the unmet acceptance criteria, GH #624);
+    /// `done --json` lists each in `missing`. Empty: the detail is the one entry.
+    pub missing: Vec<String>,
 }
 
 fn check(name: &'static str, verdict: Verdict, detail: impl Into<String>) -> Check {
-    Check { name, verdict, detail: detail.into() }
+    Check { name, verdict, detail: detail.into(), missing: Vec::new() }
 }
 
 /// Run the done gate for `item_ref`; `Err` is an unknown or non-PlanningItem reference.
@@ -232,8 +235,30 @@ pub fn done_checks(
         .map(|f| format!("{}: {}", f.code, f.message))
         .collect();
     out.push(if mine.is_empty() { check("evidence", Verdict::Pass, "the item and its requirements are evidenced") } else { check("evidence", Verdict::Fail, mine.join("; ")) });
-    // The evidence rule has its own line above; do not count it twice.
-    let errors: Vec<_> = findings.iter().filter(|f| f.severity == Severity::Error && !(f.file == item.file_path && f.code == "E719")).collect();
+    // Acceptance criteria (GH #624, REQ-TRS-PLANITEM-017 #done): every criterion the item declares is met.
+    let evals = syscribe_model::acceptance::evaluate_with_config(item, elements, &resolver, config);
+    out.push(if evals.is_empty() {
+        check("acceptance", Verdict::Skip, "no acceptance criteria")
+    } else {
+        let unmet: Vec<String> = evals
+            .iter()
+            .filter(|x| x.state == syscribe_model::acceptance::State::Unmet)
+            .map(|x| format!("{} (\"{}\") {}", x.criterion.id, x.criterion.text, x.why_unmet()))
+            .collect();
+        if unmet.is_empty() {
+            check("acceptance", Verdict::Pass, syscribe_model::acceptance::pass_summary(&evals))
+        } else {
+            let mut c = check(
+                "acceptance",
+                Verdict::Fail,
+                format!("{} of {} unmet: {} — `set {id} evidence.add ref=<id> criterion=<A…>`", unmet.len(), evals.len(), unmet.join("; ")),
+            );
+            c.missing = unmet;
+            c
+        }
+    });
+    // The evidence and acceptance rules have their own lines above; do not count them twice.
+    let errors: Vec<_> = findings.iter().filter(|f| f.severity == Severity::Error && !(f.file == item.file_path && matches!(f.code, "E719" | "E737"))).collect();
     out.push(if errors.is_empty() {
         check("validate", Verdict::Pass, "no errors")
     } else {
@@ -288,7 +313,11 @@ pub fn done_json(id: &str, checks: &[Check]) -> Value {
         "item": id,
         "ready": ready(checks),
         "needsPerson": checks.iter().any(|c| c.verdict == Verdict::Handoff),
-        "missing": checks.iter().filter(|c| c.verdict == Verdict::Fail).map(|c| format!("{}: {}", c.name, c.detail)).collect::<Vec<_>>(),
+        "missing": checks
+            .iter()
+            .filter(|c| c.verdict == Verdict::Fail)
+            .flat_map(|c| if c.missing.is_empty() { vec![format!("{}: {}", c.name, c.detail)] } else { c.missing.iter().map(|m| format!("{}: {m}", c.name)).collect() })
+            .collect::<Vec<_>>(),
         "checks": checks.iter().map(|c| json!({"check": c.name, "result": c.verdict.name(), "detail": c.detail})).collect::<Vec<_>>(),
     })
 }

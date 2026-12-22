@@ -23,7 +23,9 @@ or `syscribe help --search <keyword>` to find a command by what it does.
     Rename or move, fixing refs      syscribe -m model/ move <src> <dest> [--dry-run]
     What to work on next             syscribe -m model/ next                 (unclaimed, unblocked items, with the reason for each skip)
     Pick the most pressing work      syscribe -m model/ set PI-X priority=urgent   (urgent|high|medium|low; next orders by it, and the work PI-X waits on inherits it)
-    May I call this item done        syscribe -m model/ done <PI-id>         (steps, questions, blockers, evidence, validate, gates, trace-code; exit 2 = something missing)
+    State what a work item must deliver  syscribe -m model/ set <PI-id> acceptance.add text="Each service has an L1 TestCase"   (allocates A1, A2, …; a done item must meet each, E737)
+    Prove one acceptance criterion   syscribe -m model/ set <PI-id> evidence.add ref=TC-X-001 criterion=A1   (also path=/commit=; an existing entry gains the criterion)
+    May I call this item done        syscribe -m model/ done <PI-id>         (steps, questions, blockers, evidence, acceptance, validate, gates, trace-code; exit 2 = something missing)
     Claim / release shared work      syscribe -m model/ claim <PI-id> --by <agent>  /  release <PI-id>
     Let abandoned claims expire      [agents] claim_ttl = "8h"   (default 24h; an expired claim is offered by next and taken over by claim)
     What does this code serve        syscribe -m model/ owners crates/x/src/lib.rs   (design elements, requirements, tests to run; also a dir or path#symbol)
@@ -43,6 +45,7 @@ or `syscribe help --search <keyword>` to find a command by what it does.
     Anchor a requirement item        write `1. {#grant-keys} ...` in the REQ body (syscribe help Requirement)
     Cite a requirement item          write REQ-X#grant-keys in prose; check: check-ref REQ-X#grant-keys
     Cite a planning question         write PI-X#Q3 in prose; check: check-ref PI-X#Q3
+    Cite an acceptance criterion     write PI-X#A1 in prose; check: check-ref PI-X#A1   (prints its text and met/waived/unmet)
     Use a design value, not a copy   write {{Elem.attr}} in prose or a gherkin scenario (e.g. {{PolicydBounds.snapshotFixedBytes}}); show renders "47244 B"
     Find every use of a value        syscribe -m model/ refs UAV::Avionics::FlightController.flightMode   (uses, literal copies, stale copies; --json)
     Use a value in a LaTeX/Typst doc write <<Elem.attr>> in the .tex file ([documents.delimiters] tex = ["<<", ">>"]) and build with: syscribe -m model/ render ch.tex --out build/ch.tex

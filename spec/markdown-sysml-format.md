@@ -7568,9 +7568,9 @@ A finding code's first letter is its severity: `E` = error, `W` = warning, `I` =
 | `W326`–`W328` | Code trace, the reverse of the implementation trace (`[traceCode]`, `syscribe trace-code`) | §12.8.1 |
 | `W760`–`W762` | Agent policy (`[agents]` in `.syscribe.toml`) | catalogue; `syscribe policy`; `ADR-SYS-AGENTPOLICY-001` |
 | `W091` | Stale results | §11.12, `ingest-results --format records`; `REQ-TRS-RESJOIN-001` |
-| `I910`–`I913` | Workflow hints (`validate --hints`, opt-in, informational): a hand-edited claim, a duplicate evidence entry, a status outside the type's vocabulary | catalogue; `syscribe explain <code>` |
+| `I910`–`I914` | Workflow hints (`validate --hints`, opt-in, informational): a hand-edited claim, a duplicate evidence entry, a status outside the type's vocabulary, a prose acceptance section with no `acceptance:` | catalogue; `syscribe explain <code>` |
 | `W099`–`W103` | Documentation linting (`lint-docs`) | §4.3 (`W103`); catalogue |
-| `W308`–`W311`, `W317`–`W323`, `W334`, `E706`–`E729` | Native `PlanningItem` (`E718` is a non-scalar `Argument.evidence` entry; `E728` is commit evidence, `W334` a commit evidence `repo:` that is not checked out; `W319`–`W322` are the opt-in `[planning]` gates; `E729` a bad `priority:`) | §23.4, §23.7–§23.12; §8.18.6 for `E718` |
+| `W308`–`W311`, `W317`–`W323`, `W334`, `W335`, `E706`–`E729`, `E734`–`E737` | Native `PlanningItem` (`E718` is a non-scalar `Argument.evidence` entry; `E728` is commit evidence, `W334` a commit evidence `repo:` that is not checked out; `W319`–`W322` are the opt-in `[planning]` gates; `E729` a bad `priority:`; `E734`–`E737`, `W335` acceptance criteria) | §23.4, §23.7–§23.13; §8.18.6 for `E718` |
 | `E400`–`E405`, `W400`–`W422` | Diagram elements | §8.16.2, §8.16.7, §8.16.8.2, §8.16.8.13, §8.16.9, §8.16.10 |
 | `E516`–`E519`, `E523`, `W513` | Hierarchical product-line composition | §14.7 |
 | `E520`–`E522`, `W520` | Release baselines | §8.19 |
@@ -10660,6 +10660,36 @@ A met blocker, an unresolved `blockedBy:` entry and a cited question (`PI-X#Qn`)
 
 Worked example: an urgent bug `PI-REL-012` is `blockedBy: [PI-REL-007]`, a `low` composite whose one open step `PI-REL-008` has no priority. `next` offers neither `PI-REL-012` (blocked) nor `PI-REL-007` (open step); it offers `PI-REL-008` ahead of every `high`, `medium` and `low` item, with `effectivePriority: urgent`, `raisedBy: PI-REL-012`, `raisedVia: [PI-REL-012, PI-REL-007]`. When `PI-REL-012` is done, `PI-REL-008` returns to `medium` without any file being edited.
 
+### 23.13 Acceptance criteria (GH #624, `ADR-SYS-PLANITEM-003`, `REQ-TRS-PLANITEM-015..020`)
+
+**The list.** A `PlanningItem` may declare `acceptance:`, what it has to deliver, written before the work starts:
+
+```yaml
+acceptance:
+  - id: A1                      # local to the item: A<n>; `set <PI> acceptance.add text=…` allocates the next one
+    text: "Each PduR service in REQ-PDUR-010 has an L1 TestCase"
+  - id: A2
+    text: "The package page lists every specification item"
+evidence:
+  - ref: TC-PDUR-011
+    criterion: A1               # one id, or a list: [A1, A2]
+  - path: model/Requirements/PduR/_index.md
+    criterion: A2
+  - commit: "3f9c2a1"           # no criterion: proof of the item as a whole, allowed and silent
+```
+
+A criterion is a deliverable of the work ("each service has an L1 TestCase"), not a property of the product: a product obligation belongs in a `Requirement` the item `achieves:` (`W310` already holds a done item to its verification). Citations in a criterion's `text` are checked like citations in the body (`W092`). An id is never reused for another criterion. `E734`: `acceptance:` is not a list of mappings, or an entry lacks a non-empty `id` or `text`, or its `id` is not `A<n>`. `E735`: two entries share an `id`. `W335`: `acceptance:` on an element that is not a `PlanningItem` (ignored there). An item without `acceptance:` keeps exactly the rules of §23.4.
+
+**Attributing evidence.** An `evidence:` entry of any form (`ref:`, `path:`, `commit:`), waived or not, may carry `criterion:` naming one criterion of the same item or a list of them. `E736`: a `criterion:` that is not an `A<n>` string or a non-empty list of them, or that names an id the item does not define (also on an item with no `acceptance:`); the message lists the defined ids.
+
+**When a criterion is met.** A criterion is **met** when an entry naming it is not waived and resolves by the test `E719` uses (§23.4), except that a `ref:` naming a `PlanningItem` counts only once that item is `done` (a step still open proves nothing); it is **waived** when the only entries naming it carry a non-empty `rationale:` — the waiver is the recorded reason the part was not delivered, and it is shown wherever the criterion is shown; otherwise it is **unmet**. The state is computed from the evidence and never written.
+
+**`E737`.** A `PlanningItem` at `status: done` that declares `acceptance:` must meet every criterion, whether it is a leaf or has children: declaring criteria is the item's own claim of what it delivers. Criteria are never aggregated from children; a composite usually meets a criterion through a done step named in its evidence (`ref: PI-X-012` with `criterion: A1`). One error per item names each unmet criterion with its `text`, says when its only entries do not resolve or name a step that is not done, and gives the `set <PI> evidence.add … criterion=<id>` command. `E719` is unchanged: a done leaf whose criteria are all waived still needs one non-waived, resolving entry. Under `--config` an entry whose target is inactive in the variant does not count; the lens reports it as the `W019` escape, not as `E737`, as it does for `E719`.
+
+**Commands.** `done <PI>` (and the MCP `done_check`) adds an `acceptance` check: `skip` with no criteria, `pass` naming each criterion met only by a waiver with its rationale ("all 3 criteria met (A3 waived: …)"), `fail` listing each unmet criterion with its text; the `validate` check does not count the item's `E737` again, and `done --json` lists each unmet criterion in `missing`. `[agents] require_before_done = ["evidence"]` refuses `done` on `E737` as on `E719`, and refuses a write to a done item that leaves a criterion unmet. `set <PI> acceptance.add [id=A<n>] text=…` appends a criterion (the id defaults to the next above every id in use); `set <PI> evidence.add ref=…|path=…|commit=… criterion=A1[,A2]` writes `criterion:` (a scalar for one id, a flow list for several), refuses an id the item does not define with `E736`'s message, and when an entry with the same target exists adds the ids to that entry instead of the reported no-op. A citation `PI-X#A1` names a criterion: `check-ref` prints its text and state, a citation of an undefined one is `W092`; a criterion is not a `blockedBy:` target (`E720`) or a `traceBaselines:` key. `show` lists each criterion with its state and the entries naming it, then the evidence that names no criterion; `context` prints the criteria first, under *Acceptance*; `steps` shows `acceptance <met>/<total>` on a node and `steps --json` carries `acceptance: [{id, text, state, evidence}]`; `list PlanningItem --json` carries `acceptance: {total, met, waived}`. `next` is unchanged. `validate --hints` raises `I914` for a body with an *Acceptance criteria* or *Definition of done* heading or a Markdown task list while `acceptance:` is empty.
+
+**MCP and the agent policy.** The MCP field specification lists `acceptance` and `criterion?`; `update_element` and `apply_changes` write both, and a guarded write that introduces `E734`, `E735` or `E736` is refused (`E737` is not, as `E719` is not). Under the `[agents]` policy a write by an agent (a CLI command with `--by` and no `--as-human`, or any MCP write) that removes a criterion or changes its `text` is refused with nothing written — a person removes or rewords a criterion; the agent records a question (`question.add`) or a waived entry instead. Adding and reordering criteria are free, and `move` is exempt.
+
 ## Appendix A: Frontmatter Field Reference
 
 **A.1** below lists the core SysML-structural and common fields with their types and defaults. **A.2** indexes every other recognised field by the section that specifies it. Together they cover all fields the parser recognises (any other key raises `W047`, §3.17); `syscribe spec fields` prints the reference for the installed tool.
@@ -10826,7 +10856,7 @@ Worked example: an urgent bug `PI-REL-012` is `blockedBy: [PI-REL-007]`, a `low`
 | Multi-repo, plugins, annotated source, SysMLv2 ingestion | `repoImports`, `foreignFormat`, `annotationFormat`, `marker`, `include`, `exclude`, `sysmlSubmodel` | 14.3; `docs/model-guide/stdio-plugins.md`, `annotated-source.md`, `sysmlv2-submodel.md` |
 | `TradeStudy` | `criteria`, `alternatives`, `scores`, `decision` | 15.2 |
 | `ReviewRecord` | `reviewType`, `reviewDate`, `reviewedBy`, `reviews`, `items`, `recordedAt` | 19.2 |
-| `PlanningItem` | `parent`, `achieves`, `itemType`, `priority`, `evidence`, `blockedBy`, `assignedTo`, `claimedBy`, `claimedAt` | 23 |
+| `PlanningItem` | `parent`, `achieves`, `itemType`, `priority`, `evidence` (with `criterion` on an entry), `blockedBy`, `assignedTo`, `claimedBy`, `claimedAt`, `questions`, `acceptance` | 23, 23.10, 23.13 |
 | Removed | `title` — parsed only to report `E025` | 3.1 |
 
 ---

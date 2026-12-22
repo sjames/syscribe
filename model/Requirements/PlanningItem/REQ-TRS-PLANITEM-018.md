@@ -16,9 +16,10 @@ tags:
 Syscribe shall write acceptance criteria and their evidence through checked commands
 (`ADR-SYS-PLANITEM-003` decisions 6 and 7).
 
-1. {#acceptance-add} `syscribe set <PI> acceptance.add text=<t>` shall append `{id, text}` with `id` the
-   next `A<n>` above every id the item has used, and shall refuse an empty `text`, or an element that
-   is not a `PlanningItem`, with exit 1 and nothing written.
+1. {#acceptance-add} `syscribe set <PI> acceptance.add [id=<A<n>>] text=<t>` shall append `{id, text}`
+   with `id` the given one or, without `id=`, the next `A<n>` above every id the item uses, and shall
+   refuse an empty `text`, an `id` that is not `A<n>` or is already in use, or an element that is not a
+   `PlanningItem`, with exit 1 and nothing written.
 2. {#evidence-criterion} `syscribe set <PI> evidence.add ref=<r>|path=<p>|commit=<c> criterion=<A1>[,<A2>…]`
    shall write `criterion:` as a scalar for one id and as a list for two or more, and shall refuse an
    id the item's `acceptance:` does not define with `E736`'s message, exit 1 and nothing written.

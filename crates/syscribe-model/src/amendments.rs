@@ -209,11 +209,18 @@ pub fn resolve_ref<'a>(elements: &'a [RawElement], resolver: &Resolver, commits:
             return Err(format!("`{r}` names no element `{elem}`"));
         };
         if !crate::req_items::applies(t, &part) {
-            return Err(format!("`{r}`: {elem} has no {}", if matches!(part, crate::req_items::Part::Question(_)) { "questions" } else { "numbered items" }));
+            let what = match part {
+                crate::req_items::Part::Question(_) => "questions",
+                crate::req_items::Part::Criterion(_) => "acceptance criteria",
+                _ => "numbered items",
+            };
+            return Err(format!("`{r}`: {elem} has no {what}"));
         }
         return match crate::req_items::lookup(t, &part)? {
             crate::req_items::Target::Question(q) => Ok(RefTarget::Question(q)),
             crate::req_items::Target::Item(_) => Ok(RefTarget::Item(t)),
+            // A criterion is part of its item: the amendment refers to the item (GH #624).
+            crate::req_items::Target::Criterion(_) => Ok(RefTarget::Element(t)),
         };
     }
     if let Some(t) = crate::req_items::resolve_elem(elements, resolver, r) {

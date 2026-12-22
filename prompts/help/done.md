@@ -12,7 +12,10 @@ The one check every agent harness runs before it stops (GH #485). It judges the 
 - `blockers` — every `blockedBy:` is met (a cited question `PI-X#Q1` when it is answered or deferred);
 - `evidence` — the item has the evidence a done leaf needs (`E719`) and the requirements it achieves have the
   verification `W310` asks for;
-- `validate` — the model has no errors;
+- `acceptance` — every acceptance criterion the item declares is met (GH #624; `E737`): `skip` when it declares
+  none, `pass` naming each criterion met only by a waiver with its rationale ("all 3 criteria met (A3 waived:
+  …)"), `fail` listing each unmet criterion with its text (`--json` lists each in `missing`);
+- `validate` — the model has no errors (the item's own `E719`/`E737` are counted once, above);
 - `gates` — no `[gates]` stereotype condition or coverage threshold is tripped;
 - `trace-code` — every code unit is named or baselined (skipped without a `[traceCode]` table);
 - `status` — whether this invocation may set `done`. When `[agents] human_only_status` reserves it for a person and

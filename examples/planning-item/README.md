@@ -28,7 +28,7 @@ cargo build --workspace   # once, if you haven't already
 ./target/debug/syscribe -m examples/planning-item/error-demo/model
 ```
 
-Current output: main example is **0 errors, 5 warnings** (all
+Current output: main example is **0 errors, 4 warnings** (all
 expected/documented below); `feature-check --deep` is **0 errors, 1
 warning** (also documented below), reports `void model: false`, and both
 `Configuration`s project as expected. The error-demo model is **2 errors
@@ -73,7 +73,7 @@ examples/planning-item/
                                       treats it as a model element)
     Planning/
       PI-RTH-001.md                  top-level, itemType: feature, non-leaf
-      PI-RTH-DESIGN-001.md           child, task, leaf, done (path: + waived ref:)
+      PI-RTH-DESIGN-001.md           child, task, leaf, done (path: + waived ref:; acceptance: A1 met, A2 waived)
       PI-RTH-IMPL-001.md             child, task, non-leaf (has grandchildren); assignedTo: alice
       PI-RTH-IMPL-SW-001.md          grandchild, task, leaf, done (ref: evidence)
       PI-RTH-IMPL-SW-002.md          grandchild, task, leaf, todo (no evidence)
@@ -96,7 +96,7 @@ examples/planning-item/
 | Item | `status` | `itemType` | `parent` | Leaf? | What it shows |
 |---|---|---|---|---|---|
 | `PI-RTH-001` | in_progress | feature | — (top-level) | no (5 children) | `achieves:` required + set on a top-level item (id-form list, `REQ-TRS-PLANITEM-003`) |
-| `PI-RTH-DESIGN-001` | done | task | `PI-RTH-001` | yes | leaf-evidence rule satisfied by a real local `path:`; a second, `rationale:`-waived, deliberately-dangling `ref:` entry alongside it |
+| `PI-RTH-DESIGN-001` | done | task | `PI-RTH-001` | yes | leaf-evidence rule satisfied by a real local `path:`; a second, `rationale:`-waived, deliberately-dangling `ref:` entry alongside it; two `acceptance:` criteria, each evidence entry naming the one it proves with `criterion:` — `A1` met by the `path:`, `A2` waived (GH #624; `show`, `done`, `check-ref …#A2`) |
 | `PI-RTH-IMPL-001` | in_progress | task | `PI-RTH-001` | no (2 children) | non-leaf: no evidence required regardless of status; `assignedTo: alice` (`REQ-TRS-PLANITEM-008`), resolves to "Alice Nakamura" in `show` |
 | `PI-RTH-IMPL-SW-001` | done | task | `PI-RTH-IMPL-001` | yes | 3-level-deep grandchild leaf; `ref:` evidence to a real `TestCase` |
 | `PI-RTH-IMPL-SW-002` | todo | task | `PI-RTH-IMPL-001` | yes | leaf with **no** evidence at all — fine, not `done` |

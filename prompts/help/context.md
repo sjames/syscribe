@@ -15,6 +15,9 @@ Everything needed to start work on an element in one call, instead of `show`, `t
   resolved full sha and subject line, GH #455, and its `repo:` when it lives in another git repository,
   GH #588), blockers, claim, assignee and
   open questions;
+- for a `PlanningItem` that declares `acceptance:` (GH #624): its criteria first, under *Acceptance*, each with its
+  state (`met`, `waived`, `unmet`) and the evidence naming it — what the item must deliver (`--format json`:
+  `acceptance: [{id, text, state, evidence, waived?, why?}]`);
 - for a `PlanningItem`, what an agent needs before starting it (GH #485):
   - **requirements**: each `achieves:` requirement's full text, with its `breakdownAdr` and its
     `derivedFrom` ancestors (id, name and status, nearest first);

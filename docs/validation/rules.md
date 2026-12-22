@@ -58,6 +58,7 @@ This page groups every finding code by feature area, with context. The same code
 | <a id="i911"></a>I911 | Info | (`validate --hints` only) the same `evidence:` entry (same `ref:` or `path:`) is listed more than once |
 | <a id="i912"></a>I912 | Info | (`validate --hints` only) `status` is outside the type's vocabulary; names the nearest valid value and the `set <id> status=<value>` command that applies it |
 | <a id="i913"></a>I913 | Info | (`validate --hints` only) a `PlanningItem` body has a *Questions* heading while `questions:` is empty — record each with `set <id> question.add text=…`. |
+| <a id="i914"></a>I914 | Info | (`validate --hints` only) a `PlanningItem` body has an *Acceptance criteria* or *Definition of done* heading, or a task-list line (`- [ ]`), while `acceptance:` is empty — record each with `set <id> acceptance.add text=…` (GH #624). |
 
 ## Cross-reference errors (E101–E106, E110–E128)
 
@@ -520,7 +521,7 @@ A `ReviewRecord` (`RR-*`) is a baselined, thin traceability anchor for a formal 
 | <a id="w761"></a>W761 | An agent-made commit set a status listed in `[agents] human_only_status` for its type. |
 | <a id="w762"></a>W762 | A malformed `[agents]` entry in `.syscribe.toml` (unknown key, wrong type — e.g. a non-boolean `human_only_answers`, a `sidecar_audit` that is not `exempt`/`command`, or a `claim_ttl` that is not a duration such as `24h`); ignored (`sidecar_audit` falls back to `exempt`, `claim_ttl` to `24h`), the rest of the policy still applies. |
 
-## Native PlanningItem (E706–E717, E719–E729, W308–W311, W315, W317–W323, W334, §23, ADR-SYS-PLANITEM-001, ADR-SYS-PLANITEM-002)
+## Native PlanningItem (E706–E717, E719–E729, E734–E737, W308–W311, W315, W317–W323, W334, W335, §23, ADR-SYS-PLANITEM-001, ADR-SYS-PLANITEM-002, ADR-SYS-PLANITEM-003)
 
 A `PlanningItem` (`PI-*`) is the model's native representation of planning/tracking work — a strict single-parent tree (`parent:`), with a top-level item required to set `achieves:` (the `Requirement`(s) — or goal, ADR, argument, plan or baseline — it exists to realise) and, optionally, `blockedBy:` (what it's waiting on) and `evidence:` (proof of completion).
 
@@ -560,6 +561,11 @@ A `PlanningItem` (`PI-*`) is the model's native representation of planning/track
 | <a id="w320"></a>W320 | Opt-in, `[planning] check_commit_paths = true` (GH #455): a resolving commit evidence entry touches none of the paths its item names (`evidence: - path:` entries; for each `evidence: - ref:` that element's file, `implementedBy:` and `sourceFile:`). An item naming no local path is not judged. |
 | <a id="w321"></a>W321 | Opt-in, `[planning] require_commit_evidence = true` (GH #455): a leaf item at `status: done` names no resolving, non-waived commit as evidence. Add it with `syscribe set <PI-id> evidence.add commit=<sha>`. |
 | <a id="w334"></a>W334 | A non-waived `evidence: - commit:` entry's `repo: <dir>` names a directory that does not exist — the repository is not checked out, normal in a partial checkout (GH #588). The message names the path. The commit cannot be checked, so it counts as evidence for `E719`/`W321` like an unchecked one. Everything else stays [`E728`](#e728): a bad hash, a malformed `repo:` (including `..`), one that exists but is not a directory or not its own git repository, `repo:` without `commit:`. Check the repository out, correct the path, or waive the entry with a `rationale:`; gate with `--deny W334` where every repository must be present. |
+| <a id="e734"></a>E734 | `acceptance:` is not a list of mappings, or an entry has no non-empty `id` or `text`, or its `id` is not `A<n>` (GH #624, `ADR-SYS-PLANITEM-003`). Fix with `acceptance: [{id: A1, text: "…"}]` or `set <PI> acceptance.add text=…`. A guarded write that introduces it is refused. |
+| <a id="e735"></a>E735 | Two `acceptance:` entries of one item share an `id` (an id is local to its item and never reused). A guarded write that introduces it is refused. |
+| <a id="e736"></a>E736 | An `evidence:` entry's `criterion:` is not an `A<n>` string or a non-empty list of them, or names an id the item's `acceptance:` does not define (the message lists the defined ids). An entry with no `criterion:` raises nothing. A guarded write that introduces it is refused. |
+| <a id="e737"></a>E737 | A `done` item that declares `acceptance:` (leaf or composite, nothing rolled up) has a criterion no evidence meets. A criterion is met by an entry naming it that is not waived and resolves as for [`E719`](#e719) — a `ref:` to a PlanningItem only once that item is `done` — or by a waived entry (shown as waived). One finding per item names each unmet criterion with its text and the `set <PI> evidence.add … criterion=<id>` command. `E719` is unchanged. `done` reports it as its `acceptance` check; `[agents] require_before_done = ["evidence"]` refuses `done` on it. |
+| <a id="w335"></a>W335 | An `acceptance:` field on an element that is not a `PlanningItem` — ignored there; move the criteria to the PlanningItem that delivers the work (a product obligation belongs in a `Requirement`). |
 | <a id="w322"></a>W322 | A malformed `[planning]` entry in `.syscribe.toml` (not a table, an unknown key, or a value that is not `true`/`false`); the entry is ignored and that gate stays off. |
 | <a id="w315"></a>W315 | A `done` `PlanningItem` achieves a non-Requirement work product (`SafetyGoal`, `CybersecurityGoal`, `ADR`, `Argument`, `TestPlan`, `Baseline`) whose status is still `draft`/`review`/`proposed` |
 

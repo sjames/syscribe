@@ -38,6 +38,9 @@ pub struct Bundle {
     /// `breakdownAdr` and ancestry; the ancestors' text; the elements satisfying them; and the hazards. Only for a
     /// PlanningItem: for any other element these stay empty and are left out of the output.
     pub planning_item: bool,
+    /// A PlanningItem's acceptance criteria with their state (GH #624, `REQ-TRS-PLANITEM-019` #context): what the
+    /// item must deliver, stated first. Empty when it declares none.
+    pub acceptance: Vec<Value>,
     pub requirements: Vec<Value>,
     pub ancestors: Vec<Value>,
     pub design: Vec<Value>,
@@ -241,6 +244,11 @@ pub fn build(elements: &[RawElement], results: Option<&ResultsData>, findings: &
 
     let is_pi = root.frontmatter.element_type == Some(ElementType::PlanningItem);
     let (requirements, ancestors, design, hazards) = if is_pi { planning_brief(elements, &resolver, config, root) } else { Default::default() };
+    let acceptance: Vec<Value> = if is_pi {
+        syscribe_model::acceptance::evaluate_with_config(root, elements, &resolver, config).iter().map(|x| x.to_json()).collect()
+    } else {
+        Vec::new()
+    };
 
     // Findings on the element and on its listed neighbours, errors first.
     let mut files: HashMap<&str, String> = HashMap::new();
@@ -278,6 +286,7 @@ pub fn build(elements: &[RawElement], results: Option<&ResultsData>, findings: &
         planning,
         findings: fs,
         planning_item: is_pi,
+        acceptance,
         requirements,
         ancestors,
         design,
@@ -490,6 +499,33 @@ fn section(out: &mut String, title: &str, items: &[Value], omitted: usize) {
     }
 }
 
+/// The acceptance criteria (GH #624): `- **A1** · met — text (evidence: …)`, a waived one with its rationale, an
+/// unmet one with why.
+fn acceptance_section(out: &mut String, items: &[Value], omitted: usize) {
+    if items.is_empty() && omitted == 0 {
+        return;
+    }
+    out.push_str("\n## Acceptance (what this item must deliver)\n\n");
+    for v in items {
+        let g = |k: &str| v[k].as_str().unwrap_or("");
+        let mut l = format!("- **{}** · {} — {}", g("id"), g("state"), g("text"));
+        if let Some(w) = v["waived"].as_array() {
+            l.push_str(&format!(" · waived: {}", w.iter().filter_map(Value::as_str).collect::<Vec<_>>().join("; ")));
+        }
+        if !g("why").is_empty() {
+            l.push_str(&format!(" · {}", g("why")));
+        }
+        if let Some(ev) = v["evidence"].as_array().filter(|a| !a.is_empty()) {
+            l.push_str(&format!(" (evidence: {})", ev.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", ")));
+        }
+        out.push_str(&l);
+        out.push('\n');
+    }
+    if omitted > 0 {
+        out.push_str(&format!("- _… {omitted} more omitted_\n"));
+    }
+}
+
 /// Requirements with their full text: a heading per requirement, its decision and ancestry, then the text.
 fn requirement_section(out: &mut String, title: &str, items: &[Value], omitted: usize) {
     if items.is_empty() && omitted == 0 {
@@ -622,6 +658,9 @@ fn render_once(b: &Bundle, fmt: Format, max: usize) -> String {
                 "findings": b.findings,
             });
             if b.planning_item {
+                if !b.acceptance.is_empty() || om(b, "acceptance") > 0 {
+                    v["acceptance"] = json!(b.acceptance);
+                }
                 v["requirements"] = json!(b.requirements);
                 v["ancestors"] = json!(b.ancestors);
                 v["design"] = json!(b.design);
@@ -639,6 +678,7 @@ fn render_once(b: &Bundle, fmt: Format, max: usize) -> String {
             if !b.body.is_empty() {
                 s.push_str(&format!("\n{}{}\n", b.body, if b.body_truncated { " …" } else { "" }));
             }
+            acceptance_section(&mut s, &b.acceptance, om(b, "acceptance"));
             section(&mut s, "Planning", &b.planning, om(b, "planning"));
             if b.planning_item {
                 requirement_section(&mut s, "Requirements (achieves)", &b.requirements, om(b, "requirements"));
@@ -706,6 +746,7 @@ pub fn render(mut b: Bundle, fmt: Format, max: usize) -> String {
         shed!(hazards, "hazards");
         shed!(requirements, "requirements");
         shed!(planning, "planning");
+        shed!(acceptance, "acceptance");
         if !b.body.is_empty() {
             let mut cut = b.body.len().saturating_sub(over.max(64)).min(b.body.len() / 2 * 2);
             while !b.body.is_char_boundary(cut) {

@@ -309,12 +309,16 @@ name: "..."                 # required
 status: blocked              # required; todo | in_progress | blocked | done
 itemType: task                # optional; bug | task | feature
 priority: high                # optional; urgent | high | medium | low (absent = medium, E729); next orders by the effective priority
+acceptance:                   # optional; what the item must deliver, {id: A<n>, text} (E734/E735; W335 on another type)
+  - id: A1
+    text: "The flight-path replanner has an L1 TestCase"
 parent: PI-RTH-IMPL-001       # optional; single scalar (strict single-parent tree, not a DAG)
 achieves: [REQ-RTH-002]       # required (non-empty) when parent: is absent (top-level)
 blockedBy: PI-RTH-DESIGN-001  # optional; any element, unrestricted by kind (like evidence.ref: below), or a question PI-X#Qn
 assignedTo: alice             # optional; Unix-style username (^[a-z_][a-z0-9_-]{0,31}$), always format-checked
 evidence:
   - ref: TC-RTH-BATT-001                          # any resolvable element, unrestricted by kind
+    criterion: A1                                 # optional; the acceptance criteria it proves (A1 or [A1, A2]; E736)
   - path: "repo:crates/syscribe/src/rth/mod.rs"    # local path checked to exist, or remote URI
   - path: "docs/design/rth-timing.pdf"
     rationale: "not yet committed; reviewed in RR-RTH-001"   # waives this one entry's own check

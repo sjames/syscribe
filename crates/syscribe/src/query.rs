@@ -886,7 +886,37 @@ pub fn cmd_show(
     if let Some(ref g) = fm.derived_from_safety_goal { println!("| **derivedFromSafetyGoal** | {} |", g); }
     if let Some(ref at) = fm.argument_type { println!("| **argumentType** | {} |", at); }
     if let Some(ref ss) = fm.supports { if !ss.is_empty() { println!("| **supports** | {} |", ss.join(", ")); } }
-    if let Some(ref ev) = fm.evidence {
+    // Acceptance criteria (GH #624, REQ-TRS-PLANITEM-019 #show): one row each with its state and the evidence
+    // naming it, then the evidence that names no criterion.
+    let acceptance = if fm.element_type == Some(ElementType::PlanningItem) {
+        syscribe_model::acceptance::evaluate_with_config(elem, elements, resolver, config)
+    } else {
+        Vec::new()
+    };
+    for x in &acceptance {
+        let mut cell = x.criterion.text.replace('|', "\\|");
+        match x.state {
+            syscribe_model::acceptance::State::Met => {}
+            syscribe_model::acceptance::State::Waived => cell.push_str(&format!(" — waived: {}", x.waivers().join("; ").replace('|', "\\|"))),
+            syscribe_model::acceptance::State::Unmet => cell.push_str(&format!(" — {}", x.why_unmet().replace('|', "\\|"))),
+        }
+        if !x.entries.is_empty() {
+            cell.push_str(&format!(" — evidence: {}", x.entries.iter().map(|(l, _)| l.replace('|', "\\|")).collect::<Vec<_>>().join(", ")));
+        }
+        println!("| **{} ({})** | {} |", x.criterion.id, x.state.name(), cell);
+    }
+    if !acceptance.is_empty() {
+        let rest: Vec<String> = fm
+            .evidence
+            .iter()
+            .flatten()
+            .filter(|v| syscribe_model::acceptance::entry_criteria(v).map(|c| c.is_empty()).unwrap_or(false))
+            .map(yaml_scalar_string)
+            .collect();
+        if !rest.is_empty() {
+            println!("| **evidence (no criterion)** | {} |", rest.join(", "));
+        }
+    } else if let Some(ref ev) = fm.evidence {
         // Argument.evidence entries are scalars; PlanningItem.evidence entries
         // are ref:/path:/rationale: mappings — yaml_scalar_string renders both
         // (a mapping falls through to its compact YAML dump).
@@ -1747,9 +1777,10 @@ pub fn cmd_list(
     wheres: &[CustomWhere],
     json: bool,
     peers: Option<&syscribe_model::config::ValidateConfig>,
-    claim_ttl: i64,
+    config: &syscribe_model::config::ValidateConfig,
     priority: &[syscribe_model::priority::Level],
 ) {
+    let claim_ttl = config.claim_ttl();
     // `--feature <F>`: keep only elements whose `appliesWhen:` names F as an
     // operand. The feature must resolve to a known FeatureDef.
     if let Some(feat) = feature {
@@ -1933,6 +1964,11 @@ pub fn cmd_list(
                             serde_json::json!(syscribe_model::questions::parse(e).0.iter().filter(|q| q.status == "open").count()),
                         ),
                     ]);
+                    // GH #624 (REQ-TRS-PLANITEM-019 #list): `{total, met, waived}` for an item that declares criteria.
+                    let acc = syscribe_model::acceptance::evaluate_with_config(e, elements, &list_resolver, config);
+                    if !acc.is_empty() {
+                        obj.as_object_mut().unwrap().insert("acceptance".into(), syscribe_model::acceptance::counts(&acc));
+                    }
                     // GH #622: own and effective priority, and what raised it.
                     obj.as_object_mut().unwrap().extend(priorities.of(e).json_fields().map(|(k, v)| (k.to_string(), v)));
                 }
@@ -4507,7 +4543,7 @@ pub fn cmd_path_for(elements: &[RawElement], resolver: &Resolver, key: &str) {
     }
 }
 
-pub fn cmd_check_ref(elements: &[RawElement], resolver: &Resolver, key: &str) {
+pub fn cmd_check_ref(elements: &[RawElement], resolver: &Resolver, config: &syscribe_model::config::ValidateConfig, key: &str) {
     // Item / question reference (GH #453): `REQ-X#slug`, `REQ-X#5`, `REQ-X item 5`, `PI-Y#Q3`.
     if resolver.resolve_ref(elements, key).is_none() {
         if let Some((elem_part, part)) = syscribe_model::req_items::parse_ref(key) {
@@ -4517,7 +4553,7 @@ pub fn cmd_check_ref(elements: &[RawElement], resolver: &Resolver, key: &str) {
                 std::process::exit(1);
             };
             if !ri::applies(t, &part) {
-                println!("unresolved: '{key}' — {} is a {}; item references (`#slug`, `#5`, `item 5`) need a Requirement, question references (`#Qn`) a PlanningItem", elem_part, tl(t.frontmatter.element_type.as_ref()));
+                println!("unresolved: '{key}' — {} is a {}; item references (`#slug`, `#5`, `item 5`) need a Requirement, question (`#Qn`) and acceptance-criterion (`#An`) references a PlanningItem", elem_part, tl(t.frontmatter.element_type.as_ref()));
                 std::process::exit(1);
             }
             match ri::lookup(t, &part) {
@@ -4535,6 +4571,26 @@ pub fn cmd_check_ref(elements: &[RawElement], resolver: &Resolver, key: &str) {
                     println!("text      {}", q.text);
                     if let Some(a) = &q.answer {
                         println!("answer    {a}");
+                    }
+                    println!("file      {}", t.file_path);
+                }
+                Ok(Target::Criterion(c)) => {
+                    // GH #624 (REQ-TRS-PLANITEM-019 #cite): the criterion's text and whether it is met.
+                    let ev = syscribe_model::acceptance::evaluate_with_config(t, elements, resolver, config);
+                    let x = ev.iter().find(|x| x.criterion.id == c.id);
+                    println!("resolved  {}", c.reference());
+                    println!("type      PlanningItem acceptance criterion");
+                    println!("text      {}", c.text);
+                    if let Some(x) = x {
+                        let state = match x.state {
+                            syscribe_model::acceptance::State::Met => "met".to_string(),
+                            syscribe_model::acceptance::State::Waived => format!("waived: {}", x.waivers().join("; ")),
+                            syscribe_model::acceptance::State::Unmet => format!("unmet ({})", x.why_unmet()),
+                        };
+                        println!("state     {state}");
+                        if !x.entries.is_empty() {
+                            println!("evidence  {}", x.entries.iter().map(|(l, _)| l.as_str()).collect::<Vec<_>>().join(", "));
+                        }
                     }
                     println!("file      {}", t.file_path);
                 }
@@ -4746,8 +4802,15 @@ achieves:
 # blockedBy:                # what this item is waiting on; permissively resolved like evidence.ref
 #   - PI-PREFIX-002
 # assignedTo: jdoe           # single Unix-style username (E723; optionally checked against [users] in .syscribe.toml)
+# acceptance:               # what this item must deliver, written before the work starts (GH #624);
+#                            # add with `set PI-PREFIX-001 acceptance.add text=…` (allocates A1, A2, …).
+#                            # A done item meets each through evidence naming it (E737). A product
+#                            # obligation belongs in a Requirement, not here.
+#   - id: A1
+#     text: "Each service has an L1 TestCase"
 # evidence:                 # required (non-waived, resolving) on a leaf item claiming status: done (E719)
 #   - ref: TC-PREFIX-001
+#     criterion: A1          # optional: the acceptance criteria this entry proves (A1, or [A1, A2]; E736)
 #   - path: src/some_file.rs
 #     rationale: "Why this entry is waived instead of resolving"
 #   - commit: "3f9c2a1"      # the commit that delivered it: 7-40 hex, checked against git (E728);
