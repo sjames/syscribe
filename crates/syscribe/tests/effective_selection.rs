@@ -124,7 +124,7 @@ fn a_configuration_with_no_selection_is_not_closed() {
     let m = fixture("model");
     let r = validate(&m);
     assert_eq!(codes_of(&r, "CONF-ES-EMPTY"), ["W016"], "{r:?}");
-    let v = json(&m, &["build-config", "--config", "CONF-ES-EMPTY", "--no-validate"]);
+    let v = json(&m, &["build-config", "--config", "CONF-ES-EMPTY"]);
     assert_eq!(v["vars"]["ENABLE_BRAKES"], 0, "{v}");
 }
 
@@ -164,7 +164,7 @@ fn a_configuration_naming_only_leaves_is_projected_and_built_as_validate_accepts
     assert_eq!(projected(&m, "CONF-ES-LEAF"), ["Arch::BrakeCtl", "Arch::GpsRx", "Arch::MapDb", "Arch::NavBox"]);
     let why = stdout(&m, &["why-active", "Arch::NavBox", "--config", "CONF-ES-LEAF"]);
     assert!(why.contains("Features::Nav = true") && why.contains("Verdict: active"), "{why}");
-    let v = json(&m, &["build-config", "--config", "CONF-ES-LEAF", "--no-validate"]);
+    let v = json(&m, &["build-config", "--config", "CONF-ES-LEAF"]);
     assert_eq!(v["vars"]["ENABLE_NAV"], 1, "{v}");
     assert_eq!(v["vars"]["ENABLE_BRAKES"], 1, "{v}");
     let all = rows(&stdout(&m, &["validate", "--config", "CONF-ES-LEAF"]));
@@ -174,7 +174,7 @@ fn a_configuration_naming_only_leaves_is_projected_and_built_as_validate_accepts
 #[test]
 fn a_mandatory_feature_the_configuration_does_not_name_is_built_as_selected() {
     let m = fixture("model");
-    let v = json(&m, &["build-config", "--config", "CONF-ES-NAV", "--no-validate"]);
+    let v = json(&m, &["build-config", "--config", "CONF-ES-NAV"]);
     assert_eq!(v["vars"]["ENABLE_BRAKES"], 1, "{v}");
     assert_eq!(v["vars"]["ENABLE_NAV"], 1, "{v}");
 }

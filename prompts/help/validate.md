@@ -56,10 +56,14 @@ may still decide, is reported only for what is already wrong. --config C reports
                             (SIL/ASIL-scopable code promotion). See `help` for profiles.
     --config <C>            Project onto a Configuration (id/qname or 'Features::A,Features::B')
                             and validate that variant (escaping refs: E226/W019). The gating
-                            flags, --profile and --file apply to the variant's findings.
+                            flags, --profile and --file apply to the variant's findings. A stored
+                            Configuration's lens reports no finding of another Configuration, even
+                            one that selects the same features; a feature list keeps every stored
+                            Configuration with that selection.
     --all-configs           Validate every stored Configuration (CI gate). The gating flags,
                             --profile and --file are evaluated per variant (--max-warnings is a
                             per-variant budget); the summary marks each variant pass / gate / error.
+                            Each row counts that Configuration's findings only.
     --results <file>        Ingest test results for this run (enables W010), no sidecar write.
                             --format cargo-json|junit|session-log picks the parser (default
                             inferred: .xml → junit, else cargo-json).

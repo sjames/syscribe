@@ -6,7 +6,8 @@ use syscribe_model::{
     build_config,
     build_config::BuildVars,
     element::{ElementType, RawElement},
-    validator::Severity,
+    resolver::Resolver,
+    validator::{Finding, Severity},
 };
 
 // ── Format writers ────────────────────────────────────────────────────────────
@@ -199,12 +200,7 @@ fn yaml_to_json(v: &serde_yaml::Value) -> serde_json::Value {
 
 /// Look up configuration metadata (id, display name) for a matched configuration.
 fn conf_meta(elements: &[RawElement], conf_id: &str) -> (String, String) {
-    let cfg = elements.iter().find(|e| {
-        matches!(e.frontmatter.element_type, Some(ElementType::Configuration))
-            && (e.frontmatter.id.as_deref() == Some(conf_id)
-                || e.qualified_name == conf_id
-                || e.qualified_name.ends_with(&format!("::{}", conf_id)))
-    });
+    let cfg = find_config(elements, conf_id);
     let id = cfg
         .and_then(|e| e.frontmatter.id.as_deref())
         .unwrap_or(conf_id)
@@ -233,6 +229,77 @@ fn dispatch_format(
     }
 }
 
+// ── Validation gate ───────────────────────────────────────────────────────────
+
+/// The feature-model error findings of the model (`feature_model::check_feature_model`), split into
+/// those about the feature model itself and those raised on a `Configuration`'s file.
+struct Gate {
+    /// Errors on no Configuration's file: they stop every build.
+    model: Vec<Finding>,
+    /// Errors on a Configuration's file, by that file.
+    by_config_file: std::collections::HashMap<String, Vec<Finding>>,
+}
+
+impl Gate {
+    fn new(elements: &[RawElement]) -> Gate {
+        let config_files: std::collections::HashSet<&str> = elements
+            .iter()
+            .filter(|e| matches!(e.frontmatter.element_type, Some(ElementType::Configuration)))
+            .map(|e| e.file_path.as_str())
+            .collect();
+        let mut gate = Gate { model: Vec::new(), by_config_file: Default::default() };
+        if !syscribe_model::feature_model::has_feature_model(elements) {
+            return gate;
+        }
+        for f in syscribe_model::feature_model::check_feature_model(elements) {
+            if f.severity != Severity::Error {
+                continue;
+            }
+            if config_files.contains(f.file.as_str()) {
+                gate.by_config_file.entry(f.file.clone()).or_default().push(f);
+            } else {
+                gate.model.push(f);
+            }
+        }
+        gate
+    }
+
+    /// The errors that judge `cfg`: its own and those of every local Configuration it consolidates
+    /// through `subConfigurations:`, transitively (GH #631, REQ-TRS-BUILD-017). Another
+    /// Configuration's errors are that Configuration's, not `cfg`'s.
+    fn of_config<'a>(&'a self, elements: &[RawElement], resolver: &Resolver, cfg: &RawElement) -> Vec<&'a Finding> {
+        let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+        let mut stack: Vec<&RawElement> = vec![cfg];
+        let mut out = Vec::new();
+        while let Some(c) = stack.pop() {
+            if !seen.insert(c.qualified_name.clone()) {
+                continue; // a subConfigurations cycle (E-coded by validate)
+            }
+            out.extend(self.by_config_file.get(&c.file_path).into_iter().flatten());
+            for sc in c.frontmatter.sub_configurations.iter().flatten() {
+                if let Some(t) = resolver.resolve_ref(elements, sc.trim()) {
+                    if matches!(t.frontmatter.element_type, Some(ElementType::Configuration)) {
+                        stack.push(t);
+                    }
+                }
+            }
+        }
+        out
+    }
+}
+
+/// The stored Configuration `conf` names (id, qualified name or trailing qualified-name segments).
+fn find_config<'a>(elements: &'a [RawElement], conf: &str) -> Option<&'a RawElement> {
+    elements.iter().find(|e| {
+        matches!(e.frontmatter.element_type, Some(ElementType::Configuration))
+            && (e.frontmatter.id.as_deref() == Some(conf)
+                || e.qualified_name == conf
+                || e.qualified_name.ends_with(&format!("::{}", conf)))
+    })
+}
+
+const GATE_FAILED: &str = "Feature model validation failed. Fix the errors above or re-run with --no-validate.";
+
 // ── Public CLI commands ───────────────────────────────────────────────────────
 
 /// `syscribe build-config --config <id> --format <fmt> [--prefix <p>] [--no-validate]`
@@ -243,24 +310,20 @@ pub fn cmd_build_config(
     prefix: &str,
     no_validate: bool,
 ) {
-    // Step 1: optional SAT validation gate.
+    // Step 1: optional validation gate — the feature model's own errors, and those of this
+    // Configuration and of what it consolidates; never another Configuration's (GH #631).
     if !no_validate {
-        use syscribe_model::feature_model;
-        if feature_model::has_feature_model(elements) {
-            let findings = feature_model::check_feature_model(elements);
-            let errors: Vec<_> = findings
-                .iter()
-                .filter(|f| f.severity == Severity::Error)
-                .collect();
-            if !errors.is_empty() {
-                for e in &errors {
-                    eprintln!("{}", e);
-                }
-                eprintln!(
-                    "Feature model validation failed. Fix the errors above or re-run with --no-validate."
-                );
-                std::process::exit(1);
+        let gate = Gate::new(elements);
+        let mut errors: Vec<&Finding> = gate.model.iter().collect();
+        if let Some(cfg) = find_config(elements, conf) {
+            errors.extend(gate.of_config(elements, &Resolver::new(elements), cfg));
+        }
+        if !errors.is_empty() {
+            for e in &errors {
+                eprintln!("{}", e);
             }
+            eprintln!("{GATE_FAILED}");
+            std::process::exit(1);
         }
     }
 
@@ -305,26 +368,21 @@ pub fn cmd_build_config_all(
     prefix: &str,
     no_validate: bool,
 ) {
-    // Optional SAT validation gate (same as single-config path).
-    if !no_validate {
-        use syscribe_model::feature_model;
-        if feature_model::has_feature_model(elements) {
-            let findings = feature_model::check_feature_model(elements);
-            let errors: Vec<_> = findings
-                .iter()
-                .filter(|f| f.severity == Severity::Error)
-                .collect();
-            if !errors.is_empty() {
-                for e in &errors {
-                    eprintln!("{}", e);
-                }
-                eprintln!(
-                    "Feature model validation failed. Fix the errors above or re-run with --no-validate."
-                );
-                std::process::exit(1);
+    // Optional validation gate. An error of the feature model itself stops every build; an error of
+    // one Configuration (or of one it consolidates) is reported in that Configuration's entry and
+    // makes the command exit 1 after the array is written (GH #631, REQ-TRS-BUILD-018).
+    let gate = if no_validate { None } else { Some(Gate::new(elements)) };
+    if let Some(g) = &gate {
+        if !g.model.is_empty() {
+            for e in &g.model {
+                eprintln!("{}", e);
             }
+            eprintln!("{GATE_FAILED}");
+            std::process::exit(1);
         }
     }
+    let resolver = Resolver::new(elements);
+    let mut invalid = 0usize;
 
     let configs: Vec<&RawElement> = elements
         .iter()
@@ -357,11 +415,20 @@ pub fn cmd_build_config_all(
             .unwrap_or(&id)
             .to_string();
 
+        let gate_errors: Vec<&Finding> = gate.as_ref().map(|g| g.of_config(elements, &resolver, cfg)).unwrap_or_default();
+        if !gate_errors.is_empty() {
+            invalid += 1;
+            for e in &gate_errors {
+                eprintln!("{}", e);
+            }
+        }
+        let gate_msgs = gate_errors.iter().map(|f| format!("{}: {}", f.code, f.message));
+
         match build_config::resolve(elements, &id) {
             Ok(result) => {
                 // Collect E050 messages as error text. W050 is not
                 // printed here and is not emitted by `validate` either.
-                let mut error_msgs: Vec<String> = Vec::new();
+                let mut error_msgs: Vec<String> = gate_msgs.collect();
                 for f in &result.findings {
                     if f.severity == Severity::Error {
                         error_msgs.push(format!("{}: {}", f.code, f.message));
@@ -387,11 +454,12 @@ pub fn cmd_build_config_all(
                 entries.push(entry);
             }
             Err(e) => {
+                let error: Vec<String> = gate_msgs.chain(std::iter::once(e.to_string())).collect();
                 entries.push(serde_json::json!({
                     "config": id,
                     "name": name,
                     "vars": {},
-                    "error": e,
+                    "error": error.join("; "),
                 }));
             }
         }
@@ -399,5 +467,9 @@ pub fn cmd_build_config_all(
 
     let output = serde_json::to_string_pretty(&entries).unwrap_or_default();
     println!("{}", output);
+    if invalid > 0 {
+        eprintln!("{invalid} configuration(s) failed feature model validation (see their \"error\" entries). {GATE_FAILED}");
+        std::process::exit(1);
+    }
 }
 

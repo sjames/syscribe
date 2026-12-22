@@ -39,8 +39,11 @@ fn variants(elements: &[RawElement], config: &ValidateConfig) -> BTreeMap<String
     // A Configuration is also valid or not as a selection of the feature model (a required feature left out, an
     // exclusion violated, a group's cardinality broken): those findings belong to its file.
     let fm = syscribe_model::feature_model::check_feature_model(elements);
+    let prev = syscribe_model::projection::current_config();
     for cfg in elements.iter().filter(|e| e.frontmatter.element_type == Some(ElementType::Configuration)) {
         let sel = syscribe_model::projection::canonical_selection(elements, cfg);
+        // The lens of this Configuration, not of another one with the same selection (GH #630).
+        syscribe_model::projection::set_current_config(Some(cfg.qualified_name.clone()));
         let active = syscribe_model::projection::project(elements, &sel).iter().map(|e| e.qualified_name.clone()).collect();
         let errors = syscribe_model::projection::validate_projected(elements, config, &sel)
             .into_iter()
@@ -56,6 +59,7 @@ fn variants(elements: &[RawElement], config: &ValidateConfig) -> BTreeMap<String
             .collect();
         out.insert(cfg.frontmatter.id.clone().unwrap_or_else(|| cfg.qualified_name.clone()), Variant { errors, active });
     }
+    syscribe_model::projection::set_current_config(prev);
     out
 }
 

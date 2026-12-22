@@ -10,7 +10,14 @@ named build variables and emits them in the requested format. The selections are
 Configuration's effective selection (spec §9.8, ADR-SYS-CFGVAL-002): a feature it does not
 name but the feature tree implies — an ancestor of a selected feature, a mandatory member
 of a selected parent, a mandatory top-level feature — is selected and emits `whenSelected`. By default the
-configuration is SAT-validated before output; use --no-validate to skip.
+configuration is validated before output; use --no-validate to skip.
+
+The validation judges the named Configuration only: an error of the feature model itself, of the
+Configuration, or of a Configuration it consolidates through `subConfigurations:` stops the build
+(exit 1, the errors on stderr, nothing on stdout). An error of any other Configuration does not.
+With --all-configs an error of the feature model itself stops the command before any output; an
+error of one Configuration is written to that Configuration's `"error"` entry, the whole array is
+still emitted, and the command exits 1.
 
 Variable resolution order (last writer wins):
   1. buildExports: on selected FeatureDefs (whenSelected / whenDeselected)
@@ -25,7 +32,7 @@ Output variables are emitted in alphabetical order for reproducible diffs.
                        Default: json. Any other value is a usage error (exit 1); with
                        --all-configs only json is valid (the output is always a JSON array).
     --prefix <str>     Prepend <str> to every emitted variable name.
-    --no-validate      Skip SAT validation before generating output.
+    --no-validate      Skip the validation before generating output.
     --all-configs      Generate output for every Configuration (JSON array, for CI matrix).
 
 An unknown option is a usage error (exit 1, message on stderr, nothing on stdout).

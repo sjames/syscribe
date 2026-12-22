@@ -631,10 +631,24 @@ pub fn validate_projected(
     // Per-configuration findings (W015) are about the selected variant only: keep the
     // stored Configuration(s) whose selection is this one, drop the others so a
     // requirement is not reported against configurations outside the lens (GH #245).
+    // When the lens is a stored Configuration (`current_config`, set by `resolve_selection` and
+    // `validate --all-configs`), keep that one only: another Configuration with the same selection
+    // is another product, and its findings are not this one's (GH #630, REQ-TRS-CFGVAL-012). An
+    // ad-hoc feature set names no Configuration and keeps every one with its selection.
     let wanted = variability::canon_selection(sel, &variability::feature_id_to_qname(full));
+    let own = current_config().filter(|q| {
+        full.iter().any(|e| {
+            e.frontmatter.element_type.as_ref() == Some(&ElementType::Configuration)
+                && &e.qualified_name == q
+                && canonical_selection(full, e) == wanted
+        })
+    });
     active.retain(|e| {
         e.frontmatter.element_type.as_ref() != Some(&ElementType::Configuration)
-            || canonical_selection(full, e) == wanted
+            || match &own {
+                Some(q) => &e.qualified_name == q,
+                None => canonical_selection(full, e) == wanted,
+            }
     });
     // Machines are checked at this variant's parameter values (GH #328). Only the machine-check view substitutes
     // them: the elements themselves keep their symbolic text, which suspect links and baselines hash.

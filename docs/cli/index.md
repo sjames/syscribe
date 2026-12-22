@@ -1359,7 +1359,7 @@ $ syscribe -m model/ diff --config CONF-MPS2-WDT --config CONF-M0-BASE --all   #
 
 `diff` also lists the **parameters** whose effective value differs (GH #466): the value in each Configuration, where it came from (`own`, `inherited from …`, `default`, `fixed`, `derived`, `bindTo`) and its unit, with `(not set)` for a variant that has none. Variants that select the same features but bind different values differ only there. `--json` adds `parameters:[{key, unit, differs, a, b}]` and the MCP `diff_configs` tool returns the same rows.
 
-`validate --config` re-runs the full validation in the lens (coverage, traceability, safety) **and** flags **escaping references** — an active element pointing at one inactive in the variant: structural → `E226` (error), traceability → `W019` (warning). The complementary `feature-check --deep` rules prove this can't happen in *any* valid configuration (`E227`/`W020`), and report dead elements (`W021`) and family-wide coverage gaps (`W022`).
+`validate --config` re-runs the full validation in the lens (coverage, traceability, safety; for a stored Configuration, its own findings and none of another Configuration's, even one with the same selection) **and** flags **escaping references** — an active element pointing at one inactive in the variant: structural → `E226` (error), traceability → `W019` (warning). The complementary `feature-check --deep` rules prove this can't happen in *any* valid configuration (`E227`/`W020`), and report dead elements (`W021`) and family-wide coverage gaps (`W022`).
 
 ### Materialising build flags (`build-config`)
 
@@ -1373,7 +1373,7 @@ syscribe -m model/ build-config --all-configs [--format json] [--prefix <p>] [--
 - **`--config <id>`** materialises one Configuration; **`--all-configs`** emits every stored Configuration.
 - **`--format <fmt>`** chooses the output format (default `json`): `cmake` (`set(VAR value)`), `c-header` (`#define VAR value`), `makefile` (`VAR := value`), `env` (`export VAR=value`), `json` (`{"config": …, "vars": {…}}`) or `kconfig` (`CONFIG_VAR=y/n/value`). Any other value is a usage error (exit `1`). With `--all-configs` only `json` is valid (the output is always a JSON array); any other `--format` is a usage error (exit `1`).
 - **`--prefix <p>`** prepends `<p>` to every emitted variable name (e.g. `--prefix APP_` turns `WDT_TIMEOUT_MS` into `APP_WDT_TIMEOUT_MS`).
-- **`--no-validate`** skips the per-variant SAT validation that otherwise runs first.
+- **`--no-validate`** skips the per-variant validation that otherwise runs first. That validation judges the named Configuration only: an error of the feature model itself, of the Configuration or of one it consolidates (`subConfigurations:`) stops the build with exit `1` and no output; an error of another Configuration does not (GH #631). With `--all-configs` a feature-model error stops the command before any output, while an error of one Configuration goes into that Configuration's `"error"` entry, the array is still written and the command exits `1`.
 
 Variables come from `buildExports:` on selected `FeatureDef`s, then `parameterBindings:` → `buildVar:` on feature parameters, then `buildOverrides:` on the Configuration (last writer wins), emitted in alphabetical order. None of the five demo models (`model_auto/`, `model_sil/`, `model/`, `model_mg/`, `model_gti/`) declares `buildExports:`/`buildVar:`, so `build-config` on them emits an empty envelope (for `c-header`, just the include guard) — correct, not an error. `examples/single-file-feature-model/` does declare them:
 

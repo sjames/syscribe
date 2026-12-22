@@ -41,14 +41,18 @@ pub fn compute(elements: &[RawElement], config: &ValidateConfig, results: Option
     // Configurations whose variant has an error.
     let configs: Vec<&RawElement> = elements.iter().filter(|e| e.frontmatter.element_type == Some(ElementType::Configuration)).collect();
     let fm = syscribe_model::feature_model::check_feature_model(elements);
+    let prev = syscribe_model::projection::current_config();
     let failing = configs
         .iter()
         .filter(|c| {
             let sel = syscribe_model::projection::canonical_selection(elements, c);
+            // The lens of this Configuration, not of another one with the same selection (GH #630).
+            syscribe_model::projection::set_current_config(Some(c.qualified_name.clone()));
             let projected = syscribe_model::projection::validate_projected(elements, config, &sel).iter().any(|f| matches!(f.severity, Severity::Error));
             projected || fm.iter().any(|f| matches!(f.severity, Severity::Error) && f.file == c.file_path)
         })
         .count();
+    syscribe_model::projection::set_current_config(prev);
 
     let click = |metric: &str, n: usize, command: &str| json!({ "metric": metric, "count": n, "command": command });
     let mut click_through = Vec::new();

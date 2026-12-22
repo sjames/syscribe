@@ -360,7 +360,7 @@ A feature the effective selection does not name is **not selected** — except w
 - a `draft` Configuration leaves open every feature it does not name, so a half-written product is reported only for what is already wrong (an explicit `false` on a mandatory feature, two alternatives selected, too many children of a group);
 - a staged Configuration (`bindingStage:`, see *Binding time and staged configuration*) leaves open the features a later stage may still decide.
 
-An inherited violation is reported on every Configuration that inherits it, naming the ancestor: `(inherited from CONF-BASE)`. `validate --config <C>` reports `C`'s findings and `validate --all-configs` counts them in `C`'s row. A `Configuration` with no selection (`W016`) gets none of them. They do not block a guarded write (switching an alternative takes two edits); the write's delta lists them.
+An inherited violation is reported on every Configuration that inherits it, naming the ancestor: `(inherited from CONF-BASE)`. `validate --config <C>` reports `C`'s findings and `validate --all-configs` counts them in `C`'s row — and only `C`'s: the findings of another Configuration, even one that selects the same features, are never reported in `C`'s lens or row (GH #630). `build-config --config <C>` likewise refuses only on an error of the feature model, of `C` or of a Configuration `C` consolidates (GH #631). A `Configuration` with no selection (`W016`) gets none of them. They do not block a guarded write (switching an alternative takes two edits); the write's delta lists them.
 
 ```bash
 syscribe -m model/ validate --all-configs     # every product: a row each, exit 1 on any finding
