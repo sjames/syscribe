@@ -6,6 +6,11 @@ status: accepted
 tags:
   - planning
   - traceability
+amendments:
+  - date: 2026-12-22
+    by: sjames
+    reason: 'Pointer to ADR-SYS-PLANITEM-002: PlanningItem priority and next ordering (GH #622)'
+    kind: clarification
 ---
 
 ## Context
@@ -238,3 +243,10 @@ local id (`Q1`, `Q2`, …), is addressed as `PI-X#Q1` in messages, and is not a 
   actively drive an LLM through a `PlanningItem` graph (`next_actionable_item`, `mark_evidence`,
   etc.), a formal state-machine-backed status model (reusing the existing HSM feature instead of a
   plain string enum), and any Jira/GitHub sync or `extRef` convention specific to planning items.
+
+## Addendum (2026-12-22): priority
+
+PlanningItem priority and the order in which `next` offers items are decided in
+ADR-SYS-PLANITEM-002 (GH #622): an optional `priority: urgent | high | medium | low`, an effective
+priority inherited through `blockedBy:`, parent-to-child and unmet non-PlanningItem blockers, and
+`next` ordered by effective priority before today's resumable-then-id order.
