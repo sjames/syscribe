@@ -5353,6 +5353,8 @@ Description of this action usage.
 type: AttributeDef
 name: MyAttributeDef
 # supertype: ScalarValues::Real
+# range: "0..250"           # or [lo, hi), (lo, hi]; `*` for an open end: "[0, *)", "(*, 85]", "0..*" (E680)
+# unit: kg
 ---
 
 Description of this attribute definition.

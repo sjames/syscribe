@@ -45,7 +45,7 @@ computed by the tool and never authored.
 | `isNegated` | Constraint | bool | `false` |
 | `isSemantic` | MetadataDef | bool | `false` |
 | `isDeploymentPackage` | PartDef/Part | bool | `false` |
-| `range` | AttributeDef | string | absent | Numeric interval of the type's values: `lo..hi`, `[lo, hi)`, … (GH #366); also bounds a literal event payload value of an `ItemDef` field it types (`E935`, GH #571) |
+| `range` | AttributeDef | string | absent | Numeric interval of the type's values: `lo..hi`, `[lo, hi)`, … (GH #366); `*` is an open end with a round bracket — `[0, *)`, `(*, 85]`, `0..*`, `*..85` — checked on the given end only (`[0, *]` and `inf` are `E680`; a subtype may close an open end, never open a closed one, `E683`; GH #628); also bounds a literal event payload value of an `ItemDef` field it types (`E935`, GH #571) |
 | `pattern` | AttributeDef | string | absent | Regular expression a string value must match in full (GH #366) |
 | `default` | AttributeDef | any | absent | Value taken when none is given; must satisfy `range`/`pattern` (GH #366). May be bound to a feature parameter, `"{{Features::F.p}}"` (§9.10, GH #601) |
 | `ram`, `flash`, `nvm`, `stack` | PartDef/Part | size | absent | Static memory a software part uses; `stack` counts toward RAM (GH #368) |

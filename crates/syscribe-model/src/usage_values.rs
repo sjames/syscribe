@@ -878,15 +878,15 @@ impl<'a> Ctx<'a, '_> {
         let q = &owner.qualified_name;
         let file = subj.file.to_string();
         let own_range = match rv {
-            Some(Y::String(raw)) => match Interval::parse(raw) {
-                Some(i) => Some(i),
-                None => {
-                    self.out.push((true, "E680", file.clone(), format!("{q}: range '{raw}' of inline feature '{name}' is not an interval (use `lo..hi`, `[lo, hi]`, `(lo, hi)`, `[lo, hi)` or `(lo, hi]` with lo <= hi)")));
+            Some(Y::String(raw)) => match Interval::parse_checked(raw) {
+                Ok(i) => Some(i),
+                Err(why) => {
+                    self.out.push((true, "E680", file.clone(), format!("{q}: range '{raw}' of inline feature '{name}' is not an interval: {why} ({})", data_types::RANGE_FORMS)));
                     None
                 }
             },
             Some(_) => {
-                self.out.push((true, "E680", file.clone(), format!("{q}: range of inline feature '{name}' must be text such as `0..250`")));
+                self.out.push((true, "E680", file.clone(), format!("{q}: range of inline feature '{name}' must be text such as `0..250` or `[0, *)`")));
                 None
             }
             None => None,

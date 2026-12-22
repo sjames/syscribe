@@ -105,6 +105,10 @@ the feature it `subsets:`. Multiplicity and `isReference` are inherited the same
 - **Constrained values without a type file.** `range:` and `pattern:` on a `features:` entry narrow the entry's
   type in place, so `{name: retries, typedBy: Byte, range: "0..5"}` needs no `Retries` definition. On a
   `MetadataDef`, `FeatureDef` or `FeatureModel` they keep their meaning there.
+- **A limit with one side.** Write `*` for an open end, with a round bracket: `range: "[0, *)"` (at least 0),
+  `"(0, *)"` (above 0), `"(*, 85]"` (at most 85), or the short `"0..*"` and `"*..85"`. Values are checked against
+  the given end only. A subtype or an entry may close the open end (`[0, 100]` under `[0, *)`), never open a closed
+  one (`(*, 100]` under `[0, *)` is `E683`). `[0, *]`, `*` on both ends and `inf` are `E680` (GH #628).
 - **Nested entries.** An entry inside another entry's `features:` is checked too, and redefines by name a feature
   of the type of the entry that holds it. A finding names it by its path (`nest.inner`).
 - **Every origin.** The checks run on elements from stdio plugins, annotated source and `.sysml` submodels as

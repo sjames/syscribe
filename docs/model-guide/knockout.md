@@ -32,7 +32,7 @@ is the same every run and `0.1 × 3` never becomes `0.30000000000000004`:
 | Ring | Probes |
 |---|---|
 | near | ×1.1 and ×0.9, rounded to one more decimal than written (an integer stays an integer and moves by at least 1; 0 moves by one unit of its last digit) |
-| far | ×2 and ×0.5, and the bounds of a declared `range:` |
+| far | ×2 and ×0.5, and the bounds of a declared `range:` (only the given end of a one-sided range such as `[0, *)`) |
 | knockout | 0 and −v (no sign flip for a non-negative range or an affine temperature such as °C, whose factors apply in kelvin) |
 
 A boolean is negated and an enumeration takes every other literal (near ring). Probes stay inside a

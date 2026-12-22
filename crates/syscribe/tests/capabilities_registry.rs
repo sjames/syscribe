@@ -41,6 +41,7 @@ const BACKFILL: &[(&str, &str)] = &[
     ("planningPriority", "0.67.0"),
     ("planningAcceptance", "0.67.0"),
     ("effectiveSelection", "0.67.0"),
+    ("oneSidedRange", "0.67.0"),
     ("parameterDerivedFrom", "0.61.0"),
     ("calculationBuildVar", "0.61.0"),
     ("amendments", "0.59.0"),

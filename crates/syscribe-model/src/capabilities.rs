@@ -81,6 +81,19 @@ fn has_variant_value(list: &[Y]) -> bool {
     false
 }
 
+/// A `range:` with a `*` end that parses (GH #628): `AttributeDef.range`, or a `features:` entry's at any nesting.
+fn has_one_sided_range(e: &RawElement) -> bool {
+    fn one_sided(v: Option<&Y>) -> bool {
+        v.and_then(Y::as_str).is_some_and(|r| r.contains('*') && crate::data_types::Interval::parse(r).is_some())
+    }
+    fn in_entries(list: &[Y]) -> bool {
+        list.iter().filter_map(Y::as_mapping).any(|m| one_sided(m.get("range")) || m.get("features").and_then(Y::as_sequence).is_some_and(|l| in_entries(l)))
+    }
+    // Entries of these declare stereotype attributes or feature parameters, whose `range:` is another grammar.
+    let exempt = matches!(e.frontmatter.element_type, Some(ElementType::MetadataDef | ElementType::FeatureDef | ElementType::FeatureModel));
+    (e.frontmatter.element_type == Some(ElementType::AttributeDef) && one_sided(e.frontmatter.range.as_ref())) || (!exempt && e.frontmatter.features.as_deref().is_some_and(in_entries))
+}
+
 const fn cap(name: &'static str, since: &'static str, covers: &'static [&'static str], reference: &'static str) -> Capability {
     Capability { name, since, covers, reference, uses_element: None, uses_config: None }
 }
@@ -167,6 +180,10 @@ pub const REGISTRY: &[Capability] = &[
     Capability {
         uses_element: Some(|e| e.frontmatter.acceptance.is_some() || evidence_has(e, "criterion")),
         ..cap("planningAcceptance", "0.67.0", &["PlanningItem.acceptance", "PlanningItem.evidence[].criterion"], "GH #624")
+    },
+    Capability {
+        uses_element: Some(has_one_sided_range),
+        ..cap("oneSidedRange", "0.67.0", &["value:AttributeDef.range=[lo, *)|(*, hi]|lo..*|*..hi", "value:features[].range=[lo, *)|(*, hi]|lo..*|*..hi"], "GH #628")
     },
     // A change of meaning, not a key: nothing in a model shows it, so it is only ever named in `requires`.
     cap("effectiveSelection", "0.67.0", &["value:Configuration.features implied ancestors and mandatory members"], "GH #623"),

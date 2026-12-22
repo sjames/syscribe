@@ -557,10 +557,19 @@ fn parse_num(text: &str) -> Option<NumText> {
     Some(NumText { dec: Dec { m, s: places }, places, suffix: c.get(3).map(|x| x.as_str().to_string()).unwrap_or_default() })
 }
 
-fn parse_range(s: &str) -> Option<(Dec, Dec)> {
-    let (lo, hi) = s.split_once("..")?;
-    let hi = hi.trim().trim_start_matches('=').trim();
-    Some((parse_num(lo.trim())?.dec, parse_num(hi)?.dec))
+/// A declared range's ends, `None` for an open (`*`) end (GH #628): `lo..hi`, `lo..=hi`, or the bracketed forms of an
+/// `AttributeDef`/`features:` entry `range:` (`[lo, hi)`, `(*, hi]`, …). Whether an end is open does not matter here:
+/// a far probe at a bound is clamped to it either way.
+fn parse_range(s: &str) -> Option<(Option<Dec>, Option<Dec>)> {
+    let t = s.trim();
+    let bracketed = t.len() >= 2 && t.starts_with(['[', '(']) && t.ends_with([']', ')']);
+    let (lo, hi) = if bracketed { t[1..t.len() - 1].split_once(',')? } else { t.split_once("..")? };
+    let hi = if bracketed { hi } else { hi.trim().trim_start_matches('=') };
+    let end = |x: &str| if x.trim() == "*" { Some(None) } else { parse_num(x.trim()).map(|n| Some(n.dec)) };
+    match (end(lo)?, end(hi)?) {
+        (None, None) => None,
+        r => Some(r),
+    }
 }
 
 // ── subjects ─────────────────────────────────────────────────────────────────
@@ -604,7 +613,7 @@ struct Subject {
     unit: Option<String>,
     slot: Slot,
     vkind: Result<VKind, String>,
-    range: Option<(Dec, Dec)>,
+    range: Option<(Option<Dec>, Option<Dec>)>,
     /// Feature parameter: `(feature qname, param)`; design value: `(file, own path)`.
     ident: (String, String),
     members: Vec<String>,
@@ -972,11 +981,10 @@ fn ladder(s: &Subject, kind: &VKind, outermost: Ring) -> Vec<Probe> {
                 cand.push((Ring::Far, scale(1, 2, near_places)));
             }
             if let Some((lo, hi)) = s.range {
-                cand.push((Ring::Far, lo));
-                cand.push((Ring::Far, hi));
+                cand.extend(lo.into_iter().chain(hi).map(|b| (Ring::Far, b)));
             }
             cand.push((Ring::Knockout, Dec::zero()));
-            let non_negative = s.range.is_some_and(|(lo, _)| lo.m >= 0);
+            let non_negative = s.range.is_some_and(|(lo, _)| lo.is_some_and(|lo| lo.m >= 0));
             if affine.is_none() && !non_negative && v.m != 0 {
                 cand.push((Ring::Knockout, v.neg()));
             }
@@ -986,9 +994,9 @@ fn ladder(s: &Subject, kind: &VKind, outermost: Ring) -> Vec<Probe> {
                     continue;
                 }
                 if let Some((lo, hi)) = s.range {
-                    if p.cmp(lo) == std::cmp::Ordering::Less {
+                    if let Some(lo) = lo.filter(|lo| p.cmp(*lo) == std::cmp::Ordering::Less) {
                         p = lo;
-                    } else if p.cmp(hi) == std::cmp::Ordering::Greater {
+                    } else if let Some(hi) = hi.filter(|hi| p.cmp(*hi) == std::cmp::Ordering::Greater) {
                         p = hi;
                     }
                 }
@@ -2572,6 +2580,10 @@ mod tests {
         assert_eq!(texts("0.0", None, None).iter().map(|x| x.1.as_str()).collect::<Vec<_>>(), ["0.1", "-0.1"]);
         // clamped to the range, bounds added, no sign flip on a non-negative range, duplicates dropped
         assert_eq!(texts("2", Some("1..=5"), None).iter().map(|x| x.1.as_str()).collect::<Vec<_>>(), ["3", "1", "4", "5"]);
+        // a one-sided range (GH #628) clamps and adds its given end only
+        assert_eq!(texts("2", Some("[1, *)"), None).iter().map(|x| x.1.as_str()).collect::<Vec<_>>(), ["3", "1", "4"]);
+        assert_eq!(texts("2", Some("0..*"), None).iter().map(|x| x.1.as_str()).collect::<Vec<_>>(), ["3", "1", "4", "0"]);
+        assert_eq!(texts("2", Some("(*, 3]"), None).iter().map(|x| x.1.as_str()).collect::<Vec<_>>(), ["3", "1", "0", "-2"]);
         assert_eq!(texts("12 KiB", None, None)[0].1, "13 KiB");
         // affine: factors on kelvin, no sign flip
         let c = texts("20", None, Some("°C"));

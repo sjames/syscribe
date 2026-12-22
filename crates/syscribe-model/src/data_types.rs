@@ -13,7 +13,8 @@ use crate::resolver::Resolver;
 /// `(is_error, code, file, message)`.
 pub type Finding = (bool, &'static str, String, String);
 
-/// A numeric interval with open or closed ends.
+/// A numeric interval with open or closed ends. An end written `*` (GH #628, `REQ-TRS-DATA-005`) is unbounded:
+/// `lo` is `-inf` or `hi` is `+inf`, and that end is open.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Interval {
     pub lo: f64,
@@ -22,39 +23,76 @@ pub struct Interval {
     pub hi_open: bool,
 }
 
+/// The forms of a `range:`, for an `E680` message.
+pub(crate) const RANGE_FORMS: &str =
+    "use `lo..hi`, `[lo, hi]`, `(lo, hi)`, `[lo, hi)` or `(lo, hi]` with lo <= hi, and `*` for an open end: `[0, *)`, `(*, 85]`, `0..*`";
+
+/// One end of a range: `Ok(None)` for `*`.
+fn bound(s: &str) -> Result<Option<f64>, String> {
+    let s = s.trim();
+    if s == "*" {
+        return Ok(None);
+    }
+    if s.is_empty() {
+        return Err("an end is empty; write `*` for an open end".into());
+    }
+    let lower = s.to_ascii_lowercase();
+    match s.parse::<f64>() {
+        Ok(v) if v.is_finite() => Ok(Some(v)),
+        _ if lower.contains("inf") || s.contains('\u{221e}') => Err(format!("`{s}` is not a bound; write `*` for an open end")),
+        _ => Err(format!("`{s}` is not a number")),
+    }
+}
+
 impl Interval {
-    /// `lo..hi` (closed) or `[lo, hi]`, `(lo, hi)`, `[lo, hi)`, `(lo, hi]`; `None` if it does not parse or `lo > hi`.
+    /// `lo..hi` (closed) or `[lo, hi]`, `(lo, hi)`, `[lo, hi)`, `(lo, hi]`, either end `*` (open); `None` if it does
+    /// not parse, `lo > hi`, a `*` end has a square bracket or both ends are `*`.
     pub fn parse(text: &str) -> Option<Interval> {
+        Interval::parse_checked(text).ok()
+    }
+
+    /// [`Interval::parse`], or why `text` is not an interval.
+    pub fn parse_checked(text: &str) -> Result<Interval, String> {
         let t = text.trim();
-        let num = |s: &str| s.trim().parse::<f64>().ok().filter(|v| v.is_finite());
         let (lo, hi, lo_open, hi_open) = if let Some(first) = t.chars().next().filter(|c| matches!(c, '[' | '(')) {
-            let last = t.chars().last()?;
-            if !matches!(last, ']' | ')') || t.len() < 2 {
-                return None;
+            let last = t.chars().last().filter(|c| matches!(c, ']' | ')') && t.len() >= 2).ok_or("a bracketed range ends with `]` or `)`")?;
+            let inner = &t[first.len_utf8()..t.len() - last.len_utf8()];
+            let (a, b) = inner.split_once(',').ok_or("a bracketed range has two ends separated by `,`")?;
+            let (lo, hi) = (bound(a)?, bound(b)?);
+            if (lo.is_none() && first == '[') || (hi.is_none() && last == ']') {
+                return Err("the bracket on a `*` end must be round, as an open end is never reached".into());
             }
-            let inner = &t[1..t.len() - 1];
-            let (a, b) = inner.split_once(',')?;
-            (num(a)?, num(b)?, first == '(', last == ')')
+            (lo, hi, first == '(', last == ')')
         } else {
-            let (a, b) = t.split_once("..")?;
-            (num(a)?, num(b)?, false, false)
+            let (a, b) = t.split_once("..").ok_or("expected `lo..hi` or a bracketed interval")?;
+            let (lo, hi) = (bound(a)?, bound(b)?);
+            (lo, hi, lo.is_none(), hi.is_none())
         };
-        (lo <= hi).then_some(Interval { lo, hi, lo_open, hi_open })
+        if lo.is_none() && hi.is_none() {
+            return Err("both ends are `*`; a range needs one bound at least (leave `range:` out for none)".into());
+        }
+        let (lo, hi) = (lo.unwrap_or(f64::NEG_INFINITY), hi.unwrap_or(f64::INFINITY));
+        if lo > hi {
+            return Err(format!("the low end {} is above the high end {}", crate::expr::format_number(lo), crate::expr::format_number(hi)));
+        }
+        Ok(Interval { lo, hi, lo_open, hi_open })
     }
 
     pub fn contains(&self, x: f64) -> bool {
         (x > self.lo || (x == self.lo && !self.lo_open)) && (x < self.hi || (x == self.hi && !self.hi_open))
     }
 
-    /// Whether every value of `self` is in `outer`.
+    /// Whether every value of `self` is in `outer`. An open end of `outer` admits anything on its side; a closed or
+    /// finite end of `outer` is not within an open end of `self`.
     pub fn within(&self, outer: &Interval) -> bool {
         let lo_ok = self.lo > outer.lo || (self.lo == outer.lo && (!outer.lo_open || self.lo_open));
         let hi_ok = self.hi < outer.hi || (self.hi == outer.hi && (!outer.hi_open || self.hi_open));
         lo_ok && hi_ok
     }
 
+    /// The interval in bracket notation, `*` for an open end.
     pub(crate) fn text(&self) -> String {
-        let n = |v: f64| crate::expr::format_number(v);
+        let n = |v: f64| if v.is_finite() { crate::expr::format_number(v) } else { "*".to_string() };
         format!("{}{}, {}{}", if self.lo_open { '(' } else { '[' }, n(self.lo), n(self.hi), if self.hi_open { ')' } else { ']' })
     }
 }
@@ -215,8 +253,11 @@ pub fn check(elements: &[RawElement], resolver: &Resolver) -> Vec<Finding> {
 
         let own_range = fm.range.as_ref().map(|r| (r.as_str(), r.as_str().and_then(Interval::parse)));
         match own_range {
-            Some((Some(raw), None)) => out.push((true, "E680", file.clone(), format!("{name}: range '{raw}' is not an interval (use `lo..hi`, `[lo, hi]`, `(lo, hi)`, `[lo, hi)` or `(lo, hi]` with lo <= hi)"))),
-            Some((None, _)) => out.push((true, "E680", file.clone(), format!("{name}: range must be text such as `0..250`"))),
+            Some((Some(raw), None)) => {
+                let why = Interval::parse_checked(raw).err().unwrap_or_default();
+                out.push((true, "E680", file.clone(), format!("{name}: range '{raw}' is not an interval: {why} ({RANGE_FORMS})")))
+            }
+            Some((None, _)) => out.push((true, "E680", file.clone(), format!("{name}: range must be text such as `0..250` or `[0, *)`"))),
             _ => {}
         }
         let own_pattern = fm.pattern.as_ref().and_then(Yaml::as_str);
