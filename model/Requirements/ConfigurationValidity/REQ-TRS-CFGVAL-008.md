@@ -30,3 +30,7 @@ be variant-retained, not dropped.
 `implied` with the selected child, or `mandatory` — and `matrix --features` shall show a selection
 the tree implies as `(✓)`, apart from an authored `✓`. `params export` shall produce the same
 `projection-hash` for a Configuration as before this requirement.
+
+A stage view other than the Configuration's own stage (`matrix --stage`) shall apply its open set to
+the closure taken at the Configuration's own stage; the closure is not recomputed per view (owner
+decision 2026-12-22).
