@@ -20,8 +20,8 @@ unknown type prints the full list).
     --tag <t>        Keep only elements whose tags: include t. Repeatable; repeated tags are ANDed
                      (the element must carry every one).
     --feature <F>    Keep only elements gated by FeatureDef F (via appliesWhen), including
-                     those with an inline features:/connections: entry gated by F or a
-                     feature beneath it (GH #601).
+                     those with an inline usage entry (features:) or connections: entry gated
+                     by F or a FeatureDef beneath it (GH #601).
     --metadata <D>   Keep only elements that apply the stereotype MetadataDef D
                      (a `metadata:` application; matched by qname or last segment).
                      Repeatable: every one must hold. `A,B` accepts either; a leading `!`

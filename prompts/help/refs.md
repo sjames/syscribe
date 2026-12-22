@@ -8,7 +8,7 @@
 ## DESCRIPTION
 Reports the inbound references to an element, including user-defined links
 (`links:` entries of a type declared in `[linkTypes]`, labelled with the type
-name). A `subsets:` reference is listed as `subsets`, and one on an inline `features:` entry
+name). A `subsets:` reference is listed as `subsets`, and one on an inline `features:` usage entry
 as `feature.subsets` (GH #600), as `links` and `context` also show it. For a Configuration it also lists the TestCases that run in it. Given a source module path, it reports the
 architecture element(s) that declare it under implementedBy.
 
@@ -20,7 +20,7 @@ adds an *Item and question citations* section listing every item-level citation 
 REQ-X. See `help Requirement` for the anchor and reference syntax.
 
 **Value references and copied values (GH #452).** `refs <Elem>.<attr>` (an element id
-or qualified name, then an attribute: a `features:` entry with a value, an Attribute
+or qualified name, then an attribute: a `features:` usage entry with a value, an Attribute
 child, a tagged value `Stereotype.key` or a budget field such as `ram`) prints the
 attribute's current value and unit, then three sections: every value reference
 `{{Elem.attr}}` to it (*Uses*, including a state machine's guards, timers and effects, shown
@@ -31,7 +31,7 @@ previous value from the git history of the attribute's file (W096). Replace each
 with the reference. Values below 10 and years are never searched for.
 
 **Variant-dependent attributes (GH #601).** When the attribute is held by an alternative
-group (same-name `features:` entries gated by `appliesWhen:`) or bound to a feature
+group (same-name `features:` usage entries gated by `appliesWhen:`) or bound to a PLE feature
 parameter (`value: "{{Features::F.p}}"`), `Value:` lists every alternative with its
 condition (`253 V when Features::Grid::EU`) or the parameter it is bound to
 (`bound to Features::F.p`), followed by the parameter's binding window when it declares one

@@ -5,7 +5,8 @@
 
 ## DESCRIPTION
 Prints an element's frontmatter fields (type, status, integrity level, extRef,
-domain, …), its inline features, and its documentation body. Accepts a qualified
+domain, …), its inline usage entries (the SysML `features:` list — not PLE
+features, which are `FeatureDef` elements), and its documentation body. Accepts a qualified
 name (Pkg::Sub::Name) or a stable id (REQ-*, TC-*, SG-*, …). User-defined links
 (`links:`) appear as one `links.<type>` row per link type.
 
@@ -20,8 +21,8 @@ its unit (`{{PolicydBounds.snapshotFixedBytes}}` → `47244 B`). The file keeps 
 an unresolvable reference is printed as written (`validate` reports it as `E331`).
 `refs Elem.attr` lists every use and every copied value.
 
-Values that differ between products (GH #601). The `## Features` table has `Value` and `When`
-columns: each entry's `value:` (else `default:`) with its unit, and its own `appliesWhen:`. An
+Values that differ between products (GH #601). The `## Features` table (the `features:` usage
+entries) has `Value` and `When` columns: each entry's `value:` (else `default:`) with its unit, and its own `appliesWhen:`. An
 *alternative group* (same-name entries gated by `appliesWhen:`) is listed one row per alternative,
 each with its value and condition; a value bound to a feature parameter is shown with its
 placeholder (`{{Features::Inv.limitV}} V`). Without `--config` a value reference to either stays as
@@ -32,10 +33,10 @@ base file's (an edit with `--expect-hash` is still checked against the file). An
 of the Configuration is an error (exit 1).
 
 Binding time of an entry (GH #612, `ADR-SYS-BT-002`). An entry has no binding time of its own:
-its value is decided when the parameter it is bound to is, its presence when the features that
-gate it are. Without `--config`, a bound value is followed by its parameter's window
-(`{{Features::Propulsion.maxCurrentA}} A [load..runtime]`) and a gate feature that declares a
-window by it (`not Features::Telemetry [load..runtime]`). With `--config`, only what is still open
+its value is decided when the feature parameter it is bound to is, its presence when the PLE
+features that gate it are. Without `--config`, a bound value is followed by its parameter's window
+(`{{Features::Propulsion.maxCurrentA}} A [load..runtime]`) and a gating PLE feature that declares
+a window by it (`not Features::Telemetry [load..runtime]`). With `--config`, only what is still open
 at the Configuration's stage is marked: a value with its source and what is left of the window
 (`40 A (default; open, load..runtime)`; `20 Hz (initial; open at runtime)` for a value a
 `runtime`-stage Configuration set; `unbound` when nothing supplies one), an undecided gate

@@ -12,11 +12,13 @@ The capability has four layers, each building on the last, plus an optional fift
 4. **Projection** — view and validate one variant (`--config`).
 5. **Hierarchical composition** — consolidate other, already-configured product lines (`subConfigurations:`; opt-in, §5 below).
 
+The words this guide uses — and the names ISO/IEC 26580 and other PLE tools give the same things — are collected in [Terminology](#terminology) at the end. Note one collision up front: a **PLE feature** is a `FeatureDef`; the `features:` list on a `PartDef`, `Part` or other element holds SysML **usage entries** (attributes, ports, parts), which have nothing to do with product-line variability.
+
 ---
 
 ## 1. The feature model
 
-A **`FeatureDef`** is one node of the feature tree — a selectable characteristic. Nesting (directory or `parentFeature:`) forms the tree; `groupKind:` gives the variability type.
+A **`FeatureDef`** is one node of the feature tree — a selectable characteristic of a product (a *PLE feature*, not a `features:` usage entry). Nesting (directory or `parentFeature:`) forms the tree; `groupKind:` gives the variability type.
 
 ```yaml
 # Features/Platform/_index.md        (a mandatory XOR group)
@@ -50,7 +52,7 @@ groupKind: optional
 ---
 ```
 
-Two orthogonal axes (`ADR-FM-003`):
+Two orthogonal axes ([`ADR-FM-003`](https://github.com/sjames/syscribe/tree/main/qual/ADRs), a decision of the tool-qualification model under `qual/`):
 
 - **`groupKind`** describes how a feature's **children** are grouped: `optional` · `alternative` (XOR) · `or`.
 - **`mandatory: true`** describes the feature's **membership** relative to its parent — selected whenever the parent is (or always, at top level). It is independent of `groupKind`, so a node can be a *mandatory XOR group* as above. (The legacy `groupKind: mandatory` is a shorthand for `mandatory: true` on a leaf.)
@@ -160,7 +162,7 @@ New findings specific to this form: `E231` (an entry has no `name:`, isn't a map
 
 `appliesWhen:` conditions **any** element (including a `TestCase`) on a boolean expression over `FeatureDef` qualified names:
 
-An inline `features:` usage or a `connections:`/`flowConnections:`/`bindingConnections:`/`successionConnections:` entry may carry its own `appliesWhen:` too; it is in a `--config` projection (and its diagram, `diff`, `validate --config`) only where the condition holds, exactly as a child element would be. `diff` lists such entries under "Inline usages and connections that differ" (`usages` in `--json`). Gate a connection together with the usage it joins. A child `Part` element cannot carry `role:`, so a variant-specific actor is an inline entry with `role: external` and `appliesWhen:`.
+An inline usage entry (an entry of an element's `features:` list) or a `connections:`/`flowConnections:`/`bindingConnections:`/`successionConnections:` entry may carry its own `appliesWhen:` too; it is in a `--config` projection (and its diagram, `diff`, `validate --config`) only where the condition holds, exactly as a child element would be. `diff` lists such entries under "Inline usages and connections that differ" (`usages` in `--json`). Gate a connection together with the usage it joins. A child `Part` element cannot carry `role:`, so a variant-specific actor is an inline entry with `role: external` and `appliesWhen:`.
 
 The entry's condition is **conjoined** with the element's effective condition and with the condition of every `features:` entry it is nested in (a nested entry is dropped with its holder), so it is not a second `appliesWhen:` on the root-to-leaf path and `E228` does not apply. Its operands are checked as an element's are: a malformed expression or an operand that is not a `FeatureDef` is `E209`, naming the entry by its path (`outer.inner`, `connections[0]`). `feature <F>` lists such entries under *Gates* (`Elem.entry`, also for a feature beneath `F`), and `list --feature <F>` their owners.
 
@@ -168,7 +170,7 @@ The entry's condition is **conjoined** with the element's effective condition an
 
 Keep one element and state the value inside it, in one of two ways (`ADR-SYS-VARVAL-001`):
 
-- **It follows a selection** (EU or US): write same-name `features:` entries, one per alternative, gated by exclusive `appliesWhen:` conditions — an *alternative group*.
+- **It follows a selection** (EU or US): write same-name `features:` usage entries, one per alternative, gated by exclusive `appliesWhen:` conditions — an *alternative group*.
 - **It is a parameter of the product** (bound per Configuration, ranged, possibly derived): bind it once with a whole-value placeholder — see [bound values](#bound-values) below.
 
 ```yaml
@@ -178,7 +180,7 @@ features:
   - {name: limit, value: "{{Features::Inverter.limitV}}"}     # bound: one line in total
 ```
 
-`export --config CONF-US` (and `validate --config`, diagrams, the generator request, baselines with `frozenScope.config`) sees one `maxV`, 132 V. Same-name entries of one list (each nesting level on its own; a feature inherited through `supertype:`/`typedBy:` is a redefinition, not part of the group) are checked:
+`export --config CONF-US` (and `validate --config`, diagrams, the generator request, baselines with `frozenScope.config`) sees one `maxV`, 132 V. Same-name entries of one list (each nesting level on its own; a usage entry inherited through `supertype:`/`typedBy:` is a redefinition, not part of the group) are checked:
 
 | Code | When |
 |---|---|
@@ -253,7 +255,7 @@ A typed numeric or enumerated frontmatter field can take its value from a parame
 
 **Executable scenario steps** (GH #609, `REQ-TRS-PHOLD-004`). In a TestCase with a `subject:`, a placeholder in a step line (`Given`/`When`/`Then`/`And`/`But`/`*`) or an `Examples:` row of a `gherkin` block is read too, although it is inside a fence: under `--config` it takes the value the same placeholder takes in the machine (binding, fixed value, derived value, default), with the machine's unit rule (as written; a unit after it, `When {{Features::Mppt::GlobalScan.scanPeriodS}} s elapses`, or `|unit`). Feature, Scenario and Examples titles are never substituted, so a scenario keeps its title, and its recorded results, in every product. Without `--config` the step keeps the placeholder and errors quoting it, as a machine does; `validate` checks the steps at the values it checks the machines at (defaults, or the bound values with `validate --config`; `W248` names a TestCase whose step reads a parameter with no default), so no `E886` points at the braces. The rules below apply to these placeholders, and `feature <qname>` lists the TestCase as a consumer. A gherkin block of a TestCase with no `subject:` is documentation and stays literal. A step that reads the same parameter as the machine changes with it, so it cannot catch a wrong value ([knockout](knockout.md)): keep a scenario with an independent expected value.
 
-<a id="bound-values"></a>**Bound values** (GH #601, `REQ-TRS-VARVAL-004`). The `value:` and `default:` of a `features:` entry, an `Attribute`'s `value:` and an `AttributeDef`'s `default:` may be a whole-value placeholder too (`value: "{{Features::Inverter.limitV}}"`; exactly one placeholder, quoted, no `|unit`; other text stays a string). The base model keeps it; a projection substitutes the binding, else the fixed, derived or default value, typed as a number, Boolean or string, and an entry with no `unit:` takes the parameter's. An entry `unit:` that differs from the parameter's (`SI::` ignored) is `E254`; when the parameter declares no unit, the entry's `unit:` is accepted and gives the value its meaning. The rules below apply with the entry's own `appliesWhen:` (and its enclosing entries') counting for `E242`, and a bound value outside the parameter's `range:`/`enumValues:` is `E247`. A data-type range (`E681`/`E682`), an enumeration literal (`E684`), a reference (`E685`/`W684`) and the number of values (`E686`) are checked on the substituted value, under `--config` ([Definitions and Usages](definitions-and-usages.md)). The owner is a consumer of the parameter in `feature <F>`, `links` and `refs <F>`.
+<a id="bound-values"></a>**Bound values** (GH #601, `REQ-TRS-VARVAL-004`). The `value:` and `default:` of a `features:` usage entry, an `Attribute`'s `value:` and an `AttributeDef`'s `default:` may be a whole-value placeholder too (`value: "{{Features::Inverter.limitV}}"`; exactly one placeholder, quoted, no `|unit`; other text stays a string). The base model keeps it; a projection substitutes the binding, else the fixed, derived or default value, typed as a number, Boolean or string, and an entry with no `unit:` takes the parameter's. An entry `unit:` that differs from the parameter's (`SI::` ignored) is `E254`; when the parameter declares no unit, the entry's `unit:` is accepted and gives the value its meaning. The rules below apply with the entry's own `appliesWhen:` (and its enclosing entries') counting for `E242`, and a bound value outside the parameter's `range:`/`enumValues:` is `E247`. A data-type range (`E681`/`E682`), an enumeration literal (`E684`), a reference (`E685`/`W684`) and the number of values (`E686`) are checked on the substituted value, under `--config` ([Definitions and Usages](definitions-and-usages.md)). The owner is a consumer of the parameter in `feature <F>`, `links` and `refs <F>`.
 
 v1 covers an element's Markdown body and `name`, the typed fields above, bound values and executable scenario steps. Rules: `E240` (placeholder used but no feature model or no configuration), `E241` (unknown feature or parameter), `E242` (the element is active in a configuration that does not select the feature — gate it with `appliesWhen`), `E243`/`W245` (no binding, value or default in a configuration where the element is active; error for approved elements, warning for drafts), `W246` (a parameter bound by the running system gets no initial value from a Configuration that activates the placeholder; see [binding time](#binding-time-and-staged-configuration)). Note: configurations that select the same features but bind different parameters are told apart by the configuration the command resolved last (the lens), not by the selection alone.
 
@@ -292,9 +294,11 @@ parameters:
 
 The value is computed from the Configuration's effective values (its binding, else the fixed `value:`, else a derived value, else the `default:`) and then used wherever a bound value is: `show` and `configure` print it with source `derived`, `build-config` exports it through its `buildVar` (a derived value that cannot be computed is an error, not an omission), `parameterConstraints` and `{{Features::Disk.superMiB}}` placeholders read it, and `range:` checks it. Binding a derived parameter in a Configuration is `E204`. `E207` is a cycle among the parameters of one feature, `E248` an expression that does not parse or fails for a Configuration whose inputs all have values (a circular reference across features, a dimension or domain error), and `E249` a derived value outside `range:` or not a whole number for an `Integer` parameter. A parameter whose inputs are still open is simply not derivable yet and raises nothing.
 
-### Configuration inheritance — `derivedFrom:`
+### Configuration specialization — `derivedFrom:`
 
-A `Configuration` may extend **one** base `Configuration` of the same model (by `CONF-*` id or qname) and declare only what differs:
+A `Configuration` may extend **one** base `Configuration` of the same model (by `CONF-*` id or qname) and declare only what differs. This is **specialization** in the sense of *staged configuration by specialization* (Czarnecki, Helsen and Eisenecker 2005): the derived Configuration takes the base's decisions and adds its own, so a chain of them narrows the product step by step. It is **not** *multilevel configuration*, where each level configures a different feature model; the nearest syscribe construct to that is `subConfigurations:` (§5), where each tier selects from its own feature model. See [Terminology](#terminology).
+
+One difference from the strict form: an unstaged child may *override* a base selection (switch a feature the base selected to `false`), which a pure specialization never does. A staged chain (`bindingStage:`, below) is strict — a later stage may not rebind what an earlier stage closed (`E754`) and may only narrow (`E755`, `E756`).
 
 ```yaml
 # Configurations/CONF-UAV-HVY-LR-001.md
@@ -375,7 +379,7 @@ syscribe -m model/ feature-check
 
 ### `feature-check --deep` — SAT-backed whole-space analysis
 
-Encodes the Boolean feature layer and reasons over **all** valid configurations (deterministic, pure-Rust [batsat], comfortably ~500 features; see `ADR-FM-002`):
+Encodes the Boolean feature layer and reasons over **all** valid configurations (deterministic, pure-Rust [batsat], comfortably ~500 features; see [`ADR-FM-002`](https://github.com/sjames/syscribe/tree/main/qual/ADRs) in the tool-qualification model under `qual/`):
 
 | Result | Code |
 |---|---|
@@ -436,7 +440,7 @@ parameterNarrowing: { Features::Propulsion.motorKV: "950..1100" }   # shrink wha
 - **Stages** are `compile < load < runtime`, refinable per project (`[bindingTimes]` in `.syscribe.toml`; list them with `binding-times`). A window is checked (`E230`, `E750`), a dependent may not close before what it depends on opens (`E229`), and a staged Configuration may bind only what its stage can (`E752`), not earlier than its base (`E753`), not rebind what a staged ancestor closed (`E754`), and only narrow (`E755`, `E756`).
 - **What is left.** `residual --config CONF-X` lists the features and parameters still open, grouped by the stage each can next be bound at and that stage's binder, with the three-valued state of each `parameterConstraints:` entry (a constraint the bound values already break is `E221`/`W025` now, whatever the open parameters become). `configure CONF-X --stage load` restricts the forced/free report to what that stage can decide. `feature-check --deep` reports the Configuration that closed the last valid completion (`E758`). `validate` checks a staged Configuration's selection three-valued: a feature still open at its stage is unknown, so only what no later stage can repair is reported (`E216`–`E220`, `E244`; *Configuration validity* above).
 - **Where a value came from.** `show` and `configure` give every effective value its source (own, inherited from a named ancestor, `bindTo:`, derived, fixed, default) and the stage it was bound at.
-- **Entries take their binding time from what they depend on** (GH #612, `ADR-SYS-BT-002`). A `features:` entry, an inline connection, an `Attribute` or an `AttributeDef` has no `bindingTime:` of its own (one written on an entry is `W047`). Its value is decided when the parameter it is bound to is, its presence when the features that gate it are. `show <Elem>` follows a bound value with its parameter's window and a gate feature with its window (`{{Features::Propulsion.maxCurrentA}} A [load..runtime]`, `Features::Telemetry [load..runtime]`); `show <Elem> --config CONF-X` marks only what is still open at that stage — `40 A (default; open, load..runtime)` at the `compile` Configuration, `20 Hz (initial; open at runtime)` at the `runtime` one, `(undecided)` for a gate whose feature no stage has decided yet. `show --json --config` and MCP `get_element` with `config` carry each entry's derived `binding` (`open`, `presence`, the value's `source`/`stage`, `dependsOn` with windows); `refs Elem.attr` prints the window and, with `--config`, the mark; `feature <F>` lists consumers per entry; the generator request adds `consumedByEntries` per parameter and `gates` per feature.
+- **Entries take their binding time from what they depend on** (GH #612, `ADR-SYS-BT-002`). A `features:` usage entry, an inline connection, an `Attribute` or an `AttributeDef` has no `bindingTime:` of its own (one written on an entry is `W047`). Its value is decided when the feature parameter it is bound to is, its presence when the PLE features in its `appliesWhen:` gate are. `show <Elem>` follows a bound value with its parameter's window and a gating PLE feature with its window (`{{Features::Propulsion.maxCurrentA}} A [load..runtime]`, `Features::Telemetry [load..runtime]`); `show <Elem> --config CONF-X` marks only what is still open at that stage — `40 A (default; open, load..runtime)` at the `compile` Configuration, `20 Hz (initial; open at runtime)` at the `runtime` one, `(undecided)` for a gate whose feature no stage has decided yet. `show --json --config` and MCP `get_element` with `config` carry each entry's derived `binding` (`open`, `presence`, the value's `source`/`stage`, `dependsOn` with windows); `refs Elem.attr` prints the window and, with `--config`, the mark; `feature <F>` lists consumers per entry; the generator request adds `consumedByEntries` per parameter and `gates` per feature.
 - **Placeholders at a stage.** A placeholder (in an entry, a body, a field, a machine or a step) whose parameter is still open at a staged Configuration's stage is open, not unbound: no `E243`/`W245` there (as `W017`). A parameter whose window closed without a value still is. `E242` says *undecided* when a later stage can still deselect the feature, naming the stage and window. `W246` warns only where only the running system can still give the value and the Configuration gives no initial value (a `runtime`-stage Configuration that binds it silences it).
 - **Projecting at a stage.** `appliesWhen:` is evaluated three-valued: an element whose condition depends on a feature still open at the Configuration's stage is **retained** and marked variant-retained (`I750`, listed by `validate --config` and `residual`), not dropped; a test that applies only where a retained requirement is absent is `W752`. `matrix --stage S` shows the grid as it can be known at stage `S` (`?` where a feature is still undecided).
 - **Safety.** Late-bound (`load`/`runtime`) variability that reaches an ASIL/SIL/CAL requirement through its `appliesWhen:` or a `{{…}}` placeholder is `W753` unless a verifying `TestCase` lists it in `coversVariability:` (gate with `--deny W753`).
@@ -512,6 +516,62 @@ Each `subConfigurations:` entry resolves like any other cross-reference — loca
 **Zero upward awareness.** A lower tier requires no authoring change, field, or foreknowledge to be consolidated — a descendant parameter that needs an external value just declares `isRequired: true`, no `default:`, exactly as it would in an ordinary single-model `Configuration`. `bindTo:` (component→system propagation) is explicitly not this mechanism and never crosses a `subConfigurations:` boundary.
 
 See `examples/hple-multitier/` for a complete 3-tier worked example (vehicle ← battery-pack ← battery-cell), including the fully-closed and deliberately-incomplete (`W513`-demonstrating) cases.
+
+## Terminology { #terminology }
+
+Syscribe's product-line words, and what ISO/IEC 26580:2021 (*feature-based product line engineering*) and the common PLE tools call the same thing. A term in the ISO column is a defined term of that standard, with its clause; a dash means the standard defines no term for it. Tool terms are marked with the tool; *(academic)* marks a term from the research literature that no standard defines. The FeatureIDE, pure::variants and Kconfig entries follow the term map in `ADR-SYS-CFGVAL-001` where it has one.
+
+### "Feature": two unrelated meanings
+
+| Write | Means | Where |
+|---|---|---|
+| **PLE feature** | A `FeatureDef`: a characteristic that distinguishes one product of the line from another (ISO/IEC 26580 3.4 *feature*). Selected in a `Configuration`, named in `appliesWhen:`. | This guide, spec §9.5–§9.12 |
+| **usage entry** | One entry of an element's `features:` list: a SysML v2 *feature* (attribute, port, part, reference usage) owned by a `PartDef`, `Part`, `PortDef`, … It is part of the design, in every product, unless its own `appliesWhen:` gates it. | Spec §8, [Definitions and Usages](definitions-and-usages.md) |
+
+The two meet only where a usage entry is gated by a PLE feature (`appliesWhen:` on the entry) or bound to a feature parameter (`value: "{{Features::F.p}}"`). Command output keeps its historical labels (`show`'s `## Features` table lists usage entries; `feature <F>` and `features` show PLE features).
+
+### Mapping
+
+| syscribe | ISO/IEC 26580:2021 | Tools |
+|---|---|---|
+| feature model (`FeatureDef` tree, `type: FeatureModel` sheet) | **feature catalogue** (3.5) | feature model (FeatureIDE, pure::variants); feature catalog (Gears); Kconfig tree (Kconfig) |
+| PLE feature (`FeatureDef`) | **feature** (3.4) | feature (FeatureIDE, pure::variants, Gears); config symbol (Kconfig) |
+| `requires:`/`excludes:`, `parameterConstraints:` | **feature constraint** (3.6) | cross-tree constraint (FeatureIDE); relations, constraints (pure::variants); `depends on`, `select` (Kconfig) |
+| `groupKind: alternative` / `or` | **mutually exclusive** (3.9) / **mutually inclusive** (3.10) alternatives | alternative, or group (FeatureIDE, pure::variants); `choice` (Kconfig) |
+| `Configuration` | **bill-of-features** (3.1) | configuration (FeatureIDE); variant description model, VDM (pure::variants); feature profile (Gears); `.config` (Kconfig) |
+| all `Configuration`s of the model | **bill-of-features portfolio** (3.2) | set of VDMs (pure::variants); defconfigs (Kconfig) |
+| the 150% model (requirements, architecture, tests, code links under `appliesWhen:`) | **shared asset supersets** (3.18); with the feature catalogue, the **domain supersets** (3.3) | 150% model *(academic)* |
+| `appliesWhen:` on an element, package or usage entry | **variation point** (3.20) — the identified content plus its mapping from feature selections | presence condition *(academic: Czarnecki and Antkiewicz 2005)*; restriction (pure::variants) |
+| projection (`--config`, `export --config`, `build-config`, generators) | **PLE factory configurator** (3.12) | configurator (Gears); transformation (pure::variants) |
+| the projected model / generated files of one Configuration (the 100% model) | **product asset instance** (3.14) | 100% model *(academic)* |
+| feature `parameters:` | — (no term; 3.5 says *feature options*) | feature attributes (pure::variants, FeatureIDE extended feature models) |
+| `derivedFrom:` between Configurations | — | staged configuration by specialization *(academic: Czarnecki, Helsen and Eisenecker 2005)*; VDM inheritance (pure::variants) |
+| `subConfigurations:` across tiers | — (3.13 mentions "a hierarchy of a product line of product lines" without defining it) | multilevel configuration *(academic: Czarnecki et al. 2005)*; multi product lines *(academic)* |
+| `validate` configuration-validity checks (`E216`–`E220`, `E244`) | the task "check the selections in a bill-of-features for consistency with all of the constraints" (8.4.5.2) | configuration validity (FeatureIDE); model evaluation (pure::variants) |
+| `feature-check --deep` | — | void / dead / false-optional analysis (FeatureIDE; *academic:* Benavides et al. 2010); auto resolver (pure::variants) |
+
+ISO/IEC 26580 deliberately does not call a feature a variation point (3.20, note 1). Spec §9.1–§9.4 also uses *variation* and *variant* in the SysML v2 sense (`isVariation:`/`isVariant:` usages, structural alternatives inside one model); ISO/IEC 26580 *variant* (3.19, from ISO/IEC 26550) is closer to that SysML sense than to "a product". In this guide a *variant* is one product, i.e. one projected Configuration.
+
+### Specialization and multilevel configuration
+
+Czarnecki, Helsen and Eisenecker (2005) name two ways to configure in stages:
+
+- **Specialization** — each stage takes the previous stage's result and removes choices from the *same* feature model, so every stage is a specialised (more decided) version of the one before. A Configuration's `derivedFrom:` is this: the derived Configuration starts from its base's decisions and adds its own. A staged chain (`bindingStage:`) is strict specialization; an unstaged child may also override a base selection, which the strict form does not allow.
+- **Multilevel configuration** — each level configures a *different* feature model, and a choice at one level constrains the next. Syscribe has no constraint propagation between feature models. Its nearest construct is `subConfigurations:` (§5): each tier selects from its own feature model, and the consolidating tier may bind the lower tiers' open parameters, but a lower tier knows nothing of the tier above.
+
+### What a Configuration leaves undecided
+
+| Term | Definition | Where |
+|---|---|---|
+| **partial configuration** | A Configuration judged with some features neither selected nor deselected. In syscribe: a `draft` Configuration (every feature it does not name is open), and a staged Configuration with open features. `configure` always treats the Configuration as partial. Every other Configuration is *complete*: a feature it does not name is deselected (closed world). The term is FeatureIDE's and the literature's (Benavides et al. 2010, "valid partial configuration"); pure::variants calls the mode *partial evaluation*. | `ADR-SYS-CFGVAL-001`, spec §9.8 *Validity against the feature model* |
+| **open** | A feature or parameter whose value the Configuration does not decide and a later decision may still fix. For a `draft` Configuration: every feature it does not name. For a staged Configuration: a feature whose binding window reaches a later stage and that no Configuration of its `derivedFrom:` chain has decided by its stage; a parameter whose window is still open and that nothing binds. Validity checks treat an open feature as *unknown* and report only what no value of it can repair. | spec §9.8 |
+| **undecided** | The projection's name for an open PLE feature of a staged Configuration: a real choice (not abstract or mandatory) that no Configuration of the chain names, whose window reaches a later stage. `params export` writes it `false  # undecided`; `show --config` marks an entry gated by it `(undecided)`. | spec §9.8, §12.8.3 |
+| **residual variability** | Everything a staged Configuration leaves open: its open features and its open parameters, grouped by the stage that can next bind them. Listed by `residual --config <C>`. A syscribe term (`ADR-SYS-BT-001`), not one of ISO/IEC 26580. | spec §9.8 |
+| **variant-retained** (`I750`) | An element whose `appliesWhen:` depends on an open feature, so a staged projection keeps it instead of dropping it, marked as possibly absent from the final product. `validate --config` lists it as the informational `I750`, `residual` lists the same set, and `W752` flags an element that relies on its absence. | spec §9.8 item 9 |
+| **implied ancestor** | A parent (or further ancestor) of a selected PLE feature that the Configuration does not name. It counts as selected for every configuration-validity check (`E216`–`E220`, `E225`) and for `parameterBindings:` (GH #228; GH #617, addendum to `ADR-SYS-CFGVAL-001`). Only an ancestor set explicitly to `false` while a descendant is selected is an error (`E244`). An unnamed *mandatory* feature is not implied the same way: it is reported by `E216`. | spec §9.8, [§1](#1-the-feature-model) |
+| **effective selection** | A Configuration's own `features:` overlaid on its base's effective selection (through `derivedFrom:`), with implied ancestors and the derived values of abstract features. Every command reads it. | spec §9.8 |
+
+**Sources.** ISO/IEC 26580:2021, clause 3 and 8.4.5.2 (terms from the published preview, <https://www.iso.org/standard/43139.html>); the FeatureIDE, pure::variants and Kconfig sources and the Batory, Benavides and Czarnecki papers listed in `ADR-SYS-CFGVAL-001`; Gears terms from BigLever's published material (e.g. the *3-Tiered Methodology* whitepaper, <https://biglever.com/wp-content/uploads/2018/11/3_Tiered_Methodology_Adoption_whitepaper.pdf>); K. Czarnecki, M. Antkiewicz, "Mapping features to models: a template approach based on superimposed variants", GPCE 2005 (presence conditions).
 
 ## Qualification angle
 
