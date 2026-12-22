@@ -2,7 +2,7 @@
 type: ADR
 id: ADR-SYS-PLANITEM-002
 name: "PlanningItem priority: an optional priority: in GitHub's own Urgent/High/Medium/Low vocabulary, an effective priority inherited from the open work that waits on an item, and next ordered by it"
-status: proposed
+status: accepted
 tags:
   - planning
   - agents
@@ -213,81 +213,24 @@ absent own priority) without any file being edited.
   `next` never offers a composite with open steps, so a priority on a composite, or a blocker that is
   a composite, would reach no item `next` can offer (open question 3).
 
-## Open questions
+## Owner decisions (2026-12-22)
 
-1. **Field or tagged value.**
-   - (a) A native `priority:` field on PlanningItem (Decision 1).
-   - (b) A `[planning] priority = "meta.<Def>.<key>"` setting plus an ordered value list; no new field.
-   - (c) Both: the native field, and (b) as a fallback read when the field is absent.
+The owner answered the eight questions on 2026-12-22; each took the recommended option.
 
-   *Recommended: (a).* One vocabulary that the template, `set`, `explain` and the agent guide can name;
-   (c) gives two sources for one fact and a rule for which wins.
-2. **Vocabulary.**
-   - (a) `urgent | high | medium | low`, absent = `medium` — GitHub's default Priority field,
-     lowercased.
-   - (b) `urgent | high | normal | low`, default `normal` — the GH #622 proposal.
-   - (c) `p0 | p1 | p2 | p3`.
-   - (d) (a) plus an explicit `none`, as Linear's "No priority".
-
-   *Recommended: (a).* It follows the precedent of `ADR-SYS-PLANITEM-001` decision 4 (GitHub's own
-   default, verbatim), and Jira and Linear use the same middle word. An absent value already says
-   "not triaged", so (d) adds a value with no new meaning.
-3. **Edges of "waits on".**
-   - (a) `blockedBy:` to an open PlanningItem only (the issue's proposal 3).
-   - (b) (a), plus parent → open child.
-   - (c) (b), plus child → parent (a step raises its composite).
-
-   *Recommended: (b).* `next` offers steps, not composites with open steps, so without the parent edge a
-   priority set on a composite, or reached through a composite blocker, never changes what `next`
-   offers. (c) raises a composite whose priority `next` does not use while it has open steps, and it
-   would let one urgent step raise all its siblings through the parent.
-4. **A blocker that is not a PlanningItem** (an ADR, a Requirement, another element; or a question
-   `PI-X#Qn`).
-   - (a) Raises nothing: only PlanningItems carry a priority.
-   - (b) Raises the open PlanningItems whose `achieves:` names the unmet blocker; a cited question
-     raises nothing.
-   - (c) (b), and a cited question raises the item that owns the question.
-
-   *Recommended: (b).* An undecided ADR is the case `REQ-TRS-PLANITEM-007` names, and the work that
-   decides it is a PlanningItem that achieves it. (c) raises an item whose own work does not answer the
-   question, and an answer is not something `next` offers (`questions` lists open questions).
-5. **Order within the candidates.**
-   - (a) Effective priority, then `resumable`, then id (Decision 3).
-   - (b) `resumable`, then effective priority, then id: started work is always finished first.
-   - (c) (a), with the own priority before `resumable` (an item urgent in its own right before one only
-     raised to urgent).
-
-   *Recommended: (a).* It is the issue's rule ("within one priority keeps today's order"), and an
-   urgent item should not wait behind an unrelated started `low` item. (c) puts the blocker of urgent
-   work behind unrelated urgent work, although finishing the blocker is what lets the waiting urgent
-   item start.
-6. **Interaction with `claim`, `W311` and the agent policy.**
-   - (a) None: priority only orders `next`.
-   - (b) (a), and `claim` notes when a more pressing unclaimed candidate exists.
-   - (c) (a), and a `[agents]` policy key reserving some levels (e.g. setting `urgent`) to a person,
-     as `human_only_status` does for statuses.
-
-   *Recommended: (a) now.* (b) and (c) are additive later. (c) only matters once agents are seen
-   raising their own items; the commit attribution (`--by`, `log`) already shows who set a priority.
-7. **`list` and `steps` filtering.**
-   - (a) `list PlanningItem --priority <levels>` on the own priority; both fields in `--json`; `steps`
-     shows but does not filter.
-   - (b) As (a), but `--priority` matches the effective priority.
-   - (c) As (a), plus `--effective-priority <levels>` and `steps --priority <levels>`.
-
-   *Recommended: (a).* `--priority` matches what is written, as `--status` does; `next` is the view
-   of the effective priority. (c) can be added once a need appears.
-8. **Form of the record.**
-   - (a) This ADR, accepted as its own decision; `ADR-SYS-PLANITEM-001` gets a one-line addendum
-     pointing to it, recorded with `amendment.add kind=clarification`.
-   - (b) On acceptance, the Decision is copied into `ADR-SYS-PLANITEM-001` as "Addendum: `priority:`
-     (GH #622)", as `blockedBy:` and `assignedTo:` were; this ADR is then withdrawn and the
-     requirements' `breakdownAdr:` move to `ADR-SYS-PLANITEM-001`.
-   - (c) As (b), but this ADR stays as the record of the alternatives and is marked `superseded`.
-
-   *Recommended: (a).* `ADR-SYS-PLANITEM-001` is `accepted`, and every later edit to it now needs an
-   amendment record (`REQ-TRS-AMEND-*`). A separate ADR keeps the alternatives and open questions as
-   reviewed, and the requirements can keep pointing at it.
+1. **Field or tagged value:** a native `priority:` field on `PlanningItem`.
+2. **Vocabulary:** `urgent | high | medium | low` (GitHub's default Priority field, lowercased);
+   absent ranks as `medium`; a bad value is `E729` with a hint (`normal` → `medium`).
+3. **Links that pass priority on:** `blockedBy:` naming an open PlanningItem, and parent to each
+   open child.
+4. **Blockers that are not PlanningItems:** an unmet one raises the open PlanningItems whose
+   `achieves:` names it; a cited question raises nothing.
+5. **Tie-break:** effective priority, then resumable, then id.
+6. **claim / W311 / agent policy:** no interaction.
+7. **Filtering:** `list --priority` matches the own priority (`medium` also matches an absent
+   one); `steps`, `show` and `context` display it.
+8. **Form of the record:** this ADR stays its own decision; ADR-SYS-PLANITEM-001 gets a pointer
+   addendum recorded with `amendment.add`, and `REQ-TRS-NEXT-001` (approved) a scope-change
+   amendment for the new order.
 
 ## Sources
 
