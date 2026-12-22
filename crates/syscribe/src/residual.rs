@@ -1,6 +1,7 @@
 //! `residual --config <Configuration> [--json]` — the variability a Configuration leaves
 //! open, grouped by the stage it can next be bound at and by that stage's binder
-//! (`REQ-TRS-BT-016`, `ADR-SYS-BT-001`). Read-only.
+//! (`REQ-TRS-BT-016`, `ADR-SYS-BT-001`), and the constraints those open choices can break
+//! (`REQ-TRS-BT-041`). Read-only.
 
 use syscribe_model::element::{ElementType, RawElement};
 use syscribe_model::residual::{residual, Residual};
@@ -74,6 +75,28 @@ fn print_text(r: &Residual) {
         for c in &r.constraints {
             let open = if c.open.is_empty() { "—".to_string() } else { c.open.join(", ") };
             println!("| {} — `{}` | {} | {} |", c.id, c.expression, c.state.name(), open);
+        }
+        println!();
+    }
+    if !r.breakable.is_empty() {
+        println!("## Constraints the open choices can break");
+        println!();
+        println!("A late-bound values file cannot express these rules, so the running system has to enforce them.");
+        println!();
+        println!("| Kind | Rule | Status | Example |");
+        println!("|---|---|---|---|");
+        for b in &r.breakable {
+            let rule = match (&b.id, &b.applies_when) {
+                (Some(id), Some(aw)) => format!("{id} — `{}` when `{aw}`", b.label),
+                (Some(id), None) => format!("{id} — `{}`", b.label),
+                (None, _) => b.label.clone(),
+            };
+            let example = if b.example.is_empty() {
+                "—".to_string()
+            } else {
+                b.example.iter().map(|(k, v)| format!("{k} = {}", v.render())).collect::<Vec<_>>().join(", ")
+            };
+            println!("| {} | {} | {} | {} |", b.kind, rule, b.status.name(), example);
         }
     }
 }

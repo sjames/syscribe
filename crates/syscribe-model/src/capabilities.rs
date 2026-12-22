@@ -185,6 +185,10 @@ pub const REGISTRY: &[Capability] = &[
         uses_element: Some(has_one_sided_range),
         ..cap("oneSidedRange", "0.67.0", &["value:AttributeDef.range=[lo, *)|(*, hi]|lo..*|*..hi", "value:features[].range=[lo, *)|(*, hi]|lo..*|*..hi"], "GH #628")
     },
+    Capability {
+        uses_config: Some(|t| has_key(t, "variability", &["residual_constraints", "residualConstraints"])),
+        ..cap("residualConstraints", "0.67.0", &["config:[variability] residual_constraints"], "GH #632")
+    },
     // A change of meaning, not a key: nothing in a model shows it, so it is only ever named in `requires`.
     cap("effectiveSelection", "0.67.0", &["value:Configuration.features implied ancestors and mandatory members"], "GH #623"),
 ];

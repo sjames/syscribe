@@ -114,7 +114,7 @@ fn is_ref_candidate(tok: &str) -> bool {
 
 /// Extract parameter-reference candidate tokens from an expression (any token
 /// containing `::`), for classification by the constraint checker.
-fn extract_param_paths(expr: &str) -> Vec<String> {
+pub(crate) fn extract_param_paths(expr: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut cur = String::new();
     for c in expr.chars() {
@@ -137,7 +137,7 @@ fn extract_param_paths(expr: &str) -> Vec<String> {
 /// literals and parameter references, resolving each reference via `resolve`.
 /// Returns `Some(true/false)` when fully evaluable, `None` when a referenced
 /// parameter is unresolved or the expression cannot be parsed.
-fn eval_constraint(expr: &str, resolve: &dyn Fn(&str) -> Option<f64>) -> Option<bool> {
+pub(crate) fn eval_constraint(expr: &str, resolve: &dyn Fn(&str) -> Option<f64>) -> Option<bool> {
     let arith = (|| {
         let (pos, op) = split_comparison(expr)?;
         let lhs = eval_arith(&expr[..pos], resolve)?;
@@ -1291,86 +1291,27 @@ fn open_set(
 /// through `derivedFrom:` names the ancestor that decided it. Run by `validate` and `feature-check`.
 pub fn configuration_validity_findings(elements: &[RawElement]) -> Vec<Finding> {
     let mut f = Vec::new();
-    let fdefs: Vec<&RawElement> = elements.iter().filter(|e| is(e, ElementType::FeatureDef)).collect();
-    if fdefs.is_empty() || !elements.iter().any(|e| is(e, ElementType::Configuration)) {
+    if !elements.iter().any(|e| is(e, ElementType::Configuration)) {
         return f;
     }
-    let mut fnames: Vec<&str> = fdefs.iter().map(|e| e.qualified_name.as_str()).collect();
-    fnames.sort_unstable();
-    fnames.dedup();
-    let fset: HashSet<&str> = fnames.iter().copied().collect();
-    let by_name: HashMap<&str, &RawElement> = fdefs.iter().map(|e| (e.qualified_name.as_str(), *e)).collect();
-    let (parent, children) = feature_parents(&fdefs);
-    let alias = crate::variability::feature_id_to_qname(elements);
-    // An unresolved target (`E212`) is never selected: a `requires:` of one is `E219` as well, as
-    // `feature-check` has always reported it.
-    let refs = |v: Vec<String>| -> Vec<String> { v.into_iter().map(|r| crate::variability::canon_feature_ref(&r, &alias)).collect() };
-    let requires: HashMap<&str, Vec<String>> =
-        fdefs.iter().map(|e| (e.qualified_name.as_str(), refs(e.frontmatter.requires.as_deref().map(strings_from_seq).unwrap_or_default()))).collect();
-    let excludes: HashMap<&str, Vec<String>> =
-        fdefs.iter().map(|e| (e.qualified_name.as_str(), refs(e.frontmatter.excludes.clone().unwrap_or_default()))).collect();
-    // Children before parents, for the abstract-feature rule below.
-    let depth = |q: &str| {
-        let (mut d, mut cur) = (0usize, q.to_string());
-        while let Some(Some(p)) = parent.get(&cur) {
-            d += 1;
-            if d > fnames.len() {
-                break; // a parentFeature: cycle; E-coded elsewhere
-            }
-            cur = p.clone();
-        }
-        d
-    };
-    let mut bottom_up: Vec<&str> = fnames.clone();
-    bottom_up.sort_by_key(|q| std::cmp::Reverse(depth(q)));
+    let Some(rules) = FeatureRules::new(elements) else { return f };
     let ctx = crate::staging::StageContext::new(elements);
 
     for (i, cfg) in elements.iter().enumerate().filter(|(_, e)| is(e, ElementType::Configuration)) {
         if cfg.frontmatter.feature_selections().is_empty() {
             continue; // W016 already says it selects nothing
         }
-        // The closed effective selection (`ADR-SYS-CFGVAL-002`): an unnamed mandatory member of a
-        // selected parent and an unnamed ancestor of a selected feature are already selected, so
-        // `E216` remains only for a mandatory feature written `false`.
         let sel = ctx.closed_selection(i);
         let implied = cfg.frontmatter.implied_feature_selections();
-        let open = open_set(elements, &ctx, i, &sel, &fnames);
-        let mut val: HashMap<&str, Option<bool>> =
-            fnames.iter().map(|q| (*q, if open.contains(*q) { None } else { Some(sel.get(*q).copied().unwrap_or(false)) })).collect();
-        // Selecting a feature selects its ancestors (GH #228): an ancestor the selection does not
-        // name is implied, so only an explicitly deselected one is `E244`. Children before parents,
-        // so the implication climbs the whole chain.
-        for q in &bottom_up {
-            if val[q] == Some(true) {
-                if let Some(Some(p)) = parent.get(*q) {
-                    if !sel.contains_key(p) {
-                        if let Some(k) = fset.get(p.as_str()).copied() {
-                            val.insert(k, Some(true));
-                        }
-                    }
-                }
-            }
-        }
-        // An abstract feature's value is derived under the closed world; while a feature below it is
-        // still unknown, "not selected" is not yet a fact.
-        for q in &bottom_up {
-            if by_name[q].frontmatter.is_abstract == Some(true)
-                && val[q] == Some(false)
-                && children.get(*q).is_some_and(|ch| ch.iter().any(|c| val.get(c.as_str()).copied().flatten().is_none()))
-            {
-                val.insert(q, None);
-            }
-        }
-        let v = |q: &str| if fset.contains(q) { val.get(q).copied().flatten() } else { Some(false) };
         let id = crate::staging::label(cfg);
 
         // Who decided the features of a violation: the Configuration itself, or only ancestors.
         let chain: Vec<usize> = ctx.ancestors(i);
         let derived: HashSet<&str> = cfg.frontmatter.inherited.as_ref().map(|h| h.derived.iter().map(String::as_str).collect()).unwrap_or_default();
         let own = ctx.own_selection(i);
-        let inherited_from = |feats: &[&str]| -> String {
+        let inherited_from = |feats: &[String]| -> String {
             let decided: Vec<&str> =
-                feats.iter().copied().filter(|q| sel.contains_key(*q) && !derived.contains(q) && !implied.contains_key(*q)).collect();
+                feats.iter().map(String::as_str).filter(|q| sel.contains_key(*q) && !derived.contains(q) && !implied.contains_key(*q)).collect();
             if decided.is_empty() || decided.iter().any(|q| own.contains_key(*q)) {
                 return String::new();
             }
@@ -1395,12 +1336,125 @@ pub fn configuration_validity_findings(elements: &[RawElement]) -> Vec<Finding> 
                 format!(" (inherited from {})", from.join(", "))
             }
         };
-        let mut push = |code: &'static str, msg: String, feats: &[&str]| {
-            f.push(err(code, &cfg.file_path, format!("configuration '{id}': {msg}{}", inherited_from(feats))));
+        for v in rules.configuration_violations(elements, &ctx, i) {
+            f.push(err(v.code, &cfg.file_path, format!("configuration '{id}': {}{}", v.message, inherited_from(&v.features))));
+        }
+    }
+    f
+}
+
+/// One feature rule a selection breaks (`E216`–`E220`, `E244`), as [`configuration_validity_findings`]
+/// reports it, without the Configuration it is reported on.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RuleViolation {
+    pub code: &'static str,
+    pub message: String,
+    /// The features the rule names (the group and its selected children for `E217`/`E218`).
+    pub features: Vec<String>,
+}
+
+/// The feature tree and cross-tree rules a selection is judged against (`ADR-SYS-CFGVAL-001`): one
+/// evaluation, shared by `validate` ([`configuration_validity_findings`]) and `params check`
+/// (`REQ-TRS-BT-040`, [`crate::late_bound`]).
+pub struct FeatureRules<'a> {
+    fnames: Vec<&'a str>,
+    fset: HashSet<&'a str>,
+    by_name: HashMap<&'a str, &'a RawElement>,
+    parent: HashMap<String, Option<String>>,
+    children: HashMap<String, Vec<String>>,
+    requires: HashMap<&'a str, Vec<String>>,
+    excludes: HashMap<&'a str, Vec<String>>,
+    /// Children before parents.
+    bottom_up: Vec<&'a str>,
+}
+
+impl<'a> FeatureRules<'a> {
+    /// `None` when the model declares no `FeatureDef`.
+    pub fn new(elements: &'a [RawElement]) -> Option<Self> {
+        let fdefs: Vec<&RawElement> = elements.iter().filter(|e| is(e, ElementType::FeatureDef)).collect();
+        if fdefs.is_empty() {
+            return None;
+        }
+        let mut fnames: Vec<&str> = fdefs.iter().map(|e| e.qualified_name.as_str()).collect();
+        fnames.sort_unstable();
+        fnames.dedup();
+        let fset: HashSet<&str> = fnames.iter().copied().collect();
+        let by_name: HashMap<&str, &RawElement> = fdefs.iter().map(|e| (e.qualified_name.as_str(), *e)).collect();
+        let (parent, children) = feature_parents(&fdefs);
+        let alias = crate::variability::feature_id_to_qname(elements);
+        // An unresolved target (`E212`) is never selected: a `requires:` of one is `E219` as well, as
+        // `feature-check` has always reported it.
+        let refs = |v: Vec<String>| -> Vec<String> { v.into_iter().map(|r| crate::variability::canon_feature_ref(&r, &alias)).collect() };
+        let requires: HashMap<&str, Vec<String>> =
+            fdefs.iter().map(|e| (e.qualified_name.as_str(), refs(e.frontmatter.requires.as_deref().map(strings_from_seq).unwrap_or_default()))).collect();
+        let excludes: HashMap<&str, Vec<String>> =
+            fdefs.iter().map(|e| (e.qualified_name.as_str(), refs(e.frontmatter.excludes.clone().unwrap_or_default()))).collect();
+        let depth = |q: &str| {
+            let (mut d, mut cur) = (0usize, q.to_string());
+            while let Some(Some(p)) = parent.get(&cur) {
+                d += 1;
+                if d > fnames.len() {
+                    break; // a parentFeature: cycle; E-coded elsewhere
+                }
+                cur = p.clone();
+            }
+            d
+        };
+        let mut bottom_up: Vec<&str> = fnames.clone();
+        bottom_up.sort_by_key(|q| std::cmp::Reverse(depth(q)));
+        Some(FeatureRules { fnames, fset, by_name, parent, children, requires, excludes, bottom_up })
+    }
+
+    /// The rules Configuration `elements[i]` breaks, judged on its closed effective selection
+    /// (`ADR-SYS-CFGVAL-002`) with its [open set](open_set) unknown. `elements` must be the set the
+    /// rules were built from, or one with the same `FeatureDef`s.
+    pub fn configuration_violations(&self, elements: &[RawElement], ctx: &crate::staging::StageContext, i: usize) -> Vec<RuleViolation> {
+        // The closed effective selection (`ADR-SYS-CFGVAL-002`): an unnamed mandatory member of a
+        // selected parent and an unnamed ancestor of a selected feature are already selected, so
+        // `E216` remains only for a mandatory feature written `false`.
+        let sel = ctx.closed_selection(i);
+        let open = open_set(elements, ctx, i, &sel, &self.fnames);
+        self.violations(&sel, &open)
+    }
+
+    /// The rules `sel` breaks with the features in `open` unknown: a rule is broken only when it is
+    /// false for every value of its unknown features.
+    pub fn violations(&self, sel: &std::collections::BTreeMap<String, bool>, open: &HashSet<String>) -> Vec<RuleViolation> {
+        let (fnames, fset, parent, children) = (&self.fnames, &self.fset, &self.parent, &self.children);
+        let mut val: HashMap<&str, Option<bool>> =
+            fnames.iter().map(|q| (*q, if open.contains(*q) { None } else { Some(sel.get(*q).copied().unwrap_or(false)) })).collect();
+        // Selecting a feature selects its ancestors (GH #228): an ancestor the selection does not
+        // name is implied, so only an explicitly deselected one is `E244`. Children before parents,
+        // so the implication climbs the whole chain.
+        for q in &self.bottom_up {
+            if val[q] == Some(true) {
+                if let Some(Some(p)) = parent.get(*q) {
+                    if !sel.contains_key(p) {
+                        if let Some(k) = fset.get(p.as_str()).copied() {
+                            val.insert(k, Some(true));
+                        }
+                    }
+                }
+            }
+        }
+        // An abstract feature's value is derived under the closed world; while a feature below it is
+        // still unknown, "not selected" is not yet a fact.
+        for q in &self.bottom_up {
+            if self.by_name[q].frontmatter.is_abstract == Some(true)
+                && val[q] == Some(false)
+                && children.get(*q).is_some_and(|ch| ch.iter().any(|c| val.get(c.as_str()).copied().flatten().is_none()))
+            {
+                val.insert(q, None);
+            }
+        }
+        let v = |q: &str| if fset.contains(q) { val.get(q).copied().flatten() } else { Some(false) };
+        let mut out = Vec::new();
+        let mut push = |code: &'static str, message: String, feats: &[&str]| {
+            out.push(RuleViolation { code, message, features: feats.iter().map(|s| s.to_string()).collect() });
         };
 
-        for &q in &fnames {
-            let e = by_name[q];
+        for &q in fnames {
+            let e = self.by_name[q];
             let p = parent.get(q).cloned().flatten();
             // E216 — a mandatory member deselected while its parent is selected (a top-level one at
             // all). The closure selects every unnamed one, so only an explicit `false` is left.
@@ -1450,20 +1504,20 @@ pub fn configuration_validity_findings(elements: &[RawElement]) -> Vec<Finding> 
             }
             if v(q) == Some(true) {
                 // E219 / E220 — cross-tree constraints.
-                for r in requires.get(q).into_iter().flatten() {
+                for r in self.requires.get(q).into_iter().flatten() {
                     if v(r) == Some(false) {
                         push("E219", format!("feature '{q}' is selected but its required feature '{r}' is not"), &[q, r.as_str()]);
                     }
                 }
-                for x in excludes.get(q).into_iter().flatten() {
+                for x in self.excludes.get(q).into_iter().flatten() {
                     if v(x) == Some(true) {
                         push("E220", format!("feature '{q}' is selected but its excluded feature '{x}' is also selected"), &[q, x.as_str()]);
                     }
                 }
             }
         }
+        out
     }
-    f
 }
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -1964,6 +2018,186 @@ fn build_encoding(fdefs: &[&RawElement]) -> Encoding {
 
     let is_abstract: HashSet<String> = fdefs.iter().filter(|e| e.frontmatter.is_abstract == Some(true)).map(|e| e.qualified_name.clone()).collect();
     Encoding { var_of, names, files, parent, optional, cons, is_abstract }
+}
+
+/// A feature rule that the open choices of a staged Configuration can break (`REQ-TRS-BT-041`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct OpenRuleBreak {
+    /// `parent`, `mandatory`, `group`, `requires` or `excludes`.
+    pub kind: &'static str,
+    /// The feature that declares the rule (the child of a `parent` rule, the member of a
+    /// `mandatory` one, the group of a `group` one).
+    pub owner: String,
+    /// The other feature of a two-feature rule.
+    pub target: Option<String>,
+    pub label: String,
+    /// The features the rule names (a group and its children).
+    pub features: Vec<String>,
+    /// One combination of open features that breaks it: the free features the rule reads, directly
+    /// or through a mandatory or abstract feature that follows them, sorted by qualified name.
+    pub example: Vec<(String, bool)>,
+}
+
+/// The feature rules `validate` checks (`E216`–`E220`, `E244`: parent, mandatory, group cardinality,
+/// `requires:`, `excludes:`) that some values of the `free` features can break, each with one
+/// example, found with the solver (`REQ-TRS-BT-041`). Every other feature keeps the value `fixed`
+/// gives it (absent means deselected), except a mandatory feature whose parent can change (it
+/// follows the parent) and an abstract one with a child that can change (it is selected exactly
+/// when a child is). A rule that reads no free feature is left to `validate` and is not listed;
+/// neither is one no value of the free features breaks. The other rules are not assumed to hold:
+/// a flat values file can set any combination. Deterministic: the clause order follows the sorted
+/// feature names, and one solver answers the rules in that order. Empty above
+/// [`MAX_DEEP_FEATURES`].
+pub fn breakable_feature_rules(elements: &[RawElement], fixed: &HashMap<String, bool>, free: &HashSet<String>) -> Vec<OpenRuleBreak> {
+    let fdefs: Vec<&RawElement> = elements.iter().filter(|e| is(e, ElementType::FeatureDef)).collect();
+    if fdefs.is_empty() || free.is_empty() || fdefs.len() > MAX_DEEP_FEATURES {
+        return Vec::new();
+    }
+    let enc = build_encoding(&fdefs);
+    let (_, children) = feature_parents(&fdefs);
+    let by_name: HashMap<&str, &RawElement> = fdefs.iter().map(|e| (e.qualified_name.as_str(), *e)).collect();
+    let n = enc.names.len();
+    let parent_of = |q: &str| enc.parent.get(q).cloned().flatten();
+    // Which features can change: the free ones, then whatever follows them.
+    let mut var: Vec<bool> = enc.names.iter().map(|q| free.contains(q)).collect();
+    // The features a dependent one follows.
+    let mut definers: HashMap<usize, (bool, Vec<usize>)> = HashMap::new(); // (mandatory?, vars)
+    loop {
+        let mut changed = false;
+        for (i, q) in enc.names.iter().enumerate() {
+            if var[i] {
+                continue;
+            }
+            let p = parent_of(q).and_then(|p| enc.var_of.get(&p).copied());
+            if is_mandatory_member(by_name[q.as_str()]) && p.is_some_and(|p| var[p]) {
+                definers.insert(i, (true, vec![p.unwrap_or(0)]));
+            } else if enc.is_abstract.contains(q) {
+                let ch: Vec<usize> = children.get(q).into_iter().flatten().filter_map(|c| enc.var_of.get(c).copied()).collect();
+                if !ch.iter().any(|&c| var[c]) {
+                    continue;
+                }
+                definers.insert(i, (false, ch));
+            } else {
+                continue;
+            }
+            var[i] = true;
+            changed = true;
+        }
+        if !changed {
+            break;
+        }
+    }
+
+    // The rules, each with the clauses that state it, in encoding order.
+    struct Rule {
+        kind: &'static str,
+        owner: String,
+        target: Option<String>,
+        clauses: Vec<Vec<Lit>>,
+    }
+    let mut rules: Vec<Rule> = Vec::new();
+    for c in &enc.cons {
+        let (kind, target) = match c.kind {
+            CKind::ChildParent => ("parent", parent_of(&c.owner)),
+            CKind::Mandatory => ("mandatory", parent_of(&c.owner)),
+            CKind::Root => ("mandatory", None),
+            CKind::GroupAtLeast | CKind::GroupAtMost => ("group", None),
+            CKind::Requires | CKind::Excludes => {
+                let other = c.clauses.first().and_then(|cl| cl.get(1)).map(|l| enc.names[l.var].clone());
+                (if c.kind == CKind::Requires { "requires" } else { "excludes" }, other)
+            }
+        };
+        match rules.iter_mut().find(|r| r.kind == kind && r.owner == c.owner && r.target == target) {
+            Some(r) => r.clauses.extend(c.clauses.iter().cloned()),
+            None => rules.push(Rule { kind, owner: c.owner.clone(), target, clauses: c.clauses.clone() }),
+        }
+    }
+    rules.retain(|r| r.clauses.iter().flatten().any(|l| var[l.var]));
+    if rules.is_empty() {
+        return Vec::new();
+    }
+
+    // Definitions, then per rule a selector `b` with `b -> some clause of the rule is false`.
+    let aux: usize = rules.iter().map(|r| 1 + r.clauses.len()).sum();
+    let mut cnf = Cnf::new(n + aux);
+    for (i, q) in enc.names.iter().enumerate() {
+        match (var[i], definers.get(&i)) {
+            (false, _) => cnf.add(vec![if fixed.get(q).copied().unwrap_or(false) { Lit::pos(i) } else { Lit::neg(i) }]),
+            (true, Some((true, d))) => {
+                cnf.add(vec![Lit::neg(i), Lit::pos(d[0])]);
+                cnf.add(vec![Lit::pos(i), Lit::neg(d[0])]);
+            }
+            (true, Some((false, d))) => {
+                let mut any = vec![Lit::neg(i)];
+                any.extend(d.iter().map(|&c| Lit::pos(c)));
+                cnf.add(any);
+                for &c in d {
+                    cnf.add(vec![Lit::pos(i), Lit::neg(c)]);
+                }
+            }
+            (true, None) => {} // free
+        }
+    }
+    let mut next = n;
+    let mut selector: Vec<usize> = Vec::new();
+    for r in &rules {
+        let b = next;
+        next += 1;
+        let mut some = vec![Lit::neg(b)];
+        for cl in &r.clauses {
+            let t = next;
+            next += 1;
+            some.push(Lit::pos(t));
+            for l in cl {
+                cnf.add(vec![Lit::neg(t), Lit { var: l.var, neg: !l.neg }]);
+            }
+        }
+        cnf.add(some);
+        selector.push(b);
+    }
+    let mut solver = crate::solver::Solver::from_cnf(&cnf);
+
+    let mut out = Vec::new();
+    for (r, &b) in rules.iter().zip(&selector) {
+        let Some(model) = solver.solve(&[Lit::pos(b)]) else { continue };
+        let mut feats: Vec<String> = vec![r.owner.clone()];
+        let label = match r.kind {
+            "group" => {
+                let e = by_name[r.owner.as_str()];
+                let gk = e.frontmatter.group_kind.as_deref().unwrap_or("optional");
+                let ch = children.get(&r.owner).cloned().unwrap_or_default();
+                let card = group_card(gk, e.frontmatter.cardinality.as_deref(), ch.len());
+                feats.extend(ch);
+                format!("{gk} group '{}' selects {} of its children", r.owner, card_str(card))
+            }
+            "requires" => format!("'{}' requires '{}'", r.owner, r.target.as_deref().unwrap_or("")),
+            "excludes" => format!("'{}' excludes '{}'", r.owner, r.target.as_deref().unwrap_or("")),
+            "parent" => format!("'{}' is selected only with its parent '{}'", r.owner, r.target.as_deref().unwrap_or("")),
+            _ => match &r.target {
+                Some(p) => format!("mandatory '{}' is selected with its parent '{p}'", r.owner),
+                None => format!("mandatory top-level '{}' is selected", r.owner),
+            },
+        };
+        if let Some(t) = &r.target {
+            feats.push(t.clone());
+        }
+        // The free features behind the rule's own.
+        let mut support: Vec<usize> = feats.iter().filter_map(|q| enc.var_of.get(q).copied()).collect();
+        let mut seen: HashSet<usize> = HashSet::new();
+        let mut example: Vec<(String, bool)> = Vec::new();
+        while let Some(v) = support.pop() {
+            if !seen.insert(v) || !var[v] {
+                continue;
+            }
+            match definers.get(&v) {
+                Some((_, d)) => support.extend(d.iter().copied()),
+                None => example.push((enc.names[v].clone(), model[v])),
+            }
+        }
+        example.sort();
+        out.push(OpenRuleBreak { kind: r.kind, owner: r.owner.clone(), target: r.target.clone(), label, features: feats, example });
+    }
+    out
 }
 
 /// Give every `Configuration` a value for each abstract feature (`REQ-TRS-FMED-004`).

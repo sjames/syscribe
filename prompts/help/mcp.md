@@ -176,7 +176,8 @@ local elements reference, judged by local test cases and derivations only). With
   `.syscribe.toml`) with their rules and instance counts; same data as
   `link-types --json`. Call it before authoring a `links:` field.
 - `residual {configuration}` — the variability a Configuration leaves open, grouped by the
-  stage it can next be bound at, with constraint states; same data as
+  stage it can next be bound at, with constraint states and the constraints the open
+  choices can break (`breakable`); same data as
   `residual --config <id> --json`.
 - `binding_times {}` — the effective binding-time stage vocabulary, earliest first
   (`[bindingTimes]` in `.syscribe.toml`); same data as `binding-times --json`. Call it

@@ -20,6 +20,10 @@
 //! can select it (`REQ-TRS-GENVAR-005`) — and the parameter is not fixed or derived, not
 //! bound, and not decided through `bindTo:` by a bound source parameter. An item with no window
 //! is outside binding-time analysis and is not listed.
+//!
+//! For a staged Configuration it also lists the feature rules and `parameterConstraints:` entries
+//! the open choices can break, which the running system has to enforce (`REQ-TRS-BT-041`,
+//! [`crate::late_bound::breakable`]).
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -65,6 +69,8 @@ pub struct Residual {
     /// Elements a projection at this stage keeps although their `appliesWhen:` is undecided,
     /// and those that rely on one being absent (REQ-TRS-BT-033).
     pub retention: crate::retention::RetentionReport,
+    /// The constraints the open choices can break (REQ-TRS-BT-041), [`crate::late_bound::breakable`].
+    pub breakable: Vec<crate::late_bound::Breakable>,
 }
 
 /// The residual variability of `elements[cfg_idx]`.
@@ -166,7 +172,14 @@ pub fn residual(elements: &[RawElement], cfg_idx: usize) -> Residual {
         closed.sort_by(|a, b| a.key.cmp(&b.key));
         groups.push(Group { stage: None, binder: None, closed: true, items: closed });
     }
-    Residual { configuration: label(cfg), stage, groups, constraints: constraint_states(elements, cfg_idx), retention: crate::retention::report(elements, cfg_idx) }
+    Residual {
+        configuration: label(cfg),
+        stage,
+        groups,
+        constraints: constraint_states(elements, cfg_idx),
+        retention: crate::retention::report(elements, cfg_idx),
+        breakable: crate::late_bound::breakable(elements, cfg_idx),
+    }
 }
 
 impl Residual {
@@ -200,6 +213,11 @@ impl Residual {
                 "id": c.id, "expression": c.expression, "state": c.state.name(),
                 "severity": if c.warning { "warning" } else { "error" }, "open": c.open,
             })).collect::<Vec<_>>(),
+            "breakable": self.breakable.iter().map(|b| serde_json::json!({
+                "kind": b.kind, "id": b.id, "label": b.label, "appliesWhen": b.applies_when, "items": b.items, "severity": b.severity,
+                "status": b.status.name(),
+                "example": b.example.iter().map(|(item, v)| serde_json::json!({"item": item, "value": v.to_json()})).collect::<Vec<_>>(),
+            })).collect::<Vec<_>>(),
         })
     }
 }
@@ -210,7 +228,7 @@ mod tests {
 
     #[test]
     fn json_shape_is_stable_for_an_empty_residual() {
-        let r = Residual { configuration: "CONF-X".into(), stage: None, groups: vec![], constraints: vec![], retention: Default::default() };
+        let r = Residual { configuration: "CONF-X".into(), stage: None, groups: vec![], constraints: vec![], retention: Default::default(), breakable: vec![] };
         let j = r.to_json();
         assert_eq!(j["configuration"], "CONF-X");
         assert!(j["bindingStage"].is_null() && j["groups"].as_array().unwrap().is_empty());

@@ -29,5 +29,11 @@ rename or reorder the three built-in ones.
     syscribe -m model/ binding-times
     syscribe -m model/ binding-times --json
 
+A feature or parameter bound at `load` or `runtime` ends up in a flat values file
+(`params export`), which cannot express `requires:`, `excludes:` or a range:
+`params check` rejects a file whose values break them (E763/E764/W755), and
+`residual --config C` lists the constraints the still-open choices can break, which the
+running system has to enforce (`[variability] residual_constraints = true` adds W756).
+
 ## SEE ALSO
-    feature, validate, mcp
+    feature, residual, params, validate, mcp

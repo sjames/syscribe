@@ -55,6 +55,32 @@
     "warnings": {
       "type": "integer"
     },
+    "undetermined": {
+      "description": "GH #632 (REQ-TRS-BT-040), optional: the parameterConstraints entries that read a value the file does not set; not a failure.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "expression",
+          "open"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "expression": {
+            "type": "string"
+          },
+          "open": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
     "ok": {
       "type": "boolean"
     },

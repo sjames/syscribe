@@ -1788,7 +1788,7 @@ $ syscribe -m model/ residual --config <Configuration> [--json]
 $ syscribe -m model/ configure <Configuration> --stage <stage> [--json]
 ```
 
-`residual` lists every feature and parameter with a binding window that the Configuration's effective selection and bindings do not decide, grouped by the stage each can next be bound at and by that stage's `binder`; items no later stage can bind (a window that closed before or closes exactly at the Configuration's stage, or an item decided before `runtime`) are listed apart as closed, exactly the items the resolved variability contract calls closed, and each applicable `parameterConstraints:` entry is shown as `satisfied`, `violated` or `undetermined` on the partial binding (MCP equivalent: the read-only `residual` tool). `configure --stage` restricts the forced/free report to features whose window contains the stage. See `ADR-SYS-BT-001` and spec §9.8.
+`residual` lists every feature and parameter with a binding window that the Configuration's effective selection and bindings do not decide, grouped by the stage each can next be bound at and by that stage's `binder`; items no later stage can bind (a window that closed before or closes exactly at the Configuration's stage, or an item decided before `runtime`) are listed apart as closed, exactly the items the resolved variability contract calls closed, and each applicable `parameterConstraints:` entry is shown as `satisfied`, `violated` or `undetermined` on the partial binding (MCP equivalent: the read-only `residual` tool). For a staged Configuration it also lists the constraints the open choices can break — feature rules found by the SAT solver and `parameterConstraints:` entries by range reasoning, each with one example combination or as `unknown` — which the running system has to enforce (`REQ-TRS-BT-041`; `--json`: `breakable[]`). `[variability] residual_constraints = true` in `.syscribe.toml` makes `validate` warn `W756` for a staged, non-draft Configuration that has one. `configure --stage` restricts the forced/free report to features whose window contains the stage. See `ADR-SYS-BT-001` and spec §9.8.
 
 ### The coverage grid at a binding stage (`matrix --stage`)
 
@@ -1802,10 +1802,10 @@ Shows the Requirement × Configuration grid as it can be known at that stage: a 
 
 ```
 $ syscribe -m model/ params export --config <Configuration> [--stage <stage>] [--out FILE] [--schema FILE] [--allow-open]
-$ syscribe -m model/ params check <FILE> --config <Configuration> [--stage <stage>] [--deny <CODES>]
+$ syscribe -m model/ params check <FILE> --config <Configuration> [--stage <stage>] [--deny <CODES>] [--json]
 ```
 
-`params export` generates a deterministic YAML values file — feature toggles and the parameters whose binding window contains the stage, keyed by stable `FEAT-*` id — from a Configuration, so a system that binds parameters at `load` or `runtime` has a file to read; `--schema` also writes its JSON Schema. It fails, naming each, when a required parameter has no value, default or fallback; `--allow-open` writes marked placeholders. `params check` validates a values file against the same contract (`E760`–`E762`, `E204`–`E206`) and reports a file generated from a different model state as `W751`. See spec §9.8, `ADR-SYS-BT-001`.
+`params export` generates a deterministic YAML values file — feature toggles and the parameters whose binding window contains the stage, keyed by stable `FEAT-*` id — from a Configuration, so a system that binds parameters at `load` or `runtime` has a file to read; `--schema` also writes its JSON Schema. It fails, naming each, when a required parameter has no value, default or fallback; `--allow-open` writes marked placeholders. `params check` validates a values file against the same contract (`E760`–`E762`, `E204`–`E206`) and reports a file generated from a different model state as `W751`. It also judges the file as a product with what the Configuration has closed (`REQ-TRS-BT-040`): a broken feature rule is `E763`, a broken `parameterConstraints:` entry `E764` (`W755` for `severity: warning`); an entry that reads a value the file does not set is listed as undetermined (`--json`: `undetermined[]`). See spec §9.8, `ADR-SYS-BT-001`.
 
 ### List the binding-time stages (`binding-times`)
 

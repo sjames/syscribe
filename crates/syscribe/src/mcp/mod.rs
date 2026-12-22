@@ -4827,7 +4827,8 @@ impl SyscribeMcp {
 
     #[tool(
         description = "The variability a Configuration leaves open: undecided features and parameters by the stage that can \
-        next bind them, closed windows, and each parameter constraint's state.",
+        next bind them, closed windows, each parameter constraint's state, and the constraints the open choices can break \
+        (`breakable`, each with an example or `unknown`).",
         annotations(read_only_hint = true)
     )]
     async fn residual(&self, Parameters(args): Parameters<ResidualArgs>) -> Result<CallToolResult, ErrorData> {

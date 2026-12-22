@@ -1,10 +1,13 @@
 //! `params export` / `params check` — the late-bound parameter file (`REQ-TRS-BT-023..030`,
 //! `ADR-SYS-BT-001`). The model is the source of truth: `export` generates the YAML values
 //! file (and optionally its JSON Schema) from a Configuration and a stage; `check` validates
-//! a values file — hand-edited or produced elsewhere — against the same contract.
+//! a values file — hand-edited or produced elsewhere — against the same contract, and checks that
+//! its toggles and values, with what the Configuration has closed, form a valid product
+//! (`REQ-TRS-BT-040`: `E763`, `E764`, `W755`).
 
 use syscribe_model::binding_time::BindingTime;
 use syscribe_model::element::RawElement;
+use syscribe_model::late_bound::check_values;
 use syscribe_model::params::{check_file, contract, header_field, Contract};
 use syscribe_model::validator::Severity;
 
@@ -100,11 +103,19 @@ fn check(elements: &[RawElement], rest: &[String]) -> i32 {
         Ok(s) => s,
         Err(c) => return c,
     };
+    let Some(idx) = crate::residual::find_configuration(elements, conf) else {
+        eprintln!("Configuration not found: {conf}");
+        return 1;
+    };
     let c = match build(elements, conf, stage) {
         Ok(c) => c,
         Err(code) => return code,
     };
-    let findings = check_file(&c, &text, file);
+    let mut findings = check_file(&c, &text, file);
+    // REQ-TRS-BT-040: the file, with what the Configuration has closed, must form a valid product.
+    let validity = check_values(elements, idx, &c, &text, file);
+    findings.extend(validity.findings);
+    let undetermined = validity.undetermined;
     let denied: Vec<&str> = value_of(rest, "--deny").map(|d| d.split(',').map(str::trim).collect()).unwrap_or_default();
     let errors = findings.iter().filter(|f| f.severity == Severity::Error).count();
     let code = if errors > 0 {
@@ -119,7 +130,8 @@ fn check(elements: &[RawElement], rest: &[String]) -> i32 {
             .iter()
             .map(|f| serde_json::json!({"code": f.code, "severity": if f.severity == Severity::Error { "error" } else { "warning" }, "message": f.message}))
             .collect();
-        let doc = serde_json::json!({"schemaVersion": "1.0", "file": file, "configuration": c.configuration, "stage": c.stage.name(), "findings": items, "errors": errors, "warnings": findings.len() - errors, "ok": code == 0});
+        let und: Vec<_> = undetermined.iter().map(|u| serde_json::json!({"id": u.id, "expression": u.expression, "open": u.open})).collect();
+        let doc = serde_json::json!({"schemaVersion": "1.0", "file": file, "configuration": c.configuration, "stage": c.stage.name(), "findings": items, "errors": errors, "warnings": findings.len() - errors, "undetermined": und, "ok": code == 0});
         println!("{}", serde_json::to_string_pretty(&doc).unwrap());
         return code;
     }
@@ -127,6 +139,15 @@ fn check(elements: &[RawElement], rest: &[String]) -> i32 {
     println!();
     println!("Configuration {} at stage {}", c.configuration, c.stage.name());
     println!();
+    if !undetermined.is_empty() {
+        println!("Undetermined — these parameterConstraints read a value the file does not set:");
+        println!();
+        for u in &undetermined {
+            let open = if u.open.is_empty() { String::new() } else { format!(" (no value: {})", u.open.join(", ")) };
+            println!("- {} — `{}`{open}", u.id, u.expression);
+        }
+        println!();
+    }
     if findings.is_empty() {
         println!("The values file matches the contract.");
         return 0;

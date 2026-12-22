@@ -1,0 +1,562 @@
+//! Validity of late-bound combinations (`ADR-SYS-GEN-002` owner decision 3, GH #632).
+//!
+//! A flat values file cannot say `requires`, `excludes` or a range, so whoever reads it can set a
+//! combination the feature model forbids. Two checks close that gap, both built on the resolved
+//! variability contract ([`crate::resolved_variability::resolve`]) and on the evaluators `validate`
+//! already uses — no second evaluator:
+//!
+//! * [`check_values`] (`REQ-TRS-BT-040`, `params check`): the file's toggles and values, taken
+//!   together with what the Configuration has closed, are one candidate Configuration. Its feature
+//!   rules are judged by [`crate::feature_model::FeatureRules`] (`E216`–`E220`, `E244`, reported here
+//!   as `E763`) and its `parameterConstraints:` by the resolved contract's three-valued constraint
+//!   states, with derived parameters computed from the file's values (`E764`, or `W755` for
+//!   `severity: warning`). A constraint that reads a value the file does not set is `undetermined`
+//!   and is not a failure.
+//! * [`breakable`] (`REQ-TRS-BT-041`, `residual`, `W756`): for a staged Configuration, each feature
+//!   rule some values of its open features can break — found with the solver, with one example —
+//!   and each `parameterConstraints:` entry some values inside the effective ranges of its open
+//!   parameters can break. Interval reasoning proves a constraint safe; a corner of the ranges that
+//!   breaks it is the example; when neither settles it the entry is `unknown`, never safe.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+use serde_yaml::{Mapping, Value};
+
+use crate::element::{ElementType, RawElement};
+use crate::feature_model::{breakable_feature_rules, constraint_entries, eval_constraint, eval_constraint_tri, extract_param_paths, FeatureRules, Tri};
+use crate::params::Contract;
+use crate::resolved_variability::{resolve, FeatureState, ResolvedFeature};
+use crate::staging::{label, Narrow, StageContext};
+use crate::validator::{Finding, Severity};
+
+/// A `parameterConstraints:` entry the values file leaves undetermined: it reads a value the file
+/// does not set.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Undetermined {
+    pub id: String,
+    pub expression: String,
+    /// The parameters it reads that have no value.
+    pub open: Vec<String>,
+}
+
+/// What [`check_values`] found.
+#[derive(Debug, Clone, Default)]
+pub struct ValuesValidity {
+    pub findings: Vec<Finding>,
+    pub undetermined: Vec<Undetermined>,
+}
+
+/// `<feature>.<param>` with the feature canonical (a `FEAT-*` id names the same feature).
+fn canon_param(key: &str, alias: &HashMap<String, String>) -> String {
+    match key.rsplit_once('.') {
+        Some((f, p)) => format!("{}.{p}", crate::variability::canon_feature_ref(f, alias)),
+        None => key.to_string(),
+    }
+}
+
+/// The toggles (qualified name → value) and parameter values (`<qname>.<param>` → value) a values
+/// file sets, as far as the contract knows them; everything else is `check_file`'s to report.
+fn file_values(contract: &Contract, text: &str) -> (BTreeMap<String, bool>, BTreeMap<String, Value>) {
+    let (mut toggles, mut params) = (BTreeMap::new(), BTreeMap::new());
+    let Ok(Value::Mapping(root)) = serde_yaml::from_str::<Value>(text) else { return (toggles, params) };
+    if let Some(Value::Mapping(f)) = root.get("features") {
+        for (k, v) in f {
+            let (Some(k), Some(b)) = (k.as_str(), v.as_bool()) else { continue };
+            if let Some(t) = contract.toggles.iter().find(|t| t.feature == k) {
+                toggles.insert(t.feature_qname.clone(), b);
+            }
+        }
+    }
+    if let Some(Value::Mapping(p)) = root.get("parameters") {
+        for (fk, pv) in p {
+            let (Some(fid), Value::Mapping(pm)) = (fk.as_str(), pv) else { continue };
+            for (pk, v) in pm {
+                let Some(name) = pk.as_str() else { continue };
+                if v.is_null() {
+                    continue;
+                }
+                if let Some(e) = contract.params.iter().find(|e| e.feature == fid && e.name == name) {
+                    params.insert(format!("{}.{name}", e.feature_qname), v.clone());
+                }
+            }
+        }
+    }
+    (toggles, params)
+}
+
+/// The model with Configuration `cfg_idx` deciding, at `stage`, what the values file sets: its own
+/// `features:` and `parameterBindings:` take the file's toggles and values, and inheritance, the
+/// feature-tree closure and the abstract features are recomputed exactly as the loader does.
+///
+/// The file is the only source of the parameters it carries: one of `carried` it leaves unset (or
+/// `null`) has no binding in the candidate, even one the Configuration chain made.
+fn candidate(
+    elements: &[RawElement],
+    cfg_idx: usize,
+    stage: &str,
+    toggles: &BTreeMap<String, bool>,
+    params: &BTreeMap<String, Value>,
+    carried: &HashSet<String>,
+) -> Vec<RawElement> {
+    let alias = crate::variability::feature_id_to_qname(elements);
+    let mut cand = elements.to_vec();
+    let fm = &mut cand[cfg_idx].frontmatter;
+    let mut own = crate::variability::canon_selection(&fm.declared_feature_selections(), &alias);
+    own.extend(toggles.iter().map(|(k, v)| (k.clone(), *v)));
+    let mut m = Mapping::new();
+    for (k, v) in own {
+        m.insert(Value::String(k), Value::Bool(v));
+    }
+    fm.features = Some(vec![Value::Mapping(m)]);
+    let mut b: BTreeMap<String, Value> = match &fm.parameter_bindings {
+        Some(Value::Mapping(pb)) => pb.iter().filter_map(|(k, v)| k.as_str().map(|k| (canon_param(k, &alias), v.clone()))).collect(),
+        _ => BTreeMap::new(),
+    };
+    b.extend(params.iter().map(|(k, v)| (k.clone(), v.clone())));
+    let mut m = Mapping::new();
+    for (k, v) in b {
+        m.insert(Value::String(k), v);
+    }
+    fm.parameter_bindings = Some(Value::Mapping(m));
+    fm.binding_stage = Some(stage.to_string());
+    crate::config_inherit::apply_configuration_inheritance(&mut cand);
+    let fm = &mut cand[cfg_idx].frontmatter;
+    let mut inh = match fm.inherited.as_deref() {
+        Some(h) => h.clone(),
+        None => crate::element::InheritedConfiguration {
+            features: fm.declared_feature_selections(),
+            parameter_bindings: fm.parameter_bindings.clone(),
+            ..Default::default()
+        },
+    };
+    if let Some(Value::Mapping(m)) = inh.parameter_bindings.as_mut() {
+        m.retain(|k, _| k.as_str().is_none_or(|k| {
+            let k = canon_param(k, &alias);
+            !carried.contains(&k) || params.contains_key(&k)
+        }));
+    }
+    fm.inherited = Some(Box::new(inh));
+    cand
+}
+
+/// Check that a values file, with what Configuration `elements[cfg_idx]` has closed, forms a valid
+/// product (`REQ-TRS-BT-040`): `E763` a feature rule it breaks (naming the features and the code
+/// `validate` gives the rule), `E764` / `W755` a broken `parameterConstraints:` entry of error /
+/// warning severity, and the entries it leaves undetermined. `contract` is the one `check_file`
+/// judged the file by; `file` names it in findings.
+pub fn check_values(elements: &[RawElement], cfg_idx: usize, contract: &Contract, text: &str, file: &str) -> ValuesValidity {
+    let mut out = ValuesValidity::default();
+    if !crate::feature_model::has_feature_model(elements) {
+        return out;
+    }
+    let (toggles, params) = file_values(contract, text);
+    let stage = contract.stage.name();
+    let carried: HashSet<String> = contract.params.iter().map(|p| format!("{}.{}", p.feature_qname, p.name)).collect();
+    let cand = candidate(elements, cfg_idx, &stage, &toggles, &params, &carried);
+    let me = label(&cand[cfg_idx]);
+    let push = |out: &mut ValuesValidity, code: &'static str, severity: Severity, message: String| {
+        out.findings.push(Finding { code, file: file.to_string(), message, severity });
+    };
+    // As `validate`: a Configuration that selects nothing (`W016`) is not judged against the rules.
+    let selects = !cand[cfg_idx].frontmatter.feature_selections().is_empty();
+    if let Some(rules) = FeatureRules::new(&cand).filter(|_| selects) {
+        let ctx = StageContext::new(&cand);
+        for v in rules.configuration_violations(&cand, &ctx, cfg_idx) {
+            push(&mut out, "E763", Severity::Error, format!("{} — {me} with this file breaks the rule `validate` reports as {}", v.message, v.code));
+        }
+    }
+    let r = resolve(&cand, cfg_idx, Some(contract.stage));
+    for c in &r.constraints {
+        match c.state {
+            Tri::Violated => {
+                let mut msg = format!("{me} with this file breaks parameterConstraints '{}': {}", c.id, c.expression);
+                if !c.open.is_empty() {
+                    msg.push_str(&format!(" — whatever the parameters the file does not set ({}) become", c.open.join(", ")));
+                }
+                if c.warning {
+                    push(&mut out, "W755", Severity::Warning, msg);
+                } else {
+                    push(&mut out, "E764", Severity::Error, msg);
+                }
+            }
+            Tri::Undetermined => out.undetermined.push(Undetermined { id: c.id.clone(), expression: c.expression.clone(), open: c.open.clone() }),
+            Tri::Satisfied => {}
+        }
+    }
+    out
+}
+
+/// Whether a constraint the open choices can break was shown breakable or could not be decided.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BreakStatus {
+    /// Some combination of open values breaks it; [`Breakable::example`] is one.
+    Breakable,
+    /// Neither proved safe nor shown breakable (an unbounded or non-numeric parameter, an expression
+    /// the interval evaluator cannot read, or too many open parameters to try).
+    Unknown,
+}
+
+impl BreakStatus {
+    pub fn name(self) -> &'static str {
+        match self {
+            BreakStatus::Breakable => "breakable",
+            BreakStatus::Unknown => "unknown",
+        }
+    }
+}
+
+/// One value of an example combination.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ExampleValue {
+    Bool(bool),
+    Num(f64),
+}
+
+impl ExampleValue {
+    pub fn to_json(&self) -> serde_json::Value {
+        match self {
+            ExampleValue::Bool(b) => (*b).into(),
+            ExampleValue::Num(n) if n.fract() == 0.0 && n.abs() < 9.0e15 => (*n as i64).into(),
+            ExampleValue::Num(n) => (*n).into(),
+        }
+    }
+
+    pub fn render(&self) -> String {
+        match self {
+            ExampleValue::Bool(b) => b.to_string(),
+            ExampleValue::Num(n) => n.to_string(),
+        }
+    }
+}
+
+/// A constraint the open choices of a staged Configuration can break (`REQ-TRS-BT-041`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Breakable {
+    /// `parent`, `mandatory`, `group`, `requires`, `excludes` or `parameterConstraint`.
+    pub kind: &'static str,
+    /// The `parameterConstraints:` entry's id.
+    pub id: Option<String>,
+    /// The rule in words, or the constraint's expression.
+    pub label: String,
+    /// The `appliesWhen:` of a `parameterConstraints:` entry, as written.
+    pub applies_when: Option<String>,
+    /// The features a feature rule names; the parameters a constraint reads.
+    pub items: Vec<String>,
+    /// `error` or `warning`, for a `parameterConstraints:` entry.
+    pub severity: Option<&'static str>,
+    pub status: BreakStatus,
+    /// One combination that breaks it: open features (`true`/`false`) and open parameters (a value
+    /// inside the effective range), sorted by item. Empty when the status is `unknown`.
+    pub example: Vec<(String, ExampleValue)>,
+}
+
+/// The most open parameters whose range corners are tried for an example (2^n combinations).
+const MAX_CORNER_PARAMS: usize = 10;
+/// The most open features of an `appliesWhen:` tried for an example.
+const MAX_APPLIES_FEATURES: usize = 12;
+
+/// The features whose value can still change for a Configuration: the open ones, a mandatory one
+/// whose parent can, an abstract one with a child that can.
+fn variable_features(features: &[ResolvedFeature]) -> HashSet<String> {
+    let mut var: HashSet<String> = features.iter().filter(|f| f.open).map(|f| f.qname.clone()).collect();
+    loop {
+        let before = var.len();
+        for f in features {
+            if var.contains(&f.qname) {
+                continue;
+            }
+            let by_parent = f.mandatory && f.parent.as_ref().is_some_and(|p| var.contains(p));
+            let by_child = f.is_abstract && features.iter().any(|c| c.parent.as_deref() == Some(f.qname.as_str()) && var.contains(&c.qname));
+            if by_parent || by_child {
+                var.insert(f.qname.clone());
+            }
+        }
+        if var.len() == before {
+            return var;
+        }
+    }
+}
+
+/// The constraints the open choices of Configuration `elements[cfg_idx]` can break, feature rules
+/// first (in the solver's order), then `parameterConstraints:` entries by id. Empty for an unstaged
+/// Configuration: nothing of it is open.
+///
+/// A feature rule is listed when some values of the open features break it (with that example);
+/// one the closed choices guarantee, or one that reads no open feature, is not. A
+/// `parameterConstraints:` entry is considered when it reads an open parameter (or a derived one
+/// computed from an open parameter), or when its `appliesWhen:` reads an open feature. It is not
+/// listed when it cannot apply, or when interval evaluation over the effective ranges (the declared
+/// `range:` narrowed along the `derivedFrom:` chain; unbounded when there is none) proves it holds.
+/// Otherwise the corners of the ranges are tried in order (lower bound first): the first that breaks
+/// it is the example; when none does, or when the corners cannot be tried, it is `unknown`.
+pub fn breakable(elements: &[RawElement], cfg_idx: usize) -> Vec<Breakable> {
+    let ctx = StageContext::new(elements);
+    let Some(stage) = ctx.stage(cfg_idx) else { return Vec::new() };
+    if !crate::feature_model::has_feature_model(elements) {
+        return Vec::new();
+    }
+    let r = resolve(elements, cfg_idx, Some(stage));
+    let free: HashSet<String> = r.features.iter().filter(|f| f.open).map(|f| f.qname.clone()).collect();
+    let fixed: HashMap<String, bool> = r.features.iter().map(|f| (f.qname.clone(), f.state == FeatureState::Selected)).collect();
+    let mut out: Vec<Breakable> = breakable_feature_rules(elements, &fixed, &free)
+        .into_iter()
+        .map(|b| Breakable {
+            kind: b.kind,
+            id: None,
+            label: b.label,
+            applies_when: None,
+            items: b.features,
+            severity: None,
+            status: BreakStatus::Breakable,
+            example: b.example.into_iter().map(|(k, v)| (k, ExampleValue::Bool(v))).collect(),
+        })
+        .collect();
+
+    // ── parameterConstraints ──
+    let variable = variable_features(&r.features);
+    let known = |q: &str| -> Option<bool> {
+        if variable.contains(q) {
+            return None;
+        }
+        Some(fixed.get(q).copied().unwrap_or(false))
+    };
+    let entries = constraint_entries(elements, cfg_idx, &known);
+    if entries.is_empty() {
+        return out;
+    }
+    let key = |p: &crate::resolved_variability::ResolvedParam| format!("{}.{}", p.feature_qname, p.name);
+    let params: HashMap<String, &crate::resolved_variability::ResolvedParam> = r.params.iter().map(|p| (key(p), p)).collect();
+    let open: HashSet<String> = r.params.iter().filter(|p| p.open).map(key).collect();
+    let alias = crate::variability::feature_id_to_qname(elements);
+    // What each derived parameter reads (`Feature.param`, or a sibling by its bare name), and which
+    // derived parameters an open one reaches.
+    let reads: HashMap<String, Vec<String>> = r
+        .params
+        .iter()
+        .filter_map(|p| {
+            let src = p.derived_from.as_deref()?;
+            let names = crate::expr::parse(src).map(|e| e.names()).unwrap_or_default();
+            let ins = names
+                .into_iter()
+                .filter_map(|n| match n.contains('.') {
+                    true => Some(canon_param(&n, &alias)),
+                    false => Some(format!("{}.{n}", p.feature_qname)).filter(|k| params.contains_key(k)),
+                })
+                .collect();
+            Some((key(p), ins))
+        })
+        .collect();
+    let mut open_derived: HashSet<String> = HashSet::new();
+    loop {
+        let before = open_derived.len();
+        for (d, ins) in &reads {
+            if ins.iter().any(|i| open.contains(i) || open_derived.contains(i)) {
+                open_derived.insert(d.clone());
+            }
+        }
+        if open_derived.len() == before {
+            break;
+        }
+    }
+    let cfg = &elements[cfg_idx];
+    let resolver = crate::resolver::Resolver::new(elements);
+    let has_derived = !reads.is_empty();
+    let derived_now: HashMap<String, f64> = if has_derived { crate::derived::numeric_values(elements, &resolver, cfg) } else { HashMap::new() };
+    let num = |v: &Value| v.as_f64().or_else(|| v.as_i64().map(|i| i as f64));
+    let point = |k: &str| -> Option<f64> {
+        if open.contains(k) || open_derived.contains(k) {
+            return None;
+        }
+        match params.get(k) {
+            Some(p) if p.derived_from.is_some() => derived_now.get(k).copied(),
+            Some(p) => p.value.as_ref().and_then(num),
+            None => None,
+        }
+    };
+    let range_of = |k: &str| -> (f64, f64) {
+        let declared = params.get(k).and_then(|p| p.range).unwrap_or((f64::NEG_INFINITY, f64::INFINITY));
+        match ctx.effective_narrowing(cfg_idx, k) {
+            Some(Narrow::Range(lo, hi)) => (declared.0.max(lo), declared.1.min(hi)),
+            _ => declared,
+        }
+    };
+    // The open parameters behind a reference (itself, or what an open derived one reads).
+    let inputs_of = |k: &str| -> Vec<String> {
+        let mut acc: Vec<String> = Vec::new();
+        let mut stack = vec![k.to_string()];
+        let mut seen = HashSet::new();
+        while let Some(x) = stack.pop() {
+            if !seen.insert(x.clone()) {
+                continue;
+            }
+            if open.contains(&x) {
+                acc.push(x);
+            } else if open_derived.contains(&x) {
+                stack.extend(reads.get(&x).cloned().unwrap_or_default());
+            }
+        }
+        acc
+    };
+
+    for e in entries {
+        if e.applies == Some(false) {
+            continue;
+        }
+        let expr = e.state.expression.as_str();
+        let mut refs = extract_param_paths(expr);
+        refs.sort();
+        refs.dedup();
+        let open_refs: Vec<&String> = refs.iter().filter(|k| open.contains(*k) || open_derived.contains(*k)).collect();
+        if open_refs.is_empty() && e.applies == Some(true) {
+            continue; // nothing late-bound: `validate` judges it
+        }
+        // The open features that make `appliesWhen:` hold, when it is not yet decided.
+        let mut example: Vec<(String, ExampleValue)> = Vec::new();
+        if e.applies.is_none() {
+            let aw = e
+                .applies_when
+                .as_deref()
+                .and_then(|s| crate::variability::applies_when_expr(&Value::String(s.to_string())).ok().flatten())
+                .map(|x| x.canonicalize(&|q: &str| crate::variability::canon_feature_ref(q, &alias)));
+            if let Some(aw) = aw {
+                let mut ops: Vec<String> = aw.operands().into_iter().filter(|q| variable.contains(q)).collect();
+                ops.sort();
+                ops.dedup();
+                if ops.len() <= MAX_APPLIES_FEATURES {
+                    let found = (0u32..(1u32 << ops.len())).find_map(|bits| {
+                        let val = |q: &str| ops.iter().position(|o| o == q).map(|i| bits & (1 << (ops.len() - 1 - i)) != 0);
+                        let holds = aw.eval_tri(&|q: &str| val(q).or_else(|| known(q)));
+                        (holds == Some(true)).then(|| ops.iter().map(|q| (q.clone(), ExampleValue::Bool(val(q).unwrap_or(false)))).collect::<Vec<_>>())
+                    });
+                    match found {
+                        Some(ex) => example = ex,
+                        None => continue, // it can never apply
+                    }
+                }
+            }
+        }
+        let interval = |k: &str| -> Option<(f64, f64)> {
+            if open.contains(k) {
+                return Some(range_of(k));
+            }
+            if open_derived.contains(k) {
+                return Some((f64::NEG_INFINITY, f64::INFINITY));
+            }
+            point(k).map(|v| (v, v))
+        };
+        let tri = eval_constraint_tri(expr, &interval);
+        if tri == Some(Tri::Satisfied) {
+            continue; // holds for every value the open parameters can take
+        }
+        // Try the corners of the ranges of the open parameters it reads.
+        let mut inputs: Vec<String> = refs.iter().flat_map(|k| inputs_of(k)).collect();
+        inputs.sort();
+        inputs.dedup();
+        let corners: Vec<Vec<f64>> = inputs
+            .iter()
+            .map(|k| {
+                let (lo, hi) = range_of(k);
+                let mut c: Vec<f64> = [lo, hi].into_iter().filter(|x| x.is_finite()).collect();
+                c.dedup();
+                c
+            })
+            .collect();
+        let mut witness: Option<Vec<(String, f64)>> = None;
+        if inputs.len() <= MAX_CORNER_PARAMS && corners.iter().all(|c| !c.is_empty()) {
+            let total: usize = corners.iter().map(Vec::len).product();
+            for n in 0..total {
+                // Mixed-radix counter, the first input most significant.
+                let mut rest = n;
+                let mut combo: Vec<(String, f64)> = vec![(String::new(), 0.0); inputs.len()];
+                for (i, k) in inputs.iter().enumerate().rev() {
+                    let c = &corners[i];
+                    combo[i] = (k.clone(), c[rest % c.len()]);
+                    rest /= c.len();
+                }
+                let values: HashMap<&str, f64> = combo.iter().map(|(k, v)| (k.as_str(), *v)).collect();
+                let derived_here: HashMap<String, f64> = if refs.iter().any(|k| open_derived.contains(k)) {
+                    let mut c = cfg.clone();
+                    let mut b: Mapping = match c.frontmatter.effective_parameter_bindings() {
+                        Some(Value::Mapping(m)) => m.clone(),
+                        _ => Mapping::new(),
+                    };
+                    for (k, v) in &combo {
+                        b.insert(Value::String(k.clone()), Value::from(*v));
+                    }
+                    let mut inh = c.frontmatter.inherited.as_deref().cloned().unwrap_or_default();
+                    if c.frontmatter.inherited.is_none() {
+                        inh.features = c.frontmatter.declared_feature_selections();
+                    }
+                    inh.parameter_bindings = Some(Value::Mapping(b));
+                    c.frontmatter.inherited = Some(Box::new(inh));
+                    crate::derived::numeric_values(elements, &resolver, &c)
+                } else {
+                    HashMap::new()
+                };
+                let value = |k: &str| values.get(k).copied().or_else(|| derived_here.get(k).copied()).or_else(|| point(k));
+                if eval_constraint(expr, &value) == Some(false) {
+                    witness = Some(combo);
+                    break;
+                }
+            }
+        }
+        let status = match (&witness, tri) {
+            (Some(_), _) | (None, Some(Tri::Violated)) => BreakStatus::Breakable,
+            _ => BreakStatus::Unknown,
+        };
+        match (&witness, status) {
+            (Some(w), _) => example.extend(w.iter().map(|(k, v)| (k.clone(), ExampleValue::Num(*v)))),
+            (None, BreakStatus::Unknown) => example.clear(),
+            _ => {}
+        }
+        example.sort_by(|a, b| a.0.cmp(&b.0));
+        out.push(Breakable {
+            kind: "parameterConstraint",
+            id: Some(e.state.id.clone()),
+            label: e.state.expression.clone(),
+            applies_when: e.applies_when.clone(),
+            items: refs.clone(),
+            severity: Some(if e.state.warning { "warning" } else { "error" }),
+            status,
+            example,
+        });
+    }
+    out
+}
+
+/// `W756` (opt-in, `[variability] residual_constraints = true`, `REQ-TRS-BT-041`): a staged
+/// `Configuration` that is not `draft` and leaves at least one constraint its open choices can break
+/// (or that cannot be decided) — the running system has to enforce it.
+pub fn findings(elements: &[RawElement]) -> Vec<Finding> {
+    let mut out = Vec::new();
+    for (i, cfg) in elements.iter().enumerate() {
+        if cfg.frontmatter.element_type != Some(ElementType::Configuration) || cfg.frontmatter.status.as_deref() == Some("draft") {
+            continue;
+        }
+        let b = breakable(elements, i);
+        if b.is_empty() {
+            continue;
+        }
+        let names: Vec<String> = b
+            .iter()
+            .map(|x| match (&x.id, x.status) {
+                (Some(id), BreakStatus::Unknown) => format!("{id} (unknown)"),
+                (Some(id), _) => id.clone(),
+                (None, _) => x.label.clone(),
+            })
+            .collect();
+        out.push(Finding {
+            code: "W756",
+            file: cfg.file_path.clone(),
+            message: format!(
+                "configuration '{}' leaves {} constraint(s) its open choices can break, which the running system has to enforce: {} — see `residual --config {}`",
+                label(cfg),
+                b.len(),
+                names.join("; "),
+                label(cfg)
+            ),
+            severity: Severity::Warning,
+        });
+    }
+    out
+}

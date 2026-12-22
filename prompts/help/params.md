@@ -44,6 +44,19 @@ wrong type (E761), a different value for a fixed parameter (E204), a value outsi
 `--deny W751`). The stage defaults to the one in the file's header. Exit 1 on any error,
 2 when a `--deny`'d warning is present.
 
+`check` also judges the file as a product (REQ-TRS-BT-040): its toggles and values,
+together with what the Configuration has closed, must satisfy the feature model, with
+the same evaluation `validate` uses and the one effective selection (an unnamed
+ancestor of a selected feature and a mandatory member of a selected parent are
+selected). A broken parent, mandatory, group-cardinality, `requires:` or `excludes:`
+rule is E763, naming the features and the code `validate` gives the rule (E216–E220,
+E244). Every applicable `parameterConstraints:` entry is evaluated on the file's values,
+with derived parameters computed from them: a broken one is E764, or W755 for
+`severity: warning` (gateable with `--deny W755`). The file is the only source of the
+parameters it carries: one it leaves unset or `null` has no value, and an entry that
+reads it is listed as *undetermined* (JSON `undetermined[]`) — not a failure. A toggle
+written `false  # undecided` counts as the decision the running system will read.
+
 ## OPTIONS
     --config <Configuration>   the Configuration, by CONF-* id or qualified name (required)
     --stage <stage>            the stage (default: the Configuration's bindingStage)

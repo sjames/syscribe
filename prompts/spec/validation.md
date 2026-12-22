@@ -977,7 +977,7 @@ A stereotype is a `MetadataDef` applied via an element's `metadata:` field (SysM
 | `W051` | A §3.10 locale variant is partly ignored: its target already has documentation for that locale (an earlier variant, or the element's own `locale:` — the first wins), its `type:` differs from the target's, or it declares fields other than `type`/`name`/`locale`/`qualifiedName` (a variant never redefines the element's structure) (§3.10) |
 | `W052` | A §3.10 `about:` comment is partly ignored: it declares fields other than `type`/`name`/`about`/`locale` (a comment defines no element), an `about:` entry is not a non-empty string, or `about:` lists nothing; or `about:` is set on a package `_index.md`, which defines its package and is never a comment (§3.10) |
 
-## Binding times (E750–E762, W750–W754, I750, ADR-SYS-BT-001)
+## Binding times (E750–E764, W750–W757, I750, ADR-SYS-BT-001)
 
 Dormant unless `.syscribe.toml` declares `[bindingTimes]`; the built-in vocabulary is `compile < load < runtime`.
 
@@ -996,9 +996,14 @@ Dormant unless `.syscribe.toml` declares `[bindingTimes]`; the built-in vocabula
 | `E760` | `params check`: the values file has a key the contract does not — an unknown top-level key, feature toggle, feature or parameter (§9.8) |
 | `E761` | `params check`: the values file is not valid YAML, is not a mapping where one is expected, or a value has the wrong type for the parameter (§9.8) |
 | `E762` | `params check`: a required parameter of the contract is missing from the values file or is still an open `null` placeholder (§9.8) |
+| `E763` | `params check`: the values file's feature toggles, with what the Configuration has closed, break a feature rule — a mandatory member deselected, a feature selected without its parent, a group outside its cardinality, a `requires:` or an `excludes:` — judged on the one effective selection with the evaluation `validate` uses; the message names the features and the code `validate` gives the rule (`E216`–`E220`, `E244`) (§9.8, REQ-TRS-BT-040) |
+| `E764` | `params check`: the values file's parameter values, with what the Configuration has closed, break a `parameterConstraints:` entry (derived parameters computed from the file's values); an entry that reads a value the file does not set is reported as undetermined, not as this (§9.8, REQ-TRS-BT-040) |
 | `W752` | `validate --config` / `residual`: an element references a variant-retained one yet applies only where it does not (their `appliesWhen:` conditions can never hold together), so it relies on the absence of an element the staged projection keeps because its condition is still open (§9.8) |
 | `W753` | A non-draft requirement with a SIL/ASIL/CAL level is influenced — through its `appliesWhen:` or a `{{Feature.param}}` placeholder — by a feature or parameter bound at `load` or later, and no non-draft verifying `TestCase` lists it in `coversVariability:`. Opt-in (draft-suppressed, silent without binding windows); gate with `--deny W753` (§9.8) |
 | `W754` | A `TestCase`'s `coversVariability:` entry names no feature or parameter of the feature model (§9.8) |
+| `W755` | `params check`: as `E764`, for a `parameterConstraints:` entry with `severity: warning`; gate with `--deny W755` (§9.8, REQ-TRS-BT-040) |
+| `W756` | Opt-in (`[variability] residual_constraints = true`): a staged `Configuration` that is not `draft` leaves at least one constraint its open choices can break — a feature rule some values of its open features break, or a `parameterConstraints:` entry values inside the effective ranges of its open parameters break or that cannot be decided (`unknown`); the running system has to enforce it. `residual --config` lists each with an example. Gate with `--deny W756` (§9.8, REQ-TRS-BT-041) |
+| `W757` | A malformed `[variability]` entry in `.syscribe.toml` — an unknown key, a `residual_constraints` that is not `true`/`false`, a `[variability]` that is not a table; the entry is ignored (§9.8) |
 | `W750` | A `[bindingTimes.<name>]` entry in `.syscribe.toml` is malformed — a name that is not a basic name or that redeclares a built-in stage, an unknown key, a non-string value, neither `after:` nor `before:`, a neighbour that is not a declared stage (or is itself ignored), a cyclic order, `after:` not earlier than `before:`, or the same position as another stage (see below); the entry is ignored whole and the rest of the vocabulary stays in force |
 | `W751` | `params check`: the values file was generated from a different model state (its `projection-hash` header differs from the contract's), or carries none — regenerate it with `params export`; gate with `--deny W751` (§9.8) |
 

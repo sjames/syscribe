@@ -189,6 +189,8 @@ pub struct ValidateConfig {
 
     /// `[planning]` opt-in gates (GH #455/#456): `W319`, `W320`, `W321`; problems are `W322`.
     pub planning: PlanningPolicy,
+    /// GH #632 — the `[variability]` table: `residual_constraints` turns on `W756`; problems are `W757`.
+    pub variability: VariabilityPolicy,
     /// GH #453 — the `[references]` table (`open_markers` for `W094`); malformed entries
     /// are reported as `W094` against `.syscribe.toml`.
     pub references: crate::req_items::ReferencesConfig,
@@ -906,6 +908,7 @@ impl ValidateConfig {
         let root_for_cyber = root.clone();
         let Traceability { breakdown_adr_optional, require_amendments, require_reviewed_links, uncount_unattributed_links, problems: traceability_problems } = load_traceability(&root);
         let planning = PlanningPolicy::load(&root);
+        let variability = VariabilityPolicy::load(&root);
         let references = crate::req_items::ReferencesConfig::load(&root);
         let req_lint = crate::req_lint::ReqLintConfig::load(&root);
         let transfer = crate::evidence_transfer::TransferSettings::load(&root);
@@ -920,6 +923,7 @@ impl ValidateConfig {
             uncount_unattributed_links,
             traceability_problems,
             planning,
+            variability,
             references,
             req_lint,
             model_root: Some(root),
@@ -1414,6 +1418,42 @@ fn load_traceability(model_root: &Path) -> Traceability {
         t.problems.push("[traceability] unattributed_links = \"uncounted\" has no effect without require_reviewed_links = true".into());
     }
     t
+}
+
+/// `[variability]` (GH #632, `REQ-TRS-BT-041`): opt-in variability gates. `residual_constraints = true`
+/// makes `validate` raise `W756` for a staged, non-draft `Configuration` whose open choices can break a
+/// feature rule or a `parameterConstraints:` entry (what `residual` lists under "constraints the open
+/// choices can break"). Keys are accepted in snake_case or camelCase. A malformed value or unknown key
+/// is ignored and reported as `W757`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct VariabilityPolicy {
+    pub residual_constraints: bool,
+    pub problems: Vec<String>,
+}
+
+impl VariabilityPolicy {
+    /// Read `[variability]` from `<model_root>/.syscribe.toml`; the default (off) when absent.
+    pub fn load(model_root: &Path) -> Self {
+        let mut p = Self::default();
+        let Some(root) = std::fs::read_to_string(model_root.join(".syscribe.toml")).ok().and_then(|t| toml::from_str::<toml::Value>(&t).ok()) else {
+            return p;
+        };
+        let Some(tbl) = root.get("variability") else { return p };
+        let Some(tbl) = tbl.as_table() else {
+            p.problems.push("[variability] must be a table".into());
+            return p;
+        };
+        for (k, v) in tbl {
+            match k.as_str() {
+                "residual_constraints" | "residualConstraints" => match v.as_bool() {
+                    Some(b) => p.residual_constraints = b,
+                    None => p.problems.push(format!("[variability] {k} must be true or false, got {v}")),
+                },
+                other => p.problems.push(format!("[variability] unknown key '{other}' (known: residual_constraints)")),
+            }
+        }
+        p
+    }
 }
 
 /// `[planning]` (GH #455/#456, `REQ-TRS-PIEV-001`, `REQ-TRS-PICOMMIT-001`): opt-in PlanningItem

@@ -26,12 +26,29 @@ partial binding: `satisfied` or `violated` whatever the open parameters become, 
 `undetermined`. A staged Configuration is judged this way by `validate` too
 (`E221`/`W025` once a constraint is violated regardless of the open parameters).
 
+For a staged Configuration it then lists the constraints its open choices can break,
+which a flat values file cannot express and the running system has to enforce
+(REQ-TRS-BT-041). A feature rule — parent, mandatory, group cardinality, `requires:`,
+`excludes:` — is listed when some values of the open features break it, with one such
+combination found by the SAT solver; a rule the closed choices already guarantee, or one
+that reads no open feature, is not. A `parameterConstraints:` entry is listed when
+values inside the effective ranges of its open parameters (the declared `range:`
+narrowed along the `derivedFrom:` chain) can break it: interval evaluation proves the
+safe ones, and the first corner of the ranges that breaks it is the example (with the
+open features that make its `appliesWhen:` hold). An entry neither proved safe nor
+broken at a corner — an unbounded or non-numeric parameter, a sibling-derived value, an
+expression the evaluator cannot read — is listed as `unknown`, never left out as safe.
+The output is deterministic, example included. `validate` warns about such a
+Configuration (W756, non-draft only) when `.syscribe.toml` sets
+`[variability] residual_constraints = true`.
+
 ## OPTIONS
     --config <Configuration>   the Configuration, by CONF-* id or qualified name (required)
     --json                     {configuration, bindingStage, groups[{stage, binder, closed,
                                items[{kind, key, id, name, window{earliest,latest},
                                required, hasDefault}]}], constraints[{id, expression, state,
-                               severity, open}]}
+                               severity, open}], breakable[{kind, id, label, appliesWhen,
+                               items, severity, status, example[{item, value}]}]}
 
 ## EXAMPLES
     syscribe -m examples/staged-configuration/model/ residual --config CONF-UAV-BUILD-001

@@ -2,7 +2,7 @@
 type: TestCase
 id: TC-TRS-BT-041
 name: "residual names the constraints that open choices can break"
-status: draft
+status: active
 testLevel: L2
 sourceFile: repo:crates/syscribe/tests/params_validity.rs
 verifies:
@@ -34,4 +34,6 @@ Feature: residual names the constraints that open choices can break
   Scenario: opt-in warning
     Given the opt-in key and a Configuration that is not draft
     Then validate raises the warning, and raises nothing without the key
+    And a draft Configuration is not reported, and a malformed key is a warning
+
 ```

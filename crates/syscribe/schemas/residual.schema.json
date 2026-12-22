@@ -139,6 +139,87 @@
         }
       }
     },
+    "breakable": {
+      "description": "GH #632 (REQ-TRS-BT-041), optional: the constraints the open choices of a staged Configuration can break, which the running system has to enforce. Empty for an unstaged Configuration.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "kind",
+          "label",
+          "items",
+          "status",
+          "example"
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "parent",
+              "mandatory",
+              "group",
+              "requires",
+              "excludes",
+              "parameterConstraint"
+            ]
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "label": {
+            "type": "string"
+          },
+          "appliesWhen": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "severity": {
+            "enum": [
+              "error",
+              "warning",
+              null
+            ]
+          },
+          "status": {
+            "enum": [
+              "breakable",
+              "unknown"
+            ]
+          },
+          "example": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "item",
+                "value"
+              ],
+              "properties": {
+                "item": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": [
+                    "boolean",
+                    "number"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "reliances": {
       "type": "array",
       "items": {

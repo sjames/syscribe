@@ -1259,6 +1259,16 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
         findings.push(warning("W632", &cfg_file, problem));
     }
 
+    // W757: malformed `[variability]` config (GH #632) — entries ignored, defaults (off) kept.
+    for problem in &config.variability.problems {
+        let cfg_file = config
+            .model_root
+            .as_ref()
+            .map(|r| r.join(".syscribe.toml").display().to_string())
+            .unwrap_or_else(|| ".syscribe.toml".to_string());
+        findings.push(warning("W757", &cfg_file, problem));
+    }
+
     // W322: malformed `[planning]` config (GH #455/#456) — entries ignored, defaults (off) kept.
     for problem in &config.planning.problems {
         let cfg_file = config
@@ -7619,6 +7629,12 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
     findings.extend(consumed_by_findings(elements, config));
     // W753/W754 — late-bound variability reaching a safety requirement (REQ-TRS-BT-034).
     findings.extend(crate::late_safety::findings(elements));
+    // W756 — opt-in (`[variability] residual_constraints = true`): constraints a staged, non-draft
+    // Configuration leaves to its open choices (REQ-TRS-BT-041). Not in the `--config` lens, whose
+    // projected model lacks the Configuration's ancestors.
+    if config.variability.residual_constraints && !config.projected {
+        findings.extend(crate::late_bound::findings(elements));
+    }
     // E751–E755 — staged Configurations (REQ-TRS-BT-011..014); E752/E756/E757 for parameters
     // are raised in `parameter_binding_findings` above.
     findings.extend(crate::staging::staged_configuration_findings(elements));

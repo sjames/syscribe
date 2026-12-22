@@ -52,6 +52,7 @@ pub mod graph;
 pub mod ir;
 pub mod knockout;
 pub mod heat;
+pub mod late_bound;
 pub mod late_safety;
 pub mod link_provenance;
 pub mod link_types;

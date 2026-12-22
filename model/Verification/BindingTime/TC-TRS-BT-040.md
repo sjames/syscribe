@@ -2,7 +2,7 @@
 type: TestCase
 id: TC-TRS-BT-040
 name: "params check rejects an invalid combination of late-bound values"
-status: draft
+status: active
 testLevel: L2
 sourceFile: repo:crates/syscribe/tests/params_validity.rs
 verifies:
@@ -26,6 +26,10 @@ Feature: params check rejects an invalid combination of late-bound values
   Scenario: warning severity
     Given a broken constraint with severity warning
     Then it is a warning, and --deny makes the exit status 2
+
+  Scenario: missing value
+    Given a file that leaves a value a parameter constraint reads unset
+    Then params check lists the constraint as undetermined and exits 0
 
   Scenario: valid file
     Given a file exported from a valid, fully decided Configuration

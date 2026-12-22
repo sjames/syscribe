@@ -97,6 +97,9 @@ or `syscribe help --search <keyword>` to find a command by what it does.
     Fail CI on stale generated code  syscribe -m model/ generate <alias> --check   (exit 2: edited by hand, source changed, output differs; validate = true on the entry adds W554)
     Generate a platform config file  syscribe -m model/ generate <alias> --config C [--stage S]   (the request's `variability` has every feature and parameter resolved; e.g. Android aconfig: examples/generators/aconfig/)
     See what a generator receives    syscribe -m model/ generate <alias> --config C --print-request   (schemas: syscribe schema generator-request / generator-response)
+    Check a values file is valid     syscribe -m model/ params check values.yaml --config C   (the file as a product: E763 feature rule broken, E764/W755 parameterConstraints broken by its values; undetermined ones listed)
+    What the system must enforce     syscribe -m model/ residual --config C   (the requires/excludes/group/parameter constraints open choices can break, each with an example or `unknown`)
+    Warn on late-bound constraints   .syscribe.toml: [variability] residual_constraints = true  ->  validate raises W756 for a staged, non-draft Configuration with such constraints; gate with --deny W756
     What an element leaves open      syscribe -m model/ show <Elem> --config C   (each entry's binding at C's stage: open values and undecided gates marked; --json: entryBindings)
 
 ## Understand a change

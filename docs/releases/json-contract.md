@@ -37,6 +37,13 @@ parse the response (`ADR-SYS-GEN-002`, GH #592), so they cannot drift from the c
 
 ## Additive changes within 1.0
 
+- GH #632 (`REQ-TRS-BT-040`, `REQ-TRS-BT-041`): `residual` gained an optional `breakable[]` — the constraints a staged
+  Configuration's open choices can break, each `{kind: "parent"|"mandatory"|"group"|"requires"|"excludes"|
+  "parameterConstraint", id: string|null, label, appliesWhen: string|null, items[], severity: "error"|"warning"|null,
+  status: "breakable"|"unknown", example[{item, value: bool|number}]}` (empty for an unstaged Configuration).
+  `params-check` gained an optional `undetermined[]` — `{id, expression, open[]}`, the `parameterConstraints:` entries
+  that read a value the file does not set — and its `findings[]` may carry the new codes `E763`, `E764` and `W755`
+  (a file whose values break a feature rule or a `parameterConstraints:` entry). Exit codes keep their meaning.
 - `capabilities` was published (GH #629, `ADR-SYS-CAPS-001`, `REQ-TRS-CAPS-002`/`-003`) and gained two optional
   properties: `modelFormat` — `{ <name>: { since, covers[], ref } }`, one entry per model-format capability this
   build reads (presence means it reads it; there is no `false`) — and `build` — `{ commit: <40 hex> | null, dirty:
