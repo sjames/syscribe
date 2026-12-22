@@ -24,9 +24,11 @@ tc_TRS_CLI_008() {
         && pass "validate --help -> SYNOPSIS man-page, exit 0" || fail "man-page help regressed (rc=$rc)"
 
     _scn "version is preserved: --version prints 'syscribe <semver>', exit 0"
-    local ver; ver=$(grep -m1 '^version' "$REPO_ROOT/crates/syscribe/Cargo.toml" | sed 's/[^0-9.]//g')
+    local ver; ver=$(grep -m1 '^version' "$REPO_ROOT/crates/syscribe/Cargo.toml" | sed -E 's/^version *= *"([^"]+)".*/\1/')
+    # GH #629: the build identity follows the Cargo version: `+<sha8>[.dirty]` when the commit is known.
+    local vre; vre="syscribe ${ver//./\\.}(\+[0-9a-f]{8}(\.dirty)?)?"
     out=$("$SYSCRIBE" --version 2>&1) && rc=0 || rc=$?
-    { [ "$rc" -eq 0 ] && printf '%s' "$out" | grep -qx "syscribe $ver"; } \
+    { [ "$rc" -eq 0 ] && printf '%s' "$out" | grep -qxE "$vre"; } \
         && pass "--version -> 'syscribe $ver'" || fail "version regressed (rc=$rc, out='$out')"
 
     _scn "explicit 'report' runs the default validation report"
