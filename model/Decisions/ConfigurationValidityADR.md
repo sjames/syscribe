@@ -12,6 +12,10 @@ amendments:
     by: sjames
     reason: 'An unnamed ancestor of a selected feature is implied (GH #228); E244 only for an explicitly deselected ancestor (GH #617)'
     kind: clarification
+  - date: 2026-12-22
+    by: sjames
+    reason: 'Pointer to ADR-SYS-CFGVAL-002: one effective selection; E216 narrows to an explicit false (GH #623)'
+    kind: clarification
 ---
 
 ## Context
@@ -240,3 +244,10 @@ implication, as pure::variants and FeatureIDE propagate a child's selection to i
 `E216`/`E217`/`E218`/`E219`/`E220` and for `E225`, in `validate` and `feature-check --deep` alike.
 `E244` is raised only when an ancestor is explicitly deselected (`false`) while a descendant is
 selected. An unnamed mandatory feature is still not selected (owner decision 6).
+
+## Addendum (2026-12-22): effective selection
+
+ADR-SYS-CFGVAL-002 (GH #623) makes the implied-ancestor rule of the addendum above part of one
+effective selection read by every command, including projection, and adds implied mandatory
+members: an unnamed mandatory member takes its parent's state, so `E216` (owner decision 6 above)
+narrows to a mandatory member set explicitly `false`.

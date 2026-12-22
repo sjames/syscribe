@@ -2,7 +2,7 @@
 type: ADR
 id: ADR-SYS-CFGVAL-002
 name: "One effective selection per Configuration: unnamed ancestors and mandatory members follow the feature tree everywhere; FeatureDef defaultValue is retired"
-status: proposed
+status: accepted
 tags:
   - variability
   - feature-model
@@ -212,44 +212,24 @@ deliberately minimal and defaults carry product content.
 - **Close the world only in `validate` and leave projection explicit.** This is today's state and
   produces the `CONF-SCR-LEAF` defect. Rejected.
 
-## Open questions
+## Owner decisions (2026-12-22)
 
-1. **Unnamed mandatory member of a selected parent.**
-   (a) **Selected implicitly in the effective selection everywhere; `E216` only for an explicit
-   `false` (recommended).**
-   (b) Explicit only: keep `E216` for an unnamed one, and make `E203`, `feature_states`,
-   `params export` and `configure` provenance treat it as not selected (they change instead).
-   (c) Selected implicitly, plus an advisory `I`-code per implied mandatory feature so a
-   reviewer sees the derivation in `validate` output.
-   (d) Implicit only in `draft` and staged Configurations; `E216` for a complete one.
-2. **`defaultValue`.**
-   (a) **Retire it: remove it from the spec; `W047` with a message naming the replacements
-   (recommended).**
-   (b) Honour it in full mode (non-draft, unstaged): an unnamed optional feature with
-   `defaultValue: true` under a selected parent is selected (pure::variants semantics);
-   requires parsing it and a `default` provenance source.
-   (c) Accept it only as a suggestion for interactive configuration (browser configurator,
-   `configure` hints); no effect on projection or validity.
-   (d) A dedicated code (`E`/`W`) for `defaultValue:` instead of the generic `W047`.
-3. **`configure <C>` on a complete Configuration.**
-   (a) **Same open set as `validate`, with an option (`--open`) for the "absent = open"
-   assistance reading (recommended).**
-   (b) Keep "absent = open" and document that `configure` answers "can this be completed", not
-   "is this valid".
-   (c) Same open set as `validate`, no option.
-4. **Showing implied features.**
-   (a) **`show` and `--json` give the source; `matrix --features` marks an implied selection
-   `(✓)` with a legend entry (recommended).**
-   (b) `show`/`--json` only; `matrix` shows `✓` without distinction.
-   (c) Not shown outside `configure --json`.
-5. **Redundant explicit entries** (`true` on a mandatory member of a selected parent, or on an
-   ancestor of a selected feature).
-   (a) **Silent; they stay valid and keep a file self-describing (recommended).**
-   (b) Advisory finding in `lint-docs` only.
-6. **Scope of the two defects found** (the `--config` lens counting a twin Configuration's
-   findings; `build-config` refusing because of another Configuration).
-   (a) **Separate issues, not part of this ADR (recommended).**
-   (b) Fixed under this ADR's requirements.
+The owner answered the six questions on 2026-12-22; each took the recommended option.
+
+1. **Unnamed mandatory member of a selected parent:** implicit everywhere. One effective selection
+   per Configuration (authored entries, derived abstract values, implied ancestors, mandatory
+   members taking their parent's state, mandatory top-level features selected; an explicit entry
+   never overridden) is read by every command. `E216` is raised only for a mandatory member set
+   explicitly `false`.
+2. **`defaultValue`:** retired. It is removed from the specification and stays `W047`, with a
+   message naming the replacements.
+3. **`configure` on a complete Configuration:** the same open set as `validate`, so satisfiable
+   means valid; `--open` gives the "absent is open" reading.
+4. **How implied features are shown:** the source (`implied`, `mandatory`) in `show` and `--json`
+   outputs, and `(✓)` in `matrix --features`.
+5. **Redundant explicit entries:** silent.
+6. **The two unrelated defects** (the `--config` lens reporting a twin Configuration's findings;
+   `build-config --config C` refusing when another Configuration is invalid): separate issues.
 
 ## Sources
 
