@@ -62,15 +62,18 @@ fn a_bound_enumeration_value_is_checked_per_configuration() {
         "Arch/Drive.md",
         "---\ntype: PartDef\nname: Drive\nfeatures:\n  - {name: mode, type: Attribute, typedBy: Types::Mode, value: \"{{Features::Inv.mode}}\"}\n---\n\nA drive.\n",
     );
+    // GH #625: the base model checks the value of each stored Configuration and names the one that gives BOGUS
     let (out, _) = m.run(&["validate"]);
-    assert!(in_file(&rows(&out, "E684"), "Drive.md").is_empty(), "base model skips a bound value: {out}");
+    let e = in_file(&rows(&out, "E684"), "Drive.md");
+    assert_eq!(e.len(), 1, "{out}");
+    assert!(e[0].contains("{{Features::Inv.mode}}, which is 'BOGUS' in CONF-US,") && !e[0].contains("CONF-EU"), "{out}");
     let (out, _) = m.run(&["validate", "--config", "CONF-EU"]);
     assert!(in_file(&rows(&out, "E684"), "Drive.md").is_empty(), "EU binds the default FAST: {out}");
     let (out, code) = m.run(&["validate", "--config", "CONF-US"]);
     assert_eq!(code, 1, "{out}");
     let e = in_file(&rows(&out, "E684"), "Drive.md");
     assert_eq!(e.len(), 1, "{out}");
-    assert!(e[0].contains("BOGUS"), "{out}");
+    assert!(e[0].contains("BOGUS") && e[0].contains("CONF-US"), "{out}");
 }
 
 #[test]

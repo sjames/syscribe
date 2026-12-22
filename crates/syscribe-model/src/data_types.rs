@@ -148,7 +148,7 @@ pub(crate) fn text_of(v: &Yaml) -> String {
 }
 
 /// Why `v` violates `eff`, if it does. A value bound to a feature parameter (`"{{Features::F.p}}"`, GH #601) is
-/// checked in each product, where the projection has substituted it (`projection::validate_projected`).
+/// checked in each product, where it has been substituted (`placeholders::bound_value_findings`, GH #625).
 pub(crate) fn violation(v: &Yaml, eff: &Effective) -> Option<String> {
     if v.as_str().is_some_and(|t| crate::placeholders::parse_whole(t).is_some()) {
         return None;

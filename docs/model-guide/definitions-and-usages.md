@@ -115,7 +115,8 @@ the feature it `subsets:`. Multiplicity and `isReference` are inherited the same
 ## Variants
 
 A value bound to a feature parameter (`value: "{{Features::Inv.mode}}"`) is checked per product, under
-`validate --config <CONF>` and `--all-configs`, on the substituted value. A `features:` list may hold gated
+`validate --config <CONF>` and `--all-configs`, on the substituted value. Plain `validate` checks its type
+(`E682`, `E684`) at the value of each stored Configuration and names the Configurations that give it (GH #625). A `features:` list may hold gated
 alternatives (`appliesWhen:`, see [Variability](variability.md#bound-values)): each is checked on its own, and a
 usage inherits a type from a gated group only when every alternative agrees on it; otherwise its value is checked
 per Configuration, where one alternative remains.

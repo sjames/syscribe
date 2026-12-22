@@ -10827,6 +10827,11 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
     for (is_error, code, file, msg) in crate::usage_values::check(elements, &resolver) {
         findings.push(if is_error { error(code, &file, &msg) } else { warning(code, &file, &msg) });
     }
+    // GH #625 (REQ-TRS-VARVAL-009): a value bound to a feature parameter, checked against its data type in each stored
+    // Configuration (in the `--config` lens, the lens's own), naming the Configurations (E681/E682/E684).
+    for (is_error, code, file, msg) in crate::placeholders::bound_value_findings(elements, &resolver, config.machine_config.as_deref()) {
+        findings.push(if is_error { error(code, &file, &msg) } else { warning(code, &file, &msg) });
+    }
 
     // W316: `[metadata] profiles` names something that is not a `profile: true` package
     // (REQ-TRS-META-031).

@@ -5,6 +5,8 @@
 //! `Configuration`, by that configuration's binding, else the parameter's fixed `value:`, else its
 //! `default:`. A placeholder that cannot be resolved is left as written.
 
+use std::collections::HashMap;
+
 use regex::Regex;
 
 use crate::binding_time::BindingTime;
@@ -649,47 +651,104 @@ fn typed(done: &str) -> serde_yaml::Value {
 /// Substitute the bound values of `e` with `f`; an entry with no `unit:` takes the parameter's (`unit_of`). One
 /// `f` cannot resolve stays as written.
 fn substitute_values(e: &mut RawElement, f: &dyn Fn(&Placeholder) -> Option<String>, unit_of: &dyn Fn(&Placeholder) -> Option<String>) {
-    fn walk(list: &mut [serde_yaml::Value], f: &dyn Fn(&Placeholder) -> Option<String>, unit_of: &dyn Fn(&Placeholder) -> Option<String>) {
-        for x in list.iter_mut() {
+    substitute_value_uses(e, &|u: &ValueUse| f(&u.ph), unit_of);
+}
+
+/// As [`substitute_values`], deciding per use (its path and conditions, as [`value_uses`] gives them) — GH #625:
+/// a value is substituted only in the Configurations that check it. Whether anything was substituted.
+fn substitute_value_uses(e: &mut RawElement, f: &dyn Fn(&ValueUse) -> Option<String>, unit_of: &dyn Fn(&Placeholder) -> Option<String>) -> bool {
+    fn walk(
+        list: &mut [serde_yaml::Value],
+        parent: &str,
+        gates: &[serde_yaml::Value],
+        f: &dyn Fn(&ValueUse) -> Option<String>,
+        unit_of: &dyn Fn(&Placeholder) -> Option<String>,
+    ) -> bool {
+        let mut any = false;
+        for (i, x) in list.iter_mut().enumerate() {
             let Some(m) = x.as_mapping_mut() else { continue };
+            // path and conditions exactly as `entry_uses` gives them
+            let seg = m.get("name").and_then(|n| n.as_str()).map(str::to_string).unwrap_or_else(|| format!("#{i}"));
+            let path = if parent.is_empty() { seg } else { format!("{parent}.{seg}") };
+            let mut g = gates.to_vec();
+            g.extend(m.get("appliesWhen").filter(|a| !a.is_null()).cloned());
             for key in ["value", "default"] {
                 let Some(ph) = m.get(key).and_then(whole) else { continue };
-                let Some(v) = f(&ph) else { continue };
+                let u = ValueUse { path: path.clone(), key, ph, unit: m.get("unit").and_then(scalar), gates: g.clone() };
+                let Some(v) = f(&u) else { continue };
+                any = true;
                 m.insert(serde_yaml::Value::from(key), typed(&v));
                 if m.get("unit").is_none() {
-                    if let Some(u) = unit_of(&ph) {
-                        m.insert(serde_yaml::Value::from("unit"), serde_yaml::Value::from(u));
+                    if let Some(unit) = unit_of(&u.ph) {
+                        m.insert(serde_yaml::Value::from("unit"), serde_yaml::Value::from(unit));
                     }
                 }
             }
             if let Some(serde_yaml::Value::Sequence(sub)) = m.get_mut("features") {
-                walk(sub, f, unit_of);
+                any |= walk(sub, &path, &g, f, unit_of);
             }
         }
+        any
     }
     if !has_value_uses(e) {
-        return;
+        return false;
     }
     let fm = &mut e.frontmatter;
+    let mut any = false;
     if let Some(l) = fm.features.as_mut() {
-        walk(l, f, unit_of);
+        any |= walk(l, "", &[], f, unit_of);
     }
     let attribute = fm.element_type == Some(ElementType::Attribute);
     let attribute_def = fm.element_type == Some(ElementType::AttributeDef);
-    let slot = if attribute {
-        fm.value.as_mut()
+    let own_unit = fm.unit.clone();
+    let (key, slot) = if attribute {
+        ("value", fm.value.as_mut())
     } else if attribute_def {
-        fm.default.as_mut()
+        ("default", fm.default.as_mut())
     } else {
-        None
+        ("", None)
     };
     if let Some(slot) = slot {
         if let Some(ph) = whole(slot) {
-            if let Some(v) = f(&ph) {
+            let u = ValueUse { path: String::new(), key, ph, unit: own_unit, gates: Vec::new() };
+            if let Some(v) = f(&u) {
+                any = true;
                 *slot = typed(&v);
-                if fm.unit.is_none() {
-                    fm.unit = unit_of(&ph);
+                if u.unit.is_none() {
+                    fm.unit = unit_of(&u.ph);
                 }
+            }
+        }
+    }
+    any
+}
+
+/// The addresses of the values of `view` substituted for a placeholder of `orig` (the same element before
+/// [`substitute_value_uses`]), each with the placeholder as written.
+fn substituted_slots(orig: &RawElement, view: &RawElement, out: &mut HashMap<usize, String>) {
+    fn walk(orig: &[serde_yaml::Value], view: &[serde_yaml::Value], out: &mut HashMap<usize, String>) {
+        for (o, v) in orig.iter().zip(view) {
+            let (Some(om), Some(vm)) = (o.as_mapping(), v.as_mapping()) else { continue };
+            for key in ["value", "default"] {
+                if let (Some(ph), Some(now)) = (om.get(key).and_then(whole), vm.get(key)) {
+                    if whole(now).is_none() {
+                        out.insert(now as *const serde_yaml::Value as usize, ph.raw.clone());
+                    }
+                }
+            }
+            if let (Some(serde_yaml::Value::Sequence(a)), Some(serde_yaml::Value::Sequence(b))) = (om.get("features"), vm.get("features")) {
+                walk(a, b, out);
+            }
+        }
+    }
+    let (o, v) = (&orig.frontmatter, &view.frontmatter);
+    if let (Some(a), Some(b)) = (o.features.as_deref(), v.features.as_deref()) {
+        walk(a, b, out);
+    }
+    for (a, b) in [(o.value.as_ref(), v.value.as_ref()), (o.default.as_ref(), v.default.as_ref())] {
+        if let (Some(ph), Some(now)) = (a.and_then(whole), b) {
+            if whole(now).is_none() {
+                out.insert(now as *const serde_yaml::Value as usize, ph.raw.clone());
             }
         }
     }
@@ -1243,6 +1302,124 @@ pub fn findings(elements: &[RawElement], resolver: &Resolver) -> Vec<(bool, &'st
         }
     }
     out
+}
+
+/// Where [`bound_value_findings`] messages name the Configurations, before they are joined.
+pub const IN_CONFIGS: &str = "\u{1}";
+
+/// `(is_error, code, file, message)`.
+type Row = (bool, &'static str, String, String);
+
+/// GH #625 (`REQ-TRS-VARVAL-009`): each value bound to a parameter (`REQ-TRS-VARVAL-004`) checked against its data
+/// type in every stored Configuration — that one only with `only_config` (the `--config` lens) — as the literal it takes
+/// there would be: `E682` (range, pattern), `E684` (enumeration) and, for an `AttributeDef` default, `E681`. A
+/// Configuration checks nothing where the element or entry is inactive, the parameter's feature is not selected, the
+/// parameter has no value (`E243`/`W245`), or it is still open at the Configuration's `bindingStage:` and the
+/// Configuration does not bind it (`REQ-TRS-BT-043`). One finding per message, naming every Configuration that gives it.
+pub fn bound_value_findings(elements: &[RawElement], resolver: &Resolver, only_config: Option<&str>) -> Vec<Row> {
+    use crate::variability;
+    if !values_any(elements) || !elements.iter().any(|e| e.frontmatter.element_type == Some(ElementType::FeatureDef)) {
+        return Vec::new();
+    }
+    let config_idx: Vec<usize> = elements
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| e.frontmatter.element_type == Some(ElementType::Configuration) && only_config.is_none_or(|q| e.qualified_name == q))
+        .map(|(i, _)| i)
+        .collect();
+    if config_idx.is_empty() {
+        return Vec::new();
+    }
+    let subjects: Vec<usize> = elements
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| e.frontmatter.element_type != Some(ElementType::Configuration) && has_value_uses(e))
+        .map(|(i, _)| i)
+        .collect();
+    let only: std::collections::HashSet<String> = subjects.iter().map(|&i| elements[i].qualified_name.clone()).collect();
+    let pkg = variability::package_conditions(elements);
+    let alias = variability::feature_id_to_qname(elements);
+    let staged = elements.iter().any(|e| e.frontmatter.binding_stage.is_some());
+    let ctx = staged.then(|| crate::staging::StageContext::new(elements));
+    let unit_of_ph = |ph: &Placeholder| decl(elements, resolver, &ph.feature, &ph.param).ok().and_then(|d| unit_of(&d));
+    let mut view: Vec<RawElement> = elements.to_vec();
+    // (is_error, code, file, message with IN_CONFIGS) -> the Configurations, in model order
+    let mut found: Vec<(Row, Vec<String>)> = Vec::new();
+    for &ci in &config_idx {
+        let c = &elements[ci];
+        let cid = c.frontmatter.id.clone().unwrap_or_else(|| c.qualified_name.clone());
+        let sel = variability::canon_selection(&c.frontmatter.feature_selections(), &alias);
+        let stage = ctx.as_ref().and_then(|x| x.stage(ci));
+        let decide = |u: &ValueUse| -> Option<String> {
+            if crate::value_refs::is_value_target(elements, resolver, &u.ph.feature) {
+                return None;
+            }
+            let g: Vec<&serde_yaml::Value> = u.gates.iter().collect();
+            if let Some(x) = crate::variant_values::gates_expr(&g, &alias).ok().flatten() {
+                if !x.eval(&|q: &str| sel.get(q).copied().unwrap_or(false)) {
+                    return None;
+                }
+            }
+            let d = decl(elements, resolver, &u.ph.feature, &u.ph.param).ok()?;
+            if sel.get(&d.feature_qname).copied() != Some(true) {
+                return None;
+            }
+            // GH #612: a value still open at the Configuration's stage is not decided there, unless it binds it.
+            if let (Some(st), Some(w)) = (stage, window_of_decl(&d)) {
+                if w.after(st).is_some() && binding(elements, resolver, c, &d.feature_qname, &u.ph.param).is_none() {
+                    return None;
+                }
+            }
+            value_for(elements, resolver, Some(c), &u.ph)
+        };
+        let mut notes: HashMap<usize, String> = HashMap::new();
+        let mut defaults: Vec<usize> = Vec::new();
+        for &i in &subjects {
+            let e = &elements[i];
+            view[i] = e.clone();
+            if !crate::projection::is_active_canon(e, &sel, &pkg, &alias) {
+                continue;
+            }
+            if substitute_value_uses(&mut view[i], &decide, &unit_of_ph) {
+                substituted_slots(e, &view[i], &mut notes);
+                if e.frontmatter.element_type == Some(ElementType::AttributeDef) {
+                    defaults.push(i);
+                }
+            }
+        }
+        if notes.is_empty() {
+            continue;
+        }
+        let mut here: Vec<Row> = Vec::new();
+        // An AttributeDef's own default against its own type (E681), as `data_types::check` reads a literal.
+        for &i in &defaults {
+            let (def, orig) = (&view[i], &elements[i]);
+            let (Some(v), Some(ph)) = (def.frontmatter.default.as_ref(), orig.frontmatter.default.as_ref().and_then(whole)) else { continue };
+            if whole(v).is_some() {
+                continue;
+            }
+            if let Some(why) = crate::data_types::violation(v, &crate::data_types::effective(def, &view, resolver)) {
+                let shown = crate::data_types::text_of(v);
+                let rest = why.strip_prefix("is ").map(str::to_string).unwrap_or_else(|| format!("and {why}"));
+                here.push((true, "E681", def.file_path.clone(), format!("{}: default is bound to {}, which is {shown} in {IN_CONFIGS}, {rest}", def.qualified_name, ph.raw)));
+            }
+        }
+        here.extend(
+            crate::usage_values::check_bound(&view, resolver, &only, notes)
+                .into_iter()
+                .filter(|f| matches!(f.1, "E682" | "E684") && f.3.contains(IN_CONFIGS)),
+        );
+        for f in here {
+            match found.iter_mut().find(|(k, _)| *k == f) {
+                Some((_, cs)) => cs.push(cid.clone()),
+                None => found.push((f, vec![cid.clone()])),
+            }
+        }
+    }
+    found
+        .into_iter()
+        .map(|((err, code, file, msg), cs)| (err, code, file, msg.replace(IN_CONFIGS, &cs.join(", "))))
+        .collect()
 }
 
 /// For the feature `feature_qname`: parameter name -> qualified names of the elements whose

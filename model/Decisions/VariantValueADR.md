@@ -12,6 +12,10 @@ amendments:
     by: sjames
     reason: 'Machine references to gated values are checked at the first alternative; an entry unit is accepted when the bound parameter has none (owner decisions, GH #601).'
     kind: clarification
+  - date: 2026-12-22
+    by: sjames
+    reason: 'Bound values are type-checked per stored Configuration in plain validate, naming the configuration (GH #625)'
+    kind: clarification
 ---
 
 ## Context
@@ -184,3 +188,19 @@ member names must be distinguishable.
 - Decision 6 refined: when the bound feature parameter declares no unit, the entry's `unit:` is
   accepted and gives the value its meaning; `E254` applies only when both declare a unit and they
   differ.
+
+## Addendum (2026-12-22): bound values checked per Configuration in plain `validate`
+
+GH #625, owner decision 2026-12-22. Rule 4 is extended: in the base model a bound value still
+counts as unset for every other rule, but `validate` checks it against the data type of its feature
+at the value it takes in each stored Configuration (the binding, else the fixed value, else the
+derived value, else the default), as a literal written in its place would be: `E682` for range
+(converted to the type's unit) and pattern, `E684` for enumeration literals, `E681` for an
+`AttributeDef` default. A Configuration checks nothing where the element or entry is inactive (its
+own or an enclosing `appliesWhen:`, or a package condition), where the parameter's feature is not
+selected, where the parameter has no value, or where it is staged and the parameter is still open at
+its `bindingStage:` and not bound by that Configuration (ADR-SYS-BT-002); a value the staged
+Configuration binds itself is checked. The finding names the placeholder, the value and every
+Configuration that gives that value; `validate --config`/`--all-configs` name their Configuration in
+the same form and report the violation once (REQ-TRS-VARVAL-009). The usage-conformance codes
+(`E685`/`E686`/`W684`) on bound values stay per Configuration.

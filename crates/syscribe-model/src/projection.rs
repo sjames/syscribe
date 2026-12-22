@@ -653,9 +653,15 @@ pub fn validate_projected(
         // The value codes (E681/E682, and GH #599's E684–E686/W684) found only once the bound values are substituted.
         let value_code = |c: &str| matches!(c, "E681" | "E682" | "E684" | "E685" | "E686" | "W684");
         let raw: HashSet<(String, String)> = res.findings.iter().filter(|f| value_code(f.code)).map(|f| (f.file.clone(), f.message.clone())).collect();
+        // GH #625: with a stored Configuration the validator has checked the data types of its bound values already
+        // (`placeholders::bound_value_findings`, naming it), so they are not reported a second time from here.
+        let named = config.machine_config.is_some();
         findings.extend(typed.findings.into_iter().filter(|f| {
             matches!(f.code, "E322" | "E323" | "E324" | "E325" | "E326" | "E327")
-                || (bound && value_code(f.code) && !raw.contains(&(f.file.clone(), f.message.clone())))
+                || (bound
+                    && value_code(f.code)
+                    && !(named && matches!(f.code, "E681" | "E682" | "E684"))
+                    && !raw.contains(&(f.file.clone(), f.message.clone())))
         }));
     }
     findings.extend(

@@ -273,6 +273,8 @@ fn type_notes(ty: &str) -> Option<&'static str> {
              enumeration, E685 a reference (`isReference: true` or a PartDef/ItemDef/… type) that names no\n\
              element — a qualified name or id, optionally `.feature` — W684 one of the wrong type (also for\n\
              `subsets:`), E686 more values than the multiplicity (default 1). A list is checked member by member.\n\
+             A value bound to a feature parameter (`value: \"{{Features::F.p}}\"`) is checked at the value it\n\
+             takes in each stored Configuration; the E682/E684 names the Configurations (GH #625).\n\
              Variations: `isVariation: true` on an element or an entry (its nested entries are the variants); a\n\
              usage it owns that is not `isVariant: true`, or a variation def specialising one, is E687; a\n\
              redefinition choosing none of the variants (`value:`, `typedBy:` a variant's type, `subsets:`) is E688.\n\

@@ -31,8 +31,10 @@
 //!
 //! `E687` and the other variation-membership rules are in [`crate::structure_checks`].
 //!
-//! A value bound to a feature parameter (`{{Feature.param}}`) is checked per Configuration only, where the
-//! projection substitutes it (`projection::validate_projected`). When the redefined feature is a gated
+//! A value bound to a feature parameter (`{{Feature.param}}`) is checked per Configuration, where it is substituted:
+//! `placeholders::bound_value_findings` substitutes each stored Configuration's value and runs [`check_bound`], whose
+//! `E682`/`E684` messages then name the placeholder and the Configurations (GH #625); `projection::validate_projected`
+//! the lens's value for the other codes. When the redefined feature is a gated
 //! alternative group (GH #601) whose alternatives disagree, the inherited fact is unknown in the base model
 //! and is checked per Configuration, where only one alternative remains. When the type or redefined feature
 //! does not resolve nothing is checked: `E111`/`E113`/`E512` report the reference.
@@ -290,6 +292,10 @@ struct Ctx<'a, 'r> {
     /// The names of the variation usages and inline variation entries (part B): only a feature of one of these
     /// names (or redefining one) can redefine a variation.
     variation_names: HashSet<String>,
+    /// Values substituted for a feature-parameter placeholder (GH #625), by address: the placeholder as written.
+    /// A finding about one names the placeholder and the value, with [`crate::placeholders::IN_CONFIGS`] where the
+    /// Configurations go.
+    notes: HashMap<usize, String>,
 }
 
 /// What a declaration redefines or subsets.
@@ -727,8 +733,26 @@ impl<'a> Ctx<'a, '_> {
             }
             if let Some(w) = why {
                 let bound = if matches!(m, Y::Sequence(_) | Y::Mapping(_)) { "a collection".to_string() } else { data_types::text_of(m) };
-                self.out.push((true, "E682", subj.file.to_string(), format!("{} is bound to {bound}{pos}, which {w}", subj.text())));
+                let msg = match self.noted(m, &bound, &pos) {
+                    Some(head) => format!("{} {head}, {}", subj.text(), continued(&w)),
+                    None => format!("{} is bound to {bound}{pos}, which {w}", subj.text()),
+                };
+                self.out.push((true, "E682", subj.file.to_string(), msg));
             }
+        }
+    }
+
+    /// For a value substituted for a placeholder (GH #625): `is bound to {{F.p}}{pos}, which is <shown> in <IN_CONFIGS>`.
+    fn noted(&self, m: &Y, shown: &str, pos: &str) -> Option<String> {
+        let ph = self.notes.get(&(m as *const Y as usize))?;
+        Some(format!("is bound to {ph}{pos}, which is {shown} in {}", crate::placeholders::IN_CONFIGS))
+    }
+
+    /// `is bound to 'x'{pos}, which is` — or, for a substituted value, `is bound to {{F.p}}{pos}, which is 'x' in …,`.
+    fn not_literal_head(&self, m: &Y, shown: &str, pos: &str) -> String {
+        match self.noted(m, &format!("'{shown}'"), pos) {
+            Some(h) => format!("{h},"),
+            None => format!("is bound to '{shown}'{pos}, which is"),
         }
     }
 
@@ -740,32 +764,39 @@ impl<'a> Ctx<'a, '_> {
             match self.scoped(d.scope(), prefix) {
                 // E124's: the literal is missing from the enumeration it names.
                 Some(x) if x.qualified_name == *enq => {}
-                Some(x) if x.frontmatter.element_type == Some(T::EnumerationDef) => self.out.push((
-                    true,
-                    "E684",
-                    subj.file.to_string(),
-                    format!(
-                        "{} is bound to '{shown}'{pos}, a literal of the enumeration '{}', but its type is the enumeration '{enq}'{via}; use one of: {}",
-                        subj.text(),
-                        x.qualified_name,
-                        closest_first(lit, &lits)
-                    ),
-                )),
-                _ => self.out.push((
-                    true,
-                    "E684",
-                    subj.file.to_string(),
-                    format!("{} is bound to '{shown}'{pos}, which is not a literal of its enumeration '{enq}'{via}; use one of: {}", subj.text(), closest_first(lit, &lits)),
-                )),
+                Some(x) if x.frontmatter.element_type == Some(T::EnumerationDef) => {
+                    let head = self.noted(m, &format!("'{shown}'"), pos).unwrap_or_else(|| format!("is bound to '{shown}'{pos}"));
+                    self.out.push((
+                        true,
+                        "E684",
+                        subj.file.to_string(),
+                        format!(
+                            "{} {head}, a literal of the enumeration '{}', but its type is the enumeration '{enq}'{via}; use one of: {}",
+                            subj.text(),
+                            x.qualified_name,
+                            closest_first(lit, &lits)
+                        ),
+                    ))
+                }
+                _ => {
+                    let head = self.not_literal_head(m, shown, pos);
+                    self.out.push((
+                        true,
+                        "E684",
+                        subj.file.to_string(),
+                        format!("{} {head} not a literal of its enumeration '{enq}'{via}; use one of: {}", subj.text(), closest_first(lit, &lits)),
+                    ))
+                }
             }
             return;
         }
         if !lits.iter().any(|l| l == shown.trim()) {
+            let head = self.not_literal_head(m, shown, pos);
             self.out.push((
                 true,
                 "E684",
                 subj.file.to_string(),
-                format!("{} is bound to '{shown}'{pos}, which is not a literal of its enumeration '{enq}'{via}; its literals, closest first: {}", subj.text(), closest_first(shown.trim(), &lits)),
+                format!("{} {head} not a literal of its enumeration '{enq}'{via}; its literals, closest first: {}", subj.text(), closest_first(shown.trim(), &lits)),
             ));
         }
     }
@@ -928,8 +959,27 @@ impl<'a> Ctx<'a, '_> {
     }
 }
 
+/// `w`, a reason starting `is …` or another verb, continuing `which is 150 in CONF-X, …`.
+fn continued(w: &str) -> String {
+    match w.strip_prefix("is ") {
+        Some(rest) => rest.to_string(),
+        None => format!("and {w}"),
+    }
+}
+
 /// Every check of this module, parts A and B (see the module docs).
 pub fn check(elements: &[RawElement], resolver: &Resolver) -> Vec<Finding> {
+    run(elements, resolver, None, HashMap::new())
+}
+
+/// The checks of the elements named in `only` (W685 aside), where `notes` maps the address of each value substituted
+/// for a feature-parameter placeholder to the placeholder: a finding about one names it (GH #625,
+/// `placeholders::bound_value_findings`).
+pub fn check_bound(elements: &[RawElement], resolver: &Resolver, only: &HashSet<String>, notes: HashMap<usize, String>) -> Vec<Finding> {
+    run(elements, resolver, Some(only), notes)
+}
+
+fn run(elements: &[RawElement], resolver: &Resolver, only: Option<&HashSet<String>>, notes: HashMap<usize, String>) -> Vec<Finding> {
     let mut c = Ctx {
         elements,
         resolver,
@@ -938,11 +988,12 @@ pub fn check(elements: &[RawElement], resolver: &Resolver) -> Vec<Finding> {
         out: Vec::new(),
         children: RefCell::new(None),
         variation_names: variation_names(elements),
+        notes,
     };
     for e in elements {
         let fm = &e.frontmatter;
         let Some(ty) = fm.element_type.as_ref() else { continue };
-        if matches!(ty, T::Configuration) {
+        if matches!(ty, T::Configuration) || only.is_some_and(|o| !o.contains(&e.qualified_name)) {
             continue;
         }
         let relevant = fm.value.as_ref().is_some_and(|v| !v.is_null()) || fm.subsets.as_ref().is_some_and(|s| !s.is_empty());
@@ -960,7 +1011,7 @@ pub fn check(elements: &[RawElement], resolver: &Resolver) -> Vec<Finding> {
         }
     }
     // W685 — opt-in completeness (REQ-TRS-USAGE-009): nothing to do unless some element states `isComplete:`.
-    if elements.iter().any(|e| e.frontmatter.is_complete.is_some()) {
+    if only.is_none() && elements.iter().any(|e| e.frontmatter.is_complete.is_some()) {
         for e in elements {
             if e.frontmatter.element_type.as_ref().is_some_and(is_usage) {
                 if let Some(via) = c.marked_complete(e) {
