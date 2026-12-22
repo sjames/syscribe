@@ -27,6 +27,7 @@ The output is suitable for direct consumption as a GitHub Actions `matrix` input
 equivalent CI matrix mechanism, allowing a single model to drive parallel per-variant
 build jobs without maintaining the configuration list separately.
 
-SAT validation is applied to each configuration; configurations that fail validation
-are included in the output with an `"error"` key explaining the failure, and the
-subcommand exits with a non-zero status if any configuration is invalid.
+The validity checks of `validate` are applied to each configuration; a configuration that
+fails them, or whose build variables cannot be resolved (e.g. `E050` conflicting variables),
+is included in the output with an `"error"` key explaining the failure, and the subcommand
+exits with a non-zero status if any entry carries an `"error"`.

@@ -471,5 +471,12 @@ pub fn cmd_build_config_all(
         eprintln!("{invalid} configuration(s) failed feature model validation (see their \"error\" entries). {GATE_FAILED}");
         std::process::exit(1);
     }
+    // Any other error entry (E050 conflicting variables, a resolve failure) also fails the command:
+    // REQ-TRS-BUILD-018, "exits with a non-zero status if any configuration is invalid".
+    let failed = entries.iter().filter(|e| e.get("error").is_some()).count();
+    if failed > 0 {
+        eprintln!("{failed} configuration(s) could not be resolved (see their \"error\" entries).");
+        std::process::exit(1);
+    }
 }
 

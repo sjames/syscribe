@@ -1,7 +1,7 @@
 ---
 type: Requirement
 id: REQ-TRS-BUILD-017
-name: "build-config shall validate the configuration via SAT before generating output"
+name: "build-config shall validate the configuration before generating output"
 status: draft
 reqDomain: software
 reqClass: system
@@ -13,9 +13,10 @@ tags:
   - build-integration
 ---
 
-Unless `--no-validate` is supplied, the `build-config` subcommand shall invoke the SAT
-engine (equivalent to `feature-check --deep`) on the named configuration before producing
-any output. If the configuration is found to be invalid — e.g. a mandatory feature is
+Unless `--no-validate` is supplied, the `build-config` subcommand shall run the validity
+checks `validate` applies to the named configuration (including the SAT-backed `E219`/`E220`,
+ADR-SYS-CFGVAL-001), and to the local configurations it consolidates, before producing any
+output; an error of another configuration does not stop it (GH #631). If the configuration is found to be invalid — e.g. a mandatory feature is
 unselected, a constraint is violated, or a forced feature is deselected — the subcommand
 shall write a human-readable diagnostic to standard error and exit with a non-zero status
 without producing any build output.

@@ -155,4 +155,7 @@ fn build_config_unit_integral_failure_and_conflict() {
     m.w("Calc/Frac.md", "---\ntype: CalculationDef\nname: Frac\nbody: \"Features::Disk.slotMiB / 4\"\nintegral: true\nbuildVar: CALC_SUPER\n---\n");
     let (out, code) = m.run(&["build-config", "--config", "CONF-DEMO-001", "--format", "env", "--no-validate"]);
     assert!(out.contains("E050") && out.contains("CALC_SUPER") && code != 0, "two exports of one variable: {out}");
+    // REQ-TRS-BUILD-018: with --all-configs the E050 goes into the entry's "error" and the command exits 1.
+    let (out, code) = m.run(&["build-config", "--all-configs", "--no-validate"]);
+    assert!(code != 0 && out.contains("\"error\"") && out.contains("E050"), "an E050 entry fails --all-configs: {out}");
 }

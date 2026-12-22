@@ -16,8 +16,9 @@ The validation judges the named Configuration only: an error of the feature mode
 Configuration, or of a Configuration it consolidates through `subConfigurations:` stops the build
 (exit 1, the errors on stderr, nothing on stdout). An error of any other Configuration does not.
 With --all-configs an error of the feature model itself stops the command before any output; an
-error of one Configuration is written to that Configuration's `"error"` entry, the whole array is
-still emitted, and the command exits 1.
+error of one Configuration (a validity error, or one that stops its variables resolving, such as
+`E050`) is written to that Configuration's `"error"` entry, the whole array is still emitted, and
+the command exits 1.
 
 Variable resolution order (last writer wins):
   1. buildExports: on selected FeatureDefs (whenSelected / whenDeselected)
