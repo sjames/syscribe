@@ -18,9 +18,9 @@ For each `Configuration` and each selected group feature, `validate` shall count
 children and shall report:
 
 1. {#alternative} `E217` when the group is `groupKind: alternative` and the count is outside its
-   cardinality (default exactly 1);
-2. {#or} `E218` when the group is `groupKind: or`, or declares `cardinality:`, and the count is
-   outside its cardinality (default `1..*` for `or`).
+   cardinality (default exactly 1, or its own `cardinality:`);
+2. {#or} `E218` when the group is `groupKind: or` and the count is outside its cardinality
+   (default `1..*`, or its own `cardinality:`).
 
 `cardinality:` shall be read as a multiplicity (§6): `lo..hi`, `lo..*`, or an exact number `n`
 meaning `n..n`. `feature-check --deep` shall encode the same cardinality, so that `validate` and

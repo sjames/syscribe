@@ -7502,6 +7502,11 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
         }
     }
 
+    // E216–E220/E244: every Configuration (bill-of-features) against its feature model by direct,
+    // three-valued evaluation, no solver (ADR-SYS-CFGVAL-001, REQ-TRS-CFGVAL-000..005). Before the
+    // `subConfigurations:` pass, so E518 sees them on a target.
+    findings.extend(crate::feature_model::configuration_validity_findings(elements));
+
     // E238: an abstract feature is not a choice (`isAbstract: true`). It has no realisation of
     // its own and follows from the concrete features, so a Configuration that names one,
     // selected or not, is wrong (REQ-TRS-FMED-004).
@@ -11695,7 +11700,10 @@ pub fn sub_configuration_findings(
                     let peer_config = ValidateConfig::with_model_root(repo.model_root.clone());
                     crate::link_types::install(&saved_link_types);
                     match run_peer_validation_on_dedicated_thread(peer_elements, &peer_config, depth + 1) {
-                        Ok((peer_errors, peer_void, peer_invalid_configs)) => {
+                        Ok((mut peer_errors, peer_void, peer_invalid_configs)) => {
+                            // Configuration validity (E216–E220/E244) is a finding about one product:
+                            // the peer's other Configurations do not make this one invalid.
+                            peer_errors.retain(|f| !crate::feature_model::CONFIG_VALIDITY_CODES.contains(&f.code) || f.file == target.file_path);
                             if !peer_errors.is_empty() {
                                 let f = error(
                                     "E518",

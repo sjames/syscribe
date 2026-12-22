@@ -2,9 +2,9 @@
 //! `syscribe feature-check` command — deliberately **not** part of the default
 //! `validate` pass, which stays per-element and fast.
 //!
-//! Structural rules (REQ-TRS-FM-002): `E212` requires/excludes resolution,
-//! `E219`/`E220` requires/excludes satisfaction per Configuration, `W011`/`W012`
-//! dead / always-on optional features.
+//! Structural rules (REQ-TRS-FM-002): `E212` requires/excludes resolution, `W011`/`W012`
+//! dead / always-on optional features. Configuration validity (`E216`–`E220`, `E244`;
+//! `ADR-SYS-CFGVAL-001`) is [`configuration_validity_findings`], which plain `validate` runs too.
 //!
 //! Parameter-integrity rules (REQ-TRS-FM-003): `E207` `derivedFrom:` cycles,
 //! `E202` `bindTo:` propagation range, `E213` unresolved `parameterConstraints`
@@ -1077,8 +1077,6 @@ pub fn check_feature_model(elements: &[RawElement]) -> Vec<Finding> {
     // crossTreeConstraints:, REQ-TRS-FM-005) rather than a qname — canonicalize
     // through the same id→qname alias `appliesWhen:`/`Configuration.features:`
     // already use (REQ-TRS-ID-006) before resolving and storing.
-    let mut req: HashMap<&str, Vec<String>> = HashMap::new();
-    let mut exc: HashMap<&str, Vec<String>> = HashMap::new();
     for fd in &fdefs {
         let mut requires = Vec::new();
         if let Some(r) = &fd.frontmatter.requires {
@@ -1094,8 +1092,6 @@ pub fn check_feature_model(elements: &[RawElement]) -> Vec<Finding> {
                         crate::variability::did_you_mean_feature(r, elements))));
             }
         }
-        req.insert(fd.qualified_name.as_str(), requires);
-        exc.insert(fd.qualified_name.as_str(), excludes);
     }
 
     let abstract_names: HashSet<&str> = fdefs.iter().filter(|e| e.frontmatter.is_abstract == Some(true)).map(|e| e.qualified_name.as_str()).collect();
@@ -1120,35 +1116,15 @@ pub fn check_feature_model(elements: &[RawElement]) -> Vec<Finding> {
         }
     }
 
-    // ── E219/E220 (per Configuration) + selection counts for W011/W012 ───────
-    // A staged Configuration that another staged Configuration is derived from is
-    // deliberately partial: a required feature whose window is still open at its stage
-    // is left to a later stage (`feature-check --deep`'s E758 checks a completion remains).
-    let partial_cfgs = crate::staging::partial_config_names(elements);
-    let feature_win = crate::staging::feature_windows(elements);
+    // ── E216–E220/E244 (per Configuration), shared with `validate` (REQ-TRS-CFGVAL-005) ──
+    f.extend(configuration_validity_findings(elements));
+    // ── selection counts for W011/W012/W024 ──────────────────────────────────
     let mut sel_count: HashMap<&str, usize> = HashMap::new();
     for cfg in &configs {
         let sel = sel_of(cfg);
-        let is_sel = |q: &str| sel.get(q).copied().unwrap_or(false);
         for fd in &fdefs {
-            let q = fd.qualified_name.as_str();
-            if !is_sel(q) {
-                continue;
-            }
-            *sel_count.entry(q).or_insert(0) += 1;
-            for r in req.get(q).into_iter().flatten() {
-                let left_to_later = partial_cfgs.contains(&cfg.qualified_name)
-                    && crate::staging::stage_of(cfg).ok().flatten().is_some_and(|st| feature_win.get(r.as_str()).is_some_and(|w| w.latest > st));
-                if !is_sel(r) && !left_to_later {
-                    f.push(err("E219", &cfg.file_path,
-                        format!("feature '{}' is selected but its required feature '{}' is not", q, r)));
-                }
-            }
-            for x in exc.get(q).into_iter().flatten() {
-                if is_sel(x) {
-                    f.push(err("E220", &cfg.file_path,
-                        format!("feature '{}' is selected but its excluded feature '{}' is also selected", q, x)));
-                }
+            if sel.get(fd.qualified_name.as_str()).copied().unwrap_or(false) {
+                *sel_count.entry(fd.qualified_name.as_str()).or_insert(0) += 1;
             }
         }
     }
@@ -1279,6 +1255,211 @@ pub fn check_feature_model(elements: &[RawElement]) -> Vec<Finding> {
     f
 }
 
+/// The codes [`configuration_validity_findings`] raises, each about one `Configuration`.
+pub const CONFIG_VALIDITY_CODES: &[&str] = &["E216", "E217", "E218", "E219", "E220", "E244"];
+
+/// The features Configuration `elements[i]` leaves *open* — unknown to the configuration-validity
+/// checks, as opposed to deselected (`REQ-TRS-CFGVAL-004`): for a `draft` Configuration every
+/// feature its effective selection `sel` does not name; for a staged one the features projection
+/// leaves open at its stage ([`crate::staging::StageContext::open_features`]); otherwise none.
+/// One definition, shared by `E216`–`E220`/`E244` and `feature-check --deep`'s `E225`.
+fn open_set(
+    elements: &[RawElement],
+    ctx: &crate::staging::StageContext,
+    i: usize,
+    sel: &std::collections::BTreeMap<String, bool>,
+    fnames: &[&str],
+) -> HashSet<String> {
+    if elements[i].frontmatter.status.as_deref() == Some("draft") {
+        return fnames.iter().filter(|q| !sel.contains_key(**q)).map(|q| q.to_string()).collect();
+    }
+    // A feature the effective selection names is decided, even in the `--config` lens, where the
+    // ancestors that decided it are not part of the projected model.
+    let mut open = ctx.open_features(i);
+    open.retain(|q| !sel.contains_key(q));
+    open
+}
+
+/// Configuration validity by direct, three-valued evaluation (`ADR-SYS-CFGVAL-001`,
+/// `REQ-TRS-CFGVAL-001..005`), with no solver call: for every `Configuration` and its effective
+/// selection (inherited, own and derived abstract values), each definitely violated constraint —
+/// `E216` mandatory member not selected, `E217` `alternative` group and `E218` `or` group outside
+/// its cardinality, `E244` a feature selected without its parent, `E219`/`E220` a `requires:` /
+/// `excludes:` violated. A feature in the Configuration's [open set](open_set) is unknown and a
+/// constraint is reported only when it is false for every value of its unknown features. A
+/// Configuration with no selection (`W016`) is skipped. A violation the Configuration inherits
+/// through `derivedFrom:` names the ancestor that decided it. Run by `validate` and `feature-check`.
+pub fn configuration_validity_findings(elements: &[RawElement]) -> Vec<Finding> {
+    let mut f = Vec::new();
+    let fdefs: Vec<&RawElement> = elements.iter().filter(|e| is(e, ElementType::FeatureDef)).collect();
+    if fdefs.is_empty() || !elements.iter().any(|e| is(e, ElementType::Configuration)) {
+        return f;
+    }
+    let mut fnames: Vec<&str> = fdefs.iter().map(|e| e.qualified_name.as_str()).collect();
+    fnames.sort_unstable();
+    fnames.dedup();
+    let fset: HashSet<&str> = fnames.iter().copied().collect();
+    let by_name: HashMap<&str, &RawElement> = fdefs.iter().map(|e| (e.qualified_name.as_str(), *e)).collect();
+    let (parent, children) = feature_parents(&fdefs);
+    let alias = crate::variability::feature_id_to_qname(elements);
+    // An unresolved target (`E212`) is never selected: a `requires:` of one is `E219` as well, as
+    // `feature-check` has always reported it.
+    let refs = |v: Vec<String>| -> Vec<String> { v.into_iter().map(|r| crate::variability::canon_feature_ref(&r, &alias)).collect() };
+    let requires: HashMap<&str, Vec<String>> =
+        fdefs.iter().map(|e| (e.qualified_name.as_str(), refs(e.frontmatter.requires.as_deref().map(strings_from_seq).unwrap_or_default()))).collect();
+    let excludes: HashMap<&str, Vec<String>> =
+        fdefs.iter().map(|e| (e.qualified_name.as_str(), refs(e.frontmatter.excludes.clone().unwrap_or_default()))).collect();
+    // Children before parents, for the abstract-feature rule below.
+    let depth = |q: &str| {
+        let (mut d, mut cur) = (0usize, q.to_string());
+        while let Some(Some(p)) = parent.get(&cur) {
+            d += 1;
+            if d > fnames.len() {
+                break; // a parentFeature: cycle; E-coded elsewhere
+            }
+            cur = p.clone();
+        }
+        d
+    };
+    let mut bottom_up: Vec<&str> = fnames.clone();
+    bottom_up.sort_by_key(|q| std::cmp::Reverse(depth(q)));
+    let ctx = crate::staging::StageContext::new(elements);
+
+    for (i, cfg) in elements.iter().enumerate().filter(|(_, e)| is(e, ElementType::Configuration)) {
+        if cfg.frontmatter.feature_selections().is_empty() {
+            continue; // W016 already says it selects nothing
+        }
+        let sel = ctx.effective_selection(i);
+        let open = open_set(elements, &ctx, i, &sel, &fnames);
+        let mut val: HashMap<&str, Option<bool>> =
+            fnames.iter().map(|q| (*q, if open.contains(*q) { None } else { Some(sel.get(*q).copied().unwrap_or(false)) })).collect();
+        // Selecting a feature selects its ancestors (GH #228): an ancestor the selection does not
+        // name is implied, so only an explicitly deselected one is `E244`. Children before parents,
+        // so the implication climbs the whole chain.
+        for q in &bottom_up {
+            if val[q] == Some(true) {
+                if let Some(Some(p)) = parent.get(*q) {
+                    if !sel.contains_key(p) {
+                        if let Some(k) = fset.get(p.as_str()).copied() {
+                            val.insert(k, Some(true));
+                        }
+                    }
+                }
+            }
+        }
+        // An abstract feature's value is derived under the closed world; while a feature below it is
+        // still unknown, "not selected" is not yet a fact.
+        for q in &bottom_up {
+            if by_name[q].frontmatter.is_abstract == Some(true)
+                && val[q] == Some(false)
+                && children.get(*q).is_some_and(|ch| ch.iter().any(|c| val.get(c.as_str()).copied().flatten().is_none()))
+            {
+                val.insert(q, None);
+            }
+        }
+        let v = |q: &str| if fset.contains(q) { val.get(q).copied().flatten() } else { Some(false) };
+        let id = crate::staging::label(cfg);
+
+        // Who decided the features of a violation: the Configuration itself, or only ancestors.
+        let chain: Vec<usize> = ctx.ancestors(i);
+        let derived: HashSet<&str> = cfg.frontmatter.inherited.as_ref().map(|h| h.derived.iter().map(String::as_str).collect()).unwrap_or_default();
+        let own = ctx.own_selection(i);
+        let inherited_from = |feats: &[&str]| -> String {
+            let decided: Vec<&str> = feats.iter().copied().filter(|q| sel.contains_key(*q) && !derived.contains(q)).collect();
+            if decided.is_empty() || decided.iter().any(|q| own.contains_key(*q)) {
+                return String::new();
+            }
+            let mut from: Vec<String> = decided
+                .iter()
+                .map(|q| {
+                    chain
+                        .iter()
+                        .find(|&&a| ctx.own_selection(a).contains_key(*q))
+                        .map(|&a| crate::staging::label(&elements[a]))
+                        // In the `--config` lens the ancestors are not in the projected model.
+                        .or_else(|| cfg.frontmatter.derived_from.as_ref().and_then(|d| d.first().cloned()))
+                        .unwrap_or_default()
+                })
+                .filter(|s| !s.is_empty())
+                .collect();
+            from.sort();
+            from.dedup();
+            if from.is_empty() {
+                String::new()
+            } else {
+                format!(" (inherited from {})", from.join(", "))
+            }
+        };
+        let mut push = |code: &'static str, msg: String, feats: &[&str]| {
+            f.push(err(code, &cfg.file_path, format!("configuration '{id}': {msg}{}", inherited_from(feats))));
+        };
+
+        for &q in &fnames {
+            let e = by_name[q];
+            let p = parent.get(q).cloned().flatten();
+            // E216 — a mandatory member not selected while its parent is (a top-level one at all).
+            if is_mandatory_member(e) && v(q) == Some(false) {
+                match &p {
+                    Some(p) if v(p) == Some(true) => push(
+                        "E216",
+                        format!("mandatory feature '{q}' is not selected although its parent '{p}' is"),
+                        &[p.as_str(), q],
+                    ),
+                    None => push("E216", format!("mandatory top-level feature '{q}' is not selected"), &[q]),
+                    _ => {}
+                }
+            }
+            // E244 — a selected feature whose parent is deselected (an unnamed parent is implied above).
+            if let Some(p) = &p {
+                if v(q) == Some(true) && v(p) == Some(false) {
+                    push("E244", format!("feature '{q}' is selected but its parent feature '{p}' is deselected"), &[q, p.as_str()]);
+                }
+            }
+            // E217 / E218 — a selected group's count of selected children outside its cardinality.
+            let gk = e.frontmatter.group_kind.as_deref().unwrap_or("optional");
+            if (gk == "alternative" || gk == "or") && v(q) == Some(true) {
+                let ch = children.get(q).cloned().unwrap_or_default();
+                if !ch.is_empty() {
+                    let card = group_card(gk, e.frontmatter.cardinality.as_deref(), ch.len());
+                    let on: Vec<&str> = ch.iter().map(String::as_str).filter(|c| v(c) == Some(true)).collect();
+                    let unknown = ch.iter().filter(|c| v(c).is_none()).count();
+                    let (lo, hi) = card;
+                    if on.len() + unknown < lo || hi.is_some_and(|h| on.len() > h) {
+                        let (code, kind) = if gk == "alternative" { ("E217", "alternative") } else { ("E218", "or") };
+                        let named = if on.is_empty() { String::new() } else { format!(" ({})", on.join(", ")) };
+                        let open_note = if unknown > 0 { format!(" and {unknown} still open") } else { String::new() };
+                        let mut feats: Vec<&str> = vec![q];
+                        feats.extend(on.iter().copied());
+                        push(
+                            code,
+                            format!(
+                                "{kind} group '{q}' has {} selected child(ren){named}{open_note}, outside its cardinality {}",
+                                on.len(),
+                                card_str(card)
+                            ),
+                            &feats,
+                        );
+                    }
+                }
+            }
+            if v(q) == Some(true) {
+                // E219 / E220 — cross-tree constraints.
+                for r in requires.get(q).into_iter().flatten() {
+                    if v(r) == Some(false) {
+                        push("E219", format!("feature '{q}' is selected but its required feature '{r}' is not"), &[q, r.as_str()]);
+                    }
+                }
+                for x in excludes.get(q).into_iter().flatten() {
+                    if v(x) == Some(true) {
+                        push("E220", format!("feature '{q}' is selected but its excluded feature '{x}' is also selected"), &[q, x.as_str()]);
+                    }
+                }
+            }
+        }
+    }
+    f
+}
+
 // ════════════════════════════════════════════════════════════════════════════
 // Solver-backed deep analysis (feature-check --deep) — REQ-TRS-FMA-001..006.
 // Encodes the Boolean feature layer to CNF and runs SAT queries for void / dead
@@ -1372,16 +1553,16 @@ impl Encoding {
         self.names.iter().enumerate().filter(|(_, n)| !self.is_abstract.contains(*n)).map(|(i, _)| i).collect()
     }
 
-    /// Whether `selection` (concrete features chosen on or off, absent meaning off) can be
-    /// completed by some choice of the abstract features. Returns `None` when it can, else the
+    /// Whether `selection` (concrete features chosen on or off, absent meaning off unless in `open`)
+    /// can be completed by some choice of the abstract and open features. Returns `None` when it can, else the
     /// constraints that clash. Requires/excludes obligations are left to `E219`/`E220`.
-    fn abstract_completion_clash(&self, selection: &std::collections::BTreeMap<String, bool>) -> Option<Vec<String>> {
+    fn abstract_completion_clash(&self, selection: &std::collections::BTreeMap<String, bool>, open: &HashSet<String>) -> Option<Vec<String>> {
         let keep: Vec<usize> = (0..self.cons.len()).filter(|&i| !matches!(self.cons[i].kind, CKind::Requires | CKind::Excludes)).collect();
         let assumptions: Vec<Lit> = self
             .names
             .iter()
             .enumerate()
-            .filter(|(_, n)| !self.is_abstract.contains(*n))
+            .filter(|(_, n)| !self.is_abstract.contains(*n) && !open.contains(*n))
             .map(|(i, n)| if selection.get(n).copied().unwrap_or(false) { Lit::pos(i) } else { Lit::neg(i) })
             .collect();
         if crate::solver::is_sat(&self.cnf_subset(&keep), &assumptions) {
@@ -1392,6 +1573,22 @@ impl Encoding {
         core.sort();
         core.dedup();
         Some(core)
+    }
+
+    /// `selection` with every ancestor of a selected feature that it does not name added as selected
+    /// (GH #228: selecting a feature selects its ancestors). An explicitly deselected ancestor stays.
+    fn with_implied_ancestors(&self, selection: &std::collections::BTreeMap<String, bool>) -> std::collections::BTreeMap<String, bool> {
+        let mut out = selection.clone();
+        let mut stack: Vec<String> = selection.iter().filter(|(_, v)| **v).map(|(k, _)| k.clone()).collect();
+        while let Some(q) = stack.pop() {
+            if let Some(Some(p)) = self.parent.get(&q) {
+                if !out.contains_key(p) {
+                    out.insert(p.clone(), true);
+                    stack.push(p.clone());
+                }
+            }
+        }
+        out
     }
 
     fn cnf(&self) -> Cnf {
@@ -1540,23 +1737,85 @@ fn combinations(items: &[String], r: usize) -> Vec<Vec<String>> {
     }
 }
 
+/// A `cardinality:` read as a §6 multiplicity: `lo..hi`, `lo..*`, `*` (`0..*`) or an exact `n`
+/// (`n..n`). `None` when it is not one, so the group kind's default applies. An unreadable upper
+/// bound in `lo..hi` is read as the number of children `k`.
+fn parse_cardinality(card: &str, k: usize) -> Option<(usize, Option<usize>)> {
+    let s = card.trim();
+    if s == "*" {
+        return Some((0, None));
+    }
+    if let Some((lo, hi)) = s.split_once("..") {
+        let m = lo.trim().parse::<usize>().unwrap_or(1);
+        let n = if hi.trim() == "*" { None } else { hi.trim().parse::<usize>().ok().or(Some(k)) };
+        return Some((m, n));
+    }
+    s.parse::<usize>().ok().map(|n| (n, Some(n)))
+}
+
 /// (min, max) selected children for a group; max == None means unbounded (`*`).
 fn group_card(gk: &str, card: Option<&str>, k: usize) -> (usize, Option<usize>) {
-    if let Some(s) = card {
-        if let Some((lo, hi)) = s.split_once("..") {
-            let m = lo.trim().parse::<usize>().unwrap_or(1);
-            let n = if hi.trim() == "*" {
-                None
-            } else {
-                hi.trim().parse::<usize>().ok().or(Some(k))
-            };
-            return (m, n);
-        }
+    if let Some(c) = card.and_then(|s| parse_cardinality(s, k)) {
+        return c;
     }
     match gk {
         "alternative" => (1, Some(1)),
         _ => (1, None), // or
     }
+}
+
+/// `lo..hi` / `lo..*` for a message.
+fn card_str((lo, hi): (usize, Option<usize>)) -> String {
+    match hi {
+        Some(h) => format!("{lo}..{h}"),
+        None => format!("{lo}..*"),
+    }
+}
+
+/// Whether a feature is a mandatory member of its parent: the explicit `mandatory: true`, or the
+/// legacy `groupKind: mandatory` shorthand on a feature that sets no `mandatory:` (REQ-TRS-FM-004).
+fn is_mandatory_member(e: &RawElement) -> bool {
+    match e.frontmatter.mandatory {
+        Some(m) => m,
+        None => e.frontmatter.group_kind.as_deref() == Some("mandatory"),
+    }
+}
+
+/// The parent of every feature (its `parentFeature:` if that names a feature, else the nearest
+/// enclosing feature by qualified name) and the sorted children of every feature. Shared by the
+/// solver encoding and the direct checks, so both read the same tree.
+fn feature_parents(fdefs: &[&RawElement]) -> (HashMap<String, Option<String>>, HashMap<String, Vec<String>>) {
+    let fdef_set: HashSet<&str> = fdefs.iter().map(|e| e.qualified_name.as_str()).collect();
+    let mut parent: HashMap<String, Option<String>> = HashMap::new();
+    let mut children: HashMap<String, Vec<String>> = HashMap::new();
+    for e in fdefs {
+        let q = e.qualified_name.as_str();
+        let p = e
+            .frontmatter
+            .parent_feature
+            .as_deref()
+            .filter(|pf| fdef_set.contains(pf))
+            .map(str::to_string)
+            .or_else(|| {
+                let mut cur = strip_last(q);
+                while let Some(p) = cur {
+                    if fdef_set.contains(p) {
+                        return Some(p.to_string());
+                    }
+                    cur = strip_last(p);
+                }
+                None
+            });
+        if let Some(pp) = &p {
+            children.entry(pp.clone()).or_default().push(q.to_string());
+        }
+        parent.insert(q.to_string(), p);
+    }
+    for v in children.values_mut() {
+        v.sort();
+        v.dedup();
+    }
+    (parent, children)
 }
 
 fn build_encoding(fdefs: &[&RawElement]) -> Encoding {
@@ -1584,35 +1843,7 @@ fn build_encoding(fdefs: &[&RawElement]) -> Encoding {
         })
         .collect();
 
-    let parent_of = |q: &str| -> Option<String> {
-        let e = by_name[q];
-        if let Some(pf) = e.frontmatter.parent_feature.as_deref() {
-            if fdef_set.contains(pf) {
-                return Some(pf.to_string());
-            }
-        }
-        let mut cur = strip_last(q);
-        while let Some(p) = cur {
-            if fdef_set.contains(p) {
-                return Some(p.to_string());
-            }
-            cur = strip_last(p);
-        }
-        None
-    };
-
-    let mut parent: HashMap<String, Option<String>> = HashMap::new();
-    let mut children: HashMap<String, Vec<String>> = HashMap::new();
-    for n in &names {
-        let p = parent_of(n);
-        if let Some(pp) = &p {
-            children.entry(pp.clone()).or_default().push(n.clone());
-        }
-        parent.insert(n.clone(), p);
-    }
-    for v in children.values_mut() {
-        v.sort();
-    }
+    let (parent, children) = feature_parents(fdefs);
 
     let v = |q: &str| Lit::pos(var_of[q]);
     let nv = |q: &str| Lit::neg(var_of[q]);
@@ -1622,13 +1853,8 @@ fn build_encoding(fdefs: &[&RawElement]) -> Encoding {
     for n in &names {
         let e = by_name[n.as_str()];
         let gk = e.frontmatter.group_kind.as_deref().unwrap_or("optional");
-        // Membership is orthogonal to grouping (REQ-TRS-FM-004): the explicit
-        // `mandatory: true` flag, or the legacy `groupKind: mandatory` shorthand,
-        // both make a feature a mandatory member.
-        let is_mandatory = match e.frontmatter.mandatory {
-            Some(m) => m,
-            None => gk == "mandatory",
-        };
+        // Membership is orthogonal to grouping (REQ-TRS-FM-004).
+        let is_mandatory = is_mandatory_member(e);
         // Only a feature that is an optional member can be false-optional; a
         // mandatory one with the default group kind is simply mandatory.
         if gk == "optional" && !is_mandatory {
@@ -1663,7 +1889,15 @@ fn build_encoding(fdefs: &[&RawElement]) -> Encoding {
             let ch = children.get(n).cloned().unwrap_or_default();
             if !ch.is_empty() {
                 let (m, nmax) = group_card(gk, e.frontmatter.cardinality.as_deref(), ch.len());
-                if m >= 1 {
+                if m > ch.len() {
+                    // More children required than exist: the group node cannot be selected.
+                    cons.push(Constraint {
+                        kind: CKind::GroupAtLeast,
+                        owner: n.clone(),
+                        label: format!("group '{}' requires at least {} selected child(ren)", n, m),
+                        clauses: vec![vec![nv(n)]],
+                    });
+                } else if m >= 1 {
                     // at-least-m, conditioned on the group node being selected.
                     for combo in combinations(&ch, ch.len() - m + 1) {
                         let mut cl = vec![nv(n)];
@@ -1803,22 +2037,51 @@ pub fn derive_abstract_selections(elements: &mut [RawElement]) {
 
 /// The structural constraints a configuration's selection breaks. With abstract features the
 /// selection is judged on its concrete features and the abstract ones are completed (a
-/// configuration need not name them); without any it is checked as written.
-fn config_violations(enc: &Encoding, sel: &std::collections::BTreeMap<String, bool>) -> Vec<String> {
+/// configuration need not name them); without any it is checked as written. A feature in `open` is
+/// unknown: a constraint counts only when no value of its open features satisfies it.
+fn config_violations(enc: &Encoding, sel: &std::collections::BTreeMap<String, bool>, open: &HashSet<String>) -> Vec<String> {
     if !enc.is_abstract.is_empty() {
-        return enc.abstract_completion_clash(sel).unwrap_or_default();
+        return enc.abstract_completion_clash(sel, open).unwrap_or_default();
     }
-    let assign: Vec<bool> = enc.names.iter().map(|n| sel.get(n).copied().unwrap_or(false)).collect();
+    let assign: Vec<Option<bool>> =
+        enc.names.iter().map(|n| if open.contains(n) { None } else { Some(sel.get(n).copied().unwrap_or(false)) }).collect();
     let mut violated: Vec<String> = Vec::new();
     for c in &enc.cons {
         if matches!(c.kind, CKind::Requires | CKind::Excludes) {
             continue;
         }
-        if c.clauses.iter().any(|cl| !cl.iter().any(|l| assign[l.var] != l.neg)) {
+        // A clause is definitely false when every literal is: its variable is known and opposite.
+        if c.clauses.iter().any(|cl| cl.iter().all(|l| assign[l.var] == Some(l.neg))) {
             violated.push(c.label.clone());
         }
     }
     violated
+}
+
+/// Every `Configuration` that is not a valid model of the structural constraints (`E225`), with
+/// the constraints it breaks, judged with the open set `validate` uses (`REQ-TRS-CFGVAL-004`): a
+/// staged Configuration with open features is left to `E758`; another with open features (a
+/// `draft` one) is invalid only when no value of them fits.
+fn invalid_configurations(enc: &Encoding, elements: &[RawElement]) -> Vec<(usize, Vec<String>)> {
+    let ctx = crate::staging::StageContext::new(elements);
+    let fnames: Vec<&str> = enc.names.iter().map(String::as_str).collect();
+    let mut out = Vec::new();
+    for (i, _) in elements.iter().enumerate().filter(|(_, e)| is(e, ElementType::Configuration)) {
+        let sel = ctx.effective_selection(i);
+        let open = open_set(elements, &ctx, i, &sel, &fnames);
+        if !open.is_empty() && ctx.stage(i).is_some() {
+            continue; // judged by E758 (a valid completion remains), not as a complete selection
+        }
+        let sel = enc.with_implied_ancestors(&sel);
+        let open: HashSet<String> = open.into_iter().filter(|q| !sel.contains_key(q)).collect();
+        let mut violated = config_violations(enc, &sel, &open);
+        if !violated.is_empty() {
+            violated.sort();
+            violated.dedup();
+            out.push((i, violated));
+        }
+    }
+    out
 }
 
 /// The deep analysis as structured data for the browser (`REQ-TRS-FMED-002`):
@@ -1896,14 +2159,7 @@ pub fn analysis_json(elements: &[RawElement]) -> serde_json::Value {
         features.entry(n.clone()).or_insert_with(|| json!({ "state": "normal", "reasons": [] }));
     }
 
-    let feat_alias = crate::variability::feature_id_to_qname(elements);
-    let mut invalid: Vec<String> = Vec::new();
-    for cfg in elements.iter().filter(|e| is(e, ElementType::Configuration)) {
-        let sel = crate::variability::canon_selection(&cfg.frontmatter.feature_selections(), &feat_alias);
-        if !config_violations(&enc, &sel).is_empty() {
-            invalid.push(cfg.frontmatter.id.clone().unwrap_or_else(|| cfg.qualified_name.clone()));
-        }
-    }
+    let invalid: Vec<String> = invalid_configurations(&enc, elements).into_iter().map(|(i, _)| crate::staging::label(&elements[i])).collect();
     json!({
         "hasFeatureModel": true, "void": false, "skipped": null, "features": features,
         "conflicts": [], "diagnoses": [], "invalidConfigurations": invalid,
@@ -1999,20 +2255,20 @@ pub fn check_feature_model_deep(elements: &[RawElement]) -> DeepReport {
         }
     }
 
-    // Configuration validity under full semantics (E225), excluding the
-    // requires/excludes obligations already reported as E219/E220.
-    let partial_cfgs = crate::staging::partial_config_names(elements);
-    for cfg in elements.iter().filter(|e| is(e, ElementType::Configuration)) {
-        if partial_cfgs.contains(&cfg.qualified_name) {
-            continue; // judged by E758 (a valid completion remains), not as a complete selection
-        }
-        let sel = sel_of(cfg);
-        let mut violated = config_violations(&enc, &sel);
-        if !violated.is_empty() {
-            violated.sort();
-            violated.dedup();
-            let id = cfg.frontmatter.id.clone().unwrap_or_else(|| cfg.qualified_name.clone());
-            rep.invalid_configs.push(id.clone());
+    // Configuration validity under full semantics (E225), excluding the requires/excludes
+    // obligations (E219/E220). A Configuration that `validate`'s own structural codes
+    // (E216/E217/E218/E244) already report stays listed as invalid but gets no E225 finding: the
+    // finding is kept for what only the solver sees (REQ-TRS-CFGVAL-006).
+    let direct: HashSet<String> = configuration_validity_findings(elements)
+        .into_iter()
+        .filter(|f| matches!(f.code, "E216" | "E217" | "E218" | "E244"))
+        .map(|f| f.file)
+        .collect();
+    for (i, violated) in invalid_configurations(&enc, elements) {
+        let cfg = &elements[i];
+        let id = crate::staging::label(cfg);
+        rep.invalid_configs.push(id.clone());
+        if !direct.contains(&cfg.file_path) {
             rep.findings.push(err("E225", &cfg.file_path, format!(
                 "configuration '{}' is not a valid model of the feature model: {}",
                 id, violated.join("; "))));
@@ -3282,5 +3538,38 @@ mod analysis_json_tests {
     fn mandatory_false_is_an_optional_member_for_w012() {
         let fs = w012_files("---\ntype: FeatureDef\nid: FEAT-PROT\nname: Prot\nmandatory: false\ngroupKind: optional\n---\n");
         assert_eq!(codes_for(&fs, "W012").len(), 1);
+    }
+
+    /// REQ-TRS-CFGVAL-002 — `cardinality:` is a multiplicity: an exact `"2"` is `2..2`, in the
+    /// direct check and in the solver encoding alike; more required children than exist is no panic.
+    #[test]
+    fn cardinality_is_read_as_a_multiplicity_by_both_checks() {
+        assert_eq!(group_card("or", Some("2"), 3), (2, Some(2)));
+        assert_eq!(group_card("or", Some("2..*"), 3), (2, None));
+        assert_eq!(group_card("or", Some("1..2"), 3), (1, Some(2)));
+        assert_eq!(group_card("or", Some("*"), 3), (0, None));
+        assert_eq!(group_card("alternative", None, 3), (1, Some(1)));
+        assert_eq!(group_card("or", Some("bogus"), 3), (1, None));
+        let fd = |extra: &str, id: &str, name: &str| format!("---\ntype: FeatureDef\nid: {id}\nname: {name}\n{extra}---\n");
+        let fs = els(&[
+            ("_index.md", "---\ntype: Package\nname: R\n---\n".to_string()),
+            ("F/_index.md", "---\ntype: Package\nname: F\n---\n".to_string()),
+            ("F/G.md", fd("groupKind: or\ncardinality: \"2\"\n", "FEAT-G", "G")),
+            ("F/G/A.md", fd("", "FEAT-A", "A")),
+            ("F/G/B.md", fd("", "FEAT-B", "B")),
+            ("F/G/C.md", fd("", "FEAT-C", "C")),
+            ("F/H.md", fd("groupKind: or\ncardinality: \"5\"\n", "FEAT-H", "H")),
+            ("F/H/X.md", fd("", "FEAT-X", "X")),
+        ].iter().map(|(p, c)| (*p, c.as_str())).collect::<Vec<_>>());
+        let fs: Vec<RawElement> = fs.into_iter().filter(|e| is(e, ElementType::FeatureDef)).collect();
+        let fdefs: Vec<&RawElement> = fs.iter().collect();
+        let enc = build_encoding(&fdefs);
+        let none = HashSet::new();
+        let three = sel(&[("F::G", true), ("F::G::A", true), ("F::G::B", true), ("F::G::C", true)]);
+        assert!(config_violations(&enc, &three, &none).iter().any(|v| v.contains("at most 2")), "{:?}", config_violations(&enc, &three, &none));
+        let two = sel(&[("F::G", true), ("F::G::A", true), ("F::G::B", true)]);
+        assert!(config_violations(&enc, &two, &none).is_empty());
+        let h = sel(&[("F::H", true), ("F::H::X", true)]);
+        assert!(config_violations(&enc, &h, &none).iter().any(|v| v.contains("at least 5")));
     }
 }

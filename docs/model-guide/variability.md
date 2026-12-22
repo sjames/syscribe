@@ -55,7 +55,7 @@ Two orthogonal axes (`ADR-FM-003`):
 - **`groupKind`** describes how a feature's **children** are grouped: `optional` · `alternative` (XOR) · `or`.
 - **`mandatory: true`** describes the feature's **membership** relative to its parent — selected whenever the parent is (or always, at top level). It is independent of `groupKind`, so a node can be a *mandatory XOR group* as above. (The legacy `groupKind: mandatory` is a shorthand for `mandatory: true` on a leaf.)
 
-  Selecting a feature selects its group parents: a `Configuration` need not list `Platform: true` when it selects `Platform.Eco`. A `parameterBindings:` entry on `Platform` is then valid (no `E203`), and `Platform` is not an orphan (`W024`). Listing the parent explicitly is still allowed.
+  Selecting a feature selects its group parents: a `Configuration` need not list `Platform: true` when it selects `Platform.Eco`. A `parameterBindings:` entry on `Platform` is then valid (no `E203`), `Platform` is not an orphan (`W024`), and the configuration-validity checks count it as selected. Listing the parent explicitly is still allowed; setting it to `false` while selecting a child is `E244`.
 
   A **mandatory group with optional children** (a `Protection` node that is in every product, whose `Afci` and `RapidShutdown` children are each optional) is spelled `mandatory: true` with `groupKind: optional`. Being selected in every `Configuration` is what `mandatory` means, so it does not raise `W012`; only an optional member that every `Configuration` happens to select does.
 
@@ -63,7 +63,7 @@ Two orthogonal axes (`ADR-FM-003`):
 
 - it is a feature of the model like any other in the formula (it can be selected, and constraints can name it), but it **does not distinguish products**: a product is its set of *concrete* features, so the product count, `feature-check --enumerate` and the configurator count and list variants over concrete features only, and two models that differ only in abstract features are one product;
 - a `Configuration` **must not name it**: an abstract feature is not a choice, so a `features:` entry for one, selected or not, is `E238`. The configurator can still select one to explore, but its **Save** leaves abstract features out;
-- its **value in a configuration is derived**, not chosen: it is on exactly when the feature model forces it on given the configuration's concrete choices (a selected child, a mandatory abstract parent, a `requires:` that targets it), otherwise off. Everything that reads a configuration's selection sees that value: `appliesWhen:` conditions, `--config` projection, the matrix, `show`. So an element conditioned on an abstract feature is active exactly where the concrete selection entails it, and a `requires:` of an abstract feature is met by whatever entails it (`E219` only when nothing does). A configuration whose concrete choices contradict the model entails nothing; the value then falls back to "some feature below it is selected" and the contradiction is reported on its own (`E225`);
+- its **value in a configuration is derived**, not chosen: it is on exactly when the feature model forces it on given the configuration's concrete choices (a selected child, a mandatory abstract parent, a `requires:` that targets it), otherwise off. Everything that reads a configuration's selection sees that value: `appliesWhen:` conditions, `--config` projection, the matrix, `show`. So an element conditioned on an abstract feature is active exactly where the concrete selection entails it, and a `requires:` of an abstract feature is met by whatever entails it (`E219` only when nothing does). A configuration whose concrete choices contradict the model entails nothing; the value then falls back to "some feature below it is selected" and the contradiction is reported on its own (`E216`/`E217`/`E218`/`E244`, or `E225` where only the solver sees it);
 - one that **groups nothing** is not abstract: `W239`.
 
 The feature diagram draws it with a dashed outline and an italic name; the browser's Edit mode has an **abstract** checkbox and the MCP tool `edit_feature` has `setAbstract`.
@@ -327,6 +327,32 @@ syscribe -m model/ matrix --json --tag safety
 
 Rows are requirements, columns are `Configuration` elements; cells are **covered** (`✓`), **gap** (`✗`), or **N/A** (`—`, requirement not active in that variant). `W015` turns a per-configuration gap into a gateable finding.
 
+### Configuration validity — every product against the feature model
+
+`validate` checks every `Configuration` (a bill-of-features) against the constraints of the feature model, on its effective selection (inherited, own and derived abstract values), by direct evaluation with no solver (`ADR-SYS-CFGVAL-001`). `feature-check` reports the same findings.
+
+| Code | The Configuration… |
+|---|---|
+| `E216` | does not select a mandatory feature whose parent it selects (or a mandatory top-level feature) |
+| `E217` | selects an `alternative` group with a number of selected children outside its cardinality (default exactly one) |
+| `E218` | selects an `or` group with a number of selected children outside its cardinality (default `1..*`) |
+| `E244` | selects a feature but sets its parent to `false` (a parent it does not name is implied by the selected child) |
+| `E219` / `E220` | selects a feature whose `requires:` target it does not select / whose `excludes:` target it also selects |
+
+`cardinality:` is a multiplicity: `"2..*"`, `"1..2"`, or an exact `"2"` meaning exactly two.
+
+A feature the Configuration does not name is **not selected** — except where the Configuration leaves it **open**:
+
+- a `draft` Configuration leaves open every feature it does not name, so a half-written product is reported only for what is already wrong (an explicit `false` on a mandatory feature, two alternatives selected, too many children of a group);
+- a staged Configuration (`bindingStage:`, see *Binding time and staged configuration*) leaves open the features a later stage may still decide.
+
+An inherited violation is reported on every Configuration that inherits it, naming the ancestor: `(inherited from CONF-BASE)`. `validate --config <C>` reports `C`'s findings and `validate --all-configs` counts them in `C`'s row. A `Configuration` with no selection (`W016`) gets none of them. They do not block a guarded write (switching an alternative takes two edits); the write's delta lists them.
+
+```bash
+syscribe -m model/ validate --all-configs     # every product: a row each, exit 1 on any finding
+syscribe -m model/ configure CONF-X           # what the selection forces, forbids and leaves free
+```
+
 ### `feature-check` — holistic feature-model validation
 
 Run separately from `validate` (it does not run on every `validate`):
@@ -338,7 +364,7 @@ syscribe -m model/ feature-check
 | Rule | Meaning |
 |---|---|
 | `E212` | `requires`/`excludes` target is not a `FeatureDef` |
-| `E219` / `E220` | a selected feature's `requires` unmet / `excludes` violated in a `Configuration` |
+| `E216`–`E220`, `E244` | configuration validity, as `validate` reports it (above) |
 | `W011` / `W012` | `groupKind: optional` feature selected in no `Configuration` / `groupKind: optional` feature (not `mandatory: true`) selected in every `Configuration` |
 | `E207` | circular `derivedFrom:` among a feature's parameters |
 | `E202` | a `bindTo:`-propagated value is outside the component parameter's `range:` |
@@ -357,7 +383,7 @@ Encodes the Boolean feature layer and reasons over **all** valid configurations 
 | **dead feature** (selectable in no configuration) | `E224` |
 | **core feature** (in every configuration) | reported |
 | **false-optional** (forced whenever its parent is) | `W018` |
-| **invalid `Configuration`** (full group/cardinality semantics) | `E225` |
+| **invalid `Configuration`** (full group/cardinality semantics; the finding only where `E216`/`E217`/`E218`/`E244` do not already report it, the list in `--json` complete) | `E225` |
 | **dead element** (`appliesWhen` unsatisfiable) | `W021` |
 | **aggregate coverage** (active in some config, covered in none) | `W022` |
 
@@ -408,7 +434,7 @@ parameterNarrowing: { Features::Propulsion.motorKV: "950..1100" }   # shrink wha
 ```
 
 - **Stages** are `compile < load < runtime`, refinable per project (`[bindingTimes]` in `.syscribe.toml`; list them with `binding-times`). A window is checked (`E230`, `E750`), a dependent may not close before what it depends on opens (`E229`), and a staged Configuration may bind only what its stage can (`E752`), not earlier than its base (`E753`), not rebind what a staged ancestor closed (`E754`), and only narrow (`E755`, `E756`).
-- **What is left.** `residual --config CONF-X` lists the features and parameters still open, grouped by the stage each can next be bound at and that stage's binder, with the three-valued state of each `parameterConstraints:` entry (a constraint the bound values already break is `E221`/`W025` now, whatever the open parameters become). `configure CONF-X --stage load` restricts the forced/free report to what that stage can decide. `feature-check --deep` reports the Configuration that closed the last valid completion (`E758`).
+- **What is left.** `residual --config CONF-X` lists the features and parameters still open, grouped by the stage each can next be bound at and that stage's binder, with the three-valued state of each `parameterConstraints:` entry (a constraint the bound values already break is `E221`/`W025` now, whatever the open parameters become). `configure CONF-X --stage load` restricts the forced/free report to what that stage can decide. `feature-check --deep` reports the Configuration that closed the last valid completion (`E758`). `validate` checks a staged Configuration's selection three-valued: a feature still open at its stage is unknown, so only what no later stage can repair is reported (`E216`–`E220`, `E244`; *Configuration validity* above).
 - **Where a value came from.** `show` and `configure` give every effective value its source (own, inherited from a named ancestor, `bindTo:`, derived, fixed, default) and the stage it was bound at.
 - **Entries take their binding time from what they depend on** (GH #612, `ADR-SYS-BT-002`). A `features:` entry, an inline connection, an `Attribute` or an `AttributeDef` has no `bindingTime:` of its own (one written on an entry is `W047`). Its value is decided when the parameter it is bound to is, its presence when the features that gate it are. `show <Elem>` follows a bound value with its parameter's window and a gate feature with its window (`{{Features::Propulsion.maxCurrentA}} A [load..runtime]`, `Features::Telemetry [load..runtime]`); `show <Elem> --config CONF-X` marks only what is still open at that stage — `40 A (default; open, load..runtime)` at the `compile` Configuration, `20 Hz (initial; open at runtime)` at the `runtime` one, `(undecided)` for a gate whose feature no stage has decided yet. `show --json --config` and MCP `get_element` with `config` carry each entry's derived `binding` (`open`, `presence`, the value's `source`/`stage`, `dependsOn` with windows); `refs Elem.attr` prints the window and, with `--config`, the mark; `feature <F>` lists consumers per entry; the generator request adds `consumedByEntries` per parameter and `gates` per feature.
 - **Placeholders at a stage.** A placeholder (in an entry, a body, a field, a machine or a step) whose parameter is still open at a staged Configuration's stage is open, not unbound: no `E243`/`W245` there (as `W017`). A parameter whose window closed without a value still is. `E242` says *undecided* when a later stage can still deselect the feature, naming the stage and window. `W246` warns only where only the running system can still give the value and the Configuration gives no initial value (a `runtime`-stage Configuration that binds it silences it).

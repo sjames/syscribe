@@ -119,7 +119,7 @@ or `syscribe help --search <keyword>` to find a command by what it does.
     Where a variant value is read    syscribe -m model/ refs <Elem>.<attr>   (every alternative with its condition, the parameter a bound one reads; {{Elem.attr}} stays as written without --config)
     Reuse a variant's evidence       [results] transfer = "report"|"credit" in .syscribe.toml, ingest with --config, then: syscribe -m model/ results transfer --config <B>   (why each record does or does not transfer; transferable: false opts a TestCase out; W618 = slice-identical records disagree)
     Global results in a product line  ingest-results --config <CONF> (a config-less ingest prints a notice; with transfer on a global pass counts only on an invariant slice, W620)  ->  syscribe -m model/ results attach --config <CONF> --dry-run   (moves stored global evidence into one Configuration)
-    Validate every variant (CI)      syscribe -m model/ validate --all-configs
+    Validate every variant (CI)      syscribe -m model/ validate --all-configs   (each Configuration also checked against the feature model: E216 mandatory, E217/E218 group cardinality, E244 parent set to false (an unnamed parent is implied), E219/E220 requires/excludes)
     Add a Configuration to a TestPlan  syscribe -m model/ set <TP> configurations.add <CONF> --by <you> --commit   (also testCases, runsOn; .remove)
     A table for a document           declare `columns:` (and `rows:`, `where:`, `sort:`) on a View, then: syscribe -m model/ view render <View> --format latex|markdown|csv|html   (syscribe help view)
     Build a document from a template  add a `type: Document` (syscribe template Document), then: syscribe -m model/ doc build <Document>   (helpers: syscribe help doc)

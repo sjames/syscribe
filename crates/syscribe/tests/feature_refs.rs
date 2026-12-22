@@ -128,6 +128,10 @@ fn a_bare_name_outside_the_sheet_keeps_its_meaning() {
     // resolves to it; the sheet-relative rewrite only applies to the sheet's own entries.
     let root = model("requires: [Wdt]", ALL, GOOD_BIND, "Features::Protection::Afci", "trip");
     std::fs::write(root.join("Wdt.md"), "---\ntype: FeatureDef\nid: FEAT-FR-WDT\nname: Wdt\n---\n").unwrap();
+    // A `draft` Configuration leaves the features it does not name open (ADR-SYS-CFGVAL-001), so
+    // the unnamed Wdt counts as not selected only in a non-draft one.
+    let conf = root.join("CONF-FR-001.md");
+    std::fs::write(&conf, std::fs::read_to_string(&conf).unwrap().replace("status: draft", "status: approved")).unwrap();
     let out = run(&root, &["feature-check"]);
     assert!(!out.contains("E212"), "{out}");
     assert!(out.contains("E219"), "Rsd is selected without the root Wdt it requires: {out}");

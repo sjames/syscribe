@@ -45,6 +45,16 @@ pub fn preview_files(model_root: &Path, elements: &[RawElement], config: &Valida
 }
 
 /// How many distinct errors the preview added (the same finding can be raised by two checks).
+///
+/// Configuration validity (`E216`–`E220`, `E244`) is reported but never counted: a product is often made
+/// valid again in a second edit (switching an alternative), so it does not refuse a write
+/// (`ADR-SYS-CFGVAL-001` decision 7, `REQ-TRS-CFGVAL-005`).
 pub fn new_error_count(outcome: &GuardedWriteOutcome) -> usize {
-    outcome.new_errors.iter().map(|e| (e.0.clone(), e.2.clone())).collect::<std::collections::HashSet<_>>().len()
+    outcome
+        .new_errors
+        .iter()
+        .filter(|e| !syscribe_model::feature_model::CONFIG_VALIDITY_CODES.contains(&e.0.as_str()))
+        .map(|e| (e.0.clone(), e.2.clone()))
+        .collect::<std::collections::HashSet<_>>()
+        .len()
 }

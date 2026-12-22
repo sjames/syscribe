@@ -16,8 +16,8 @@ tags:
 
 `validate` shall report `E219` for each selected feature whose `requires:` target is not selected
 and `E220` for each selected feature whose `excludes:` target is also selected, in every
-`Configuration`, with the same messages and the same staged-Configuration exceptions as
-`feature-check`, which shall continue to report them.
+`Configuration`, with the same messages and the same open set (`REQ-TRS-CFGVAL-004`) as `feature-check`, which
+shall continue to report them.
 
 ## Rationale
 

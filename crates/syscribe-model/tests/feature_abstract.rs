@@ -20,6 +20,7 @@ fn write(root: &Path, rel: &str, content: &str) {
 
 /// Root (mandatory) > Opt (optional; abstract when `abstract_opt`) > X, Y (optional); Z (optional, requires Opt).
 /// Configuration CONF-X selects Root and X only: it does not name Opt.
+/// It is `approved`, so an unnamed feature is not selected (a `draft` one would leave it open, ADR-SYS-CFGVAL-001).
 fn model(abstract_opt: bool) -> PathBuf {
     static N: AtomicU64 = AtomicU64::new(0);
     let r = std::env::temp_dir().join(format!("syscribe-abs-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
@@ -35,7 +36,7 @@ fn model(abstract_opt: bool) -> PathBuf {
     write(
         &r,
         "C/CONF-X-001.md",
-        "---\ntype: Configuration\nid: CONF-X-001\nname: X\nstatus: draft\nfeatureModel: F\nfeatures:\n  F::Root: true\n  F::Root::Opt::X: true\n---\n",
+        "---\ntype: Configuration\nid: CONF-X-001\nname: X\nstatus: approved\nfeatureModel: F\nfeatures:\n  F::Root: true\n  F::Root::Opt::X: true\n---\n",
     );
     r
 }
@@ -64,16 +65,21 @@ fn enumerated_variants_list_concrete_features_and_do_not_repeat() {
 
 #[test]
 fn a_configuration_need_not_name_an_abstract_feature() {
-    // CONF-X selects X but says nothing of Opt. X needs Opt: invalid if Opt is a concrete feature
-    // the configuration leaves out, valid if Opt is abstract and so completed.
+    // CONF-X selects X but says nothing of Opt. X needs Opt: valid if Opt is abstract and so
+    // completed, and valid too if Opt is concrete, as selecting X selects its ancestors (GH #228).
+    // Only a concrete Opt explicitly set to false makes it invalid.
     let concrete = analysis_json(&walk_model(&model(false)).unwrap());
-    assert_eq!(concrete["invalidConfigurations"], serde_json::json!(["CONF-X-001"]), "{concrete}");
+    assert_eq!(concrete["invalidConfigurations"], serde_json::json!([]), "{concrete}");
+    let off = model(false);
+    write(&off, "C/CONF-X-001.md", "---\ntype: Configuration\nid: CONF-X-001\nname: X\nstatus: approved\nfeatureModel: F\nfeatures:\n  F::Root: true\n  F::Root::Opt: false\n  F::Root::Opt::X: true\n---\n");
+    assert_eq!(analysis_json(&walk_model(&off).unwrap())["invalidConfigurations"], serde_json::json!(["CONF-X-001"]));
+    assert_eq!(check_feature_model_deep(&walk_model(&off).unwrap()).invalid_configs, vec!["CONF-X-001".to_string()]);
     let abs = analysis_json(&walk_model(&model(true)).unwrap());
     assert_eq!(abs["invalidConfigurations"], serde_json::json!([]), "{abs}");
     let deep = check_feature_model_deep(&walk_model(&model(true)).unwrap());
     assert!(deep.invalid_configs.is_empty() && deep.findings.iter().all(|f| f.code != "E225"), "{:?}", deep.findings.iter().map(|f| &f.message).collect::<Vec<_>>());
     let deep = check_feature_model_deep(&walk_model(&model(false)).unwrap());
-    assert_eq!(deep.invalid_configs, vec!["CONF-X-001".to_string()]);
+    assert!(deep.invalid_configs.is_empty(), "{:?}", deep.invalid_configs);
 }
 
 #[test]
@@ -105,7 +111,7 @@ fn a_configuration_can_still_be_wrong_about_its_concrete_features() {
 fn requiring_an_abstract_feature_is_met_by_what_entails_it_and_not_otherwise() {
     let findings = |abs: bool| {
         let r = model(abs);
-        write(&r, "C/CONF-Z-001.md", "---\ntype: Configuration\nid: CONF-Z-001\nname: Z\nstatus: draft\nfeatureModel: F\nfeatures:\n  F::Root: true\n  F::Root::Z: true\n---\n");
+        write(&r, "C/CONF-Z-001.md", "---\ntype: Configuration\nid: CONF-Z-001\nname: Z\nstatus: approved\nfeatureModel: F\nfeatures:\n  F::Root: true\n  F::Root::Z: true\n---\n");
         check_feature_model(&walk_model(&r).unwrap())
     };
     assert!(findings(false).iter().any(|f| f.code == "E219" && f.message.contains("F::Root::Opt")), "a concrete Opt must be named");
@@ -122,7 +128,7 @@ fn opt_in(elements: &[syscribe_model::element::RawElement], conf: &str) -> bool 
 fn an_abstract_feature_is_on_exactly_when_the_concrete_selection_entails_it() {
     let r = model(true);
     write(&r, "C/CONF-NONE-001.md", "---\ntype: Configuration\nid: CONF-NONE-001\nname: N\nstatus: draft\nfeatureModel: F\nfeatures:\n  F::Root: true\n---\n");
-    write(&r, "C/CONF-Z-001.md", "---\ntype: Configuration\nid: CONF-Z-001\nname: Z\nstatus: draft\nfeatureModel: F\nfeatures:\n  F::Root: true\n  F::Root::Z: true\n---\n");
+    write(&r, "C/CONF-Z-001.md", "---\ntype: Configuration\nid: CONF-Z-001\nname: Z\nstatus: approved\nfeatureModel: F\nfeatures:\n  F::Root: true\n  F::Root::Z: true\n---\n");
     write(&r, "C/CONF-LIE-001.md", "---\ntype: Configuration\nid: CONF-LIE-001\nname: L\nstatus: draft\nfeatureModel: F\nfeatures:\n  F::Root: true\n  F::Root::Opt: true\n---\n");
     let els = walk_model(&r).unwrap();
     assert!(opt_in(&els, "CONF-X-001"), "a selected child forces its abstract parent on");
@@ -265,7 +271,7 @@ fn an_abstract_group_selected_in_every_configuration_is_not_called_mandatory() {
     // The same model with a concrete Opt does get the advice, so the test cannot pass vacuously.
     let c = model(false);
     write(&c, "F/Root/Opt.md", "---\ntype: FeatureDef\nid: FEAT-OPT\nname: Opt\ngroupKind: optional\n---\n");
-    write(&c, "C/CONF-X-001.md", "---\ntype: Configuration\nid: CONF-X-001\nname: X\nstatus: draft\nfeatureModel: F\nfeatures:\n  F::Root: true\n  F::Root::Opt: true\n  F::Root::Opt::X: true\n---\n");
+    write(&c, "C/CONF-X-001.md", "---\ntype: Configuration\nid: CONF-X-001\nname: X\nstatus: approved\nfeatureModel: F\nfeatures:\n  F::Root: true\n  F::Root::Opt: true\n  F::Root::Opt::X: true\n---\n");
     assert_eq!(codes(&walk_model(&c).unwrap()).len(), 1);
 }
 

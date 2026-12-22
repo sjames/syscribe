@@ -24,9 +24,11 @@ tc_TRS_BT_019() {
     has "$out" 'E219' && fail "E219 on a partial Configuration whose required feature is bound later: $out" || pass "no E219 for a feature left to a later stage"
     out=$(fc partial_ok); has "$out" 'E225\|E758' && fail "E225/E758 on a satisfiable partial chain: $out" || pass "no E225 or E758"
 
-    _scn "an unrefined Configuration is judged as before"
+    _scn "an unrefined staged Configuration leaves a later-stage feature open"
     out=$("$SYSCRIBE" -m "$B/not_partial" feature-check 2>&1 || true)
-    [ "$(cnt "$out" E219 "Features::P")" -eq 1 ] && pass "E219 when nothing refines the Configuration" || fail "expected E219: $out"
+    has "$out" 'E219' && fail "E219 for a required feature still open at the Configuration's stage: $out" || pass "no E219 for a feature still open at a later stage"
+    out=$(res "$B/not_partial" CONF-BT-A1)
+    printf '%s' "$out" | grep -q '"key": "Features::Q"' && pass "residual lists the required feature as open" || fail "residual does not list Features::Q as open: $out"
     out=$("$SYSCRIBE" -m "$B/unstaged" feature-check 2>&1 || true)
     [ "$(cnt "$out" E219 "Features::P")" -eq 1 ] && pass "E219 for an unstaged Configuration" || fail "expected E219 (unstaged): $out"
 }

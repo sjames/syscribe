@@ -74,11 +74,16 @@ fn a_feature_gets_a_free_derived_id_and_adds_no_finding() {
     assert!(!m.join("Features/Gimbal.md").exists(), "a dry run writes nothing");
     let (v, c) = new(&m, &["feature", "Gimbal", "--under", "Features", "--group", "alternative", "--mandatory"]);
     assert_eq!((c, v["written"].clone()), (0, json!(true)), "{v}");
-    assert_eq!((v["newErrors"].clone(), v["newWarnings"].clone()), (json!([]), json!([])), "zero new findings: {v}");
+    // A new mandatory top-level feature is one the existing Configurations do not select yet: E216 on each,
+    // listed but not refusing the write (ADR-SYS-CFGVAL-001); nothing else is new.
+    assert_eq!(v["newWarnings"], json!([]), "{v}");
+    let new_errors = v["newErrors"].as_array().unwrap();
+    assert!(!new_errors.is_empty() && new_errors.iter().all(|e| e["code"] == "E216" && e["message"].as_str().unwrap().contains("Features::Gimbal")), "{v}");
     let text = std::fs::read_to_string(m.join("Features/Gimbal.md")).unwrap();
     assert!(text.starts_with("---\nid: FEAT-GIMBAL\ntype: FeatureDef\nname: Gimbal\nmandatory: true\ngroupKind: alternative\n---"), "{text}");
-    assert_eq!(findings(&m), before, "the model validates exactly as before");
-    assert_eq!(feature_check_errors(&m), 0);
+    let after: Vec<String> = findings(&m).into_iter().filter(|f| !f.starts_with("E216 ")).collect();
+    assert_eq!(after, before, "the model validates as before but for E216");
+    assert_eq!(feature_check_errors(&m), new_errors.len());
     // A second feature of the same name elsewhere cannot reuse the id: the names above it are added.
     std::fs::create_dir_all(m.join("Other")).unwrap();
     std::fs::write(m.join("Other/_index.md"), "---\ntype: Package\nname: Other\n---\n").unwrap();

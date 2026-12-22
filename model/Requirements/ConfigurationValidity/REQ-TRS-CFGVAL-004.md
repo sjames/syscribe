@@ -22,6 +22,15 @@ constraint shall be reported only when it is false for every value of its unknow
 example an explicitly deselected mandatory feature, two selected children of an `alternative`
 group, or selected plus unknown children fewer than a group's lower bound.
 
-Which Configurations have a non-empty open set (staged, `draft`) is decided by
-`ADR-SYS-CFGVAL-001` open questions 1 and 2. Whether the unknown features can still be completed
-together shall remain the job of `feature-check --deep` (`E758`).
+The open set shall be:
+
+1. {#draft} for a `Configuration` with `status: draft`, every feature its effective selection does
+   not name;
+2. {#staged} for a `Configuration` with `bindingStage:`, the features still open at its stage as
+   projection defines them (`open_features`: a binding window that reaches a later stage and no
+   `Configuration` of its `derivedFrom:` chain that decided them by then);
+3. {#closed} for every other `Configuration`, empty.
+
+An abstract feature whose derived value is not selected is unknown when a feature below it is
+unknown. Whether the unknown features can still be completed together shall remain the job of
+`feature-check --deep` (`E758`).

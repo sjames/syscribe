@@ -54,8 +54,9 @@ fn model(tag: &str) -> PathBuf {
 fn counts_and_click_through() {
     let m = model("counts");
     let h = health(&m);
-    // A Configuration that violates the feature model is an error for the project even though `validate` itself is clean.
-    assert_eq!((h["status"].clone(), h["errors"].clone()), (json!("error"), json!(0)), "{h}");
+    // A Configuration that violates the feature model is an error for the project, and `validate` reports it
+    // (E219, ADR-SYS-CFGVAL-001).
+    assert_eq!((h["status"].clone(), h["errors"].clone()), (json!("error"), json!(1)), "{h}");
     assert_eq!(h["requirements"]["total"], 2);
     assert_eq!(h["requirements"]["orphan"], 2, "neither requirement derives from or is refined by another");
     assert_eq!(h["requirements"]["unverified"], 1);

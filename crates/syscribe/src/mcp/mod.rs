@@ -2851,7 +2851,7 @@ impl SyscribeMcp {
         let snapshot = prov_snapshot(&store.model_root, &args.prov);
         let mut preview = guarded_write(&mut store, true, true, extra.clone(), &apply);
         dedupe_delta(&mut preview);
-        let new_errors = preview["validationDelta"]["newErrors"].as_array().map_or(0, Vec::len);
+        let new_errors = refusing_new_errors(&preview);
         let mut res = if args.dry_run {
             preview
         } else if new_errors > 0 {
@@ -2918,7 +2918,7 @@ impl SyscribeMcp {
         // a stage window, a narrowing), so preview first and commit only a clean one.
         let mut preview = guarded_write(&mut store, true, true, extra.clone(), &apply);
         dedupe_delta(&mut preview);
-        let new_errors = preview["validationDelta"]["newErrors"].as_array().map_or(0, Vec::len);
+        let new_errors = refusing_new_errors(&preview);
         let mut res = if args.dry_run {
             preview
         } else if new_errors > 0 {
@@ -5904,4 +5904,14 @@ mod help_page_tests {
             assert!(para.contains(&format!("`{c}`")), "run_report allowlist entry {c} not documented");
         }
     }
+}
+
+/// The new errors in a preview's validation delta that refuse a scaffold or a binding: every one except
+/// configuration validity (`E216`–`E220`, `E244`), which is listed but never blocks (`ADR-SYS-CFGVAL-001`).
+fn refusing_new_errors(preview: &Value) -> usize {
+    preview["validationDelta"]["newErrors"].as_array().map_or(0, |a| {
+        a.iter()
+            .filter(|e| !e["code"].as_str().is_some_and(|c| syscribe_model::feature_model::CONFIG_VALIDITY_CODES.contains(&c)))
+            .count()
+    })
 }

@@ -7,10 +7,12 @@
 
 ## DESCRIPTION
 Validates the feature model as a whole (separate from `validate`): requires/
-excludes resolution and satisfaction, dead/always-on optional features, circular
-derivedFrom, bindTo ranges, parameterConstraints, binding-time ordering, and
-orphan features (W024). With --deep, runs SAT-backed analysis over the whole
-configuration space.
+excludes resolution, dead/always-on optional features, circular derivedFrom,
+bindTo ranges, parameterConstraints, binding-time ordering, and orphan features
+(W024). It also reports configuration validity as `validate` does (E216-E220,
+E244: mandatory, group cardinality, parent, requires/excludes per Configuration).
+With --deep, runs SAT-backed analysis over the whole configuration space; its
+E225 is raised only for what the direct checks do not already report.
 
 ## OPTIONS
     --deny <CODES>         Treat the listed warning codes as gate failures (exit 2);

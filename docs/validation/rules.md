@@ -173,6 +173,19 @@ The variability dimension is **opt-in**: it is dormant — and these checks do n
 
 A `TestCase` *runs in* a `Configuration` iff its `appliesWhen:` is satisfied by that configuration's `features:` selections; a `TestCase` with no `appliesWhen:` runs in every configuration. The same relationship powers `syscribe matrix`.
 
+## Configuration validity (`validate` and `feature-check`)
+
+Every `Configuration` is a bill-of-features and is checked against the constraints of its feature model by both `validate` and `feature-check` (`ADR-SYS-CFGVAL-001`). The check evaluates the Configuration's effective selection (inherited, own and derived abstract values) directly, without the solver. It is three-valued: a `draft` Configuration leaves every feature it does not name open, and a staged Configuration leaves open the features whose binding window reaches a later stage and that no Configuration of its chain decided (the same open set `--config` projection uses). An open feature is unknown, and a constraint is reported only when no value of its open features satisfies it. Every other absent feature counts as not selected. A Configuration with `W016` (no selection) gets none of these. A violation a Configuration inherits through `derivedFrom:` is reported on it too, naming the ancestor (`inherited from …`). `validate --config <C>` reports `C`'s findings and `validate --all-configs` counts them in `C`'s row. `E518` names the code it finds on a `subConfigurations:` target. The codes do not block a guarded write; the write's validation delta lists them.
+
+| Code | Condition |
+|---|---|
+| <a id="e216"></a>E216 | A **mandatory** feature (`mandatory: true`, or legacy `groupKind: mandatory`) is not selected although its parent is, or a mandatory top-level feature is not selected |
+| <a id="e217"></a>E217 | A selected **`alternative`** group has a number of selected children outside its cardinality (default exactly one). `cardinality:` is a multiplicity: `lo..hi`, `lo..*`, or an exact `"2"` meaning `2..2`; open children count toward the lower bound |
+| <a id="e218"></a>E218 | A selected **`or`** group has a number of selected children outside its cardinality (default `1..*`; `cardinality:` as for `E217`) |
+| <a id="e244"></a>E244 | A feature is selected but its **parent** feature is explicitly deselected (`false`). A parent the Configuration does not name is implied by the selected child (selecting a feature selects its ancestors) and counts as selected for every check here |
+| <a id="e219"></a>E219 | A selected feature's `requires:` target is not selected |
+| <a id="e220"></a>E220 | A selected feature's `excludes:` target is also selected |
+
 ## Feature-model check (`feature-check` command)
 
 These holistic feature-model rules are **not** run by `validate` — they are emitted only by the explicit `syscribe feature-check` command (exit `0` if no errors, `1` otherwise; dormant with a notice when no `FeatureDef` is present).
@@ -180,8 +193,6 @@ These holistic feature-model rules are **not** run by `validate` — they are em
 | Code | Condition |
 |---|---|
 | <a id="e212"></a>E212 | A `FeatureDef.requires:`/`excludes:` entry does not resolve to a `FeatureDef`. On a `featureTree:` entry a dotted tree path (`Group.Leaf`) is accepted, as in `crossTreeConstraints:`. The message names the form the field accepts and, when one is close, the feature it most likely meant (GH #325). |
-| <a id="e219"></a>E219 | In some `Configuration`, a selected feature's `requires:` target is not selected |
-| <a id="e220"></a>E220 | In some `Configuration`, a selected feature's `excludes:` target is also selected |
 | <a id="e207"></a>E207 | Circular `derivedFrom:` dependency among parameters of the same `FeatureDef` |
 | <a id="e202"></a>E202 | A value propagated via `bindTo:` falls outside the component parameter's narrowing `range:` |
 | <a id="e229"></a>E229 | A dependent's `bindingTime:` window closes **before** the window of a value it depends on opens — a parameter against the sibling in its `derivedFrom:` expression or its `bindTo:` target, a feature against a feature it `requires:` (§9.7). Checked only when both ends declare a window. Emitted by `validate` and `feature-check` (once per command). |
@@ -204,7 +215,7 @@ These holistic feature-model rules are **not** run by `validate` — they are em
 |---|---|
 | <a id="e223"></a>E223 | The feature model is **void** — no valid configuration exists. Reported once with a sound conflict-set explanation; void dominates (no per-feature dead spam) |
 | <a id="e224"></a>E224 | A **dead feature** — selectable in no valid configuration — with an explanation of the cause |
-| <a id="e225"></a>E225 | An authored `Configuration` is **not a valid model** of the feature model (mandatory/group/cardinality/parent-selection violation); `requires`/`excludes` violations remain `E219`/`E220` and are not duplicated |
+| <a id="e225"></a>E225 | An authored `Configuration` is **not a valid model** of the feature model's structural constraints (mandatory/group/cardinality/parent selection), found by the solver. The Configuration is listed as invalid, but the finding is raised only where none of `E216`/`E217`/`E218`/`E244` is (in practice, a clash among abstract features' derived values). `requires`/`excludes` violations remain `E219`/`E220`. A staged Configuration with open features is judged by `E758` instead; a `draft` one is invalid only when no value of the features it does not name fits |
 | <a id="w018"></a>W018 | A **false-optional** feature — declared `optional` but forced selected whenever its parent is |
 | <a id="w253"></a>W253 | An **alternative group** (same-name `features:` entries, at least one gated by `appliesWhen:`) has, in some valid product the solver finds, two active entries — or none while its element is active. The message gives a witness selection. Unlike `E252`, which checks the stored Configurations, this covers every product the feature model allows (GH #601) |
 
@@ -712,7 +723,7 @@ The stage vocabulary behind `bindingTime:` is the built-in `compile < load < run
 | <a id="e755"></a>E755 | A `parameterNarrowing:` entry is malformed, names no declared `FeatureDef` parameter, mismatches the parameter's kind (range vs `enumValues`), or **widens** the parameter's declared `range:`/`enumValues:` or an ancestor Configuration's narrowing (§9.8) |
 | <a id="e756"></a>E756 | A `parameterBindings:` value lies outside what the parameter was narrowed to along the `derivedFrom:` chain (§9.8); `E205`/`E206` judge a value against the declaration, this against the narrowing |
 | <a id="e757"></a>E757 | A required parameter (no default, not fixed) of a selected feature is unbound in a staged `Configuration`'s chain and its binding window closed **before** that Configuration's `bindingStage:` — no later stage can bind it; reported in place of `W017` (§9.8) |
-| <a id="e758"></a>E758 | A staged `Configuration` closes the last valid completion: the choices made up to its `bindingStage:` (its effective selection restricted to features whose window opens no later) leave no valid configuration. Reported by `feature-check --deep` on the earliest Configuration of a `derivedFrom:` chain to do so; a partial Configuration is judged by this instead of `E225` (§9.8) |
+| <a id="e758"></a>E758 | A staged `Configuration` closes the last valid completion: the choices made up to its `bindingStage:` (its effective selection restricted to features whose window opens no later) leave no valid configuration. Reported by `feature-check --deep` on the earliest Configuration of a `derivedFrom:` chain to do so; a staged Configuration with open features is judged by this instead of `E225` (§9.8) |
 | <a id="e759"></a>E759 | A parameter's `fallback:` — the safe value for a missing or invalid late binding — lies outside the parameter's own `range:` or `enumValues:` (§9.7). Reported once each by `validate` and `feature-check` |
 | <a id="e760"></a>E760 | `params check`: the values file has a key the contract does not — an unknown top-level key, feature toggle, feature or parameter (§9.8) |
 | <a id="e761"></a>E761 | `params check`: the values file is not valid YAML, is not a mapping where one is expected, or a value has the wrong type for the parameter (§9.8) |
@@ -821,7 +832,7 @@ A `Configuration` may declare `subConfigurations:` naming one or more other `Con
 |---|---|
 | <a id="e516"></a>E516 | A `subConfigurations:` entry does not resolve to any element, locally or in a loaded peer repo (dangling). |
 | <a id="e517"></a>E517 | A `subConfigurations:` entry resolves to a real element that is not a `Configuration`. |
-| <a id="e518"></a>E518 | A `subConfigurations:` entry resolves to a `Configuration` that is not itself internally valid — a validation error already on it (local target) or found by validating it independently (peer target), the feature model it belongs to is void, or it is not a valid model of that feature model (`feature-check --deep`'s `E225`). Also raised, naming the exceeded bound, if a consolidation chain recurses past a fixed depth (`HPLE_MAX_DEPTH`) — a defense against a circular `subConfigurations` chain across repos (a genuine cycle here almost always also trips `E510`, since it requires the underlying `[repos]` tables to point at each other too). |
+| <a id="e518"></a>E518 | A `subConfigurations:` entry resolves to a `Configuration` that is not itself internally valid — a validation error already on it, such as `E216`–`E220`/`E244`, named in the message (local target) or found by validating it independently (peer target), the feature model it belongs to is void, or it is not a valid model of that feature model (`feature-check --deep`'s `E225`). Also raised, naming the exceeded bound, if a consolidation chain recurses past a fixed depth (`HPLE_MAX_DEPTH`) — a defense against a circular `subConfigurations` chain across repos (a genuine cycle here almost always also trips `E510`, since it requires the underlying `[repos]` tables to point at each other too). |
 
 For a peer entry, `E518` genuinely walks and parses that repo's model (not just the existence-only qname/id index `[repos]` otherwise uses) and validates it independently, so "internally valid" means what it says — a peer `Configuration` with its own validation errors, or that fails its own SAT check, is caught, not just confirmed to exist by name.
 

@@ -48,6 +48,8 @@ fn variants(elements: &[RawElement], config: &ValidateConfig) -> BTreeMap<String
             .map(|f| (f.code.to_string(), f.file, f.message))
             .chain(
                 fm.iter()
+                    // Configuration validity (E216–E220/E244) is already in the variant's own findings.
+                    .filter(|f| !syscribe_model::feature_model::CONFIG_VALIDITY_CODES.contains(&f.code))
                     .filter(|f| matches!(f.severity, syscribe_model::validator::Severity::Error) && f.file == cfg.file_path)
                     .map(|f| (f.code.to_string(), f.file.clone(), f.message.clone())),
             )

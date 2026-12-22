@@ -806,6 +806,8 @@ fn file_errors(elements: &[RawElement], vcfg: &ValidateConfig, rel: &str) -> std
         .findings
         .into_iter()
         .filter(|f| f.severity == validator::Severity::Error && (f.file == rel || f.file.ends_with(&format!("/{rel}"))))
+        // Configuration validity never refuses an edit (ADR-SYS-CFGVAL-001 decision 7): `validate` reports it.
+        .filter(|f| !syscribe_model::feature_model::CONFIG_VALIDITY_CODES.contains(&f.code))
         .map(|f| (f.code.to_string(), f.message))
         .collect()
 }

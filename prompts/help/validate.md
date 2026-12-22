@@ -16,6 +16,14 @@ With `[traceCode] validate = true` in `.syscribe.toml`, validate also reports co
 `implementedBy:`/`sourceFile:` names and the trace-code baseline does not list (`W326`) and stale
 baseline entries (`W327`) — the same result `trace-code` gives; gate with `--deny W326 --deny W327`.
 
+With a feature model, validate checks every Configuration (bill-of-features) against it, with
+no solver: a mandatory feature not selected (E216), an alternative or or group outside its
+cardinality (E217/E218), a feature selected with its parent set to false (E244; an
+unnamed parent is implied), a requires/excludes
+violated (E219/E220). A draft Configuration, and a staged one for the features a later stage
+may still decide, is reported only for what is already wrong. --config C reports C's findings,
+--all-configs counts them per row. See `explain E216`.
+
 ## OPTIONS
     --file <path>           Report (and gate on) only the findings for files matching <path>
                             (applies with --config and --all-configs too).

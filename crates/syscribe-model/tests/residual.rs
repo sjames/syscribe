@@ -58,7 +58,9 @@ fn deep_check_blames_the_earliest_configuration_and_spares_partial_ones() {
     assert!(deep("partial_ok").iter().all(|f| !matches!(f.code, "E758" | "E225")));
 
     let e219 = |name: &str| check_feature_model(&load("019", name)).into_iter().filter(|f| f.code == "E219").count();
-    assert_eq!((e219("partial_ok"), e219("not_partial"), e219("unstaged")), (0, 1, 1));
+    // `not_partial`'s compile-stage leaf leaves Q (window load..runtime) open, so its `requires: Q` is not yet
+    // violated: E219 uses the projection's open set (ADR-SYS-CFGVAL-001 decision 2). Unstaged is still judged complete.
+    assert_eq!((e219("partial_ok"), e219("not_partial"), e219("unstaged")), (0, 0, 1));
 }
 
 #[test]

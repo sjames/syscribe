@@ -7,6 +7,11 @@ tags:
   - variability
   - feature-model
   - validation
+amendments:
+  - date: 2026-12-22
+    by: sjames
+    reason: 'An unnamed ancestor of a selected feature is implied (GH #228); E244 only for an explicitly deselected ancestor (GH #617)'
+    kind: clarification
 ---
 
 ## Context
@@ -226,3 +231,12 @@ The owner answered the seven questions on 2026-12-22; each took the recommended 
 - K. Czarnecki, S. Helsen, U. Eisenecker, "Staged configuration through specialization and
   multilevel configuration of feature models", *Software Process: Improvement and Practice*
   10(2), 2005.
+
+## Addendum (2026-12-22)
+
+Owner decision on implementation, keeping GH #228: a Configuration need not name the ancestors of
+a feature it selects. An unnamed ancestor of a selected feature counts as selected (upward
+implication, as pure::variants and FeatureIDE propagate a child's selection to its parent) for
+`E216`/`E217`/`E218`/`E219`/`E220` and for `E225`, in `validate` and `feature-check --deep` alike.
+`E244` is raised only when an ancestor is explicitly deselected (`false`) while a descendant is
+selected. An unnamed mandatory feature is still not selected (owner decision 6).

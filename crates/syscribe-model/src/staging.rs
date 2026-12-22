@@ -283,43 +283,54 @@ pub fn feature_windows(elements: &[RawElement]) -> HashMap<String, BindingWindow
 /// choices count — not abstract or mandatory features. A feature with no window, or whose
 /// window has closed by `view`, is decided.
 pub fn open_features_at(elements: &[RawElement], cfg_idx: usize, view: BindingTime) -> std::collections::HashSet<String> {
-    let ctx = StageContext::new(elements);
-    let chain: Vec<usize> = std::iter::once(cfg_idx).chain(ctx.ancestors(cfg_idx)).collect();
-    let mut open = std::collections::HashSet::new();
-    for fd in elements.iter().filter(|e| matches!(e.frontmatter.element_type, Some(ElementType::FeatureDef))) {
-        let fm = &fd.frontmatter;
-        if fm.is_abstract == Some(true) || fm.mandatory == Some(true) || fm.group_kind.as_deref() == Some("mandatory") {
-            continue;
+    StageContext::new(elements).open_features_at(cfg_idx, view)
+}
+
+impl StageContext<'_> {
+    /// [`open_features_at`] over an already-built context (one per check, not one per Configuration).
+    pub fn open_features_at(&self, cfg_idx: usize, view: BindingTime) -> std::collections::HashSet<String> {
+        let chain: Vec<usize> = std::iter::once(cfg_idx).chain(self.ancestors(cfg_idx)).collect();
+        let mut open = std::collections::HashSet::new();
+        for fd in self.elements.iter().filter(|e| matches!(e.frontmatter.element_type, Some(ElementType::FeatureDef))) {
+            let fm = &fd.frontmatter;
+            if fm.is_abstract == Some(true) || fm.mandatory == Some(true) || fm.group_kind.as_deref() == Some("mandatory") {
+                continue;
+            }
+            let Some(w) = BindingWindow::read(fm.binding_time.as_deref(), fm.latest_binding_time.as_deref()).0 else { continue };
+            if w.latest <= view {
+                continue;
+            }
+            let decided = chain
+                .iter()
+                .find(|&&c| self.own_selection(c).contains_key(&fd.qualified_name))
+                .is_some_and(|&c| self.stage(c).map_or(true, |s| s <= view));
+            if !decided {
+                open.insert(fd.qualified_name.clone());
+            }
         }
-        let Some(w) = BindingWindow::read(fm.binding_time.as_deref(), fm.latest_binding_time.as_deref()).0 else { continue };
-        if w.latest <= view {
-            continue;
-        }
-        let decided = chain
-            .iter()
-            .find(|&&c| ctx.own_selection(c).contains_key(&fd.qualified_name))
-            .is_some_and(|&c| ctx.stage(c).map_or(true, |s| s <= view));
-        if !decided {
-            open.insert(fd.qualified_name.clone());
+        open
+    }
+
+    /// The features Configuration `i` leaves open at its own stage; empty for an unstaged one.
+    pub fn open_features(&self, i: usize) -> std::collections::HashSet<String> {
+        match self.stage(i) {
+            Some(st) => self.open_features_at(i, st),
+            None => std::collections::HashSet::new(),
         }
     }
-    open
 }
 
 /// The features Configuration `elements[cfg_idx]` leaves open at its own stage; empty for an
 /// unstaged Configuration (it is projected exactly as before).
 pub fn open_features(elements: &[RawElement], cfg_idx: usize) -> std::collections::HashSet<String> {
-    match StageContext::new(elements).stage(cfg_idx) {
-        Some(st) => open_features_at(elements, cfg_idx, st),
-        None => std::collections::HashSet::new(),
-    }
+    StageContext::new(elements).open_features(cfg_idx)
 }
 
 /// Qualified names of the staged Configurations that a staged Configuration is derived
 /// from. Such a Configuration is deliberately *partial* — it decides only what its stage
 /// can, and a later stage completes it — so it is judged by whether a valid completion
-/// remains (`feature-check --deep`, `E758`), not by the completeness rules
-/// (`E219`/`E220`/`E225`) that apply to a Configuration nothing refines further.
+/// remains (`feature-check --deep`, `E758`). (Configuration validity — `E216`–`E220`, `E244`,
+/// `E225` — uses the finer [`StageContext::open_features`] instead, `REQ-TRS-CFGVAL-004`.)
 pub fn partial_config_names(elements: &[RawElement]) -> std::collections::HashSet<String> {
     let ctx = StageContext::new(elements);
     elements
