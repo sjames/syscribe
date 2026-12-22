@@ -7,6 +7,10 @@
 //! `configure`, `{{Feature.param}}` placeholders and the constraint environment see it),
 //! `parameterConstraints`, `build-config` (through the parameter's `buildVar`) and the
 //! `range:`/integer checks of [`findings`].
+//!
+//! A name in the expression is read by [`input`] (§9.7, GH #634): `Feature.param` names that
+//! parameter, and a bare name that is a parameter of the same feature names that sibling. Every
+//! consumer — evaluation here, `residual`'s constraint analysis, `E207`/`E229` — reads names that way.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -26,6 +30,47 @@ thread_local! {
 /// The `derivedFrom:` expression of a parameter entry, when it is one (a string).
 pub fn expression(entry: &Mapping) -> Option<&str> {
     entry.get("derivedFrom").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty())
+}
+
+/// What `name`, read in the `derivedFrom:` expression of a parameter of `feature_qname`, refers to
+/// (§9.7, GH #634): `Some((feature, param))` for `Feature.param` as written (the feature an id or a
+/// qualified name), or for a bare name that `is_sibling` — a parameter of the same feature — with
+/// `feature_qname` as the feature. `None` for any other name (a calculation, an attribute, an
+/// enumeration literal), which is left to the evaluator.
+pub fn input<'a>(feature_qname: &'a str, name: &'a str, is_sibling: impl Fn(&str) -> bool) -> Option<(&'a str, &'a str)> {
+    match name.rsplit_once('.') {
+        Some(fp) => Some(fp),
+        None => is_sibling(name).then_some((feature_qname, name)),
+    }
+}
+
+/// The parameter names `fd` declares.
+pub fn param_names(fd: &RawElement) -> Vec<&str> {
+    fd.frontmatter
+        .parameters
+        .iter()
+        .flatten()
+        .filter_map(|p| match p {
+            serde_yaml::Value::Mapping(m) => m.get("name").and_then(|v| v.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The sibling parameters of `fd` (other than `param` itself) that the `derivedFrom:` expression
+/// `src` of `fd.param` reads, by bare name or as `<fd>.<sibling>` (the feature by id or qualified
+/// name); empty when `src` does not parse (`E248` reports that).
+pub fn sibling_inputs(fd: &RawElement, param: &str, src: &str, alias: &HashMap<String, String>) -> Vec<String> {
+    let names = param_names(fd);
+    let Ok(parsed) = expr::parse(src) else { return Vec::new() };
+    let mut out: Vec<String> = Vec::new();
+    for n in parsed.names() {
+        let Some((f, p)) = input(&fd.qualified_name, &n, |s| names.contains(&s)) else { continue };
+        if crate::variability::canon_feature_ref(f, alias) == fd.qualified_name && p != param && names.contains(&p) && !out.iter().any(|o| o == p) {
+            out.push(p.to_string());
+        }
+    }
+    out
 }
 
 /// Evaluate `src` — the `derivedFrom:` of `feature_qname.param` — for `cfg`. The error says what is
@@ -48,10 +93,16 @@ pub fn evaluate(elements: &[RawElement], resolver: &Resolver, cfg: Option<&RawEl
     let result = (|| {
         let parsed = expr::parse(src).map_err(|e| e.to_string())?;
         let mut env = crate::constraints::Env::new();
+        let siblings = elements
+            .iter()
+            .find(|e| e.frontmatter.element_type == Some(ElementType::FeatureDef) && e.qualified_name == feature_qname)
+            .map(param_names)
+            .unwrap_or_default();
         for name in parsed.names() {
-            let Some((feat, p)) = name.rsplit_once('.') else { continue };
-            // Only a `Feature.param` of a declared feature is read; anything else (a calculation, an
-            // attribute, an enumeration literal) is left to the evaluator.
+            // A `Feature.param` of a declared feature, or a sibling by its bare name, is read;
+            // anything else (a calculation, an attribute, an enumeration literal) is left to the
+            // evaluator.
+            let Some((feat, p)) = input(feature_qname, &name, |s| siblings.contains(&s)) else { continue };
             let Some(text) = crate::placeholders::param_text(elements, resolver, cfg, feat, p) else { continue };
             if let Some(v) = expr::parse_value(&text) {
                 env.insert(name.clone(), v);

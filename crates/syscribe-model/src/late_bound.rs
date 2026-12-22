@@ -421,12 +421,11 @@ pub fn breakable(elements: &[RawElement], cfg_idx: usize) -> Vec<Breakable> {
         .filter_map(|p| {
             let src = p.derived_from.as_deref()?;
             let names = crate::expr::parse(src).map(|e| e.names()).unwrap_or_default();
+            let sibling = |s: &str| params.contains_key(&format!("{}.{s}", p.feature_qname));
             let ins = names
-                .into_iter()
-                .filter_map(|n| match n.contains('.') {
-                    true => Some(canon_param(&n, &alias)),
-                    false => Some(format!("{}.{n}", p.feature_qname)).filter(|k| params.contains_key(k)),
-                })
+                .iter()
+                .filter_map(|n| crate::derived::input(&p.feature_qname, n, sibling))
+                .map(|(f, n)| canon_param(&format!("{f}.{n}"), &alias))
                 .collect();
             Some((key(p), ins))
         })

@@ -96,11 +96,6 @@ fn read_window(
     BindingWindow::read(earliest.and_then(|v| v.as_str()), latest.and_then(|v| v.as_str()))
 }
 
-/// Whether `name` appears as a whole identifier token in `expr`.
-fn token_present(expr: &str, name: &str) -> bool {
-    expr.split(|c: char| !(c.is_alphanumeric() || c == '_')).any(|t| t == name)
-}
-
 /// A token is a parameter reference iff it carries a feature path (`::`) and a
 /// A token is a *parameter-reference candidate* if it carries a feature path
 /// (`::`). The canonical valid form additionally has a dotted member
@@ -804,6 +799,7 @@ pub fn binding_window_findings(elements: &[RawElement]) -> Vec<Finding> {
     if fdefs.is_empty() {
         return f;
     }
+    let feat_alias = crate::variability::feature_id_to_qname(elements);
 
     let report = |f: &mut Vec<Finding>, file: &str, what: &str, issues: &[WindowIssue]| {
         for i in issues {
@@ -844,8 +840,9 @@ pub fn binding_window_findings(elements: &[RawElement]) -> Vec<Finding> {
         for p in parse_params(fd) {
             let Some(pw) = p.window else { continue };
             if let Some(expr) = &p.derived_from {
+                let reads = crate::derived::sibling_inputs(fd, &p.name, expr, &feat_alias);
                 for s in parse_params(fd) {
-                    if s.name == p.name || !token_present(expr, &s.name) {
+                    if !reads.contains(&s.name) {
                         continue;
                     }
                     if let Some(sw) = s.window {
@@ -1158,16 +1155,11 @@ pub fn check_feature_model(elements: &[RawElement]) -> Vec<Finding> {
     // ── E207: circular derivedFrom among a FeatureDef's own parameters ───────
     for fd in &fdefs {
         let params = parse_params(fd);
-        let names: Vec<String> = params.iter().map(|p| p.name.clone()).collect();
         let mut deps: HashMap<String, Vec<String>> = HashMap::new();
         for p in &params {
             if let Some(expr) = &p.derived_from {
-                let referenced: Vec<String> = names
-                    .iter()
-                    .filter(|n| n.as_str() != p.name && token_present(expr, n))
-                    .cloned()
-                    .collect();
-                deps.insert(p.name.clone(), referenced);
+                // Siblings by bare name or as `<feature>.param` — the reading `derived` evaluates (GH #634).
+                deps.insert(p.name.clone(), crate::derived::sibling_inputs(fd, &p.name, expr, &feat_alias));
             }
         }
         if has_cycle(&deps) {

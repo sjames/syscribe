@@ -159,3 +159,74 @@ fn build_config_unit_integral_failure_and_conflict() {
     let (out, code) = m.run(&["build-config", "--all-configs", "--no-validate"]);
     assert!(code != 0 && out.contains("\"error\"") && out.contains("E050"), "an E050 entry fails --all-configs: {out}");
 }
+
+// ── TC-TRS-DERIVED-002 (GH #634): a bare name in `derivedFrom:` is a sibling parameter (§9.7) ──
+
+/// `halfMiB` reads its sibling `slotMiB` by bare name, `quarterMiB` reads `halfMiB` the same way.
+const BARE: &str = "  - { name: halfMiB, type: ScalarValues::Integer, derivedFrom: \"slotMiB / 2\", buildVar: HALF_MIB }\n  - { name: quarterMiB, type: ScalarValues::Integer, derivedFrom: \"halfMiB / 2\", range: \"0..300\", buildVar: QUARTER_MIB }\n";
+
+/// The `effectiveParameters` value `export --resolved` gives `key` for CONF-DEMO-001.
+fn resolved_value(m: &M, key: &str) -> serde_json::Value {
+    let (out, code) = m.run(&["export", "--resolved", "--config", "CONF-DEMO-001"]);
+    assert_eq!(code, 0, "{out}");
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap_or_else(|e| panic!("{e}: {out}"));
+    v["effectiveParameters"].as_array().unwrap().iter().find(|p| p["key"] == key).map(|p| p["value"].clone()).unwrap_or_else(|| panic!("{key}: {out}"))
+}
+
+#[test]
+fn a_bare_sibling_name_is_evaluated_per_configuration_everywhere() {
+    let m = M::new("  - { id: PC-HALF, expression: \"Features::Disk.halfMiB <= 600\" }\n", BARE);
+    m.w("Docs/Note.md", "---\ntype: PartDef\nname: Note\n---\n\nThe half slot is {{Features::Disk.halfMiB}} MiB, the quarter {{Features::Disk.quarterMiB}} MiB.\n");
+    // show / configure (provenance).
+    let (out, _) = m.run(&["show", "CONF-DEMO-001"]);
+    assert!(out.contains("| Features::Disk.halfMiB | 500 | derived:"), "{out}");
+    assert!(out.contains("| Features::Disk.quarterMiB | 250 | derived:"), "{out}");
+    // export --resolved (resolved variability).
+    assert_eq!(resolved_value(&m, "Features::Disk.halfMiB"), serde_json::json!(500));
+    assert_eq!(resolved_value(&m, "Features::Disk.quarterMiB"), serde_json::json!(250));
+    // build-config through buildVar.
+    let (out, code) = m.run(&["build-config", "--config", "CONF-DEMO-001", "--format", "env"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("export HALF_MIB=500") && out.contains("export QUARTER_MIB=250"), "{out}");
+    // {{Feature.param}} placeholders.
+    let (out, _) = m.run(&["show", "Docs::Note", "--config", "CONF-DEMO-001"]);
+    assert!(out.contains("The half slot is 500 MiB, the quarter 250 MiB."), "{out}");
+    // parameterConstraints read it and validate is clean.
+    let (out, code) = m.run(&["validate"]);
+    assert!(!out.contains("E248") && !out.contains("E249") && !out.contains("PC-HALF"), "{out}");
+    let _ = code;
+}
+
+#[test]
+fn a_bare_sibling_derived_value_is_range_checked_and_constrained() {
+    let narrow = BARE.replace("0..300", "0..200");
+    let m = M::new("  - { id: PC-HALF, expression: \"Features::Disk.halfMiB <= 400\" }\n", &narrow);
+    let (out, code) = m.run(&["feature-check"]);
+    assert!(out.contains("E249") && out.contains("Features::Disk.quarterMiB' = 250 is outside range 0..200"), "{out}");
+    assert!(out.contains("'PC-HALF'"), "the constraint reads the derived value: {out}");
+    assert_ne!(code, 0);
+    // A bare-name cycle is still E207; a qualified name of another feature is not a sibling.
+    let m = M::new("", "  - { name: a, type: ScalarValues::Integer, derivedFrom: \"b + 1\" }\n  - { name: b, type: ScalarValues::Integer, derivedFrom: \"a + 1\" }\n");
+    let (out, _) = m.run(&["feature-check"]);
+    assert!(out.contains("E207"), "{out}");
+    let m = M::new("", "  - { name: a, type: ScalarValues::Integer, derivedFrom: \"Features::Other.b + 1\" }\n  - { name: b, type: ScalarValues::Integer, derivedFrom: \"a + 1\" }\n");
+    m.w("Features/Other.md", "---\ntype: FeatureDef\nid: FEAT-OTHER\nname: Other\nmandatory: true\nparameters:\n  - { name: b, type: ScalarValues::Integer, default: 1 }\n---\n");
+    let (out, _) = m.run(&["feature-check"]);
+    assert!(!out.contains("E207"), "Other.b is not the sibling b: {out}");
+    let (out, _) = m.run(&["show", "CONF-DEMO-001"]);
+    assert!(out.contains("| Features::Disk.a | 2 | derived:") && out.contains("| Features::Disk.b | 3 | derived:"), "{out}");
+}
+
+#[test]
+fn residual_judges_a_constraint_on_a_bare_sibling_derived_value() {
+    let open = "  - { name: gain, type: ScalarValues::Real, range: \"1..10\", default: 2, bindingTime: compile, latestBindingTime: runtime }\n  - { name: doubled, type: ScalarValues::Real, derivedFrom: \"gain * 2\" }\n";
+    let m = M::new("  - { id: PC-DOUBLED, expression: \"Features::Disk.doubled <= 15\" }\n", open);
+    m.w("Configs/CONF-DEMO-002.md", "---\ntype: Configuration\nid: CONF-DEMO-002\nname: Build\nstatus: approved\nfeatureModel: Features\nbindingStage: compile\nfeatures:\n  Features::Disk: true\n---\n");
+    let (out, code) = m.run(&["residual", "--config", "CONF-DEMO-002", "--json"]);
+    assert_eq!(code, 0, "{out}");
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap_or_else(|e| panic!("{e}: {out}"));
+    let e = v["breakable"].as_array().unwrap().iter().find(|e| e["id"] == "PC-DOUBLED").unwrap_or_else(|| panic!("{v:#}"));
+    assert_eq!(e["status"], "breakable", "{e}");
+    let gain = e["example"].as_array().unwrap().iter().find(|x| x["item"] == "Features::Disk.gain").unwrap_or_else(|| panic!("{e}"));
+    assert!(gain["value"].as_f64().unwrap() > 7.5, "{e}");
+}

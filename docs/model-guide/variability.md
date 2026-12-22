@@ -290,7 +290,10 @@ A parameter declared `derivedFrom: "<expression>"` is computed, never bound. The
 parameters:
   - { name: slotMiB,  type: ScalarValues::Integer, default: 1000, buildVar: SLOT_MIB }
   - { name: superMiB, type: ScalarValues::Integer, derivedFrom: "Features::Disk.slotMiB * 2", range: "0..4096", buildVar: SUPER_MIB }
+  - { name: halfMiB,  type: ScalarValues::Integer, derivedFrom: "slotMiB / 2" }
 ```
+
+A bare name (`slotMiB` above) is a parameter of the same feature (§9.7). It is computed per Configuration exactly like the dotted form, by every command that reads a derived value, and `residual` follows it to the open parameter it depends on. A bare name that is not a parameter of the feature is read as a calculation or an enumeration literal.
 
 The value is computed from the Configuration's effective values (its binding, else the fixed `value:`, else a derived value, else the `default:`) and then used wherever a bound value is: `show` and `configure` print it with source `derived`, `build-config` exports it through its `buildVar` (a derived value that cannot be computed is an error, not an omission), `parameterConstraints` and `{{Features::Disk.superMiB}}` placeholders read it, and `range:` checks it. Binding a derived parameter in a Configuration is `E204`. `E207` is a cycle among the parameters of one feature, `E248` an expression that does not parse or fails for a Configuration whose inputs all have values (a circular reference across features, a dimension or domain error), and `E249` a derived value outside `range:` or not a whole number for an `Integer` parameter. A parameter whose inputs are still open is simply not derivable yet and raises nothing.
 

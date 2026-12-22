@@ -111,10 +111,11 @@ fn derived_parameters_follow_their_open_inputs() {
     let c = find(&b, "parameterConstraint", "PC-DERIVED").unwrap_or_else(|| panic!("{b:#?}"));
     assert_eq!(c.status, BreakStatus::Breakable, "{c:?}");
     assert_eq!(value(c, "Features::Tune.gain"), Some(ExampleValue::Num(10.0)), "{c:?}");
-    // A sibling reference (`gain * 2`) is not evaluated for a Configuration, so no example can be
-    // computed: the entry is listed as unknown, never left out as safe.
+    // A sibling reference by bare name (`gain * 2`) is a parameter of the same feature (§9.7) and is
+    // evaluated per corner like the dotted form (GH #634).
     let s = find(&b, "parameterConstraint", "PC-SIBLING").unwrap_or_else(|| panic!("{b:#?}"));
-    assert_eq!((s.status, s.example.is_empty()), (BreakStatus::Unknown, true), "{s:?}");
+    assert_eq!(s.status, BreakStatus::Breakable, "{s:?}");
+    assert_eq!(value(s, "Features::Tune.gain"), Some(ExampleValue::Num(10.0)), "{s:?}");
 }
 
 #[test]
