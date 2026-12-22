@@ -2,7 +2,7 @@
 type: ADR
 id: ADR-SYS-BT-002
 name: "A features: entry has no binding time of its own: it is derived per Configuration from the parameter it is bound to and the features that gate it, and reported"
-status: proposed
+status: accepted
 tags:
   - variability
   - binding-time
@@ -124,7 +124,7 @@ Checked on main at 746644a1 (binary 0.66.0) with a scratch copy of `examples/sta
    matches `REQ-TRS-BT-020` for `W017`. A required parameter whose window has closed without a value
    is still `E243`/`W245`, as the parameter itself is `E757` (`REQ-TRS-BT-015`). `E242` stays. Where the feature is
    undecided rather than deselected, its message says *undecided* and names the stage that can
-   still deselect it. `W246` is unchanged; question 5 asks whether to make it window-aware.
+   still deselect it. `W246` becomes window-aware (owner decision 5).
 4. **Every reader reports the derived binding.** All additions are additive.
    - `show` (no config): a bound value reads `bound to Features::P.maxCurrentA [load..runtime]`. A
      gate feature that declares a window is followed by it, as `feature <F>` already prints
@@ -184,46 +184,17 @@ Checked on main at 746644a1 (binary 0.66.0) with a scratch copy of `examples/sta
 - **Report nothing, and document the inheritance only.** This leaves the `E243` defect, and an
   early-stage `show --config` keeps presenting defaults as decided values. Rejected.
 
-## Open questions
+## Owner decisions (2026-12-22)
 
-1. **Scope of `show --config` marking.**
-   - (a) Mark only entries whose value or presence is open at the Configuration's stage.
-   - (b) Mark every variant-dependent entry with its source and stage, open or closed.
-   - (c) Add a separate `Decided` column instead of marking the value.
+The owner answered the five questions; each took the recommended option.
 
-   *Recommended: (a).* The closed case reads correctly as it is, and marking every row makes the
-   open ones harder to find. `--json` carries the full `binding` object either way.
-2. **Entry granularity in the contract's `consumedBy`** (`params export`, generator request).
-   - (a) Keep element qualified names. Entry paths appear only in `feature <F>` and `show`.
-   - (b) Use entry paths (`Design::Drone.currentLimit`) for bound entries. The generator
-     `contractHash` changes once.
-   - (c) Keep `consumedBy` as is and add an optional `consumedByEntries` list.
-
-   *Recommended: (c).* It is additive with no hash churn for readers that ignore it, and the
-   element name stays usable as a join key.
-3. **Gated entries in the contract.**
-   - (a) Nothing. `feature <F>` already lists gates.
-   - (b) An optional `gates: [<Elem.path>]` on each `features[]` item of the generator request.
-   - (c) As (b), and a comment in `params export` (`# FEAT-X gates: …`).
-
-   *Recommended: (b).* A runtime toggle that adds or removes a port or part matters to whoever
-   integrates the late-bound file, and the generator request is where it is integrated. The YAML
-   values file stays values-only.
-4. **Consumer-side checks.**
-   - (a) None now (decision 5).
-   - (b) A warning when an entry of a `domain: hardware` element is bound to, or gated by, an item
-     open after `compile`.
-   - (c) An optional `latestBindingTime:` on an entry, checked like `E229` against its dependencies'
-     windows.
-
-   *Recommended: (a).* There is no model with the case. (b) guesses intent from `domain:`, and (c)
-   adds the field this ADR declines without evidence that it is needed.
-5. **`W246`.**
-   - (a) Unchanged.
-   - (b) Use the full window: warn when the parameter is open at runtime in a Configuration that
-     activates the placeholder and gives no initial value. Silent where a `runtime`-stage
-     Configuration supplies one.
-   - (c) Retire it in favour of the `show --config` mark.
-
-   *Recommended: (b).* Today it fires on a parameter that every product initialises, and misses one
-   that is `load..runtime` and left unbound.
+1. **`show --config` marking:** only entries whose value or presence is open at the
+   Configuration's stage are marked; `--json` carries the full `binding` object either way.
+2. **Contract granularity:** `consumedBy` keeps element qualified names; an optional
+   `consumedByEntries` list carries the entry paths. Readers that ignore it see no hash change.
+3. **Gated entries in the contract:** each `features[]` item of the generator request gains an
+   optional `gates: [<Elem.path>]`. `params export` stays values-only.
+4. **Consumer-side checks:** none now (decision 5).
+5. **`W246`:** uses the full window: it warns when the parameter is open at runtime in a
+   Configuration that activates the placeholder and gives no initial value, and is silent where a
+   `runtime`-stage Configuration supplies one.
