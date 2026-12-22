@@ -2,7 +2,7 @@
 type: PlanningItem
 id: PI-REQLINT-001
 name: "Requirement quality lint with a project glossary (GH #586)"
-status: in_progress
+status: done
 itemType: feature
 achieves: [REQ-TRS-REQLINT-001]
 tags:
@@ -19,6 +19,8 @@ evidence:
   - path: repo:examples/requirement-lint/README.md
   - path: repo:docs/model-guide/requirement-lint.md
   - ref: TC-TRS-REQLINT-011
+  - commit: '32421686'
+  - commit: 2ac071a0
 ---
 
 No requirement-smell check existed. A 2026 study found such checks give many false positives when they see one requirement without project context, so the glossary of defined terms comes with the lint.
