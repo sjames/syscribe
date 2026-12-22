@@ -18,4 +18,4 @@ a build of `main` satisfies `minVersion = "X.(Y+1).0"` and release `X.Y.Z` does 
 
 1. {#tag} The release workflow shall fail when the tag is not `v<crate version>` or the crate version
    carries a pre-release identifier.
-2. {#docs} `docs/releases/index.md` shall describe the post-release `-dev` step.
+2. {#docs} `docs/releases/process.md` shall describe the post-release `-dev` step and the tag check.

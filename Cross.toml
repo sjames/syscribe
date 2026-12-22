@@ -1,0 +1,4 @@
+# `cross` builds inside a container: pass the commit through so the build can name it without git
+# (GH #629, ADR-SYS-CAPS-001; set by .github/workflows/release.yml).
+[build.env]
+passthrough = ["SYSCRIBE_BUILD_COMMIT"]

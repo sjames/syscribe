@@ -50,15 +50,27 @@ syscribe validate
 
 ---
 
-## Requiring a syscribe version (`[syscribe] minVersion`)
+## Requiring a newer Syscribe (`[syscribe] requires`, `minVersion`)
 
 ```toml
 # <model>/.syscribe.toml
 [syscribe]
-minVersion = ">=0.61.0"    # or "0.61.0"
+requires = ["planningPriority", "planningAcceptance"]   # model-format capabilities, by name
+minVersion = ">=0.67.0"                                  # or "0.67.0"
 ```
 
-A model that uses newer features loads without complaint in an older syscribe, which ignores the fields it does not know: `validate` passes and `build-config` silently exports fewer variables. `minVersion` closes that. Every command that reads the model, `syscribe-server`, `syscribe mcp` and `syscribe lsp` refuse it when the running version is older, exit `1` and name both versions; a value that is neither a version nor `>=<version>` is also an error. Commands that need no model (`--version`, `help`, `spec`, `capabilities`) still run. `syscribe policy` reports the declared minimum (`minVersion` in `--json`), `capabilities -m <root>` reports it as `modelMinVersion`, and `validate` warns `W329` when the model uses a feature newer than the declared minimum (a parameter's `derivedFrom:`, `buildVar:` on a `CalculationDef`, `amendments:`, `linkProvenance:`, `elementLinkProvenance:`), so the minimum is raised when a feature starts being used; gate with `--deny W329`. Versions older than the one that introduced the key cannot know it, so the refusal protects every raise from then on.
+A model that uses newer features loads without complaint in an older syscribe, which ignores the fields it does not know: `validate` passes and `build-config` silently exports fewer variables. Two keys close that, and every command that reads the model, `syscribe-server`, `syscribe mcp` and `syscribe lsp` check both before reading anything (exit `1`):
+
+- **`requires`** names the *model-format capabilities* the model needs (GH #629, `ADR-SYS-CAPS-001`). `syscribe capabilities` lists them under `## Model format` (`modelFormat` in `--json`): each is a name for something a model can write — a field (`planningPriority` = `PlanningItem.priority`), an element type (`requirementLint` = `type: Term`/`Glossary`, `earsPattern:`, `[reqLint]`), a `.syscribe.toml` table (`unitTable` = `[units]`) or a value form (`entryValuePlaceholders` = `{{…}}` in a `features:` `value:`) — with `since`, the release that first reads it. A syscribe that does not know a listed name refuses the model, naming each missing capability, its own version and build, and a did-you-mean for a misspelt name. A `requires` that is not a list of strings is an error naming the file. This is the precise check: a `-dev` build of `main` that predates a capability refuses the model even though its version satisfies `minVersion`.
+- **`minVersion`** is the version floor (GH #496): a syscribe whose core version (pre-release and build metadata ignored, so `0.67.0-dev+9cf454ce` counts as `0.67.0`) is older refuses the model and names both versions; a value that is neither a version nor `>=<version>` is an error. It is the only key a syscribe older than `requires` (0.67.0) reads, so pair the two when the model must also keep older releases out.
+
+Commands that need no model (`--version`, `help`, `spec`, `capabilities`) still run. `syscribe policy` reports both (`minVersion`, `requires` in `--json`), and `capabilities -m <root>` reports them as `modelMinVersion` and `modelRequires`.
+
+`validate` warns **`W329`** when the model (an element, or `.syscribe.toml` itself) uses a capability that `requires` does not list and whose `since` is above `minVersion` — every capability it uses when no `minVersion` is set. The message names the capability, its `since` and what it covers, and advises adding it to `requires`; nothing when the model declares neither key. Gate with `--deny W329`.
+
+Before writing a newer field, a front end or agent checks `syscribe capabilities --json` for the capability name (presence means this build reads it) and, when it writes it, adds the name to `requires`.
+
+`syscribe --version` names the build: `syscribe 0.67.0-dev+9cf454ce` (`.dirty` when built from a modified tree; the bare version when the commit is unknown); `capabilities --json` carries it as `build`. See [Release process](../releases/process.md).
 
 ## Getting help
 

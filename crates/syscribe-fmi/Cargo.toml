@@ -1,6 +1,6 @@
 [package]
 name = "syscribe-fmi"
-version = "0.66.0"
+version = "0.67.0-dev"
 edition = "2021"
 description = "FMI Co-Simulation plant backend for syscribe (optional, cargo feature `fmi`)"
 

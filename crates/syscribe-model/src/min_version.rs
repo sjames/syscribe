@@ -9,10 +9,14 @@
 //!
 //! Versions older than the one that introduced the key cannot know it; the refusal protects every
 //! raise from then on.
+//!
+//! GH #629 (`REQ-TRS-MINVER-002`): `[syscribe] requires = ["planningPriority", …]` names the model-format
+//! capabilities ([`crate::capabilities`]) the model needs; a build without one refuses it the same way. `W329` then
+//! advises `requires`, naming the capability.
 
 use std::path::Path;
 
-use crate::element::{ElementType, RawElement};
+use crate::element::RawElement;
 use crate::validator::{Finding, Severity};
 
 /// A declared minimum, as written and as numbers.
@@ -40,10 +44,6 @@ pub fn parse_version(text: &str) -> Option<[u64; 3]> {
     Some(out)
 }
 
-fn show(v: [u64; 3]) -> String {
-    format!("{}.{}.{}", v[0], v[1], v[2])
-}
-
 /// The `[syscribe] minVersion` of `<model_root>/.syscribe.toml`: `Ok(None)` when none is declared, an error
 /// naming the file when the value is neither a version nor `>=<version>`.
 pub fn load(model_root: &Path) -> Result<Option<MinVersion>, String> {
@@ -63,105 +63,93 @@ pub fn load(model_root: &Path) -> Result<Option<MinVersion>, String> {
     }
 }
 
-/// Refuse a model that needs a newer syscribe than `running`: the message names both versions.
+/// The `[syscribe] requires` list of `<model_root>/.syscribe.toml` (GH #629): `Ok(None)` when none is declared, an
+/// error naming the file when it is not a list of strings.
+pub fn load_requires(model_root: &Path) -> Result<Option<Vec<String>>, String> {
+    let path = model_root.join(".syscribe.toml");
+    let Ok(text) = std::fs::read_to_string(&path) else { return Ok(None) };
+    let Ok(doc) = text.parse::<toml::Table>() else { return Ok(None) };
+    let Some(table) = doc.get("syscribe").and_then(|v| v.as_table()) else { return Ok(None) };
+    let Some(value) = table.get("requires") else { return Ok(None) };
+    let list = value.as_array().and_then(|a| a.iter().map(|v| v.as_str().map(str::to_string)).collect::<Option<Vec<_>>>());
+    match list {
+        Some(l) => Ok(Some(l)),
+        None => Err(format!(
+            "{}: [syscribe] requires must be a list of capability names such as [\"planningPriority\"] (`syscribe capabilities` lists them)",
+            path.display()
+        )),
+    }
+}
+
+/// Refuse a model that needs a newer syscribe than `running` (`minVersion`) or a capability this build does not
+/// have (`requires`, GH #629): the message names the versions, or each missing capability with a did-you-mean.
 pub fn check(model_root: &Path, running: &str) -> Result<Option<MinVersion>, String> {
     let declared = load(model_root)?;
-    let Some(m) = &declared else { return Ok(None) };
-    let Some(now) = parse_version(running) else { return Ok(declared) };
-    if now < m.min {
+    let requires = load_requires(model_root)?;
+    if let (Some(m), Some(now)) = (&declared, parse_version(running)) {
+        if now < m.min {
+            return Err(format!(
+                "this model requires syscribe {} but this is syscribe {running} (minVersion in {}); upgrade syscribe",
+                m.declared,
+                model_root.join(".syscribe.toml").display()
+            ));
+        }
+    }
+    let missing: Vec<&String> = requires.iter().flatten().filter(|n| crate::capabilities::find(n).is_none()).collect();
+    if !missing.is_empty() {
+        let named: Vec<String> = missing
+            .iter()
+            .map(|n| match crate::capabilities::did_you_mean(n) {
+                Some(near) => format!("{n} (did you mean {near}?)"),
+                None => n.to_string(),
+            })
+            .collect();
         return Err(format!(
-            "this model requires syscribe {} but this is syscribe {running} (minVersion in {}); upgrade syscribe",
-            m.declared,
+            "this model requires the {} {}, which syscribe {running} does not have (requires in {}); upgrade syscribe, or run `syscribe capabilities` for the names this one knows",
+            if missing.len() == 1 { "capability" } else { "capabilities" },
+            named.join(", "),
             model_root.join(".syscribe.toml").display()
         ));
     }
     Ok(declared)
 }
 
-/// A feature that needs a newer syscribe than the oldest that existed when it was added.
-struct Feature {
-    since: [u64; 3],
-    what: &'static str,
-    uses: fn(&RawElement) -> bool,
-}
-
-const FEATURES: &[Feature] = &[
-    Feature {
-        since: [0, 61, 0],
-        what: "a parameter with a `derivedFrom:` expression (computed and exported by 0.61.0; older versions ignore it)",
-        uses: |e| {
-            e.frontmatter.element_type == Some(ElementType::FeatureDef)
-                && e.frontmatter.parameters.iter().flatten().any(|p| p.get("derivedFrom").and_then(|v| v.as_str()).is_some())
-        },
-    },
-    Feature {
-        since: [0, 61, 0],
-        what: "`buildVar:` on a `CalculationDef` (exported by 0.61.0; older versions ignore it)",
-        uses: |e| e.frontmatter.element_type == Some(ElementType::CalculationDef) && e.frontmatter.build_var.is_some(),
-    },
-    Feature {
-        since: [0, 67, 0],
-        what: "`linkProvenance:` (0.67.0)",
-        uses: |e| e.frontmatter.link_provenance.is_some(),
-    },
-    Feature {
-        since: [0, 67, 0],
-        what: "`elementLinkProvenance:` (0.67.0)",
-        uses: |e| e.frontmatter.element_link_provenance.is_some(),
-    },
-    Feature {
-        since: [0, 67, 0],
-        what: "`elementBaselines:` (0.67.0)",
-        uses: |e| e.frontmatter.element_baselines.is_some(),
-    },
-    Feature {
-        since: [0, 67, 0],
-        what: "`references:`/`crosses:` on a usage (0.67.0)",
-        uses: |e| e.frontmatter.references.is_some() || e.frontmatter.crosses.is_some(),
-    },
-    Feature {
-        since: [0, 67, 0],
-        what: "`loopKind: loop` (0.67.0; older versions report it as `E117`)",
-        uses: |e| e.frontmatter.sub_actions.as_deref().is_some_and(has_unconditional_loop),
-    },
-    Feature {
-        since: [0, 59, 0],
-        what: "`amendments:` (0.59.0)",
-        uses: |e| e.frontmatter.amendments.is_some(),
-    },
-];
-
-/// A `LoopAction` with `loopKind: loop` anywhere in `list` or the blocks nested in it (GH #580).
-fn has_unconditional_loop(list: &[serde_yaml::Value]) -> bool {
-    list.iter().filter_map(serde_yaml::Value::as_mapping).any(|m| {
-        m.get("loopKind").and_then(serde_yaml::Value::as_str) == Some("loop")
-            || ["then", "else", "body", "subActions"]
-                .iter()
-                .any(|k| m.get(*k).and_then(serde_yaml::Value::as_sequence).is_some_and(|l| has_unconditional_loop(l)))
-    })
-}
-
-/// `W329` — an element uses a feature newer than the declared `minVersion`. Nothing when no minimum is
-/// declared (the key is opt-in).
+/// `W329` — an element, or `.syscribe.toml`, uses a model-format capability ([`crate::capabilities::REGISTRY`]) that
+/// the model neither lists in `[syscribe] requires` nor gets from its `minVersion` (a capability whose `since` is at
+/// most the declared minimum). Nothing when the model declares neither (both keys are opt-in).
 pub fn findings(elements: &[RawElement], model_root: &Path) -> Vec<Finding> {
-    let Ok(Some(m)) = load(model_root) else { return Vec::new() };
+    let min = load(model_root).ok().flatten();
+    let requires = load_requires(model_root).ok().flatten();
+    if min.is_none() && requires.is_none() {
+        return Vec::new();
+    }
+    let floor = min.as_ref().map(|m| m.min).unwrap_or([0, 0, 0]);
+    let listed = |n: &str| requires.iter().flatten().any(|r| r == n);
+    let due: Vec<&crate::capabilities::Capability> =
+        crate::capabilities::REGISTRY.iter().filter(|c| c.since_version() > floor && !listed(c.name)).collect();
+    let basis = match &min {
+        Some(m) => format!("newer than minVersion {}", m.declared),
+        None => "and declares no minVersion".to_string(),
+    };
+    let advice = |c: &crate::capabilities::Capability| {
+        format!(
+            "uses `{}` (since {}: {}) but .syscribe.toml does not require it ({basis}) — add \"{}\" to [syscribe] requires so a syscribe without it refuses the model",
+            c.name,
+            c.since,
+            c.covers.join(", "),
+            c.name
+        )
+    };
     let mut out = Vec::new();
+    let toml_path = model_root.join(".syscribe.toml");
+    if let Some(doc) = std::fs::read_to_string(&toml_path).ok().and_then(|t| t.parse::<toml::Table>().ok()) {
+        for c in due.iter().filter(|c| c.uses_config.is_some_and(|f| f(&doc))) {
+            out.push(Finding { code: "W329", file: toml_path.display().to_string(), message: format!(".syscribe.toml {}", advice(c)), severity: Severity::Warning });
+        }
+    }
     for e in elements {
-        for f in FEATURES.iter().filter(|f| f.since > m.min) {
-            if (f.uses)(e) {
-                out.push(Finding {
-                    code: "W329",
-                    file: e.file_path.clone(),
-                    message: format!(
-                        "'{}' uses {} but .syscribe.toml declares minVersion {} — raise it to at least {}",
-                        e.qualified_name,
-                        f.what,
-                        m.declared,
-                        show(f.since)
-                    ),
-                    severity: Severity::Warning,
-                });
-            }
+        for c in due.iter().filter(|c| c.uses_element.is_some_and(|f| f(e))) {
+            out.push(Finding { code: "W329", file: e.file_path.clone(), message: format!("'{}' {}", e.qualified_name, advice(c)), severity: Severity::Warning });
         }
     }
     out
@@ -180,5 +168,9 @@ mod tests {
         assert_eq!(parse_version("x"), None);
         assert!(parse_version("0.60.9") < parse_version("0.61.0"));
         assert!(parse_version("0.100.0") > parse_version("0.61.0"));
+        // GH #629: pre-release and build metadata never take part in a comparison.
+        assert_eq!(parse_version("0.67.0-dev"), Some([0, 67, 0]));
+        assert_eq!(parse_version("0.67.0-dev+9cf454ce.dirty"), Some([0, 67, 0]));
+        assert_eq!(parse_version("0.67.0+9cf454ce"), Some([0, 67, 0]));
     }
 }

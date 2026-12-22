@@ -229,13 +229,18 @@ pub fn cmd_policy(model_root: &Path, args: &[String]) -> i32 {
     let json = args.iter().any(|a| a == "--json");
     // GH #496: the minimum syscribe version the model declares, beside the agent policy.
     let min = syscribe_model::min_version::load(model_root).ok().flatten().map(|m| m.declared);
+    // GH #629: the model-format capabilities it requires by name.
+    let requires = syscribe_model::min_version::load_requires(model_root).ok().flatten();
     let Some(p) = agent_policy::load(model_root) else {
         if json {
-            println!("{}", serde_json::json!({ "schemaVersion": "1.0", "configured": false, "minVersion": min }));
+            println!("{}", serde_json::json!({ "schemaVersion": "1.0", "configured": false, "minVersion": min, "requires": requires }));
         } else {
             println!("No [agents] policy is configured in {}/.syscribe.toml.", model_root.display());
             if let Some(m) = &min {
                 println!("Minimum syscribe version: {m}.");
+            }
+            if let Some(r) = &requires {
+                println!("Required capabilities: {}.", if r.is_empty() { "(none)".to_string() } else { r.join(", ") });
             }
         }
         return 0;
@@ -255,6 +260,7 @@ pub fn cmd_policy(model_root: &Path, args: &[String]) -> i32 {
                 "schemaVersion": "1.0",
                 "configured": true,
                 "minVersion": min,
+                "requires": requires,
                 "protectedPaths": p.protected_paths,
                 "humanOnlyStatus": p.human_only_status,
                 "humanOnlyAnswers": p.human_only_answers,
@@ -286,6 +292,9 @@ pub fn cmd_policy(model_root: &Path, args: &[String]) -> i32 {
     }
     if let Some(m) = &min {
         println!("\nMinimum syscribe version: {m}.");
+    }
+    if let Some(r) = &requires {
+        println!("\nRequired capabilities: {}.", if r.is_empty() { "(none)".to_string() } else { r.join(", ") });
     }
     println!("\nThis invocation is treated {treated}.");
     0

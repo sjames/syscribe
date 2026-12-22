@@ -9,8 +9,21 @@ permissions:
   contents: write
 
 jobs:
+  check-tag:
+    name: Tag matches the crate version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      # GH #629 (REQ-TRS-MINVER-003): the tag is exactly v<crate version>, and the crate version has no
+      # pre-release (main is X.Y.0-dev between releases; the release commit drops -dev).
+      - name: Check the tag against the crate version
+        shell: bash
+        run: bash .github/scripts/check-release-tag.sh "${GITHUB_REF_NAME}"
+
   build:
     name: Build ${{ matrix.target }}
+    needs: check-tag
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -52,6 +65,9 @@ jobs:
 
       - name: Build
         shell: bash
+        env:
+          # GH #629: the commit for builds that cannot run git (the `cross` container; see Cross.toml).
+          SYSCRIBE_BUILD_COMMIT: ${{ github.sha }}
         run: |
           if [ "${{ matrix.use_cross }}" = "true" ]; then
             cross build --release --locked --package syscribe --target ${{ matrix.target }}

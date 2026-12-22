@@ -5290,7 +5290,7 @@ impl SyscribeMcp {
     fn instructions(&self) -> String {
         let guide = match self.store.try_read() {
             Ok(s) => crate::agentguide::build(&s.model_root, &s.elements),
-            Err(_) => crate::agentguide::Guide { root: String::new(), ids: vec![], types: vec![], validate: vec![], gates: vec![], policy: vec![], imported: vec![], transfer: None, req_lint: None },
+            Err(_) => crate::agentguide::Guide { root: String::new(), ids: vec![], types: vec![], validate: vec![], gates: vec![], policy: vec![], imported: vec![], transfer: None, req_lint: None, requires: None },
         };
         instructions_for(&guide, self.read_only, &self.profile)
     }
@@ -5312,7 +5312,7 @@ impl ServerHandler for SyscribeMcp {
                 .enable_logging()
                 .build(),
         )
-        .with_server_info(Implementation::new("syscribe-mcp", env!("CARGO_PKG_VERSION")))
+        .with_server_info(Implementation::new("syscribe-mcp", syscribe_model::build_info::FULL_VERSION))
         .with_instructions(self.instructions())
     }
 

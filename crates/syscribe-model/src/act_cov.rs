@@ -124,7 +124,7 @@ pub fn report(prog: &ActionProgram, cov: &ActCoverage, scenarios: usize, configu
     }
 
     ActReport {
-        basis: Basis { machine: prog.root.clone(), machine_hash: prog.hash.clone(), scenarios, configuration, tool_version: env!("CARGO_PKG_VERSION") },
+        basis: Basis { machine: prog.root.clone(), machine_hash: prog.hash.clone(), scenarios, configuration, tool_version: crate::build_info::FULL_VERSION },
         nodes: NameCov { covered: d.nodes.len() - nodes_unc.len(), total: d.nodes.len(), uncovered: nodes_unc },
         edges: ItemCov { covered: d.edges.len() - edges_unc.len(), total: d.edges.len(), uncovered: edges_unc },
         decisions: ItemCov { covered: branches.len() - branches_unc.len(), total: branches.len(), uncovered: branches_unc },

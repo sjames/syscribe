@@ -157,7 +157,7 @@ fn meta_names_the_build() {
     // Outside git: no commit, and nothing claimed about the tree.
     let d = export(&m, &["--resolved"]);
     assert!(d["meta"]["commit"].is_null() && d["meta"]["dirty"].is_null(), "{}", d["meta"]);
-    assert_eq!(d["meta"]["syscribeVersion"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(d["meta"]["syscribeVersion"], syscribe_model::build_info::FULL_VERSION);
     assert!(d["meta"]["config"].is_null());
     let at = d["meta"]["generatedAt"].as_str().unwrap();
     assert!(at.len() == 20 && at.ends_with('Z') && at.as_bytes()[10] == b'T', "{at}");

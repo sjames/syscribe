@@ -133,6 +133,7 @@ nav:
       - System Composition: design/system-composition.md
   - Releases: releases/index.md
   - JSON contract changelog: releases/json-contract.md
+  - Release process: releases/process.md
 
 extra_css:
   - stylesheets/extra.css

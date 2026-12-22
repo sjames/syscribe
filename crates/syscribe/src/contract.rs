@@ -67,6 +67,8 @@ pub const SCHEMAS: &[Contract] = &[
     c!("children", "children [<node>] [--view containment|configurations] --json"),
     c!("explain-feature", "explain-feature <feature> [--from <Configuration>] --json"),
     c!("show", "show <element> [--config <Configuration>] --json"),
+    // GH #629 (REQ-TRS-CAPS-002): the capabilities document itself.
+    c!("capabilities", "capabilities [-m <root>] --json"),
     c!("model-changed", "syscribe/modelChanged", lsp),
     // GH #592 (REQ-TRS-GENVAR-007): the generator plugin interface, derived from its Rust types.
     Contract {
@@ -131,13 +133,17 @@ pub fn capabilities(mcp_tools: &[String]) -> Value {
     json!({
         "schemaVersion": "1.0",
         "name": "syscribe",
-        "version": env!("CARGO_PKG_VERSION"),
+        "version": syscribe_model::build_info::VERSION,
+        // GH #629 (REQ-TRS-CAPS-003): the commit this binary was built from.
+        "build": syscribe_model::build_info::json(),
         "commands": cmds,
         "jsonSchemas": schemas,
         "features": optional,
         "lspRequests": crate::lsp::CUSTOM_REQUESTS,
         "lspNotifications": crate::lsp::CUSTOM_NOTIFICATIONS,
         "mcpTools": mcp_tools,
+        // GH #629 (REQ-TRS-CAPS-002): the model-format capabilities this build reads (presence means it does).
+        "modelFormat": syscribe_model::capabilities::model_format_json(),
     })
 }
 
@@ -184,14 +190,17 @@ pub fn cmd_capabilities(args: &[String], model_root: Option<&std::path::Path>) -
     let mut doc = capabilities(&crate::mcp::tool_names());
     // GH #496: with `-m <root>`, the minimum syscribe version that model declares (null when none).
     let min = model_root.and_then(|r| syscribe_model::min_version::load(r).ok().flatten());
+    // GH #629: and the capabilities it requires by name (null when it lists none).
+    let requires = model_root.and_then(|r| syscribe_model::min_version::load_requires(r).ok().flatten());
     if model_root.is_some() {
         doc["modelMinVersion"] = serde_json::json!(min.as_ref().map(|m| m.declared.clone()));
+        doc["modelRequires"] = serde_json::json!(requires);
     }
     if args.iter().any(|a| a == "--json") {
         println!("{}", serde_json::to_string_pretty(&doc).unwrap());
         return 0;
     }
-    println!("# syscribe {}\n", doc["version"].as_str().unwrap_or(""));
+    println!("# syscribe {}\n", syscribe_model::build_info::full_version());
     println!("## Features\n");
     for (k, v) in doc["features"].as_object().unwrap() {
         println!("- {k}: {}", if v.as_bool() == Some(true) { "yes" } else { "no" });
@@ -200,8 +209,16 @@ pub fn cmd_capabilities(args: &[String], model_root: Option<&std::path::Path>) -
     for (k, v) in doc["jsonSchemas"].as_object().unwrap() {
         println!("- {k} {} — `syscribe {}`", v["version"].as_str().unwrap_or(""), v["command"].as_str().unwrap_or(""));
     }
+    println!("\n## Model format\n");
+    for c in syscribe_model::capabilities::REGISTRY {
+        println!("- {} ({}) — {} [{}]", c.name, c.since, c.covers.join(", "), c.reference);
+    }
+    println!("\nA model names what it needs with `[syscribe] requires = [\"<name>\", …]` in .syscribe.toml.");
     if let Some(m) = &min {
-        println!("\nThe model declares minVersion {} (this is syscribe {}).", m.declared, doc["version"].as_str().unwrap_or(""));
+        println!("\nThe model declares minVersion {} (this is syscribe {}).", m.declared, syscribe_model::build_info::full_version());
+    }
+    if let Some(r) = &requires {
+        println!("The model requires: {}.", if r.is_empty() { "(nothing)".to_string() } else { r.join(", ") });
     }
     println!("\n{} commands, {} MCP tools, {} LSP custom requests. Use `--json` for the full document.", doc["commands"].as_array().unwrap().len(), doc["mcpTools"].as_array().unwrap().len(), doc["lspRequests"].as_array().unwrap().len());
     0

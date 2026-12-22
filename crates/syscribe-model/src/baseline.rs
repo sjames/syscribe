@@ -290,7 +290,7 @@ impl Manifest {
             .collect();
         Manifest {
             schema_version: MANIFEST_SCHEMA_VERSION.to_string(),
-            tool_version: format!("syscribe {}", env!("CARGO_PKG_VERSION")),
+            tool_version: format!("syscribe {}", crate::build_info::FULL_VERSION),
             baseline: id.to_string(),
             name: name.map(str::to_string),
             date: date.map(str::to_string),

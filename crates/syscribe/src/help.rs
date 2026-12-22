@@ -358,7 +358,7 @@ Options:
   --by <actor> --reason <text> --commit   Attribute a change and commit just the files it wrote (see `help`)
   --as-human                     A person is acting: the project's agent policy (`syscribe policy`) does not apply
   --expect-hash <hash>           Refuse a write if the file changed since it was read (`show` prints contentHash)
-  --version, -V                  Print the tool version (also `syscribe [-m <root>] version`)
+  --version, -V                  Print the tool version and build, e.g. 0.67.0-dev+9cf454ce (also `syscribe [-m <root>] version`)
   --help, -h                     Show this help
 
 Examples (against the bundled model/ demo):

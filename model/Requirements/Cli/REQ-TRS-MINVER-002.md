@@ -20,9 +20,11 @@ shall name each missing capability, the running version with its build, and a di
 miss (GH #629).
 
 1. {#malformed} A `requires` that is not a list of strings shall be an error naming the file.
-2. {#w329} `W329` shall name the capability and suggest raising `minVersion` or adding the name to
-   `requires`, and shall not be raised for a capability listed in `requires`.
-3. {#w336} `validate` shall warn `W336` when `requires` is set and `minVersion` is absent or below
-   the release that introduced `requires`.
+2. {#w329} When the model declares `minVersion` or `requires`, `validate` shall warn `W329` for each
+   element (or `.syscribe.toml` key) that uses a capability whose `since` is above the declared
+   `minVersion` (every capability when none is declared) and that `requires` does not list; the
+   message shall name the capability and its `since` and advise adding the name to `requires`.
+3. {#minversion} `minVersion` shall keep refusing an older binary exactly as `REQ-TRS-MINVER-001`
+   states, since it is the only key a binary older than `requires` reads.
 4. {#report} `capabilities -m <root>` shall report the list as `modelRequires`, and `policy` beside
    `minVersion`.

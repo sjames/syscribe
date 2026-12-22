@@ -71,6 +71,9 @@ pub struct Guide {
     /// The `[reqLint]` table when the model has one (GH #586); `None` without, and then the guide says
     /// nothing about the requirement lint.
     pub req_lint: Option<syscribe_model::req_lint::ReqLintConfig>,
+    /// `[syscribe] requires` when the model declares it (GH #629); `None` without, and then the guide says nothing
+    /// about model-format capabilities.
+    pub requires: Option<Vec<String>>,
 }
 
 /// How a command line should name the model root: relative to the git root when the model is
@@ -230,7 +233,8 @@ pub fn build(model_root: &Path, elements: &[RawElement]) -> Guide {
     let transfer = xfer.on().then(|| xfer.mode.name().to_string());
     let rl = syscribe_model::req_lint::ReqLintConfig::load(model_root);
     let req_lint = rl.present.then_some(rl);
-    Guide { root, ids, types, validate, gates, policy, imported, transfer, req_lint }
+    let requires = syscribe_model::min_version::load_requires(model_root).ok().flatten();
+    Guide { root, ids, types, validate, gates, policy, imported, transfer, req_lint, requires }
 }
 
 /// The rule for a model with imported packages (ADR-SYS-OVERLAY-001); `None` without one.
@@ -261,6 +265,19 @@ fn req_lint_rule(g: &Guide) -> Option<String> {
         "Check the wording of a requirement you write with `syscribe -m {root} req-lint <REQ-id>`: `shall`, a measurable property, no vague term, escape clause, \
          placeholder or unitless bound. When a word is precise in this project, define it once as a `Term` (`syscribe template Term`; \
          `glossary candidates` lists what to define) instead of rewording it everywhere.{human}"
+    ))
+}
+
+/// The model-format capability rule, only when the model declares `[syscribe] requires` (GH #629, ADR-SYS-CAPS-001).
+fn requires_rule(g: &Guide) -> Option<String> {
+    let listed = g.requires.as_ref()?;
+    let root = &g.root;
+    let now = if listed.is_empty() { "nothing yet".to_string() } else { listed.iter().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", ") };
+    Some(format!(
+        "This model names the Syscribe capabilities it needs in `[syscribe] requires` (now {now}). Before writing a field, element type, \
+         `.syscribe.toml` key or value form a release added, check that `syscribe capabilities --json` lists it under `modelFormat`, \
+         and add its name to `requires` in `.syscribe.toml`; `syscribe -m {root} validate` raises `W329` for a capability the model uses \
+         and does not list. Never edit `requires` to silence a refusal: a syscribe that lacks a listed capability must be upgraded."
     ))
 }
 
@@ -300,7 +317,7 @@ fn rules(g: &Guide) -> Vec<String> {
         "Check a reference with `check-ref <ref>`; an unfamiliar finding with `syscribe explain <code>`; a type with `syscribe help <Type>`.".to_string(),
         "A task is not finished until every command under \"Before declaring work done\" exits 0.".to_string(),
     ];
-    for r in [imported_rule(g), transfer_rule(g), req_lint_rule(g)].into_iter().flatten() {
+    for r in [imported_rule(g), transfer_rule(g), req_lint_rule(g), requires_rule(g)].into_iter().flatten() {
         // Before the closing "a task is not finished" rule.
         out.insert(out.len() - 1, r);
     }

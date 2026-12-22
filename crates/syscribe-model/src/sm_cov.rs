@@ -199,7 +199,7 @@ pub fn report(m: &Machine, cov: &Coverage, scenarios: usize, configuration: Opti
         .collect();
 
     Report {
-        basis: Basis { machine: m.machine.clone(), machine_hash: m.hash.clone(), scenarios, configuration, tool_version: env!("CARGO_PKG_VERSION") },
+        basis: Basis { machine: m.machine.clone(), machine_hash: m.hash.clone(), scenarios, configuration, tool_version: crate::build_info::FULL_VERSION },
         states: StateCov { covered: m.states.len() - states_uncovered.len(), total: m.states.len(), uncovered: states_uncovered },
         transitions: TransCov { covered: m.transitions.len() - trans_uncovered.len(), total: m.transitions.len(), uncovered: trans_uncovered },
         pairs: Ratio { covered: cov.pairs.len(), total: possible_pairs },

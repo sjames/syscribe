@@ -1,7 +1,7 @@
 ---
 type: Requirement
 id: REQ-TRS-CAPS-004
-name: "A new frontmatter field, element type or config table fails the suite until a capability covers it"
+name: "No registry entry claims a release newer than the binary, and the definition of done names the capability entry"
 status: draft
 reqDomain: software
 reqClass: derived
@@ -13,12 +13,13 @@ tags:
   - release
 ---
 
-The test suite shall fail when a `RawFrontmatter`/`ColdFrontmatter*` field, an `ElementType`
-variant or a top-level `.syscribe.toml` table the configuration loader accepts is in neither a
-capability's `covers` nor the frozen list of what v0.66.0 read (GH #629).
+The test suite shall fail when a model-format capability's `since` is above the core version
+(major.minor.patch, pre-release and build metadata ignored) of the binary that carries the registry
+(GH #629).
 
-1. {#dangling} It shall fail when a `covers` entry names a field, type or table that does not exist.
-2. {#since} It shall fail when a capability's `since` is above the core version of the binary.
-3. {#checklist} The discoverability checklist and the release-notes template shall name the
-   capability entry, for the changes the test cannot see: a new value form of an existing key, a new
-   meaning of a key on one type, a new nested key.
+1. {#checklist} The discoverability checklist in `docs/releases/process.md` shall list a
+   `modelFormat` capability entry for every change after which a model can state something an older
+   release ignores: a new field, element type or `.syscribe.toml` key, a new value form of an
+   existing key, a new meaning of a key on one type, or a new nested key.
+2. {#notes} The release-notes template in `docs/releases/process.md` shall carry a `Capabilities:`
+   line that names the capability entries the release adds.

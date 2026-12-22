@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://syscribe.dev/schemas/capabilities.schema.json",
+  "title": "syscribe capabilities --json / LSP initialize capabilities.experimental.syscribe",
+  "description": "Stable contract (GH #414, #629). What the installed binary supports: commands, JSON contracts, command-level features, model-format capabilities and the build. A new optional property is compatible; removing or retyping one, or changing its meaning, bumps schemaVersion.",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "name",
+    "version",
+    "commands",
+    "jsonSchemas",
+    "features",
+    "lspRequests",
+    "lspNotifications",
+    "mcpTools"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "1.0"
+    },
+    "name": {
+      "const": "syscribe"
+    },
+    "version": {
+      "description": "The Cargo version (X.Y.Z, or X.Y.Z-dev between releases), without build metadata.",
+      "type": "string"
+    },
+    "build": {
+      "description": "The commit the binary was built from (GH #629).",
+      "type": "object",
+      "required": ["commit", "dirty", "release", "source"],
+      "properties": {
+        "commit": { "type": ["string", "null"], "pattern": "^[0-9a-f]{40}$" },
+        "dirty": { "type": ["boolean", "null"] },
+        "release": { "type": "boolean" },
+        "source": { "enum": ["git", "env", "cargo-vcs-info", "archive", "unknown"] }
+      }
+    },
+    "commands": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name"],
+        "properties": {
+          "name": { "type": "string" },
+          "options": { "type": ["array", "null"], "items": { "type": "string" } }
+        }
+      }
+    },
+    "jsonSchemas": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["version", "command", "transport", "available"],
+        "properties": {
+          "version": { "type": "string" },
+          "command": { "type": "string" },
+          "transport": { "enum": ["cli", "lsp", "plugin"] },
+          "available": { "type": "boolean" }
+        }
+      }
+    },
+    "features": {
+      "description": "Command-level capabilities: true when every command or option it needs exists.",
+      "type": "object",
+      "additionalProperties": { "type": "boolean" }
+    },
+    "modelFormat": {
+      "description": "Model-format capabilities this build reads, by name (GH #629). Presence means the build reads it; a model requires one with [syscribe] requires.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["since", "covers", "ref"],
+        "properties": {
+          "since": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
+          "covers": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+          "ref": { "type": "string" }
+        }
+      }
+    },
+    "lspRequests": { "type": "array", "items": { "type": "string" } },
+    "lspNotifications": { "type": "array", "items": { "type": "string" } },
+    "mcpTools": { "type": "array", "items": { "type": "string" } },
+    "modelMinVersion": {
+      "description": "With -m <root>: the model's [syscribe] minVersion, or null.",
+      "type": ["string", "null"]
+    },
+    "modelRequires": {
+      "description": "With -m <root>: the model's [syscribe] requires list, or null (GH #629).",
+      "type": ["array", "null"],
+      "items": { "type": "string" }
+    }
+  }
+}

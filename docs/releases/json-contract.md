@@ -26,6 +26,7 @@ or changing what it means, bumps `schemaVersion` and is listed here. Clients ign
 | `children` | `children --json`, MCP `children`, LSP `syscribe/children` | 1.0 |
 | `explain-feature` | `explain-feature --json`, MCP `explain_feature`, LSP `syscribe/explainFeature` | 1.0 |
 | `show` | `show <element> [--config <Configuration>] --json` | 1.0 |
+| `capabilities` | `capabilities [-m <root>] --json`, LSP `initialize` `capabilities.experimental.syscribe` | 1.0 |
 | `model-changed` | LSP notification `syscribe/modelChanged` | 1.0 |
 | `generator-request` | what `generate <alias>` writes to a generator plugin's stdin (`--print-request` prints it) | 1.0 |
 | `generator-response` | what a generator plugin writes to its stdout | 1.0 |
@@ -35,6 +36,16 @@ parse the response (`ADR-SYS-GEN-002`, GH #592), so they cannot drift from the c
 `protocolVersion: 1`; the same compatibility rule applies.
 
 ## Additive changes within 1.0
+
+- `capabilities` was published (GH #629, `ADR-SYS-CAPS-001`, `REQ-TRS-CAPS-002`/`-003`) and gained two optional
+  properties: `modelFormat` — `{ <name>: { since, covers[], ref } }`, one entry per model-format capability this
+  build reads (presence means it reads it; there is no `false`) — and `build` — `{ commit: <40 hex> | null, dirty:
+  bool | null, release: bool, source: "git" | "env" | "cargo-vcs-info" | "archive" | "unknown" }`. With `-m <root>`
+  it also reports `modelRequires`, the model's `[syscribe] requires` list (or `null`), beside `modelMinVersion`.
+  `version` stays the bare Cargo version; `features` keeps its meaning (commands). Outside the published contracts,
+  the MCP and LSP `serverInfo.version`, `export --resolved` `meta.syscribeVersion`, a baseline's `tool_version` and
+  the coverage `Basis.toolVersion` now carry the full version string with build metadata
+  (`0.67.0-dev+9cf454ce[.dirty]`), and `policy --json` gained `requires`.
 
 - `show` was published (GH #612, `REQ-TRS-BT-044`): `show <element> --json` is the element as MCP `get_element`
   with `detail` returns it (`qname`, `id`, `type`, `name`, `status`, `file`, `doc`, `frontmatter`, `contentHash`)

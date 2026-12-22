@@ -34,7 +34,7 @@ async fn main() -> Result<()> {
     let model_root = cli.model;
 
     // GH #496: refuse a model that needs a newer syscribe than this one.
-    if let Err(m) = syscribe_model::min_version::check(&model_root, env!("CARGO_PKG_VERSION")) {
+    if let Err(m) = syscribe_model::min_version::check(&model_root, syscribe_model::build_info::FULL_VERSION) {
         eprintln!("Error: {m}");
         std::process::exit(1);
     }

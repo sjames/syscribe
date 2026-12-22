@@ -90,7 +90,9 @@ or `syscribe help --search <keyword>` to find a command by what it does.
     Is everything traced and tested  syscribe -m model/ audit
     Code no design/test names        syscribe -m model/ trace-code          (untraced code: no implementedBy/sourceFile; needs [traceCode])
     Baseline the untraced backlog    syscribe -m <root> trace-code --write-baseline   (then replace each TODO with a reason; the list only shrinks)
-    Require a syscribe version       .syscribe.toml: [syscribe] minVersion = ">=0.61.0"  ->  an older syscribe refuses the model; validate warns (W329) when a newer feature is used
+    Require a newer Syscribe         .syscribe.toml: [syscribe] requires = ["planningPriority"]  ->  a syscribe without that capability refuses the model; names: syscribe capabilities (modelFormat); validate warns W329 for a capability used but not listed
+    Require a syscribe version       .syscribe.toml: [syscribe] minVersion = ">=0.61.0"  ->  an older syscribe refuses the model (also what a syscribe older than `requires` reads)
+    Which build is this              syscribe --version  (0.67.0-dev+<commit>[.dirty]; capabilities --json: build)
     Fail CI on new untraced code     [traceCode] validate = true  ->  validate raises W326 (new) / W327 (stale); gate with --deny W326 --deny W327
     Fail CI on stale generated code  syscribe -m model/ generate <alias> --check   (exit 2: edited by hand, source changed, output differs; validate = true on the entry adds W554)
     Generate a platform config file  syscribe -m model/ generate <alias> --config C [--stage S]   (the request's `variability` has every feature and parameter resolved; e.g. Android aconfig: examples/generators/aconfig/)

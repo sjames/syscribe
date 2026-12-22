@@ -734,7 +734,7 @@ fn main() {
     if args.iter().skip(1).any(|a| a == "--version" || a == "-V")
         || first_command_token(&args) == Some("version")
     {
-        println!("syscribe {}", env!("CARGO_PKG_VERSION"));
+        println!("syscribe {}", syscribe_model::build_info::FULL_VERSION);
         return;
     }
 
@@ -969,7 +969,7 @@ fn main() {
 
     // GH #496: a model that declares `[syscribe] minVersion` is refused by an older syscribe, for every
     // command (including `mcp` and `lsp`), before anything reads it.
-    if let Err(m) = syscribe_model::min_version::check(model_root, env!("CARGO_PKG_VERSION")) {
+    if let Err(m) = syscribe_model::min_version::check(model_root, syscribe_model::build_info::FULL_VERSION) {
         eprintln!("Error: {m}");
         std::process::exit(1);
     }
@@ -2327,7 +2327,7 @@ fn main() {
                     output,
                     zip: rest.iter().any(|a| a == "--zip"),
                     title,
-                    tool_version: env!("CARGO_PKG_VERSION"),
+                    tool_version: syscribe_model::build_info::FULL_VERSION,
                 };
                 reqif::cmd_export_reqif(&view, &opts);
             }
@@ -2455,7 +2455,7 @@ fn main() {
                     include_tests: rest.iter().any(|a| a == "--include-tests"),
                     output,
                     root_name,
-                    tool_version: env!("CARGO_PKG_VERSION"),
+                    tool_version: syscribe_model::build_info::FULL_VERSION,
                 };
                 sbom::cmd_sbom(&view, &opts);
             }

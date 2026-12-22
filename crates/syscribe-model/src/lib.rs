@@ -20,6 +20,8 @@ pub mod design_report;
 pub mod unit_level;
 pub mod attack_tree;
 pub mod baseline;
+pub mod build_info;
+pub mod capabilities;
 pub mod finding_baseline;
 pub mod fsio;
 pub mod gitrev;

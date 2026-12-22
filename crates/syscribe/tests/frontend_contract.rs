@@ -153,6 +153,8 @@ fn cli_case(name: &str, scratch: &Path) -> Option<Vec<String>> {
         "timeline" => s(&["timeline", "CONF-PLF-FLIGHT-001", "--json"]),
         "health" => s(&["health", "--json"]),
         "show" => s(&["show", "REQ-PLF-003", "--config", "CONF-PLF-DEPLOY-001", "--json"]),
+        // GH #629: with `-m`, so modelMinVersion/modelRequires are part of the case.
+        "capabilities" => s(&["capabilities", "--json"]),
         _ => return None,
     })
 }

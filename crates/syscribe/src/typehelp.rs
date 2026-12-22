@@ -548,6 +548,18 @@ mod tests {
     }
 
     #[test]
+    fn model_format_capabilities_are_discoverable() {
+        // GH #629: `capabilities` (modelFormat), `[syscribe] requires` and the build reach search and the tasks page.
+        let first = |kw: &str| search(kw).into_iter().take(3).map(|h| h.name).collect::<Vec<String>>();
+        for kw in ["capability", "modelFormat", "requires", "build commit"] {
+            assert!(first(kw).iter().any(|n| n == "capabilities"), "{kw}: {:?}", first(kw));
+        }
+        for t in ["Require a newer Syscribe", "requires = [\"planningPriority\"]", "syscribe --version"] {
+            assert!(TASKS.contains(t), "{t}");
+        }
+    }
+
+    #[test]
     fn value_references_are_discoverable() {
         // GH #452: `{{Elem.attr}}`, `refs Elem.attr`, W095/W096 reach search and the type pages.
         for kw in ["value reference", "attribute", "copied value", "stale"] {

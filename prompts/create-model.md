@@ -93,6 +93,7 @@ This prompt covers the core authoring workflow. Syscribe has more commands, elem
 | What a (staged) Configuration still leaves to later stages | `syscribe -m model/ residual --config CONF-X` |
 | The file a system reads its `load`/`runtime` parameters from | `syscribe -m model/ params export --config CONF-X` |
 | The coverage grid as known at a binding stage | `syscribe -m model/ matrix --stage load` |
+| Whether this syscribe reads a field, type, `.syscribe.toml` key or value form a release added | `syscribe capabilities --json` → `modelFormat.<name>` (with `since`, `covers`) |
 
 Rules of thumb:
 
@@ -100,7 +101,8 @@ Rules of thumb:
 2. **Before writing an element**, run `template <type>` — it prints the current schema, which is authoritative when it differs from an example in this prompt.
 3. **After writing**, run `validate` and read each finding's code in `syscribe spec validation` rather than inferring its meaning from the message alone.
 4. **If a task mentions simulation, fault injection, executable evidence, a plant, a context diagram, or a feature parameter placeholder (`{{Features::…param}}`)**, read Part 9e for the map, then `syscribe spec behaviour` / `spec evidence` and the *Execution* group of `syscribe help` — the prompt does not carry the detail.
-5. Over MCP, the equivalents are `describe_type` (fields of a type), `explain_finding` (a code), `link_types`, and the `syscribe://spec/<section>` resources.
+5. **Before writing a field, element type, `.syscribe.toml` key or value form a recent release added** (e.g. `priority:` or `acceptance:` on a PlanningItem, `[units]`, `{{…}}` in a `features:` `value:`), check `syscribe capabilities --json`: the `modelFormat` entry that `covers` it names the capability. If the model's `.syscribe.toml` has `[syscribe] requires = [...]`, add that name to it (a syscribe without the capability then refuses the model instead of silently ignoring the field); `validate` warns `W329` for a capability the model uses and does not list. Never remove a name from `requires` to make an older syscribe accept the model.
+6. Over MCP, the equivalents are `describe_type` (fields of a type), `explain_finding` (a code), `link_types`, and the `syscribe://spec/<section>` resources.
 
 ---
 

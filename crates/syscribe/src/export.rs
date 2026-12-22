@@ -352,7 +352,7 @@ impl<'a> ResolvedIndex<'a> {
             serde_json::json!({
                 "commit": commit,
                 "dirty": dirty,
-                "syscribeVersion": env!("CARGO_PKG_VERSION"),
+                "syscribeVersion": syscribe_model::build_info::FULL_VERSION,
                 "generatedAt": crate::claim::iso8601_now(),
                 "config": cfg_idx.map(|i| label(&self.opts.full[i])),
             }),
