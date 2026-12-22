@@ -2,7 +2,7 @@
 type: ADR
 id: ADR-SYS-CAPS-001
 name: "Model-format capabilities and build identity: one registry of the fields, types and config keys each release added, reported by capabilities and required by a model; a -dev version on main between releases; the commit in every version string"
-status: proposed
+status: accepted
 tags:
   - cli
   - config
@@ -225,29 +225,34 @@ Error: this model requires the capability planningAcceptance, which syscribe 0.6
 - **A capability-level "schema version" for the whole model format** (one integer). *Rejected:* every
   new field would bump it, and it says no more than `minVersion` does.
 
-## Open questions
+## Owner decisions (2026-12-22)
 
-1. **Version on main after a release.**
-   - (a) **Bump to `X.(Y+1).0-dev` in a commit right after tagging; comparisons ignore the pre-release (Cargo `rust-version` semantics).** *(recommended)*
-   - (b) Leave it unchanged until the next release commit (today).
-   - (c) Bump to `X.(Y+1).0-dev` and compare with full SemVer precedence, so `0.67.0-dev` does **not** satisfy `minVersion = "0.67.0"` (a model using a 0.67.0 field then needs `>=0.67.0-dev`, which `parse_version` would have to accept).
-2. **Model-side requirement mechanism, and what happens when unmet.**
-   - (a) `minVersion` only.
-   - (b) `[syscribe] requires = [<capability>…]` only.
-   - (c) **Both; an unmet `requires` is the same refusal as `minVersion` (exit 1 before the model is read, every entry point); `W329` names the capability and is silent for a listed one; new `W336` when `requires` is not backed by a `minVersion` at or above the release that introduced it.** *(recommended)*
-   - (d) Both, but an unmet `requires` is a `validate` error (`E-code`) instead of a refusal, so read-only commands still run.
-3. **Build identity format, and without git.**
-   - (a) **`X.Y.Z[-dev]+<sha8>[.dirty]` in `--version`, MCP/LSP `serverInfo` and recorded tool versions; `capabilities --json` `build: {commit, dirty, release, source}`; sources git → `SYSCRIBE_BUILD_COMMIT` → `.cargo_vcs_info.json` → `export-subst` → none (bare version, `commit: null`).** *(recommended)*
-   - (b) The same, but only in `capabilities --json` and `--version --verbose`; the plain `--version` stays bare.
-   - (c) `git describe` output.
-4. **Which fields get capability names, naming, backfill.**
-   - (a) **One camelCase name per feature (may cover several keys, types, config tables or a value form); backfill every addition since v0.66.0 plus the pre-0.67 entries already in `FEATURES`; nothing older.** *(recommended)*
-   - (b) As (a), and backfill everything since 0.62.0 (when `minVersion` appeared).
-   - (c) One name per frontmatter key, generated.
-5. **Capability entry as definition of done.**
-   - (a) **A test that fails when a frontmatter field, element type or top-level `.syscribe.toml` table is in neither a registry entry nor the frozen 0.66.0 list, or a `covers`/`since` is wrong; value-form, per-type and nested-key changes stay a checklist item.** *(recommended)*
-   - (b) Checklist only (release-notes line, discoverability checklist).
-   - (c) As (a), and additionally require each GH issue closed with a `Closes` commit touching `element.rs` to touch the registry (a CI script over the commit range).
+The owner answered the open questions on 2026-12-22. Where an answer differs from the Decision
+above, the answer governs.
+
+1. **Version on main:** bump to `X.(Y+1).0-dev` immediately after tagging (main becomes
+   `0.67.0-dev` now). Comparisons keep ignoring the pre-release, so main satisfies
+   `minVersion = "0.67.0"` and the 0.66.0 release does not; `release.yml` checks that the tag equals
+   the Cargo version.
+2. **How a model states what it needs:** `[syscribe] requires = [<capability>…]` is the mechanism.
+   An unmet `requires` is refused like `minVersion` (exit 1 before the model is read, at every entry
+   point, with a did-you-mean). `minVersion` keeps working and is refused as today, since it is the
+   only key a binary older than `requires` understands, but `W329`, the help and the docs advise
+   `requires` (naming the capability) rather than a version. `W336` is not introduced; decision 2 of
+   the Decision section is narrowed accordingly.
+3. **Build identity:** `+<sha8>[.dirty]` in `--version`, MCP/LSP `serverInfo` and every recorded
+   tool version; `capabilities --json` gains `build: {commit, dirty, release, source}`; commit
+   sources in order git, `SYSCRIBE_BUILD_COMMIT`, `.cargo_vcs_info.json`, an `export-subst` file;
+   with none, the bare version and `commit: null`.
+4. **Names and backfill:** one camelCase name per feature, possibly covering several keys, types,
+   config tables or a value form; backfill every addition since v0.66.0 and the three older `W329`
+   entries, nothing older.
+5. **Definition of done:** a checklist item only (the discoverability checklist and the release
+   notes); no test gate. Decision 6 above is narrowed accordingly: the registry stays the single
+   source for `modelFormat`, `W329` and `requires`, without a test that enumerates frontmatter
+   fields, element types or config tables. A test that a registry `since` does not exceed the
+   binary's own version is still part of the registry's tests (it is what would have caught the
+   0.67.0 contradiction).
 
 ## Sources
 
