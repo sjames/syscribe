@@ -28,10 +28,11 @@ partial binding: `satisfied` or `violated` whatever the open parameters become, 
 
 For a staged Configuration it then lists the constraints its open choices can break,
 which a flat values file cannot express and the running system has to enforce
-(REQ-TRS-BT-041). A feature rule — parent, mandatory, group cardinality, `requires:`,
-`excludes:` — is listed when some values of the open features break it, with one such
-combination found by the SAT solver; a rule the closed choices already guarantee, or one
-that reads no open feature, is not. A `parameterConstraints:` entry is listed when
+(REQ-TRS-BT-041). A feature rule — parent, group cardinality, `requires:`, `excludes:` —
+is listed when some values of the open features break it, with one such combination
+found by the SAT solver; a rule the closed choices already guarantee, or one that reads
+no open feature, is not. A mandatory member follows its parent (an abstract one too), so
+the mandatory rule cannot break and is never listed. A `parameterConstraints:` entry is listed when
 values inside the effective ranges of its open parameters (the declared `range:`
 narrowed along the `derivedFrom:` chain) can break it: interval evaluation proves the
 safe ones, and the first corner of the ranges that breaks it is the example (with the

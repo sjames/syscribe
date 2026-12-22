@@ -10,8 +10,14 @@
 //!   rules are judged by [`crate::feature_model::FeatureRules`] (`E216`–`E220`, `E244`, reported here
 //!   as `E763`) and its `parameterConstraints:` by the resolved contract's three-valued constraint
 //!   states, with derived parameters computed from the file's values (`E764`, or `W755` for
-//!   `severity: warning`). A constraint that reads a value the file does not set is `undetermined`
-//!   and is not a failure.
+//!   `severity: warning`). A toggle the file marks undecided (`false  # undecided`, as `params
+//!   export` writes it for a staged Configuration) is unknown, not a decision: a rule is a failure
+//!   only when it is broken whatever the undecided toggles become, and one that some of their values
+//!   break is listed as undetermined ([`UndeterminedRule`]). A constraint that reads a value the
+//!   file does not set, or applies only with an undecided feature, is `undetermined` too. Neither
+//!   is a failure.
+//! * Feature rules are `parent`, `group` (cardinality), `requires` and `excludes`; a mandatory
+//!   member follows its parent, so the mandatory rule never breaks on an open choice.
 //! * [`breakable`] (`REQ-TRS-BT-041`, `residual`, `W756`): for a staged Configuration, each feature
 //!   rule some values of its open features can break — found with the solver, with one example —
 //!   and each `parameterConstraints:` entry some values inside the effective ranges of its open
@@ -39,11 +45,55 @@ pub struct Undetermined {
     pub open: Vec<String>,
 }
 
+/// A feature rule the values file leaves undetermined: it reads a toggle the file marks undecided,
+/// and some value of those toggles breaks it while another keeps it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct UndeterminedRule {
+    /// `parent`, `group`, `requires` or `excludes`.
+    pub kind: &'static str,
+    /// The rule in words.
+    pub label: String,
+    /// The features the rule names.
+    pub features: Vec<String>,
+    /// The undecided features it reads (directly, or through a feature that follows them).
+    pub undecided: Vec<String>,
+}
+
 /// What [`check_values`] found.
 #[derive(Debug, Clone, Default)]
 pub struct ValuesValidity {
     pub findings: Vec<Finding>,
     pub undetermined: Vec<Undetermined>,
+    pub undetermined_rules: Vec<UndeterminedRule>,
+}
+
+/// The `features:` keys a values file marks undecided: written `false` with a comment that starts
+/// with `undecided`, as `params export` writes a toggle a staged Configuration leaves undecided
+/// (`false  # undecided`). Only the block style the export writes carries the mark; a toggle
+/// written `true`, a plain `false`, or one in a flow mapping or a JSON file is a decision.
+pub fn undecided_toggles(text: &str) -> HashSet<String> {
+    let mut out = HashSet::new();
+    let mut in_features = false;
+    for line in text.lines() {
+        if line.trim().is_empty() || line.trim_start().starts_with('#') {
+            continue;
+        }
+        if !line.starts_with([' ', '\t']) {
+            in_features = line.trim_end() == "features:" || line.starts_with("features:") && line["features:".len()..].trim_start().starts_with('#');
+            continue;
+        }
+        if !in_features {
+            continue;
+        }
+        let Some((key, rest)) = line.trim().split_once(':') else { continue };
+        let Some((value, comment)) = rest.split_once('#') else { continue };
+        let key = key.trim().trim_matches(|c| c == '"' || c == '\'');
+        let word = comment.trim().split(|c: char| !c.is_alphanumeric()).next().unwrap_or("");
+        if value.trim() == "false" && word == "undecided" {
+            out.insert(key.to_string());
+        }
+    }
+    out
 }
 
 /// `<feature>.<param>` with the feature canonical (a `FEAT-*` id names the same feature).
@@ -55,13 +105,18 @@ fn canon_param(key: &str, alias: &HashMap<String, String>) -> String {
 }
 
 /// The toggles (qualified name → value) and parameter values (`<qname>.<param>` → value) a values
-/// file sets, as far as the contract knows them; everything else is `check_file`'s to report.
+/// file sets, as far as the contract knows them; everything else is `check_file`'s to report. A
+/// toggle the file marks undecided ([`undecided_toggles`]) sets nothing.
 fn file_values(contract: &Contract, text: &str) -> (BTreeMap<String, bool>, BTreeMap<String, Value>) {
     let (mut toggles, mut params) = (BTreeMap::new(), BTreeMap::new());
     let Ok(Value::Mapping(root)) = serde_yaml::from_str::<Value>(text) else { return (toggles, params) };
+    let undecided = undecided_toggles(text);
     if let Some(Value::Mapping(f)) = root.get("features") {
         for (k, v) in f {
             let (Some(k), Some(b)) = (k.as_str(), v.as_bool()) else { continue };
+            if !b && undecided.contains(k) {
+                continue;
+            }
             if let Some(t) = contract.toggles.iter().find(|t| t.feature == k) {
                 toggles.insert(t.feature_qname.clone(), b);
             }
@@ -157,15 +212,31 @@ pub fn check_values(elements: &[RawElement], cfg_idx: usize, contract: &Contract
     let push = |out: &mut ValuesValidity, code: &'static str, severity: Severity, message: String| {
         out.findings.push(Finding { code, file: file.to_string(), message, severity });
     };
+    let r = resolve(&cand, cfg_idx, Some(contract.stage));
+    // What the file leaves undecided (a toggle marked undecided, or a feature it does not carry that
+    // the Configuration leaves undecided at the stage) is unknown, not deselected.
+    let unknown: HashSet<String> = r.features.iter().filter(|f| f.state == FeatureState::Undecided).map(|f| f.qname.clone()).collect();
     // As `validate`: a Configuration that selects nothing (`W016`) is not judged against the rules.
     let selects = !cand[cfg_idx].frontmatter.feature_selections().is_empty();
     if let Some(rules) = FeatureRules::new(&cand).filter(|_| selects) {
         let ctx = StageContext::new(&cand);
-        for v in rules.configuration_violations(&cand, &ctx, cfg_idx) {
+        let violated = rules.configuration_violations_with(&cand, &ctx, cfg_idx, &unknown);
+        // A rule some value of the undecided features breaks, and that is not broken whatever they
+        // become, is undetermined.
+        if !unknown.is_empty() {
+            let fixed: HashMap<String, bool> = r.features.iter().map(|f| (f.qname.clone(), f.state == FeatureState::Selected)).collect();
+            for b in breakable_feature_rules(&cand, &fixed, &unknown) {
+                if violated.iter().any(|v| same_rule(v, &b)) {
+                    continue;
+                }
+                let undecided = b.example.iter().map(|(q, _)| q.clone()).collect();
+                out.undetermined_rules.push(UndeterminedRule { kind: b.kind, label: b.label, features: b.features, undecided });
+            }
+        }
+        for v in violated {
             push(&mut out, "E763", Severity::Error, format!("{} — {me} with this file breaks the rule `validate` reports as {}", v.message, v.code));
         }
     }
-    let r = resolve(&cand, cfg_idx, Some(contract.stage));
     for c in &r.constraints {
         match c.state {
             Tri::Violated => {
@@ -184,6 +255,18 @@ pub fn check_values(elements: &[RawElement], cfg_idx: usize, contract: &Contract
         }
     }
     out
+}
+
+/// Whether `v` (a rule broken whatever the unknown features become) is the rule `b` names.
+fn same_rule(v: &crate::feature_model::RuleViolation, b: &crate::feature_model::OpenRuleBreak) -> bool {
+    let code_matches = match b.kind {
+        "parent" => v.code == "E244",
+        "group" => v.code == "E217" || v.code == "E218",
+        "requires" => v.code == "E219",
+        "excludes" => v.code == "E220",
+        _ => false,
+    };
+    code_matches && v.features.first() == Some(&b.owner) && b.target.as_ref().is_none_or(|t| v.features.get(1) == Some(t))
 }
 
 /// Whether a constraint the open choices can break was shown breakable or could not be decided.
@@ -232,7 +315,8 @@ impl ExampleValue {
 /// A constraint the open choices of a staged Configuration can break (`REQ-TRS-BT-041`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Breakable {
-    /// `parent`, `mandatory`, `group`, `requires`, `excludes` or `parameterConstraint`.
+    /// `parent`, `group`, `requires`, `excludes` or `parameterConstraint` (a mandatory member
+    /// follows its parent, so the mandatory rule cannot break).
     pub kind: &'static str,
     /// The `parameterConstraints:` entry's id.
     pub id: Option<String>,
@@ -256,9 +340,10 @@ const MAX_CORNER_PARAMS: usize = 10;
 const MAX_APPLIES_FEATURES: usize = 12;
 
 /// The features whose value can still change for a Configuration: the open ones, a mandatory one
-/// whose parent can, an abstract one with a child that can.
+/// whose parent can (it follows its parent and nothing else), a non-mandatory abstract one with a
+/// child that can.
 fn variable_features(features: &[ResolvedFeature]) -> HashSet<String> {
-    let mut var: HashSet<String> = features.iter().filter(|f| f.open).map(|f| f.qname.clone()).collect();
+    let mut var: HashSet<String> = features.iter().filter(|f| f.open && !(f.mandatory && f.parent.is_some())).map(|f| f.qname.clone()).collect();
     loop {
         let before = var.len();
         for f in features {
@@ -266,7 +351,7 @@ fn variable_features(features: &[ResolvedFeature]) -> HashSet<String> {
                 continue;
             }
             let by_parent = f.mandatory && f.parent.as_ref().is_some_and(|p| var.contains(p));
-            let by_child = f.is_abstract && features.iter().any(|c| c.parent.as_deref() == Some(f.qname.as_str()) && var.contains(&c.qname));
+            let by_child = !f.mandatory && f.is_abstract && features.iter().any(|c| c.parent.as_deref() == Some(f.qname.as_str()) && var.contains(&c.qname));
             if by_parent || by_child {
                 var.insert(f.qname.clone());
             }
@@ -559,4 +644,21 @@ pub fn findings(elements: &[RawElement]) -> Vec<Finding> {
         });
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::undecided_toggles;
+
+    #[test]
+    fn undecided_marker_is_read_only_on_a_false_block_toggle() {
+        let text = "# stage: compile\nfeatures:\n  FEAT-A: false  # undecided\n  FEAT-B: false  # CONF-X\n  FEAT-C: true  # undecided\n  'FEAT-D': false # undecided, chosen at load\n  FEAT-E: false\nparameters:\n  FEAT-A:\n    x: false  # undecided\n";
+        let got = undecided_toggles(text);
+        let mut got: Vec<&str> = got.iter().map(String::as_str).collect();
+        got.sort();
+        assert_eq!(got, vec!["FEAT-A", "FEAT-D"]);
+        // JSON and flow mappings carry no comment: every toggle there is a decision.
+        assert!(undecided_toggles("{\"features\": {\"FEAT-A\": false}, \"parameters\": {}}").is_empty());
+        assert!(undecided_toggles("features: {FEAT-A: false}  # undecided\n").is_empty());
+    }
 }

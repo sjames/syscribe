@@ -155,7 +155,6 @@
           "kind": {
             "enum": [
               "parent",
-              "mandatory",
               "group",
               "requires",
               "excludes",

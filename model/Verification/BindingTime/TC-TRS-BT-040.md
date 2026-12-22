@@ -34,4 +34,12 @@ Feature: params check rejects an invalid combination of late-bound values
   Scenario: valid file
     Given a file exported from a valid, fully decided Configuration
     Then params check exits 0
+
+  Scenario: undecided toggles
+    Given a file exported from a staged Configuration that leaves every child of an alternative group undecided
+    Then params check exits 0 and lists the group rule as undetermined, naming the undecided features
+
+  Scenario: decided false
+    Given the same file with the undecided marks removed, or the children written true
+    Then params check exits 1 with E763 naming the group
 ```

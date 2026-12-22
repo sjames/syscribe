@@ -3,7 +3,8 @@
 //! file (and optionally its JSON Schema) from a Configuration and a stage; `check` validates
 //! a values file — hand-edited or produced elsewhere — against the same contract, and checks that
 //! its toggles and values, with what the Configuration has closed, form a valid product
-//! (`REQ-TRS-BT-040`: `E763`, `E764`, `W755`).
+//! (`REQ-TRS-BT-040`: `E763`, `E764`, `W755`). A toggle the file marks undecided
+//! (`false  # undecided`) is unknown, not a decision: the rules over it are listed as undetermined.
 
 use syscribe_model::binding_time::BindingTime;
 use syscribe_model::element::RawElement;
@@ -116,6 +117,7 @@ fn check(elements: &[RawElement], rest: &[String]) -> i32 {
     let validity = check_values(elements, idx, &c, &text, file);
     findings.extend(validity.findings);
     let undetermined = validity.undetermined;
+    let undetermined_rules = validity.undetermined_rules;
     let denied: Vec<&str> = value_of(rest, "--deny").map(|d| d.split(',').map(str::trim).collect()).unwrap_or_default();
     let errors = findings.iter().filter(|f| f.severity == Severity::Error).count();
     let code = if errors > 0 {
@@ -131,7 +133,11 @@ fn check(elements: &[RawElement], rest: &[String]) -> i32 {
             .map(|f| serde_json::json!({"code": f.code, "severity": if f.severity == Severity::Error { "error" } else { "warning" }, "message": f.message}))
             .collect();
         let und: Vec<_> = undetermined.iter().map(|u| serde_json::json!({"id": u.id, "expression": u.expression, "open": u.open})).collect();
-        let doc = serde_json::json!({"schemaVersion": "1.0", "file": file, "configuration": c.configuration, "stage": c.stage.name(), "findings": items, "errors": errors, "warnings": findings.len() - errors, "undetermined": und, "ok": code == 0});
+        let und_rules: Vec<_> = undetermined_rules
+            .iter()
+            .map(|r| serde_json::json!({"kind": r.kind, "label": r.label, "features": r.features, "undecided": r.undecided}))
+            .collect();
+        let doc = serde_json::json!({"schemaVersion": "1.0", "file": file, "configuration": c.configuration, "stage": c.stage.name(), "findings": items, "errors": errors, "warnings": findings.len() - errors, "undetermined": und, "undeterminedRules": und_rules, "ok": code == 0});
         println!("{}", serde_json::to_string_pretty(&doc).unwrap());
         return code;
     }
@@ -139,8 +145,16 @@ fn check(elements: &[RawElement], rest: &[String]) -> i32 {
     println!();
     println!("Configuration {} at stage {}", c.configuration, c.stage.name());
     println!();
+    if !undetermined_rules.is_empty() {
+        println!("Undetermined — these feature rules read a toggle the file leaves undecided:");
+        println!();
+        for r in &undetermined_rules {
+            println!("- {} — {} (undecided: {})", r.kind, r.label, r.undecided.join(", "));
+        }
+        println!();
+    }
     if !undetermined.is_empty() {
-        println!("Undetermined — these parameterConstraints read a value the file does not set:");
+        println!("Undetermined — these parameterConstraints read a value the file does not set, or apply only with a feature it leaves undecided:");
         println!();
         for u in &undetermined {
             let open = if u.open.is_empty() { String::new() } else { format!(" (no value: {})", u.open.join(", ")) };

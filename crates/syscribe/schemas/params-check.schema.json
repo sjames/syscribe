@@ -56,7 +56,7 @@
       "type": "integer"
     },
     "undetermined": {
-      "description": "GH #632 (REQ-TRS-BT-040), optional: the parameterConstraints entries that read a value the file does not set; not a failure.",
+      "description": "GH #632 (REQ-TRS-BT-040), optional: the parameterConstraints entries that read a value the file does not set, or apply only with a feature it leaves undecided; not a failure.",
       "type": "array",
       "items": {
         "type": "object",
@@ -73,6 +73,44 @@
             "type": "string"
           },
           "open": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "undeterminedRules": {
+      "description": "Optional: the feature rules that read a toggle the file marks undecided (`false  # undecided`) and that some of their values break; not a failure.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "kind",
+          "label",
+          "features",
+          "undecided"
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "parent",
+              "group",
+              "requires",
+              "excludes"
+            ]
+          },
+          "label": {
+            "type": "string"
+          },
+          "features": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "undecided": {
             "type": "array",
             "items": {
               "type": "string"

@@ -1409,11 +1409,19 @@ impl<'a> FeatureRules<'a> {
     /// (`ADR-SYS-CFGVAL-002`) with its [open set](open_set) unknown. `elements` must be the set the
     /// rules were built from, or one with the same `FeatureDef`s.
     pub fn configuration_violations(&self, elements: &[RawElement], ctx: &crate::staging::StageContext, i: usize) -> Vec<RuleViolation> {
+        self.configuration_violations_with(elements, ctx, i, &HashSet::new())
+    }
+
+    /// [`Self::configuration_violations`] with the features in `unknown` unknown as well, unless the
+    /// effective selection names them (`params check`: the toggles a values file leaves undecided,
+    /// `REQ-TRS-BT-040`).
+    pub fn configuration_violations_with(&self, elements: &[RawElement], ctx: &crate::staging::StageContext, i: usize, unknown: &HashSet<String>) -> Vec<RuleViolation> {
         // The closed effective selection (`ADR-SYS-CFGVAL-002`): an unnamed mandatory member of a
         // selected parent and an unnamed ancestor of a selected feature are already selected, so
         // `E216` remains only for a mandatory feature written `false`.
         let sel = ctx.closed_selection(i);
-        let open = open_set(elements, ctx, i, &sel, &self.fnames);
+        let mut open = open_set(elements, ctx, i, &sel, &self.fnames);
+        open.extend(unknown.iter().filter(|q| !sel.contains_key(*q)).cloned());
         self.violations(&sel, &open)
     }
 
@@ -2023,10 +2031,10 @@ fn build_encoding(fdefs: &[&RawElement]) -> Encoding {
 /// A feature rule that the open choices of a staged Configuration can break (`REQ-TRS-BT-041`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct OpenRuleBreak {
-    /// `parent`, `mandatory`, `group`, `requires` or `excludes`.
+    /// `parent`, `group`, `requires` or `excludes`.
     pub kind: &'static str,
-    /// The feature that declares the rule (the child of a `parent` rule, the member of a
-    /// `mandatory` one, the group of a `group` one).
+    /// The feature that declares the rule (the child of a `parent` rule, the group of a `group`
+    /// one).
     pub owner: String,
     /// The other feature of a two-feature rule.
     pub target: Option<String>,
@@ -2038,12 +2046,13 @@ pub struct OpenRuleBreak {
     pub example: Vec<(String, bool)>,
 }
 
-/// The feature rules `validate` checks (`E216`–`E220`, `E244`: parent, mandatory, group cardinality,
+/// The feature rules `validate` checks (`E217`–`E220`, `E244`: parent, group cardinality,
 /// `requires:`, `excludes:`) that some values of the `free` features can break, each with one
 /// example, found with the solver (`REQ-TRS-BT-041`). Every other feature keeps the value `fixed`
-/// gives it (absent means deselected), except a mandatory feature whose parent can change (it
-/// follows the parent) and an abstract one with a child that can change (it is selected exactly
-/// when a child is). A rule that reads no free feature is left to `validate` and is not listed;
+/// gives it (absent means deselected), except a mandatory member, which follows its parent (an
+/// abstract one included), and a non-mandatory abstract feature with a child that can change (it
+/// is selected exactly when a child is). The mandatory rule (`E216`) is never listed: a mandatory
+/// member follows its parent, so no value of the free features breaks it. A rule that reads no free feature is left to `validate` and is not listed;
 /// neither is one no value of the free features breaks. The other rules are not assumed to hold:
 /// a flat values file can set any combination. Deterministic: the clause order follows the sorted
 /// feature names, and one solver answers the rules in that order. Empty above
@@ -2058,8 +2067,9 @@ pub fn breakable_feature_rules(elements: &[RawElement], fixed: &HashMap<String, 
     let by_name: HashMap<&str, &RawElement> = fdefs.iter().map(|e| (e.qualified_name.as_str(), *e)).collect();
     let n = enc.names.len();
     let parent_of = |q: &str| enc.parent.get(q).cloned().flatten();
-    // Which features can change: the free ones, then whatever follows them.
-    let mut var: Vec<bool> = enc.names.iter().map(|q| free.contains(q)).collect();
+    // Which features can change: the free ones, then whatever follows them. A mandatory member is
+    // never free on its own: it follows its parent (a root one is always selected).
+    let mut var: Vec<bool> = enc.names.iter().map(|q| free.contains(q) && !is_mandatory_member(by_name[q.as_str()])).collect();
     // The features a dependent one follows.
     let mut definers: HashMap<usize, (bool, Vec<usize>)> = HashMap::new(); // (mandatory?, vars)
     loop {
@@ -2069,8 +2079,12 @@ pub fn breakable_feature_rules(elements: &[RawElement], fixed: &HashMap<String, 
                 continue;
             }
             let p = parent_of(q).and_then(|p| enc.var_of.get(&p).copied());
-            if is_mandatory_member(by_name[q.as_str()]) && p.is_some_and(|p| var[p]) {
-                definers.insert(i, (true, vec![p.unwrap_or(0)]));
+            if is_mandatory_member(by_name[q.as_str()]) {
+                // A mandatory member follows its parent, and nothing else (an abstract one too).
+                match p.filter(|&p| var[p]) {
+                    Some(p) => definers.insert(i, (true, vec![p])),
+                    None => continue,
+                };
             } else if enc.is_abstract.contains(q) {
                 let ch: Vec<usize> = children.get(q).into_iter().flatten().filter_map(|c| enc.var_of.get(c).copied()).collect();
                 if !ch.iter().any(|&c| var[c]) {
@@ -2099,8 +2113,8 @@ pub fn breakable_feature_rules(elements: &[RawElement], fixed: &HashMap<String, 
     for c in &enc.cons {
         let (kind, target) = match c.kind {
             CKind::ChildParent => ("parent", parent_of(&c.owner)),
-            CKind::Mandatory => ("mandatory", parent_of(&c.owner)),
-            CKind::Root => ("mandatory", None),
+            // A mandatory member follows its parent, so a mandatory rule cannot break.
+            CKind::Mandatory | CKind::Root => continue,
             CKind::GroupAtLeast | CKind::GroupAtMost => ("group", None),
             CKind::Requires | CKind::Excludes => {
                 let other = c.clauses.first().and_then(|cl| cl.get(1)).map(|l| enc.names[l.var].clone());
@@ -2172,11 +2186,7 @@ pub fn breakable_feature_rules(elements: &[RawElement], fixed: &HashMap<String, 
             }
             "requires" => format!("'{}' requires '{}'", r.owner, r.target.as_deref().unwrap_or("")),
             "excludes" => format!("'{}' excludes '{}'", r.owner, r.target.as_deref().unwrap_or("")),
-            "parent" => format!("'{}' is selected only with its parent '{}'", r.owner, r.target.as_deref().unwrap_or("")),
-            _ => match &r.target {
-                Some(p) => format!("mandatory '{}' is selected with its parent '{p}'", r.owner),
-                None => format!("mandatory top-level '{}' is selected", r.owner),
-            },
+            _ => format!("'{}' is selected only with its parent '{}'", r.owner, r.target.as_deref().unwrap_or("")),
         };
         if let Some(t) = &r.target {
             feats.push(t.clone());

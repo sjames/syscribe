@@ -31,6 +31,10 @@ Feature: residual names the constraints that open choices can break
     Given a constraint that cannot be decided from the ranges
     Then it is listed as unknown
 
+  Scenario: mandatory follows its parent
+    Given a mandatory abstract alternative group whose children are open
+    Then residual lists the group rule and no mandatory rule
+
   Scenario: opt-in warning
     Given the opt-in key and a Configuration that is not draft
     Then validate raises the warning, and raises nothing without the key

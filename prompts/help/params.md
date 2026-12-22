@@ -54,8 +54,16 @@ E244). Every applicable `parameterConstraints:` entry is evaluated on the file's
 with derived parameters computed from them: a broken one is E764, or W755 for
 `severity: warning` (gateable with `--deny W755`). The file is the only source of the
 parameters it carries: one it leaves unset or `null` has no value, and an entry that
-reads it is listed as *undetermined* (JSON `undetermined[]`) — not a failure. A toggle
-written `false  # undecided` counts as the decision the running system will read.
+reads it is listed as *undetermined* (JSON `undetermined[]`) — not a failure.
+
+A toggle written `false  # undecided` (as `export` writes one a staged Configuration
+leaves undecided) is unknown, not a decision. A feature rule over it is E763 only when
+it is broken whatever the undecided toggles become; one that some of their values break
+is listed as *undetermined* (JSON `undeterminedRules[]`: `kind`, `label`, `features`,
+`undecided`) — not a failure — and so is a `parameterConstraints:` entry that applies
+only with an undecided feature. So a staged export of a valid Configuration passes. A
+plain `false`, a `true`, and every toggle of a JSON or flow-style file (which carry no
+comment) are decisions.
 
 ## OPTIONS
     --config <Configuration>   the Configuration, by CONF-* id or qualified name (required)

@@ -367,3 +367,91 @@ fn bt041_validate_warning_is_opt_in() {
     let o = run(&bad, &["validate"]);
     assert!(text(&o.stdout).contains("W757"), "{}", text(&o.stdout));
 }
+
+// ── Undecided toggles and the rule kinds (owner decisions 2026-12-22) ─────────
+
+/// A product with a mandatory, abstract `alternative` group Band whose children Eu and Us are bound
+/// between `compile` and `load`; CONF-BD-COMPILE (staged at `compile`) leaves both undecided.
+fn band_fixture(tag: &str) -> PathBuf {
+    let root = std::env::temp_dir().join(format!("syscribe_params_validity_{}_{tag}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    write(&root, "_index.md", "---\ntype: Package\nname: Root\n---\n\nUndecided toggle fixture.\n");
+    write(&root, "Features/_index.md", "---\ntype: Package\nname: Features\n---\n\nThe feature model.\n");
+    write(&root, "Features/Product.md", "---\ntype: FeatureDef\nid: FEAT-PRODUCT\nname: Product\nmandatory: true\n---\n\nThe product.\n");
+    write(
+        &root,
+        "Features/Band.md",
+        "---\ntype: FeatureDef\nid: FEAT-BAND\nname: Band\nparentFeature: Features::Product\nmandatory: true\nisAbstract: true\ngroupKind: alternative\n---\n\nThe radio band.\n",
+    );
+    for (name, id) in [("Eu", "FEAT-EU"), ("Us", "FEAT-US")] {
+        write(
+            &root,
+            &format!("Features/{name}.md"),
+            &format!("---\ntype: FeatureDef\nid: {id}\nname: {name}\nparentFeature: Features::Band\nbindingTime: compile\nlatestBindingTime: load\n---\n\n{name}.\n"),
+        );
+    }
+    write(
+        &root,
+        "Configurations/CONF-BD-COMPILE.md",
+        "---\ntype: Configuration\nid: CONF-BD-COMPILE\nname: Build\nstatus: approved\nfeatureModel: Features\nbindingStage: compile\nfeatures:\n  FEAT-PRODUCT: true\n---\n\nBuild; the band is chosen at load.\n",
+    );
+    root
+}
+
+fn band_check(root: &Path, body: &str) -> (Option<i32>, serde_json::Value) {
+    let f = root.join("band.yaml");
+    std::fs::write(&f, body).unwrap();
+    let o = run(root, &["params", "check", f.to_str().unwrap(), "--config", "CONF-BD-COMPILE", "--json"]);
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap_or_else(|_| panic!("{}{}", text(&o.stdout), text(&o.stderr)));
+    (o.status.code(), v)
+}
+
+fn band_export(root: &Path) -> String {
+    let o = run(root, &["params", "export", "--config", "CONF-BD-COMPILE"]);
+    assert!(o.status.success(), "{}{}", text(&o.stdout), text(&o.stderr));
+    text(&o.stdout)
+}
+
+#[test]
+fn bt040_staged_export_with_undecided_group_passes() {
+    let root = band_fixture("undecided");
+    let body = band_export(&root);
+    assert!(body.contains("FEAT-EU: false  # undecided") && body.contains("FEAT-US: false  # undecided"), "{body}");
+    let (code, v) = band_check(&root, &body);
+    assert_eq!(code, Some(0), "{v:#}");
+    assert!(v["findings"].as_array().unwrap().iter().all(|f| f["code"] != "E763"), "{v:#}");
+    // The group rule reads only undecided toggles: listed as undetermined, not as a failure.
+    let rules = v["undeterminedRules"].as_array().unwrap_or_else(|| panic!("{v:#}"));
+    let group = rules.iter().find(|r| r["kind"] == "group").unwrap_or_else(|| panic!("{v:#}"));
+    assert!(group.to_string().contains("Features::Band"), "{group}");
+    let undecided: Vec<&str> = group["undecided"].as_array().unwrap().iter().filter_map(|x| x.as_str()).collect();
+    assert_eq!(undecided, vec!["Features::Eu", "Features::Us"], "{group}");
+    // The text report says so too.
+    let f = root.join("band.yaml");
+    let t = text(&run(&root, &["params", "check", f.to_str().unwrap(), "--config", "CONF-BD-COMPILE"]).stdout);
+    assert!(t.contains("leaves undecided") && t.contains("Features::Band"), "{t}");
+}
+
+#[test]
+fn bt040_decided_false_breaking_rule_still_fails() {
+    let root = band_fixture("decided");
+    let body = band_export(&root).replace("false  # undecided", "false");
+    let (code, v) = band_check(&root, &body);
+    assert_eq!(code, Some(1), "{v:#}");
+    assert!(v["findings"].as_array().unwrap().iter().any(|f| f["code"] == "E763" && f["message"].as_str().unwrap().contains("Features::Band")), "{v:#}");
+    // A `true` with the marker left behind is a decision as well: two children of an alternative.
+    let both = band_export(&root).replace("false  # undecided", "true  # undecided");
+    let (code, v) = band_check(&root, &both);
+    assert_eq!(code, Some(1), "{v:#}");
+    assert!(v["findings"].as_array().unwrap().iter().any(|f| f["code"] == "E763"), "{v:#}");
+}
+
+#[test]
+fn bt041_residual_lists_no_mandatory_rule() {
+    let root = band_fixture("r_mand");
+    let v = residual(&root, "CONF-BD-COMPILE");
+    let kinds: Vec<&str> = v["breakable"].as_array().unwrap().iter().filter_map(|e| e["kind"].as_str()).collect();
+    assert!(!kinds.contains(&"mandatory"), "{v:#}");
+    assert!(entry(&v, "group", "Features::Band").is_some_and(|e| e["status"] == "breakable"), "{v:#}");
+}

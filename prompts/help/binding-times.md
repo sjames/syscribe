@@ -31,7 +31,8 @@ rename or reorder the three built-in ones.
 
 A feature or parameter bound at `load` or `runtime` ends up in a flat values file
 (`params export`), which cannot express `requires:`, `excludes:` or a range:
-`params check` rejects a file whose values break them (E763/E764/W755), and
+`params check` rejects a file whose values break them (E763/E764/W755; a rule over a
+toggle written `false  # undecided` is listed as undetermined, not failed), and
 `residual --config C` lists the constraints the still-open choices can break, which the
 running system has to enforce (`[variability] residual_constraints = true` adds W756).
 
