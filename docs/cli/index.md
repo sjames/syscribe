@@ -2157,6 +2157,7 @@ syscribe ships a first-class **Model Context Protocol server** over stdio — no
 syscribe -m model/ mcp              # full read + guarded-write surface
 syscribe -m model/ mcp --read-only  # read/query only (write tools hidden)
 syscribe -m model/ mcp --no-watch   # do not auto-reload on file changes
+syscribe -m model/ mcp --tools standard   # advertise only the core + planning tools (35)
 ```
 
 Register it with Claude Code:
@@ -2164,6 +2165,14 @@ Register it with Claude Code:
 ```bash
 claude mcp add syscribe -- /abs/path/to/syscribe -m /abs/path/to/model mcp
 ```
+
+**Tool profiles (GH #621, ADR-SYS-MCP-003).** The server has 86 tools. `--tools <spec>`, or `[mcp] tools = "<spec>"` in `.syscribe.toml` (the flag wins), limits what `tools/list` advertises: `<spec>` is a comma-separated list of the profiles `all` (default), `core` (26 tools plus `tool_help` and `reload`) and `standard` (`core` + `planning`, 35 tools), the groups `core`, `planning`, `evidence`, `variability`, `diagrams`, `overview` and `admin`, and single tool names (`--tools core,variability,trace_export`). **Use `--tools standard` for Cursor** (which sends at most 40 tools to the agent and drops the rest) **and for any client that loads every tool definition upfront** (GitHub Copilot CLI on a model without tool search, VS Code with many servers): `standard` is about 19 KB of definitions, `all` about 47 KB. Claude Code defers MCP definitions and loads one when a task needs it, so `all` costs it little. `tool_help` and `reload` are always advertised and `--read-only` still removes the write tools. A call to a tool outside the profile is refused with a tool error that names its group and the `--tools`/`[mcp] tools` value that enables it; `tool_help` (no argument) lists every tool with its group and whether it is advertised, and `tool_help {tool}` returns one tool's full help and input schema. An unknown name in `--tools` ends start-up with exit code 1; in `[mcp] tools` it is reported on stderr and every tool is advertised. The groups are listed in `syscribe help mcp`.
+
+```bash
+claude mcp add syscribe -- /abs/path/to/syscribe -m /abs/path/to/model mcp --tools standard
+```
+
+Each tool description is at most 300 characters and each parameter description at most 100; every input schema is sent compacted (no `$schema`, no `"null"` type members, no width-only number `format`, no boolean schemas). A test keeps the whole `all` list within 48,000 bytes and `core` within 17,000 bytes.
 
 Clients that probe before the handshake work too: a request sent before `initialize` (GitHub Copilot CLI opens with `server/discover`) is answered with JSON-RPC error `-32601` (method not found), notifications are ignored, and the server keeps waiting for `initialize`; after it, an unknown method also gets `-32601` and the session continues (GH #615).
 
@@ -2179,6 +2188,7 @@ It exposes structured read tools and a small set of guarded-write tools; referen
 | Evidence & coverage | `coverage_matrix`, `coverage_gaps`, `evidence`, `requirement_coverage`, `exec_coverage`, `trace_export` |
 | Diagram / doc integrity | `lint_docs`, `render_diagram`, `diagram_coverage`, `generate_view` |
 | Report passthrough | `run_report` (allowlisted, read-only reports) |
+| Tool help | `tool_help` (every tool, its group and full help; advertised under every profile) |
 | Guarded writes | `create_element`, `update_element`, `move_element`, `delete_element`, `edit_feature`, `apply_changes`, `ingest_results`, `suspect_accept` |
 
 `update_element` (and the `update` operation of `apply_changes`, and the web server's `PUT /api/elements/<qname>`) rewrites only the top-level frontmatter keys it is given: a changed key's whole block is replaced by its new value, a `null` key's block is deleted (comment lines above it stay), and a new key is appended at the end of the frontmatter. Comments, blank lines, quoting, key order, the other keys and the body (unless `doc` is given) keep their bytes, so a client that must keep a user's formatting can use it for structural fields such as `features:`, `connections:` or `layout:`. Frontmatter that cannot be split into top-level keys safely (a flow-style or sequence document, a quoted, complex, anchored or `<<` merge key, an alias whose anchor is under another key, CRLF line endings) is re-serialised whole, as before; either way the written frontmatter parses to the same mapping.
@@ -2442,7 +2452,7 @@ syscribe -m model/ log --unattributed --since 2026-11-01                       #
 
 **Git is the record.** A committed change reads `syscribe: set REQ-X status=approved`, the reason, and trailers `Syscribe-Command`, `Syscribe-Actor` and `Syscribe-Reason` (the actor and reason only when given). There is no separate log file. `log` lists the commits that touched the model; `log <element>` follows that element's file through renames and says what each commit changed in it (status moves, links, evidence). `--by`, `--since`, `--limit` and `--json` filter; `--unattributed` lists commits without the trailers — edits made by hand or without `--commit`. Committing is at file granularity, so two actors editing the same file before either commits share one commit. The decision and its rejected alternatives (a `changes.jsonl` file, sharded logs) are in `ADR-SYS-PROVENANCE-001`.
 
-**Over MCP**, `create_element`, `update_element`, `move_element`, `delete_element` and `question` take `by`, `reason`, `commit` and `expect_hash`, and a committed write returns `commit`; `log` is a read tool. `mcp --read-only` hides exactly the tools not annotated read-only.
+**Over MCP**, `create_element`, `update_element`, `move_element`, `delete_element`, `question`, `bind` and `scaffold` take `by`, `reason`, `commit` and `expect_hash`, and a committed write returns `commit`; `log` is a read tool. `mcp --read-only` hides exactly the tools not annotated read-only.
 
 **`--json`** on `set`, `claim`, `release` and `move` prints one envelope instead of text: `{schemaVersion, ok, dryRun, command, wrote, wouldWrite, commit, messages, diff}`. Other commands' `--json` output is unchanged.
 

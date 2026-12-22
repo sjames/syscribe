@@ -29,4 +29,5 @@ or when any one tool definition exceeds 2,600 bytes.
 
 The surface grew from 13 tools to 85 without a measure of its cost. A fixed budget makes a new
 tool fit by trimming itself or another tool, and keeps the reduction of ADR-SYS-MCP-003 from
-eroding. The limits leave about 5 % headroom over the estimated size after measures 1 and 2.
+eroding. The `all` limit is the owner's tighter choice (ADR-SYS-MCP-003, owner decision 4); the
+list measured 47,030 bytes when the limit was set.

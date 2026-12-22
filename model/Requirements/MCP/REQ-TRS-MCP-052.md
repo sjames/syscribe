@@ -19,10 +19,12 @@ any depth, `$defs` included.
 
 ## Behaviour
 
-- `"type": ["T", "null"]` is sent as `"type": "T"`. The tool still accepts an explicit `null`
-  for that argument, with the same effect as omitting it.
+- `"type": ["T", "null"]` is sent as `"type": "T"`, and an `anyOf`/`oneOf` branch
+  `{"type": "null"}` is dropped (a single remaining branch replaces the `anyOf`). The tool still
+  accepts an explicit `null` for that argument, with the same effect as omitting it.
+- `"default": null` is removed: it restates that the argument is optional.
 - `format` values `uint`, `uint8`, `uint16`, `uint32`, `uint64`, `int32`, `int64`, `float` and
-  `double` are removed; `minimum`, `maximum`, `default` and `enum` are kept.
+  `double` are removed; `minimum`, `maximum`, a non-null `default` and `enum` are kept.
 - A boolean schema `true` is sent as `{}`; `false` as `{"not": {}}`.
 - Every tool built with the `#[tool]` macro gets the step without per-tool code.
 - The arguments a tool accepts are unchanged.

@@ -6,6 +6,7 @@
 mod lifecycle;
 mod memory;
 mod store;
+mod toolset;
 pub(crate) mod util;
 pub(crate) mod variability;
 mod watch;
@@ -60,8 +61,14 @@ use write::{guarded_write, refuse};
 fn fields_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
     schemars::json_schema!({
         "type": "object",
-        "description": "Frontmatter fields as a JSON object (key -> value)."
+        "description": "Frontmatter fields, key -> value."
     })
+}
+
+/// Schema for a free-form object argument (REQ-TRS-MCP-043): `{"type":"object"}`, not the
+/// boolean schema `serde_json::Value` would get.
+fn object_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    schemars::json_schema!({ "type": "object" })
 }
 
 fn default_true() -> bool {
@@ -78,10 +85,8 @@ struct GetElementArgs {
     #[serde(default)]
     #[allow(dead_code)]
     fields: Option<Vec<String>>,
-    /// A Configuration (id or qualified name): the frontmatter and `docRendered` are the element as projected onto
-    /// it — gated entries reduced, bound values and placeholders substituted. `doc` and `contentHash` stay the base
-    /// file's (GH #601).
     #[serde(default)]
+    #[schemars(description = toolset::D_CONFIG)]
     config: Option<String>,
 }
 
@@ -91,10 +96,9 @@ struct SearchArgs {
     r#type: Option<String>,
     status: Option<String>,
     domain: Option<String>,
-    /// Custom-field or stereotype predicate, e.g. `custom.<key>=<value>` or `meta.<Def>.<key>>=2` (see the CLI `--where`).
+    /// Custom-field or stereotype predicate: `custom.k=v`, `meta.Def.key>=2` (CLI --where).
     r#where: Option<String>,
-    /// Stereotype clauses (the CLI `--metadata`): every clause must hold; `A,B` is either; a leading `!` negates;
-    /// a specialisation counts.
+    /// Stereotype clauses (CLI --metadata): all must hold; `A,B` is either; `!A` negates.
     metadata: Option<Vec<String>>,
     limit: Option<u32>,
     offset: Option<u32>,
@@ -103,20 +107,19 @@ struct SearchArgs {
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 struct ListByTypeArgs {
     r#type: String,
-    /// Custom-field or stereotype predicate, as for `search`.
+    /// Predicate, as for `search`.
     r#where: Option<String>,
     /// Stereotype clauses, as for `search`.
     metadata: Option<Vec<String>>,
     limit: Option<u32>,
     offset: Option<u32>,
-    /// With `[repos]` configured: also list the peer elements of the type (after the local
-    /// ones), each with `"repo"` and `"readOnly": true` — the CLI `list --repos`.
+    #[schemars(description = toolset::D_REPOS)]
     repos: Option<bool>,
 }
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 struct MetaArgs {
-    /// The stereotype (a qualified name or last segment); omit for the applications of every stereotype.
+    /// Stereotype (qualified name or last segment); omit for every stereotype.
     def: Option<String>,
     /// Group the elements by this tagged value.
     group_by: Option<String>,
@@ -157,17 +160,16 @@ struct TraceArgs {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 struct ImpactArgs {
-    /// The element to start from. Omit it when giving `files` or `since`.
+    /// Element to start from; omit with `files`/`since`.
     r#ref: Option<String>,
-    /// "downstream" (default) | "upstream" | "both". With `files`/`since` the default is "both".
+    /// downstream (default) | upstream | both (default with files/since).
     direction: Option<String>,
-    /// With `files`/`since` the default is 2 (unit → requirement → verifying test).
+    /// Hops (default 2 with files/since).
     depth: Option<u32>,
     edges: Option<Vec<String>>,
-    /// Start from changed files (paths relative to the repository root or the working directory)
-    /// instead of one element: each is mapped to the elements that own, implement, test or cite it.
+    /// Start from these changed files (repository- or cwd-relative) instead of `ref`.
     files: Option<Vec<String>>,
-    /// Start from the files that differ between this git revision and the working tree.
+    /// Start from the files changed since this git revision.
     since: Option<String>,
 }
 
@@ -176,8 +178,7 @@ struct ValidateArgs {
     file: Option<String>,
     severity: Option<String>,
     limit: Option<u32>,
-    /// Git revision: report only the findings absent at that revision (pre-existing ones are
-    /// counted in `preexisting`, not listed).
+    /// Git revision: only findings absent there (the rest counted as `preexisting`).
     new_since: Option<String>,
 }
 
@@ -187,7 +188,7 @@ struct QuestionsArgs {
     open: Option<bool>,
     /// `open` | `answered` | `deferred`.
     status: Option<String>,
-    /// Only this PlanningItem's questions (id or qualified name).
+    /// Only this PlanningItem's questions.
     item: Option<String>,
 }
 
@@ -195,29 +196,29 @@ struct QuestionsArgs {
 struct ContextArgs {
     /// The element (id or qualified name).
     element: String,
-    /// How far to follow links in each direction (default 1).
+    /// Link hops in each direction (default 1).
     depth: Option<u32>,
-    /// Upper bound on the returned JSON, in bytes (default 16000, minimum 1024).
+    /// Upper bound on the result in bytes (default 16000, min 1024).
     max_bytes: Option<u32>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 struct PropagateArgs {
-    /// Seed the choices from this Configuration (id or qualified name).
+    /// Seed the choices from this Configuration.
     from: Option<String>,
-    /// Explicit choices: feature (qualified name or FEAT-* id) -> selected. Overrides `from`.
+    /// Explicit choices, feature -> selected; overrides `from`.
     select: Option<std::collections::BTreeMap<String, bool>>,
-    /// Report only the choices still open at this binding stage.
+    /// Only the choices still open at this binding stage.
     stage: Option<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 struct ExplainFeatureArgs {
-    /// The feature (qualified name or FEAT-* id).
+    /// Feature (qualified name or FEAT id).
     feature: String,
     /// Seed the choices from this Configuration.
     from: Option<String>,
-    /// Explicit choices: feature -> selected. Overrides `from`.
+    /// Explicit choices, feature -> selected; overrides `from`.
     select: Option<std::collections::BTreeMap<String, bool>>,
 }
 
@@ -225,7 +226,7 @@ struct ExplainFeatureArgs {
 struct ChildrenArgs {
     /// The node to expand (qualified name or id); omit for the root of the view.
     of: Option<String>,
-    /// `containment` (default) or `configurations` (following derivedFrom and subConfigurations).
+    /// `containment` (default) or `configurations` (derivedFrom/subConfigurations tree).
     view: Option<String>,
     offset: Option<u32>,
     limit: Option<u32>,
@@ -233,9 +234,11 @@ struct ChildrenArgs {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 struct ChangeImpactArgs {
-    /// The element to edit (qualified name or id).
+    /// Element to edit (qualified name or id).
     element: String,
     /// Frontmatter fields to set (null removes a key).
+    #[serde(default)]
+    #[schemars(schema_with = "object_schema")]
     set: Option<serde_json::Value>,
     /// Edit one entry of the element's `parameters:` list.
     parameter: Option<ChangeImpactParameter>,
@@ -243,7 +246,10 @@ struct ChangeImpactArgs {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 struct ChangeImpactParameter {
+    /// Parameter name.
     name: String,
+    /// Fields to set on that parameter entry.
+    #[schemars(schema_with = "object_schema")]
     set: serde_json::Value,
 }
 
@@ -251,26 +257,27 @@ struct ChangeImpactParameter {
 struct ScaffoldArgs {
     /// `feature`, `configuration` or `parameter`.
     kind: String,
-    /// feature: the new feature's name. configuration: the new CONF-* id. parameter: the parameter name.
+    /// The new feature's name, CONF-* id or parameter name.
     name: String,
-    /// feature: the package or group feature it goes under. configuration: the package for the file.
+    /// feature: parent package or group feature; configuration: package; parameter: its feature.
     under: Option<String>,
-    /// feature: the groupKind of its children (optional | alternative | or).
+    /// feature: groupKind of its children (optional | alternative | or).
     group: Option<String>,
     mandatory: Option<bool>,
     /// feature: an explicit FEAT-* id (else derived).
     id: Option<String>,
     /// configuration: the base Configuration it derives from.
     from: Option<String>,
-    /// configuration: its bindingStage.
+    /// configuration: its bindingStage; parameter: its earliest binding stage.
     stage: Option<String>,
-    /// configuration: the feature-model package (inferred when the project has one).
+    /// configuration: the feature-model package (inferred when there is one).
     feature_model: Option<String>,
     /// configuration: a display name.
     display_name: Option<String>,
-    /// configuration: initial feature selections, feature -> selected.
+    /// configuration: initial selections, feature -> selected.
     select: Option<std::collections::BTreeMap<String, bool>>,
-    /// parameter: the feature it belongs to.
+    /// Older spelling of `under` for kind=parameter; still accepted.
+    #[schemars(skip)]
     feature: Option<String>,
     #[serde(rename = "type")]
     ty: Option<String>,
@@ -279,10 +286,12 @@ struct ScaffoldArgs {
     enum_values: Option<Vec<String>>,
     default: Option<String>,
     required: Option<bool>,
-    /// parameter: earliest binding stage.
+    /// Older spelling of `stage` for kind=parameter; still accepted.
+    #[schemars(skip)]
     param_stage: Option<String>,
     /// parameter: latest binding stage.
     latest: Option<String>,
+    #[schemars(description = toolset::D_DRY_RUN)]
     #[serde(default = "default_true")]
     dry_run: bool,
     #[serde(flatten)]
@@ -291,19 +300,20 @@ struct ScaffoldArgs {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 struct TimelineArgs {
-    /// The Configuration (id or qualified name).
+    /// Configuration id or qualified name.
     configuration: String,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 struct BindArgs {
-    /// The Configuration to write into (id or qualified name).
+    /// Configuration to write into (id or qualified name).
     configuration: String,
-    /// A feature (selection) or `<feature>.<parameter>` (binding), by qualified name or FEAT-* id.
+    /// `<feature>` (selection) or `<feature>.<parameter>` (binding), by qname or FEAT id.
     target: String,
-    /// The value: true/false for a selection; a number or text for a parameter.
+    /// true/false for a selection; a number or text for a parameter.
     value: serde_json::Value,
     #[serde(default = "default_true")]
+    #[schemars(description = toolset::D_DRY_RUN)]
     dry_run: bool,
     #[serde(flatten)]
     prov: ProvArgs,
@@ -335,33 +345,34 @@ struct QuestionArgs {
     item: String,
     /// `add` | `answer` | `defer`.
     op: String,
-    /// `add`: the question; `answer`: the answer.
+    /// add: the question; answer: the answer.
     text: Option<String>,
-    /// `add`: an optional proposal.
+    /// add: your proposed answer.
     recommended: Option<String>,
-    /// `answer` / `defer`: the question id (`Q1`).
+    /// answer/defer: the question id (Q1).
     id: Option<String>,
     #[serde(default = "default_true")]
+    #[schemars(description = toolset::D_DRY_RUN)]
     dry_run: bool,
-    /// `by` here is both the commit author (with `commit`) and, for `answer`, the recorded `answeredBy`.
+    // `by` here is both the commit author (with `commit`) and, for `answer`, the recorded `answeredBy`.
     #[serde(flatten)]
     prov: ProvArgs,
 }
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 struct LogArgs {
-    /// Follow one element's file and say what each commit changed in it. Omit for the whole model.
+    /// One element: what each commit changed in its file. Omit for the whole model.
     element: Option<String>,
     /// Only commits by this author or `Syscribe-Actor`.
     by: Option<String>,
-    /// Only commits after this date (anything `git log --since` accepts).
+    /// Only commits after this date (as `git log --since`).
     since: Option<String>,
-    /// Only commits that touched the model without syscribe's trailers (hand edits).
+    /// Only commits without syscribe's trailers (hand edits).
     #[serde(default)]
     unattributed: bool,
     /// At most this many commits (default 50).
     limit: Option<u32>,
-    /// Only the commits this PlanningItem names as `evidence: - commit:` (id or qualified name).
+    /// Only commits this PlanningItem's evidence names.
     item: Option<String>,
 }
 
@@ -371,9 +382,9 @@ struct ChangesArgs {
     from: String,
     /// Git revision to compare to (default: the working tree).
     to: Option<String>,
-    /// Only these element types (e.g. `["Requirement"]`).
+    /// Only these element types.
     types: Option<Vec<String>>,
-    /// Only elements under this package (qualified name).
+    /// Only elements under this package.
     package: Option<String>,
 }
 
@@ -390,7 +401,7 @@ struct DescribeTypeArgs {
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 struct TemplateArgs {
     r#type: String,
-    /// Requirement only: id prefix (`REQ` or one configured in `[ids.prefixes]`).
+    /// Requirement only: id prefix (`REQ` or an [ids.prefixes] one).
     #[serde(default)]
     prefix: Option<String>,
 }
@@ -408,26 +419,20 @@ struct CheckRefArgs {
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 struct NextIdArgs {
     prefix: String,
-    /// Reserve the id(s) (GH #432): record them, with `by` and the time, so no later `next_id` or
-    /// CLI `next-id` hands them out again until an element with the id exists, they are released
-    /// (`next-id --release <id>`) or they expire (`[ids] reservation_ttl`, default 24h). Use it when
-    /// other agents may allocate ids at the same time. Writes only the reservation store (outside the
-    /// model, never committed).
+    /// Reserve the ids so no other caller gets them until used, released or expired.
     #[serde(default)]
     reserve: bool,
-    /// With `reserve`: how many consecutive ids to reserve (1-1000, default 1).
+    /// With `reserve`: how many consecutive ids (1-1000, default 1).
     #[serde(default)]
     count: Option<u32>,
-    /// With `reserve`: who the reservation is for (your agent id).
+    /// With `reserve`: who it is for (your agent id).
     #[serde(default)]
     by: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 struct CoverageArgs {
-    /// With `[repos]` configured: also the peer requirements local elements reference
-    /// (`verifies:`, `satisfies:`, `derivedFrom:`, `refines:`), graded on local evidence only and
-    /// tagged `"repo"` — the CLI `--repos` coverage view. Without `[repos]` nothing is added.
+    #[schemars(description = toolset::D_REPOS)]
     repos: Option<bool>,
 }
 
@@ -439,73 +444,71 @@ struct OverlayListArgs {}
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 struct OwnersArgs {
-    /// A source path, a directory, or `path#symbol`: repository-relative (`crates/x/src/lib.rs`), absolute, or
-    /// with a `repo:`/`model:` prefix.
+    /// Source path, directory or path#symbol: repo-relative, absolute, or `repo:`/`model:`.
     path: String,
 }
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 struct TraceCodeArgs {
-    /// Also list the traced code units and the elements that name them.
+    /// Also the traced code units and what names them.
     all: Option<bool>,
 }
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 struct KnockoutArgs {
-    /// `<Elem>.<attr>` design values or `<Feature>.<param>` feature parameters; empty screens the whole lens.
+    /// `Elem.attr` design values or `Feature.param` parameters; empty screens the whole lens.
     subjects: Option<Vec<String>>,
     /// Whole-lens screen: only holders under this package.
     under: Option<String>,
-    /// Screen the projection of this Configuration (id or qualified name).
+    #[schemars(description = toolset::D_CONFIG)]
     config: Option<String>,
-    /// Screen every Configuration (staged ones with open features are skipped).
+    /// Screen every Configuration (staged ones with open features skipped).
     all_configs: Option<bool>,
-    /// Comma-separated subset of constraints,budgets,params,scenarios (default all four).
+    /// Comma list of constraints,budgets,params,scenarios (default all).
     detectors: Option<String>,
-    /// Also judge by the validation findings (slower).
+    /// Also judge by validation findings (slower).
     findings: Option<bool>,
-    /// Outermost ring: near, far or all (default all).
+    /// Outermost ring: near, far or all (default).
     rings: Option<String>,
-    /// Bisect each bracket to the value at which a check first flips.
+    /// Bisect each bracket to the value where a check first flips.
     slack: Option<bool>,
-    /// Most subjects screened per lens (default 200); the rest are not-screened and `truncated` is set.
+    /// Most subjects per lens (default 200); the rest are not-screened.
     max_subjects: Option<usize>,
-    /// Wall-clock budget in seconds (default 60); subjects not reached are not-screened.
+    /// Time budget in seconds (default 60).
     timeout_s: Option<u64>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 struct ReqLintArgs {
-    /// Requirement ids, qualified names or packages; empty: every native Requirement.
+    /// Requirement ids, qnames or packages; empty: every native Requirement.
     targets: Option<Vec<String>>,
-    /// Only requirements with these statuses (default: every status, drafts included).
+    /// Only these statuses (default every status).
     statuses: Option<Vec<String>>,
-    /// Rules to add for this run (the opt-in W114, W116).
+    /// Opt-in rules to add (W114, W116).
     enable: Option<Vec<String>>,
     /// Run only these rules.
     only: Option<Vec<String>>,
-    /// Include waived findings, with the waiver's reason.
+    /// Include waived findings with the waiver's reason.
     show_waived: Option<bool>,
-    /// Also return the EARS class of every obligation sentence.
+    /// Also return each obligation sentence's EARS class.
     ears: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 struct GlossaryArgs {
-    /// A word to look up: the Term that defines it (by name, synonym, acronym, id) or lists it under
-    /// `avoid:`. Absent: every term.
+    /// Word to look up (name, synonym, acronym or id). Omit for every term.
     word: Option<String>,
     /// With `word`: also the requirements that use the term.
     uses: Option<bool>,
-    /// The bootstrap list instead: undefined acronyms and vague words with counts.
+    /// Instead: undefined acronyms and vague words, with counts.
     candidates: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 struct ResultsTransferArgs {
-    /// The Configuration (id or qualified name) whose received evidence to explain.
+    #[schemars(description = toolset::D_CONFIG)]
     config: String,
-    /// Only the candidates of this TestCase (id, qualified name or extRef).
+    /// Only this TestCase's candidates (id, qname or extRef).
     test: Option<String>,
 }
 
@@ -514,27 +517,56 @@ struct BindingTimesArgs {}
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 struct ResidualArgs {
-    /// The Configuration, by `CONF-*` id or qualified name.
+    /// Configuration id or qualified name.
     configuration: String,
 }
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 struct ExecEvidenceArgs {
-    /// Configuration id to project the model onto first (needed when machines use feature parameters).
+    #[schemars(description = toolset::D_CONFIG)]
     config: Option<String>,
-    /// Restrict the report to these requirement ids/qnames (requirement_coverage) or element qnames (exec_coverage).
+    /// Only these requirements (ids or qualified names).
     only: Option<Vec<String>>,
     /// Thresholds (percent) below which executable evidence is weak.
     min_states: Option<f64>,
     min_transitions: Option<f64>,
     min_guards: Option<f64>,
     min_score: Option<f64>,
-    /// Compute mutation scores now (slower) instead of reading those `mutate --record` kept.
+    /// Compute mutation scores now (slower) instead of reading recorded ones.
     mutate: Option<bool>,
-    /// requirement_coverage only. With `[repos]` configured: also the peer requirements local elements reference
-    /// (`verifies:`, `satisfies:`, `derivedFrom:`, `refines:`), graded on local evidence only and
-    /// tagged `"repo"` — the CLI `--repos` coverage view. Without `[repos]` nothing is added.
+    #[schemars(description = toolset::D_REPOS)]
     repos: Option<bool>,
+}
+
+/// `exec_coverage`'s arguments: those of `requirement_coverage` but `repos`, which it does not take.
+#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
+struct ExecCoverageArgs {
+    #[schemars(description = toolset::D_CONFIG)]
+    config: Option<String>,
+    /// Only these elements (qualified names).
+    only: Option<Vec<String>>,
+    /// Thresholds (percent) below which executable evidence is weak.
+    min_states: Option<f64>,
+    min_transitions: Option<f64>,
+    min_guards: Option<f64>,
+    min_score: Option<f64>,
+    /// Compute mutation scores now (slower) instead of reading recorded ones.
+    mutate: Option<bool>,
+}
+
+impl From<ExecCoverageArgs> for ExecEvidenceArgs {
+    fn from(a: ExecCoverageArgs) -> Self {
+        Self {
+            config: a.config,
+            only: a.only,
+            min_states: a.min_states,
+            min_transitions: a.min_transitions,
+            min_guards: a.min_guards,
+            min_score: a.min_score,
+            mutate: a.mutate,
+            repos: None,
+        }
+    }
 }
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
@@ -545,20 +577,16 @@ struct ServerStatsArgs {}
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 struct ExportSysmlArgs {
-    /// Optional package (or element) qualified name; only its subtree is exported.
+    /// Only this package's (or element's) subtree.
     #[serde(default)]
     package: Option<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 struct FollowArgs {
-    /// Start element (stable id or qualified name).
+    /// Start element (id or qualified name).
     element: String,
-    /// Link to follow: a declared link type (forward), its inverse (reverse), or a
-    /// built-in link / reverse-index name (satisfies, verifies, derivedFrom,
-    /// refines, supertype, typedBy, allocatedTo, models, subsets, satisfiedBy, verifiedBy,
-    /// derivedChildren, refinedBy, specializedBy, allocatedFrom, modeledBy, subsettedBy,
-    /// typedUsages).
+    /// A declared link type, its inverse, or a built-in link or reverse-index name.
     link: String,
     /// Flip the direction.
     #[serde(default)]
@@ -566,7 +594,7 @@ struct FollowArgs {
     /// Follow to a fixed point instead of one hop.
     #[serde(default)]
     transitive: bool,
-    /// Bound the traversal to this many hops (implies transitive).
+    /// At most this many hops (implies transitive).
     depth: Option<u32>,
 }
 
@@ -583,11 +611,13 @@ struct FeatureCheckArgs {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 struct ConfigureArgs {
+    #[schemars(description = toolset::D_CONFIG)]
     config: String,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 struct ProjectArgs {
+    #[schemars(description = toolset::D_CONFIG)]
     config: String,
 }
 
@@ -600,7 +630,14 @@ struct DiffConfigsArgs {
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 struct WhyActiveArgs {
     r#ref: String,
+    #[schemars(description = toolset::D_CONFIG)]
     config: String,
+}
+
+#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
+struct ToolHelpArgs {
+    /// A tool name; omit for the index of every tool.
+    tool: Option<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -615,31 +652,29 @@ struct RunReportArgs {
 /// Provenance for a write (GH #443/#444), shared by the write tools.
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 struct ProvArgs {
-    /// Who is making the change (an actor id: letters, digits, `.`, `_`, `-`). With `commit`, it is the commit author.
+    #[schemars(description = toolset::D_BY)]
     by: Option<String>,
-    /// Why — recorded in the commit message.
+    #[schemars(description = toolset::D_REASON)]
     reason: Option<String>,
-    /// Commit the files this write changed (only those) with `Syscribe-*` trailers. Also on when
-    /// `[provenance] commit = true` in `.syscribe.toml`. Ignored for a dry run.
+    #[schemars(description = toolset::D_COMMIT)]
     commit: Option<bool>,
-    /// A `contentHash` from `get_element`: refuse the write if the target file has changed since that read.
+    #[schemars(description = toolset::D_EXPECT_HASH)]
     expect_hash: Option<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 struct CreateElementArgs {
-    /// Qualified name. For id-identified types it may end in the id
-    /// (`Requirements::REQ-X-001` -> `Requirements/REQ-X-001.md`); `Package` writes
-    /// `<qname>/_index.md`. Optional when `parent` is given.
+    /// Qualified name; may end in the id for id-identified types. Optional with `parent`.
     qname: Option<String>,
-    /// Parent package for an id-identified type (`""` = model root): writes
-    /// `<parent>/<id>.md`, the id being `fields.id` or auto-allocated.
+    /// Parent package of an id-identified type ("" = model root): writes <parent>/<id>.md.
     parent: Option<String>,
     r#type: String,
+    #[serde(default)]
     #[schemars(schema_with = "fields_schema")]
     fields: Option<Value>,
     doc: Option<String>,
     #[serde(default = "default_true")]
+    #[schemars(description = toolset::D_DRY_RUN)]
     dry_run: bool,
     #[serde(flatten)]
     prov: ProvArgs,
@@ -648,10 +683,12 @@ struct CreateElementArgs {
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 struct UpdateElementArgs {
     r#ref: String,
+    #[serde(default)]
     #[schemars(schema_with = "fields_schema")]
     fields: Option<Value>,
     doc: Option<String>,
     #[serde(default = "default_true")]
+    #[schemars(description = toolset::D_DRY_RUN)]
     dry_run: bool,
     #[serde(flatten)]
     prov: ProvArgs,
@@ -659,24 +696,20 @@ struct UpdateElementArgs {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 struct EditFeatureArgs {
-    /// One edit: `{"op": "add", "parent"?, "name", "groupKind"?, "mandatory"?}`,
-    /// `{"op": "remove", "feature", "subtree"?}`, `{"op": "rename", "feature", "name"}`,
-    /// `{"op": "setGroup", "feature", "groupKind"}`, `{"op": "setMandatory", "feature", "mandatory"}`, `{"op": "setAbstract", "feature", "isAbstract"}`,
-    /// `{"op": "move", "feature", "newParent"?}`, `{"op": "addConstraint"|"removeConstraint", "feature", "kind", "target"}`,
-    /// `{"op": "setParameter", "feature", "parameter"}`, `{"op": "removeParameter", "feature", "name"}` (refused while a configuration binds it), `{"op": "removeBinding", "configuration", "feature", "name"}` or a returned `undo` (`{"op": "restore", "files"}`).
+    /// One edit: {op, ...that op's fields}; the ops and their fields are in tool_help.
     #[schemars(schema_with = "edit_schema")]
     edit: Value,
     #[serde(default = "default_true")]
+    #[schemars(description = toolset::D_DRY_RUN)]
     dry_run: bool,
-    /// Apply even though the edit makes the feature model worse (a feature dead or forced, the model void, a configuration invalid).
+    /// Write even if the edit makes the model worse (dead/forced feature, void, invalid config).
     #[serde(default)]
     accept_worse: bool,
 }
 
 fn edit_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
     schemars::json_schema!({
-        "type": "object",
-        "description": "A feature-model edit: an object with an `op` and that operation's fields."
+        "type": "object"
     })
 }
 
@@ -685,6 +718,7 @@ struct MoveElementArgs {
     r#ref: String,
     dest: String,
     #[serde(default = "default_true")]
+    #[schemars(description = toolset::D_DRY_RUN)]
     dry_run: bool,
     #[serde(flatten)]
     prov: ProvArgs,
@@ -696,6 +730,7 @@ struct DeleteElementArgs {
     #[serde(default)]
     force: bool,
     #[serde(default = "default_true")]
+    #[schemars(description = toolset::D_DRY_RUN)]
     dry_run: bool,
     #[serde(flatten)]
     prov: ProvArgs,
@@ -703,29 +738,30 @@ struct DeleteElementArgs {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 struct SuspectListArgs {
-    /// Also report links that have no baseline yet (candidates for suspect_accept).
+    /// Also links with no baseline yet (default true).
     #[serde(default = "default_true")]
     include_unbaselined: bool,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 struct LinkReviewListArgs {
-    /// Every link, not only those needing attention (rejected, unreviewed).
+    /// Every link, not only rejected and unreviewed ones.
     #[serde(default)]
     all: bool,
-    /// Only links in this state: rejected, unreviewed, unattributed, asserted or reviewed.
+    /// Only this state: rejected, unreviewed, unattributed, asserted, reviewed.
     state: Option<String>,
-    /// Only links asserted this way: manual, agent, imported, inferred or unknown.
+    /// Only this method: manual, agent, imported, inferred, unknown.
     method: Option<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 struct SuspectAcceptArgs {
-    /// The source element holding the link (stable id or qualified name).
+    /// Element holding the link (id or qualified name).
     source: String,
-    /// The link target to baseline (stable id or qualified name).
+    /// Link target: id, qname, REQ-X#slug item or path#symbol.
     target: String,
     #[serde(default = "default_true")]
+    #[schemars(description = toolset::D_DRY_RUN)]
     dry_run: bool,
 }
 
@@ -734,12 +770,10 @@ struct BaselineListArgs {}
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 struct TraceExportArgs {
-    /// Optional configuration lens: a stored Configuration id/qname or an ad-hoc
-    /// `Features::A,Features::B` set (same as `trace-export --config`).
     #[serde(default)]
+    #[schemars(description = toolset::D_CONFIG)]
     config: Option<String>,
-    /// Order of the requirement list and every nested list: `directory`
-    /// (default, the walker's file order), `asc` or `desc` by qualified name.
+    /// `directory` (default, file order), `asc` or `desc` by qualified name.
     #[serde(default)]
     sort: Option<String>,
 }
@@ -759,15 +793,17 @@ struct BaselineVerifyArgs {
     r#ref: Option<String>,
 }
 
-/// One operation in an `apply_changes` batch. Carries the union of the single
-/// write tools' arguments; `op` selects which are read.
+// One operation in an `apply_changes` batch. Carries the union of the single
+// write tools' arguments; `op` selects which are read.
+/// One operation: `op` (create, update, move, delete) and its arguments, as in the single tools.
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 struct BatchOp {
     op: String,
     qname: Option<String>,
-    /// create: parent package for an id-identified type (see `create_element`).
+    /// create: parent package of an id-identified type, as in create_element.
     parent: Option<String>,
     r#type: Option<String>,
+    #[serde(default)]
     #[schemars(schema_with = "fields_schema")]
     fields: Option<Value>,
     doc: Option<String>,
@@ -781,6 +817,7 @@ struct BatchOp {
 struct ApplyChangesArgs {
     operations: Vec<BatchOp>,
     #[serde(default = "default_true")]
+    #[schemars(description = toolset::D_DRY_RUN)]
     dry_run: bool,
 }
 
@@ -789,17 +826,18 @@ struct IngestResultsArgs {
     format: Option<String>,
     path: Option<String>,
     content: Option<String>,
-    /// The Configuration (id or qualified name) the results were recorded for, as `ingest-results --config`: stored
-    /// under its own section. Omitted: global (config-less) evidence.
+    #[schemars(description = toolset::D_CONFIG)]
     config: Option<String>,
     #[serde(default = "default_true")]
+    #[schemars(description = toolset::D_DRY_RUN)]
     dry_run: bool,
 }
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 struct CoverageMatrixArgs {
-    /// `environment`: the Requirement × TestEnvironment verification matrix instead of the Configuration grid.
+    /// `environment`: the Requirement x TestEnvironment matrix instead.
     by: Option<String>,
+    #[schemars(description = toolset::D_CONFIG)]
     config: Option<String>,
     status: Option<String>,
     tag: Option<String>,
@@ -807,14 +845,13 @@ struct CoverageMatrixArgs {
     linked_only: Option<bool>,
     limit: Option<u32>,
     offset: Option<u32>,
-    /// With `[repos]` configured: also the peer requirements local elements reference
-    /// (`verifies:`, `satisfies:`, `derivedFrom:`, `refines:`), graded on local evidence only and
-    /// tagged `"repo"` — the CLI `--repos` coverage view. Without `[repos]` nothing is added.
+    #[schemars(description = toolset::D_REPOS)]
     repos: Option<bool>,
 }
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 struct CoverageGapsArgs {
+    #[schemars(description = toolset::D_CONFIG)]
     config: Option<String>,
     status: Option<String>,
     class: Option<String>,
@@ -822,32 +859,29 @@ struct CoverageGapsArgs {
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 struct StatsArgs {
-    /// Re-key the primary histogram by this facet crossed with top-level package:
-    /// status | reqDomain | silLevel | asilLevel | tags.
+    /// Facet crossed with package: status | reqDomain | silLevel | asilLevel | tags.
     group_by: Option<String>,
-    /// Custom-field predicate restricting the requirement set (e.g. `custom.k=v`).
+    /// Custom-field predicate (e.g. `custom.k=v`).
     r#where: Option<String>,
-    /// Restrict to requirements with this status.
+    /// Only requirements with this status.
     status: Option<String>,
-    /// Restrict to requirements carrying this tag.
+    /// Only requirements with this tag.
     tag: Option<String>,
-    /// Aggregate only the elements active in this Configuration (id/qname or
-    /// comma-separated FeatureDef qualified names).
+    #[schemars(description = toolset::D_CONFIG)]
     config: Option<String>,
-    /// With `[repos]` configured: the `coverage` rollup over the CLI `--repos` coverage view
-    /// (adds `peerRequirements`, the referenced peer requirements graded on local evidence).
+    #[schemars(description = toolset::D_REPOS)]
     repos: Option<bool>,
 }
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 struct DigestArgs {
-    /// Custom-field predicate restricting the requirement set (e.g. `custom.k=v`).
+    /// Custom-field predicate (e.g. `custom.k=v`).
     r#where: Option<String>,
     status: Option<String>,
     tag: Option<String>,
-    /// Aggregate only requirements active in this Configuration.
+    #[schemars(description = toolset::D_CONFIG)]
     config: Option<String>,
-    /// Emit at most this many rows (cursor paging).
+    /// At most this many rows.
     limit: Option<u32>,
     /// Skip the first N rows.
     offset: Option<u32>,
@@ -855,44 +889,46 @@ struct DigestArgs {
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 struct SearchTextArgs {
-    /// The full-text query (BM25-ranked over element body + name).
+    /// Full-text query.
     query: String,
-    /// Restrict to one element type (e.g. `Requirement`).
+    /// Only this element type.
     r#type: Option<String>,
     status: Option<String>,
-    /// Search only the elements active in this Configuration.
+    #[schemars(description = toolset::D_CONFIG)]
     config: Option<String>,
-    /// Return at most this many results, ordered by score (default 10).
+    /// At most this many results (default 10).
     limit: Option<u32>,
 }
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 struct SummarizeArgs {
-    /// Restrict to the subtree rooted at this package qualified name.
+    /// Only the subtree of this package.
     scope: Option<String>,
-    /// Bound the nesting depth reported.
+    /// Deepest nesting reported.
     depth: Option<u32>,
-    /// Project onto this Configuration before summarising.
+    #[schemars(description = toolset::D_CONFIG)]
     config: Option<String>,
-    /// Recompute everything; neither read nor write the content-hash cache.
+    /// Recompute; neither read nor write the cache.
     no_cache: Option<bool>,
 }
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 struct TopicsArgs {
-    /// Element type to analyse (default `Requirement`).
+    /// Element type (default `Requirement`).
     r#type: Option<String>,
     /// Terms per package (default 10).
     top: Option<u32>,
+    #[schemars(description = toolset::D_CONFIG)]
     config: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 struct ClustersArgs {
-    /// Number of clusters (default min(8, element count); clamped to the count).
+    /// Number of clusters (default min(8, element count)).
     k: Option<u32>,
-    /// Element type to cluster (default `Requirement`).
+    /// Element type (default `Requirement`).
     r#type: Option<String>,
+    #[schemars(description = toolset::D_CONFIG)]
     config: Option<String>,
 }
 
@@ -1981,6 +2017,8 @@ async fn notify_committed(peer: &Peer<RoleServer>, res: &Value) {
 pub struct SyscribeMcp {
     store: Arc<RwLock<McpStore>>,
     read_only: bool,
+    /// The tools `tools/list` advertises (`--tools` / `[mcp] tools`, ADR-SYS-MCP-003).
+    profile: toolset::Profile,
     /// The `health` answer for one model version (its file fingerprint).
     health_cache: std::sync::Mutex<Option<(u64, serde_json::Value)>>,
 }
@@ -1992,26 +2030,97 @@ pub fn tool_names() -> Vec<String> {
     v
 }
 
+/// The tool profile of `syscribe mcp <args>`: `--tools`, else `[mcp] tools`, else every tool
+/// (REQ-TRS-MCP-054). `Err` for an unknown name in `--tools`.
+pub fn profile_from_args(args: &[String], model_root: &Path) -> Result<toolset::Profile, String> {
+    toolset::profile_from(args, model_root, &tool_names())
+}
+
+/// The `initialize` instructions for `profile` (also `mcp --print-instructions`): they name only
+/// the tools the profile advertises (REQ-TRS-MCP-054).
+pub fn instructions_for(guide: &crate::agentguide::Guide, read_only: bool, profile: &toolset::Profile) -> String {
+    let has = |t: &str| profile.selects(t) && !(read_only && is_write_tool(t));
+    let note = (!profile.is_all()).then(|| profile.spec().to_string());
+    crate::agentguide::mcp_instructions(guide, read_only, &has, note.as_deref())
+}
+
+/// The tools `tools/list` advertises under `profile`, with compacted schemas (REQ-TRS-MCP-052/-054).
+pub(crate) fn listed_tools(read_only: bool, profile: &toolset::Profile) -> Vec<rmcp::model::Tool> {
+    SyscribeMcp::tool_router()
+        .list_all()
+        .into_iter()
+        .filter(|t| profile.selects(&t.name) && !(read_only && is_write_tool(&t.name)))
+        .map(toolset::compact_tool)
+        .collect()
+}
+
 #[tool_router]
 impl SyscribeMcp {
-    fn new(store: Arc<RwLock<McpStore>>, read_only: bool) -> Self {
-        Self { store, read_only, health_cache: Default::default() }
+    fn new(store: Arc<RwLock<McpStore>>, read_only: bool, profile: toolset::Profile) -> Self {
+        Self { store, read_only, profile, health_cache: Default::default() }
     }
 
     #[tool(
-        description = "Fetch one element by stable id, qualified name, or display name. \
-        Summary by default; pass detail=true to include the Markdown body and frontmatter, \
-        or fields=[..] to project a chosen subset of frontmatter keys. With detail, a body \
-        holding value references ({{Elem.attr}}) also returns docRendered, the body with each \
-        reference replaced by its value and unit (doc stays raw); a reference to a value that differs \
-        between products (an appliesWhen-gated alternative or a value bound to a feature parameter) \
-        stays as written unless config names a Configuration. config=<CONF> returns the element as \
-        projected onto that Configuration (gated entries reduced, bound values substituted; config \
-        echoed in the result; contentHash and doc stay the base file's), with entryBindings: one {path, binding} \
-        per gated or bound entry, binding = {open, presence (present|absent|undecided), value {parameter, source, \
-        stage, decidedBy}, dependsOn [{item, kind, window, state, open}]} (an entry has no binding time of its own). An element imported from another \
-        tool (an importedFrom package) also returns imported {label, origin?}, overlay {path, baseHash, \
-        state} and fieldOrigins (base | overlay | default per field); file stays its read-only base file.",
+        description = "Help on this server's tools: with no `tool`, every tool with its group, whether it is advertised and \
+        a summary; with `tool`, its full help and input schema. Use before an unusual call.",
+        annotations(read_only_hint = true)
+    )]
+    async fn tool_help(
+        &self,
+        Parameters(args): Parameters<ToolHelpArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let all = Self::tool_router().list_all();
+        let advertised = |n: &str| self.profile.selects(n) && !(self.read_only && is_write_tool(n));
+        let Some(name) = args.tool else {
+            let tools: Vec<Value> = all
+                .iter()
+                .map(|t| {
+                    json!({
+                        "name": t.name,
+                        "group": toolset::group_of(&t.name),
+                        "advertised": advertised(&t.name),
+                        "summary": toolset::summary(t.description.as_deref().unwrap_or("")),
+                    })
+                })
+                .collect();
+            return ok(json!({
+                "profile": self.profile.spec(),
+                "readOnly": self.read_only,
+                "profiles": {"core": ["core"], "standard": ["core", "planning"], "all": "every tool"},
+                "groups": toolset::GROUPS.iter().map(|(g, _)| *g).collect::<Vec<_>>(),
+                "enable": "start the server with `--tools <profile|group|tool,...>` or set `[mcp] tools` in .syscribe.toml",
+                "tools": tools,
+            }));
+        };
+        let Some(t) = all.into_iter().find(|t| t.name == name) else {
+            let names = tool_names();
+            let near = crate::suggest::nearest(&name, names.iter().map(String::as_str), 3);
+            return tool_error(format!(
+                "no tool named `{name}`{}; call tool_help with no `tool` for the list",
+                if near.is_empty() { String::new() } else { format!(" (closest: {})", near.join(", ")) }
+            ));
+        };
+        let mut help = toolset::help_entry(&name);
+        if is_write_tool(&name) {
+            help.push_str("\n\n");
+            help.push_str(toolset::WRITE_NOTE);
+        }
+        let t = toolset::compact_tool(t);
+        ok(json!({
+            "name": t.name,
+            "group": toolset::group_of(&t.name),
+            "advertised": advertised(&t.name),
+            "write": is_write_tool(&t.name),
+            "description": t.description,
+            "help": help,
+            "inputSchema": Value::Object((*t.input_schema).clone()),
+        }))
+    }
+
+    #[tool(
+        description = "Fetch one element by id, qualified name or name. Summary by default; detail=true adds body, \
+        frontmatter and docRendered (value references filled in); fields=[..] picks keys; config projects it \
+        onto a Configuration.",
         annotations(read_only_hint = true)
     )]
     async fn get_element(
@@ -2236,8 +2345,7 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "List every element of a given type. With `repos: true` and `[repos]` configured, \
-        the peer elements of the type follow, each with `\"repo\"` (the CLI `list --repos`).",
+        description = "List every element of a type, filtered like `search`.",
         annotations(read_only_hint = true)
     )]
     async fn list_by_type(
@@ -2300,8 +2408,7 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "Containment subtree rooted at an element (or the model root). A `[repos]` peer \
-        element is a leaf tagged `\"repo\"`, with the local elements linking to it under `linkedFrom`.",
+        description = "Containment subtree rooted at an element (or the model root).",
         annotations(read_only_hint = true)
     )]
     async fn tree(
@@ -2376,9 +2483,7 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "Walk the typed-edge model graph from a node, returning nodes and edges. From a \
-        `[repos]` peer element (a leaf, tagged `\"repo\"`) the walk reaches the local elements linking \
-        to it and continues through the local graph.",
+        description = "Walk the typed-edge model graph from a node, returning nodes and edges.",
         annotations(read_only_hint = true)
     )]
     async fn graph_query(
@@ -2407,8 +2512,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "Verification/derivation trace for a requirement: who verifies it, \
-        its derived children, and what it derives from.",
+        description = "Verification/derivation trace for a requirement: who verifies it, its derived children, and what it \
+        derives from.",
         annotations(read_only_hint = true)
     )]
     async fn trace(
@@ -2505,12 +2610,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "Reachability/impact analysis over the model graph from an element. \
-        downstream = dependents; upstream = dependencies. Or start from changed files instead: `files` \
-        (paths) and/or `since` (a git revision, compared with the working tree) map each file to the \
-        elements that own, implement, test or cite it, then report what they reach (default both \
-        directions, depth 2), grouped with `changed` flags, files that map to nothing under `unmapped`, \
-        and the requirements/tests affected but not changed under `unreviewed`.",
+        description = "Change impact: what an element reaches downstream (dependents) or upstream (dependencies), or what \
+        changed `files` / a git `since` revision touch, with the requirements and tests left unreviewed.",
         annotations(read_only_hint = true)
     )]
     async fn impact(
@@ -2664,8 +2765,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "A PlanningItem's inline questions (the decisions awaiting an answer), across the model or for one item, \
-        with owning item, status, text, recommendation and answer, `answerBy` (human = reserved to a person: never answer it) and the answer's git `answerProvenance`. Same data as `syscribe questions --json`.",
+        description = "The PlanningItems' inline questions (decisions awaiting an answer), model-wide or for one item, with \
+        status, recommendation, answer and answerBy (human: never answer it).",
         annotations(read_only_hint = true)
     )]
     async fn questions(&self, Parameters(args): Parameters<QuestionsArgs>) -> Result<CallToolResult, ErrorData> {
@@ -2678,11 +2779,9 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "Scaffold a feature, a Configuration or a parameter that is right the first time (kind = feature | configuration | \
-        parameter). feature: `name` + `under` (package or group feature), optional group/mandatory/id (a free FEAT-* id is derived). \
-        configuration: `name` is the CONF-* id; optional from (base), stage (a real stage, not earlier than the base's), feature_model, \
-        under, display_name, select. parameter: `feature` + `name`, optional type/unit/range/enum_values/default/required/param_stage/latest. \
-        Previewed through the guarded write (dry_run defaults to true); a change that adds an error is refused. Same data as `syscribe new --json`.",
+        description = "Create a feature, Configuration or parameter that is right the first time (kind = feature | \
+        configuration | parameter): derived FEAT id, valid CONF id and stage. Refuses a change adding an \
+        error.",
         annotations(read_only_hint = false, destructive_hint = false)
     )]
     async fn scaffold(&self, Parameters(args): Parameters<ScaffoldArgs>, peer: Peer<RoleServer>) -> Result<CallToolResult, ErrorData> {
@@ -2702,7 +2801,8 @@ impl SyscribeMcp {
                 under: args.under.clone(),
                 select: args.select.clone().unwrap_or_default().into_iter().collect(),
             },
-            "parameter" => match args.feature.clone() {
+            // `under` names a parameter's feature; the older `feature` is still read (GH #621).
+            "parameter" => match args.feature.clone().or_else(|| args.under.clone()) {
                 Some(feature) => Request::Parameter {
                     feature,
                     name: args.name.clone(),
@@ -2712,10 +2812,11 @@ impl SyscribeMcp {
                     enum_values: args.enum_values.clone().unwrap_or_default(),
                     default: args.default.clone(),
                     required: args.required.unwrap_or(false),
-                    stage: args.param_stage.clone(),
+                    // `stage` is a parameter's earliest stage; the older `param_stage` is still read.
+                    stage: args.param_stage.clone().or_else(|| args.stage.clone()),
                     latest: args.latest.clone(),
                 },
-                None => return tool_error("kind=parameter needs `feature`".to_string()),
+                None => return tool_error("kind=parameter needs `under` (the feature it belongs to)".to_string()),
             },
             other => return tool_error(format!("unknown kind '{other}' (feature, configuration, parameter)")),
         };
@@ -2766,9 +2867,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "One cheap summary of the project for a status bar: error and warning counts and the most frequent codes, requirements \
-        (total, orphan, unverified), stale evidence (suspect links, stale results), the Configurations whose variant fails validation, an \
-        overall status (ok, warning, error) and, for each non-zero metric, the command that lists the detail. Same data as `syscribe health --json`.",
+        description = "One cheap project summary for a status bar: error/warning counts and top codes, orphan and \
+        unverified requirements, stale evidence, failing Configurations, overall status.",
         annotations(read_only_hint = true)
     )]
     async fn health(&self) -> Result<CallToolResult, ErrorData> {
@@ -2777,9 +2877,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "What each stage of a Configuration's derivedFrom chain decided: the chain from the root, each step with the \
-        selections and parameter bindings it made itself and its bindingStage, the effective values with their provenance (source \
-        kind and the stage that bound them), and what is still open by the stage it can be bound at. Same data as `syscribe timeline --json`.",
+        description = "What each stage of a Configuration's derivedFrom chain decided (selections, bindings, stage), the \
+        effective values with provenance, and what is still open by stage.",
         annotations(read_only_hint = true)
     )]
     async fn timeline(&self, Parameters(args): Parameters<TimelineArgs>) -> Result<CallToolResult, ErrorData> {
@@ -2791,10 +2890,9 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "Write one parameterBindings value or features selection into a Configuration, checked first: the parameter's range \
-        and enumValues, its unit, the stage window it may be bound in and the narrowing the derivedFrom chain allows are the validator's \
-        own checks. Through the guarded write (dry_run defaults to true): returns the value replaced and where it came from, the diff and \
-        the errors and warnings the change would add or resolve; a change that adds an error is refused. Same data as `syscribe bind --json`.",
+        description = "Write one parameter binding or feature selection into a Configuration, checked first (range, \
+        enumeration, unit, stage window, narrowing). A change that adds any error is refused. Returns the \
+        value replaced.",
         annotations(read_only_hint = false, destructive_hint = false)
     )]
     async fn bind(&self, Parameters(args): Parameters<BindArgs>, peer: Peer<RoleServer>) -> Result<CallToolResult, ErrorData> {
@@ -2836,10 +2934,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "Which Configurations change validity or projection if a feature, constraint or parameter is edited as proposed. \
-        The edit is applied to a candidate copy by the guarded-write engine in dry-run mode; nothing is written. Per Configuration: errors \
-        before and after, whether it became invalid or valid, the new and resolved errors and the elements added to or removed from its \
-        projection, plus the unified diff and the element's location. Same data as `syscribe change-impact --json`.",
+        description = "Which Configurations change validity or projection if an element (feature, constraint, parameter) \
+        were edited as proposed. Evaluated on a candidate copy; nothing is written.",
         annotations(read_only_hint = true)
     )]
     async fn change_impact(&self, Parameters(args): Parameters<ChangeImpactArgs>) -> Result<CallToolResult, ErrorData> {
@@ -2852,11 +2948,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "The direct children of a tree node, one page per call: id, type, status, file and counters (children, derived \
-        children, verifying tests, errors and warnings; for a package those of its subtree). view=configurations walks Configurations \
-        along derivedFrom and subConfigurations. Paginated with offset/limit (nextOffset is null on the last page). Same data as \
-        `syscribe children --json`. A `[repos]` peer element has no children here; it comes back as `element` (tagged \
-        `\"repo\"`) with the local elements linking to it under `linkedFrom`.",
+        description = "One page of a tree node's direct children with id, type, status, file and counters (children, tests, \
+        errors, warnings). view=configurations walks the Configuration tree.",
         annotations(read_only_hint = true)
     )]
     async fn children(&self, Parameters(args): Parameters<ChildrenArgs>) -> Result<CallToolResult, ErrorData> {
@@ -2890,11 +2983,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "Why one feature is forced on, forced off, free or in conflict for a partial selection, and what would have to \
-        change to select it: the smallest set of the user's choices and the model's constraints (kind, label, declaring feature, file) \
-        that cause the state, the choices any one of which can be dropped to make the feature selectable (or that the model alone \
-        prevents it), and with `from` the Configuration's parameter constraints that mention the feature. Same data as \
-        `syscribe explain-feature --json`.",
+        description = "Why a feature is forced on, forced off, free or in conflict for a partial selection: the choices and \
+        constraints causing it, and what would have to change to select it.",
         annotations(read_only_hint = true)
     )]
     async fn explain_feature(&self, Parameters(args): Parameters<ExplainFeatureArgs>) -> Result<CallToolResult, ErrorData> {
@@ -2907,11 +2997,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "What a partial feature selection forces, without writing a file: every feature forced on, forced off or free, \
-        whether the choices can be completed (else the smallest clashing choices and the constraints they clash with), the number of \
-        products that remain and one completion. `from` seeds the choices from a Configuration (the result then equals `configure`), \
-        `select` adds or overrides single choices, `stage` leaves features bound at another stage out of the lists (marked deferred). \
-        Same data as `syscribe propagate --json`.",
+        description = "What a partial feature selection forces: features forced on, off or free, whether it can be \
+        completed (else the clash), the products left and one completion. Writes nothing.",
         annotations(read_only_hint = true)
     )]
     async fn propagate(&self, Parameters(args): Parameters<PropagateArgs>) -> Result<CallToolResult, ErrorData> {
@@ -2924,16 +3011,9 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "One bounded briefing bundle for an element or PlanningItem: its summary and body, upstream and downstream \
-        neighbours to `depth` (id, type, status, relationship, one-line summary), verifying tests with the latest verdict and the \
-        environment it ran on, for a PlanningItem its parent/children, achieves, evidence, claim and open questions, and the \
-        validation findings on those elements. For a PlanningItem also `requirements` (each `achieves:` requirement's full text, \
-        `breakdownAdr` and `derivedFrom` ancestors), `ancestors` (their text), `design` (the elements satisfying them, with their \
-        `implementedBy:` paths) and `hazards` (suspect links, protected paths among those files, the claim lease), each within its \
-        own share of `max_bytes`. The output never exceeds `max_bytes`; `truncated` says what was left out. Prefer this \
-        to several show/trace/links calls. Same data as `syscribe context --format json`. A `[repos]` peer element is \
-        briefed read-only (tagged `\"repo\"`): nothing upstream (links inside the peer are not followed), and \
-        downstream the local elements linking to it.",
+        description = "Bounded briefing bundle for an element or PlanningItem: body, neighbours, tests and verdicts, \
+        findings; for a PlanningItem its requirements, design, code paths and hazards. Prefer it to several \
+        reads.",
         annotations(read_only_hint = true)
     )]
     async fn context(&self, Parameters(args): Parameters<ContextArgs>) -> Result<CallToolResult, ErrorData> {
@@ -2972,9 +3052,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "A PlanningItem's breakdown: its child items (its steps) as a tree with status, owner, claim, blockers, \
-        open questions and a roll-up of leaves done. Hints (a parent disagreeing with its leaves) are notes, not findings. \
-        Same data as `syscribe steps --json`.",
+        description = "A PlanningItem's breakdown: child items as a tree with status, owner, claim, blockers, open \
+        questions and a roll-up of leaves done.",
         annotations(read_only_hint = true)
     )]
     async fn steps(&self, Parameters(args): Parameters<StepsArgs>) -> Result<CallToolResult, ErrorData> {
@@ -2991,10 +3070,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "The PlanningItem to take next: unclaimed, unblocked, leaf items that are todo or in_progress, resumable work first, \
-        each with its hazards (an open question an agent may answer, overlap with active work, W311), and every item not offered with \
-        the reason (claimed, blocked, waiting on a person, composite). Take it with the CLI `claim` (ownership is never set through a tool). \
-        Same data as `syscribe next --json`.",
+        description = "The PlanningItem to take next (unclaimed, unblocked leaf, resumable work first) with its hazards, \
+        and every item not offered with the reason. Take it with the CLI `claim`, never a tool.",
         annotations(read_only_hint = true)
     )]
     async fn next_item(&self, Parameters(args): Parameters<NextItemArgs>) -> Result<CallToolResult, ErrorData> {
@@ -3003,9 +3080,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "Whether a PlanningItem may be called done, and exactly what is missing: steps, open questions, blockers, evidence (E719/W310), \
-        validate, the stereotype gates and trace-code, each pass, fail, skip or handoff (the policy reserves `done` for a person). Read-only; \
-        it never sets the status. Same data as `syscribe done --json`.",
+        description = "Whether a PlanningItem may be called done and exactly what is missing (steps, questions, blockers, \
+        evidence, validate, gates, trace-code), each pass, fail, skip or handoff. Never sets the status.",
         annotations(read_only_hint = true)
     )]
     async fn done_check(&self, Parameters(args): Parameters<DoneCheckArgs>) -> Result<CallToolResult, ErrorData> {
@@ -3023,10 +3099,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "Record, answer or defer a PlanningItem's inline question through the guarded write (dry_run defaults to true). \
-        op=add needs `text` (and optionally `recommended`) and allocates the next Q<n>; op=answer needs `id` and `text` (optionally `by`); \
-        op=defer needs `id`. Prefer this to update_element, which replaces the whole list. When blocked on a decision, record a question \
-        instead of guessing.",
+        description = "Record (op=add), answer or defer a PlanningItem's inline question. Edits only that entry, unlike \
+        update_element. When blocked on a decision, record a question instead of guessing.",
         annotations(read_only_hint = false, destructive_hint = false)
     )]
     async fn question(
@@ -3097,9 +3171,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "The model's history as git records it: commits with author, date, the syscribe command, actor and reason \
-        (from the commit trailers a write made with `commit` leaves), and for one element what each commit changed in it. \
-        `unattributed` lists commits that touched the model without those trailers; `item` lists the commits a PlanningItem names as `evidence: - commit:`. Same data as `syscribe log --json`.",
+        description = "The model's git history: commits with author, date, syscribe command, actor and reason, and for one \
+        element what each commit changed in it. Also unattributed (hand) edits.",
         annotations(read_only_hint = true)
     )]
     async fn log(&self, Parameters(args): Parameters<LogArgs>) -> Result<CallToolResult, ErrorData> {
@@ -3119,9 +3192,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "Element-level difference of the model between two git revisions (or a revision and the working tree), \
-        with no sealed baseline: added/removed/moved/modified elements, status transitions, links and evidence \
-        added/removed, and references that broke or were repaired. Same data as `syscribe changes --json`.",
+        description = "Element-level difference between two git revisions (or one and the working tree): added, removed, \
+        moved, modified, status moves, links, evidence and broken references.",
         annotations(read_only_hint = true)
     )]
     async fn changes(&self, Parameters(args): Parameters<ChangesArgs>) -> Result<CallToolResult, ErrorData> {
@@ -3165,9 +3237,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "Re-read the model from disk now. Returns the element count. Normally \
-        unnecessary: the server reloads automatically when model files change (unless started \
-        with --no-watch).",
+        description = "Re-read the model from disk now. Returns the element count. Normally unnecessary: the server reloads \
+        automatically when model files change (unless started with --no-watch).",
         annotations(read_only_hint = true)
     )]
     async fn reload(&self, peer: Peer<RoleServer>) -> Result<CallToolResult, ErrorData> {
@@ -3192,8 +3263,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "Describe a type's frontmatter schema (fields, required flags, enum \
-        domains); with no `type`, enumerate the recognised element types.",
+        description = "Describe a type's frontmatter schema (fields, required flags, enum domains); with no `type`, \
+        enumerate the recognised element types.",
         annotations(read_only_hint = true)
     )]
     async fn describe_type(
@@ -3219,7 +3290,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "Return a starter frontmatter+body skeleton for an element type. For Requirement the id uses the first configured [ids.prefixes] prefix, or the optional `prefix`.",
+        description = "Return a starter frontmatter+body skeleton for an element type. For Requirement the id uses the \
+        first configured [ids.prefixes] prefix, or the optional `prefix`.",
         annotations(read_only_hint = true)
     )]
     async fn template(
@@ -3278,10 +3350,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "Next free stable id for a prefix (e.g. REQ-FX -> REQ-FX-004), skipping reserved ids. With \
-            `reserve: true` (and optional `count`, `by`) the ids are reserved so no concurrent caller gets them: \
-            returns `ids` (and `id`, the first). Reservations end when the element exists, on release or after \
-            `[ids] reservation_ttl`. The model is never written.",
+        description = "Next free stable id for a prefix (REQ-FX -> REQ-FX-004), skipping reserved ids. reserve=true holds \
+        the ids for you when other agents allocate concurrently. Never writes the model.",
         annotations(read_only_hint = true)
     )]
     async fn next_id(
@@ -3316,7 +3386,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "Requirement verification coverage: counts plus the unverified requirements, and the active TestCases that no PlanningItem's evidence names (testCasesWithoutPlanningEvidence). `repos: true` adds the peer requirements local elements reference, graded on local evidence and tagged `\"repo\"`, plus a `peerRequirements` list (the CLI `coverage --repos`).",
+        description = "Requirement verification coverage: counts, the unverified requirements, and the active TestCases no \
+        PlanningItem's evidence names.",
         annotations(read_only_hint = true)
     )]
     async fn coverage(
@@ -3343,12 +3414,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "Corpus-shape digest for fast scanning of large requirement sets \
-        (REQ-TRS-OUT-021): per-facet histograms (status, reqDomain, silLevel, asilLevel, \
-        package, tags) plus coverage and orphan rollups, in one call. Mirrors `stats --json`. \
-        Optional `group_by` (facet x package), `where`/`status`/`tag` scoping, and `config` \
-        projection lens; `repos: true` computes the coverage rollup over the CLI `--repos` view \
-        (adds `coverage.peerRequirements`). Use this as the cheap first hop before per-element `get_element`.",
+        description = "Requirement-set histograms (status, domain, integrity level, package, tags) plus coverage and orphan \
+        rollups in one call: the cheap first look at a large model.",
         annotations(read_only_hint = true)
     )]
     async fn stats(
@@ -3384,10 +3451,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "Token-budgeted bulk view (REQ-TRS-OUT-022): one compact row per \
-        Requirement — {id, name, status, reqDomain, sil?, asil?, text, verified} — paginated. \
-        Mirrors `digest --json`. The 'dump the slice' companion to `stats`: narrow with \
-        `stats`, then page rows here. Reuses the same where/status/tag/config scoping.",
+        description = "One compact row per Requirement (id, name, status, domain, integrity level, text, verified), \
+        paginated. Narrow with `stats` first, then page here.",
         annotations(read_only_hint = true)
     )]
     async fn digest(
@@ -3416,11 +3481,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "Ranked full-text search (REQ-TRS-SEARCH-001): Okapi BM25 over element \
-        body + name, best-first with a snippet marking the hit. Mirrors `search-text --json`. \
-        Use to find elements by what they SAY, ranked by relevance (the `search` tool matches \
-        identifiers). Optional `type`/`status`/`config` scoping. With `[repos]` configured, matching \
-        peer elements are included, each ranked in its own repository's corpus and carrying `\"repo\"`.",
+        description = "Full-text search (BM25 over body and name), best first with a snippet. Finds elements by what they \
+        say; `search` matches identifiers.",
         annotations(read_only_hint = true)
     )]
     async fn search_text(
@@ -3459,11 +3521,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "Hierarchical content digest (REQ-TRS-OUT-023): a bottom-up per-package \
-        rollup — count, status split, TF-IDF 'about' terms, and one-line extracts of \
-        representative requirements — so you read a few package summaries, not 15k files. \
-        Deterministic/extractive (not an LLM summary), content-hash cached. Mirrors \
-        `summarize --json`. Optional scope/depth/config.",
+        description = "Bottom-up per-package rollup: counts, status split, 'about' terms and extracts of representative \
+        requirements. Deterministic and cached.",
         annotations(read_only_hint = true)
     )]
     async fn summarize(
@@ -3485,9 +3544,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "Distinctive per-package keywords via TF-IDF (REQ-TRS-SEARCH-002): names \
-        what each package is about, demoting vocabulary common to every package. Deterministic/\
-        offline. Mirrors `topics --json`. Optional type/top/config.",
+        description = "Distinctive per-package keywords (TF-IDF): what each package is about, demoting vocabulary common to \
+        all. Deterministic, offline.",
         annotations(read_only_hint = true)
     )]
     async fn topics(
@@ -3507,10 +3565,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "Topical clustering via TF-IDF cosine k-means (REQ-TRS-SEARCH-003): groups \
-        elements by shared distinctive vocabulary, surfacing cross-package themes. Deterministic \
-        (fixed init, no random seed) and offline (no neural embeddings). Mirrors `clusters --json`. \
-        Optional k/type/config.",
+        description = "Topical clusters of elements across packages (TF-IDF k-means, deterministic, offline). Finds \
+        cross-package themes in large models.",
         annotations(read_only_hint = true)
     )]
     async fn clusters(
@@ -3530,10 +3586,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "Requirement x Configuration coverage grid (matches `matrix --json`): \
-        per-cell passing/covered/gap/na plus the coverage rollup. Reflects ingested results. \
-        `repos: true` adds rows for the peer requirements local elements reference, graded on local \
-        evidence and tagged `\"repo\"` (the CLI `matrix --repos`; not with `by`).",
+        description = "Requirement x Configuration coverage grid with per-cell passing/covered/gap/na and a rollup, from \
+        ingested results; by=environment gives the Requirement x TestEnvironment matrix.",
         annotations(read_only_hint = true)
     )]
     async fn coverage_matrix(
@@ -3606,8 +3660,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "The actionable coverage subset: rows classed uncovered / failing / \
-        unverified-claim, each with the governing finding code. Complements `coverage`.",
+        description = "The actionable coverage subset: rows classed uncovered / failing / unverified-claim, each with the \
+        governing finding code. Complements `coverage`.",
         annotations(read_only_hint = true)
     )]
     async fn coverage_gaps(
@@ -3693,8 +3747,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "A requirement's verification chain: each verifying TestCase, its test \
-        functions, and the latest ingested verdict (unknown when no results are loaded).",
+        description = "A requirement's verification chain: each verifying TestCase, its test functions, and the latest \
+        ingested verdict (unknown when no results are loaded).",
         annotations(read_only_hint = true)
     )]
     async fn evidence(
@@ -3773,14 +3827,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "Ingest an external test report (cargo-json | junit) into the results \
-        sidecar. Merges: replaces only the function-level verdicts, keeping any session-log \
-        verdicts. `config` (a Configuration id or qualified name) stores them as that \
-        Configuration's evidence, like `ingest-results --config`; without it they are global, and \
-        in a model with two or more complete Configurations the result carries a `notice` giving \
-        how many matched TestCases vary between products (with `[results] transfer` on, their \
-        global pass counts for no product; ADR-SYS-EVXFER-002). dry_run defaults to true (returns \
-        the verdict delta without writing).",
+        description = "Ingest a test report (cargo-json | junit) into the results sidecar, replacing function-level \
+        verdicts and keeping session-log ones; `config` stores it as one Configuration's evidence.",
         annotations(read_only_hint = false, destructive_hint = false)
     )]
     async fn ingest_results(
@@ -3868,10 +3916,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "Scan .md/.svg files or directories for unresolvable model references \
-        (W099 prose ids, W100 mermaid qnames, W101 SVG sysml:ref, W102 missing local embeds), \
-        plus the advisory W103 (a package _index.md hand-enumerating 3+ of its own members — \
-        membership is generated; see `show <package>`).",
+        description = "Scan .md/.svg files or directories for unresolvable model references (W099-W102), plus the advisory \
+        W103 (a package _index.md listing its own members).",
         annotations(read_only_hint = true)
     )]
     async fn lint_docs(
@@ -3893,12 +3939,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "Return a Diagram element's SOURCE plus its W400-W415 structural findings. \
-        `format` is `plantuml` (default), `mermaid` (generated from the Diagram IR, with `%% ref:` \
-        per node) or `svg` (a static SVG per spec 8.16.5, drawn from the diagram's pins when it is \
-        fully pinned and laid out by the embedded ELK otherwise; a diagram with no shapes is a tool \
-        error). A hand-authored `diagramKind: Mermaid` diagram always returns its own Mermaid body. \
-        Does not render an image.",
+        description = "Return a Diagram's source and its W400-W415 structural findings: format plantuml (default), mermaid \
+        or svg. Does not render an image.",
         annotations(read_only_hint = true)
     )]
     async fn render_diagram(
@@ -3944,8 +3986,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "View-vs-model drift: in-scope elements referenced by no Diagram shape, \
-        and diagram shape refs that resolve to no element (the W402 set).",
+        description = "View-vs-model drift: in-scope elements referenced by no Diagram shape, and diagram shape refs that \
+        resolve to no element (the W402 set).",
         annotations(read_only_hint = true)
     )]
     async fn diagram_coverage(
@@ -4015,8 +4057,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "Synthesise diagram source (Mermaid) from the model graph for a view kind: \
-        traceability | containment | feature | allocation. Embeds %% ref: annotations.",
+        description = "Synthesise Mermaid source from the model graph for a view kind: traceability | containment | feature \
+        | allocation, with %% ref: annotations.",
         annotations(read_only_hint = true)
     )]
     async fn generate_view(
@@ -4140,8 +4182,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "Project the model onto a Configuration (or ad-hoc feature set): \
-        active elements + projected validation findings.",
+        description = "Project the model onto a Configuration (or ad-hoc feature set): active elements + projected \
+        validation findings.",
         annotations(read_only_hint = true)
     )]
     async fn project(
@@ -4158,8 +4200,7 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "Diff two projections' active element sets (a/b may be a Configuration \
-        or an ad-hoc feature set).",
+        description = "Diff two projections' active element sets (a/b may be a Configuration or an ad-hoc feature set).",
         annotations(read_only_hint = true)
     )]
     async fn diff_configs(
@@ -4171,8 +4212,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "Explain whether an element is active under a configuration and why \
-        (effective appliesWhen, referenced features).",
+        description = "Explain whether an element is active under a configuration and why (effective appliesWhen, \
+        referenced features).",
         annotations(read_only_hint = true)
     )]
     async fn why_active(
@@ -4187,9 +4228,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "Run an allow-listed read-only report command (audit, matrix, metrics, …) \
-        over THIS model and return its output. The model root is fixed; arguments that \
-        redirect the model/output or escape the root are refused.",
+        description = "Run an allow-listed read-only report command (audit, matrix, metrics, ...) over this model and \
+        return its output. Arguments that redirect the model or output are refused.",
         annotations(read_only_hint = true)
     )]
     async fn run_report(
@@ -4241,7 +4281,9 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "Create a new element file. Id-identified types (Requirement, TestCase, ADR, PlanningItem, ...) are written as <parent>/<id>.md: give `parent` (+ optional fields.id, else auto-allocated) or a `qname` ending in the id. Package writes <qname>/_index.md; other types <qname>.md. dry_run defaults to true (preview only).",
+        description = "Create an element file. Id-identified types (Requirement, TestCase, ADR, PlanningItem...) go to \
+        <parent>/<id>.md: give `parent` (id from fields.id or allocated) or a `qname` ending in the id. \
+        Others use `qname`.",
         annotations(read_only_hint = false, destructive_hint = false)
     )]
     async fn create_element(
@@ -4306,9 +4348,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "Update an element's frontmatter and/or body. Each top-level key in `fields` replaces that key's whole value \
-            (a null removes it, a new key is appended); every other byte of the file, comments, quoting, blank lines and key order \
-            included, is kept, and the body changes only when `doc` is given. dry_run defaults to true.",
+        description = "Update an element's frontmatter and/or body. Each key in `fields` replaces that key's whole value \
+        (null removes it); every other byte of the file is kept, and the body changes only with `doc`.",
         annotations(read_only_hint = false, destructive_hint = false)
     )]
     async fn update_element(
@@ -4398,13 +4439,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "Edit the feature model with one semantic operation (add, remove, rename, \
-        setGroup, setMandatory, setAbstract, move, addConstraint, removeConstraint, setParameter, removeParameter) through the \
-        guarded write, with its effect on the model's validity: `featureDelta` names the features \
-        that become dead or false-optional, whether the model becomes void and which configurations \
-        become invalid. An edit that makes things worse is not written unless accept_worse is true \
-        (`needsConfirmation`). A commit returns `undo`, the edit that reverses it. dry_run defaults \
-        to true.",
+        description = "Edit the feature model with one semantic operation (add, remove, rename, move, setGroup, \
+        constraints, parameters...); an edit that makes validity worse needs accept_worse. Returns `undo`.",
         annotations(read_only_hint = false, destructive_hint = false)
     )]
     async fn edit_feature(
@@ -4425,7 +4461,7 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "Move/rename an element, rewriting inbound references. dry_run defaults to true.",
+        description = "Move/rename an element, rewriting inbound references.",
         annotations(read_only_hint = false, destructive_hint = false)
     )]
     async fn move_element(
@@ -4482,8 +4518,7 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "Delete an element file. Refuses (blockedBy) if other elements reference \
-        it unless force=true. dry_run defaults to true.",
+        description = "Delete an element file. Refused (blockedBy) while other elements reference it, unless force=true.",
         annotations(read_only_hint = false, destructive_hint = true)
     )]
     async fn delete_element(
@@ -4552,11 +4587,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "Apply an ordered batch of create/update/move/delete operations \
-        atomically (all-or-nothing). dry_run defaults to true. Always read `written`: a batch that \
-        is refused (an operation fails, a policy rule refuses it, or it would introduce a gating \
-        error such as an unresolved reference) returns written:false with a `reason` naming why, \
-        not a tool error. An update keeps every byte of the fields it does not set.",
+        description = "Apply an ordered batch of create/update/move/delete operations atomically (all or nothing). A \
+        refused batch returns written:false with a `reason`, not a tool error: always read `written`.",
         annotations(read_only_hint = false, destructive_hint = true)
     )]
     async fn apply_changes(
@@ -4583,13 +4615,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "Code that no design element or TestCase names (GH #451): the code units under \
-        the [traceCode] roots of .syscribe.toml (cargo crates, build directories, files) that no \
-        implementedBy: or sourceFile: names (itself, a file inside it, or a directory above it), each \
-        with inBaseline, plus stale baseline entries (now traced, missing, or no longer a unit) and, \
-        with `all`, the traced units and what names them; [repos] peers with their own [traceCode] \
-        are checked against their own elements under `peers`. Read-only (refresh the baseline with \
-        `trace-code --write-baseline`). Same data as `trace-code --json`.",
+        description = "Code no design element or TestCase names: untraced code units under the [traceCode] roots, each with \
+        inBaseline, and stale baseline entries; `all` adds the traced units and their names.",
         annotations(read_only_hint = true)
     )]
     async fn trace_code(&self, Parameters(args): Parameters<TraceCodeArgs>) -> Result<CallToolResult, ErrorData> {
@@ -4604,16 +4631,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "Knockout screen of design values (GH #585, ADR-SYS-KNOCKOUT-001): change one value at a \
-        time in memory (near ±10 %, far ×2/×0.5 and range bounds, knockout 0/−v; booleans negated, enumerations \
-        every other literal) and grade it by which in-process checks notice — constraints, budgets, the \
-        Configuration's parameterConstraints, executable scenarios (plants are not run here), optionally \
-        validation findings. Grades: killed, loose, exported, mentioned-only, unnoticed, not-screened; each \
-        subject lists the detectors with the first probe that flipped them, the bracket, mentions, exported build \
-        variables and unwired literal copies in machines, scenario steps and linked constraints. Read-only (the \
-        model is never written, nothing is recorded; recording is `knockout --record` on the CLI). Capped by \
-        max_subjects (200) and timeout_s (60): the rest are not-screened and `truncated` is true. Same data as \
-        `knockout --json`.",
+        description = "Knockout screen of design values: perturb one value at a time in memory and grade it by which checks \
+        notice (killed, loose, exported, mentioned-only, unnoticed). Read-only.",
         annotations(read_only_hint = true)
     )]
     async fn knockout(&self, Parameters(args): Parameters<KnockoutArgs>) -> Result<CallToolResult, ErrorData> {
@@ -4667,14 +4686,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "Requirement quality lint (GH #586, ADR-SYS-REQLINT-001): ISO/IEC/IEEE 29148 checks of the \
-        obligation sentences (shall/must/should) of native Requirements — W110 vague term, W111 escape or open-ended \
-        clause, W112 placeholder, W113 must/should as the modal, W114 two shall in one sentence (opt-in), W115 a bound \
-        with no unit, W116 undefined acronym (opt-in), W117 a word a Term lists under avoid:, W118 EARS pattern \
-        mismatch, W119 waiver problems. A word inside a glossary Term is not reported as vague. Every status by \
-        default. Returns {findings: [{id, file, line, col, item, code, matched, sentence, message, waived, ears, \
-        status}], sentences?: [{id, line, sentence, ears}], enabled, configProblems}. Read-only; waive a finding \
-        with update_element on `lintWaivers:` (code, reason, match?, item?). Same data as `req-lint --json`.",
+        description = "Requirement quality lint (ISO/IEC/IEEE 29148) of shall-sentences: vague terms, escape clauses, \
+        placeholders, unitless bounds, acronyms, EARS (W110-W119), with waivers.",
         annotations(read_only_hint = true)
     )]
     async fn req_lint(&self, Parameters(args): Parameters<ReqLintArgs>) -> Result<CallToolResult, ErrorData> {
@@ -4714,11 +4727,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "The project glossary (GH #586, ADR-SYS-REQLINT-001): every Term (type: Term, or an entry of a \
-        type: Glossary sheet), with [repos] peer Terms mounted by repoImports:. With `word`: the Term that defines it \
-        (by name, synonym, acronym or id) or lists it under avoid:, with its role; with `uses`, the requirements whose \
-        normative text uses it. With `candidates`: the undefined acronyms and vague words the lint flags, with counts \
-        — what to define first. Read-only; create Terms with create_element. Same data as `glossary --json`.",
+        description = "The project glossary (Term elements): every term, the Term defining or avoiding `word` (`uses`: the \
+        requirements using it), or `candidates`: undefined acronyms and vague words.",
         annotations(read_only_hint = true)
     )]
     async fn glossary(&self, Parameters(args): Parameters<GlossaryArgs>) -> Result<CallToolResult, ErrorData> {
@@ -4747,16 +4757,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "Evidence transfer across variants (ADR-SYS-EVXFER-001): every result record of another \
-        Configuration judged for `config` — `transferred` (credited, or shown without credit and why) or `refused` \
-        with the reason (the first differing slice member by qualified name, a staged Configuration, an integrity \
-        level above [results] transfer_max_asil/sil/dal, `transferable: false`, a direct record present, a verdict \
-        that does not transfer). Each row carries `transferredFrom` (the source Configuration) and `direct: false`. \
-        `mode` is `[results] transfer` (off | report | credit); with `off` nothing counts. With transfer on, \
-        `global` lists the global (config-less) evidence of `config`'s TestCases with `source: global` and `state` \
-        `counted` or `withheld` (a global pass counts only when the TestCase's slice is the same in every complete \
-        Configuration, ADR-SYS-EVXFER-002; `reason` names the first differing member). Read-only. Same data as \
-        `results transfer --config <C> --json`.",
+        description = "Evidence transfer across variants: each result record of another Configuration judged for `config`, \
+        transferred (credited or not) or refused with the reason; plus global evidence.",
         annotations(read_only_hint = true)
     )]
     async fn results_transfer(&self, Parameters(args): Parameters<ResultsTransferArgs>) -> Result<CallToolResult, ErrorData> {
@@ -4780,12 +4782,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "Which design elements, requirements and tests a piece of code serves: given a source path, \
-        a directory or `path#symbol`, the elements whose implementedBy: names it (the path itself, a path inside it, \
-        or a directory above it), the requirements they satisfy with their status, and the TestCases that verify \
-        those, plus the TestCases whose sourceFile: names the path. Paths resolve exactly as for W023 and \
-        trace-code. Call it before editing code, to know what the change touches and which tests to run. Read-only. \
-        Same data as `syscribe owners <path> --json`.",
+        description = "Which design elements, requirements and tests a piece of code serves, from a path, directory or \
+        path#symbol. Call it before editing code to know what it touches and which tests to run.",
         annotations(read_only_hint = true)
     )]
     async fn owners(&self, Parameters(args): Parameters<OwnersArgs>) -> Result<CallToolResult, ErrorData> {
@@ -4797,11 +4795,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "List the project's user-defined link types (declared in [linkTypes] of \
-        .syscribe.toml): name, description, inverse, sourceTypes/targetTypes, cardinality, \
-        acyclic, suspect, the built-in link it extends with its relaxed codes and coverage, \
-        and the instance count. Call this before authoring a `links:` field — an undeclared \
-        key is E630. Same data as `link-types --json`.",
+        description = "List the project's user-defined link types ([linkTypes]) with their rules and instance counts. Call \
+        before authoring a `links:` field; an undeclared type is E630.",
         annotations(read_only_hint = true)
     )]
     async fn link_types(
@@ -4813,10 +4808,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "List the effective binding-time stage vocabulary, earliest first: the built-in \
-        compile < load < runtime, refined by [bindingTimes] in .syscribe.toml (name, order, \
-        description, binder, builtin). Call this before authoring a `bindingTime:` — a value that \
-        is not one of these stages is E230. Same data as `binding-times --json`.",
+        description = "List the binding-time stages, earliest first (compile < load < runtime, refined by [bindingTimes]). \
+        Call before authoring `bindingTime:`; any other value is E230.",
         annotations(read_only_hint = true)
     )]
     async fn binding_times(
@@ -4828,11 +4821,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "The variability a Configuration leaves open: every feature and parameter with \
-        a binding window that its effective selection and bindings do not decide, grouped by the \
-        stage it can next be bound at and that stage's binder, plus any whose window already closed \
-        and the three-valued state (satisfied / violated / undetermined) of each applicable \
-        parameterConstraints entry. Same data as `residual --config <id> --json`.",
+        description = "The variability a Configuration leaves open: undecided features and parameters by the stage that can \
+        next bind them, closed windows, and each parameter constraint's state.",
         annotations(read_only_hint = true)
     )]
     async fn residual(&self, Parameters(args): Parameters<ResidualArgs>) -> Result<CallToolResult, ErrorData> {
@@ -4844,10 +4834,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "The stereotype report (REQ-TRS-META-052): with no `def`, the applications of every \
-        stereotype; with `def`, the elements that apply it (or a specialisation); with `group_by` too, \
-        grouped by that tagged value (defaults included), largest group first. Same data as \
-        `meta --json`.",
+        description = "Stereotype report: the applications of every stereotype, or the elements applying one `def` \
+        (specialisations too), optionally grouped by a tagged value.",
         annotations(read_only_hint = true)
     )]
     async fn meta(&self, Parameters(args): Parameters<MetaArgs>) -> Result<CallToolResult, ErrorData> {
@@ -4859,9 +4847,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "Evaluate the project's stereotype gates (REQ-TRS-META-051, -053): `[gates] deny_meta` \
-        conditions and `[[gates.coverage]]` thresholds, the same ones `validate` gates on. Returns \
-        {tripped, denyMeta: [{condition, element}], coverage: [line]}. Read-only.",
+        description = "Evaluate the project's gates (`[gates] deny_meta`, `[[gates.coverage]]`), the ones `validate` gates \
+        on: {tripped, denyMeta, coverage}.",
         annotations(read_only_hint = true)
     )]
     async fn gates(&self, Parameters(_args): Parameters<GatesArgs>) -> Result<CallToolResult, ErrorData> {
@@ -4883,14 +4870,9 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "Executable evidence per requirement (GH #344): runs the scenarios of the \
-        active TestCases whose subject is a state machine, action or composite, in-process, and \
-        grades each requirement executable | executable-weak | descriptive-only | unverified | \
-        not-applicable | budget-pass | budget-fail (an analysis requirement graded by its \
-        budgetChecks), with its scenarios, the coverage of the machines that carry it, mutation \
-        scores and scenarios that claim it without exercising what satisfies it. Same data as \
-        `requirement-coverage --json`; `repos: true` adds the peer requirements local elements \
-        reference, graded on local evidence and tagged `\"repo\"` (`requirement-coverage --repos`).",
+        description = "Executable evidence per requirement: runs the active scenarios of state machines, actions and \
+        composites in-process and grades each requirement (executable, executable-weak, descriptive-only, \
+        unverified...).",
         annotations(read_only_hint = true)
     )]
     async fn requirement_coverage(
@@ -4938,17 +4920,15 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "Executable evidence per architecture element (GH #333): for each software or \
-        hardware part, whether it is executable itself, which executable parts model it, the \
-        models: correspondence findings naming it, how many executable scenarios exercise it, \
-        mutation scores, and how the requirements it satisfies are verified. Same data as \
-        `exec-coverage --json`.",
+        description = "Executable evidence per software/hardware element: modelled or not, the scenarios exercising it, \
+        mutation scores, and how the requirements it satisfies are verified.",
         annotations(read_only_hint = true)
     )]
     async fn exec_coverage(
         &self,
-        Parameters(args): Parameters<ExecEvidenceArgs>,
+        Parameters(args): Parameters<ExecCoverageArgs>,
     ) -> Result<CallToolResult, ErrorData> {
+        let args = ExecEvidenceArgs::from(args);
         let store = self.store.read().await;
         let ev = exec_evidence_of(&store, &args)?;
         let only = resolve_only(&store, args.only.as_deref());
@@ -4958,10 +4938,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "Memory and size of the loaded model: element count, total Markdown \
-        body bytes, the in-memory size of one element record, and this server's resident and \
-        peak resident memory in KiB (Linux only; null elsewhere). Use it to watch growth on \
-        large models.",
+        description = "Size and memory of the loaded model: element count, body bytes, bytes per element record, \
+        resident/peak memory in KiB (Linux).",
         annotations(read_only_hint = true)
     )]
     async fn server_stats(
@@ -4980,10 +4958,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "Inspect the SysMLv2 submodels (packages declaring `sysmlSubmodel: true`): \
-        per package the .sysml/.kerml files parsed, ingested element counts per kind, \
-        unmapped-construct counts (the data behind W543) and the W540-W543 findings. \
-        Same data as `sysml --json`.",
+        description = "Inspect the SysML v2 submodels (`sysmlSubmodel: true` packages): files parsed, element counts per \
+        kind, unmapped constructs and the W540-W544 findings.",
         annotations(read_only_hint = true)
     )]
     async fn sysml_submodels(
@@ -4995,10 +4971,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "Export the model (or the subtree of `package`) as SysML v2 textual \
-        notation: one-way, lossy, export-only (ADR-SYS-SYSMLV2-002). Returns the SysML text \
-        (unsupported elements appear as `// skipped:` comments, fields with no SysML v2 text form as `// dropped:` comments, and a trailing summary); \
-        same text as `export-sysml [<package>]`. Never writes to disk.",
+        description = "Export the model (or one package's subtree) as SysML v2 textual notation: one-way and lossy, \
+        unsupported content as comments. Returns text; never writes to disk.",
         annotations(read_only_hint = true)
     )]
     async fn export_sysml(
@@ -5013,13 +4987,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "Follow one named link from an element: a declared link type (forward), \
-        its inverse (reverse), or a built-in link/reverse-index name. One hop by default; \
-        transitive=true follows to a fixed point, depth=N bounds the hops. Returns \
-        {start, link, direction, results:[{qname,id,type,name,depth,from}]} — same data as \
-        `follow --format json`. A `[repos]` peer element may be the start: it is a leaf (links \
-        inside the peer are not followed), so a reverse link reaches the local elements linking \
-        to it; the result then carries `\"repo\"`.",
+        description = "Follow one named link from an element: a declared link type, its inverse, or a built-in link or \
+        reverse-index name. One hop by default; transitive or depth for more.",
         annotations(read_only_hint = true)
     )]
     async fn follow(
@@ -5059,12 +5028,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "List suspect trace links (a baselined link whose target's content \
-        changed since review, i.e. the W090 set) and, by default, links that have no \
-        baseline yet. Each entry gives the source (id + qname), target ref, and link kind. \
-        Includes `implementedBy: path#symbol` code symbols (kind implementedBy) whose source \
-        changed since baselined, or that have no baseline. \
-        Read-only; deterministic ordering. See suspect_accept to clear a suspect link.",
+        description = "List suspect trace links (target changed since review, W090) and, by default, links with no baseline \
+        yet, code symbols included. Clear one with suspect_accept.",
         annotations(read_only_hint = true)
     )]
     async fn suspect_list(
@@ -5099,13 +5064,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "List trace links by how they were asserted and whether a person reviewed them \
-        (`linkProvenance:`; for an element with no file of its own — a plugin's, annotated-source or SysML v2 \
-        submodel element — its anchor _index.md's `elementLinkProvenance:` keyed by its qualified name): by default those needing attention — rejected by an external check, or asserted \
-        by an agent or inferred and not reviewed. Each entry gives source, target ref, kind, state and the \
-        recorded provenance. Read-only; same data as `link-review list --json`. When you add a trace link with \
-        a write tool, record it on the source as `linkProvenance: {<target>: {method: agent, by: <you>, date}}`; \
-        reviewing a link is a person's action (CLI `link-review accept`) and is refused here.",
+        description = "List trace links by how they were asserted and whether a person reviewed them (linkProvenance); by \
+        default the rejected and unreviewed ones. Reviewing is a person's action, refused here.",
         annotations(read_only_hint = true)
     )]
     async fn link_review_list(
@@ -5123,11 +5083,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "List every Overlay file of imported read-only requirements (ADR-SYS-OVERLAY-001): \
-        target (stable id or package qname), qname, path, state (current | stale | unbaselined | dangling | \
-        invalid | duplicate), import label, the overlay's baseHash and the base's current hash. A stale \
-        overlay's base changed since review (W570). Read-only; same data as `overlay list --json`. \
-        Refreshing baseHash after review stays a CLI action (`overlay accept`).",
+        description = "List the Overlay files of imported read-only requirements with target, path and state (current, \
+        stale, unbaselined, dangling, invalid, duplicate). A stale overlay is W570.",
         annotations(read_only_hint = true)
     )]
     async fn overlay_list(
@@ -5139,17 +5096,9 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "Baseline a reviewed trace link: capture the target's current content \
-        hash into the source's traceBaselines (for an element with no file of its own — a \
-        plugin's, annotated-source package's or SysML v2 submodel's — into its anchor package \
-        _index.md's elementBaselines, keyed by its qualified name), clearing its suspect flag \
-        (W090). Obeys the \
-        write guard — dry_run defaults to true (returns a diff + validation delta, clearing \
-        the link shows the W090 under resolvedWarnings; nothing is written). Pass \
-        dry_run:false to commit. source/target accept a stable id or qualified name; target may \
-        also be an anchored requirement item the source's body cites (REQ-X#slug), baselining \
-        that item only (a by-number REQ-X#5 is refused), or an `implementedBy:` entry \
-        `path#symbol` of the source, as written, baselining that code symbol's source text.",
+        description = "Baseline one reviewed trace link: store the target's content hash on the source (traceBaselines), \
+        clearing its suspect flag (W090). Target may be an element, an anchored item REQ-X#slug or a \
+        path#symbol.",
         annotations(read_only_hint = false)
     )]
     async fn suspect_accept(
@@ -5192,9 +5141,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "List every release Baseline (BL-*) with its id, name, status, date, \
-        scope, gitTag/gitCommit, elementCount, and aggregateHash. Read-only. Sealing a new \
-        baseline is a CLI/CI action (`baseline create`), not an MCP tool.",
+        description = "List every release Baseline (BL-*) with its status, date, scope, git tag/commit, element count and \
+        aggregate hash. Sealing one is the CLI `baseline create`.",
         annotations(read_only_hint = true)
     )]
     async fn baseline_list(
@@ -5230,15 +5178,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "Single-document traceability export (ADR-SYS-TREX-001): every \
-        requirement (native Requirement and SysML RequirementDef/Requirement) with its \
-        identity, derivedFrom/derivedChildren, breakdownAdr, satisfiedBy, verifiedBy (with \
-        ingested verdicts), refinedBy and a computed coverage block (leaf, satisfied, \
-        verified, integrationVerified — the W300/W002/W305 rules), plus a summary. Every \
-        reference is a full qualified name + id; a dangling one is {qname, unresolved: true}. \
-        Optional `config` projects onto a Configuration (inactive elements omitted, the \
-        configuration recorded); `sort` is directory (default) | asc | desc. Same document as \
-        `syscribe trace-export`. Read-only.",
+        description = "Single-document traceability export: every requirement with derivation, breakdownAdr, satisfiedBy, \
+        verifiedBy (with verdicts), refinedBy and a coverage block, plus a summary.",
         annotations(read_only_hint = true)
     )]
     async fn trace_export(
@@ -5273,9 +5214,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "Diff two release baselines by id: element-level added / removed / \
-        changed (keyed by stable id, grouped by type) from their manifests, plus whether the \
-        aggregates are identical. Read-only.",
+        description = "Diff two release baselines by id: elements added, removed and changed (by stable id, grouped by \
+        type), and whether the aggregates match.",
         annotations(read_only_hint = true)
     )]
     async fn baseline_diff(
@@ -5304,9 +5244,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "Verify release baselines: recompute each seal (content proof vs seal vs \
-        manifest) and check git tag↔commit consistency, returning `passed` per baseline. Pass \
-        `ref` for one, or omit to verify all. Read-only.",
+        description = "Verify release baselines (one `ref`, or all): recompute each seal against content and manifest and \
+        check the git tag and commit; `passed` per baseline.",
         annotations(read_only_hint = true)
     )]
     async fn baseline_verify(
@@ -5348,7 +5287,7 @@ impl SyscribeMcp {
             Ok(s) => crate::agentguide::build(&s.model_root, &s.elements),
             Err(_) => crate::agentguide::Guide { root: String::new(), ids: vec![], types: vec![], validate: vec![], gates: vec![], policy: vec![], imported: vec![], transfer: None, req_lint: None },
         };
-        crate::agentguide::mcp_instructions(&guide, self.read_only)
+        instructions_for(&guide, self.read_only, &self.profile)
     }
 }
 
@@ -5381,16 +5320,14 @@ impl ServerHandler for SyscribeMcp {
         Ok(())
     }
 
-    // Filter the generated tool list under --read-only (hides the write tools).
+    // The tools of the active profile, minus the write tools under --read-only, with compacted
+    // schemas (ADR-SYS-MCP-003).
     async fn list_tools(
         &self,
         _request: Option<PaginatedRequestParams>,
         _context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
-        let mut tools = Self::tool_router().list_all();
-        if self.read_only {
-            tools.retain(|t| !is_write_tool(t.name.as_ref()));
-        }
+        let tools = listed_tools(self.read_only, &self.profile);
         Ok(ListToolsResult {
             tools,
             next_cursor: None,
@@ -5409,6 +5346,19 @@ impl ServerHandler for SyscribeMcp {
                 "tool '{}' is disabled in --read-only mode",
                 request.name
             ))]));
+        }
+        // A tool of the server outside the active profile is refused, not run: a client's
+        // per-tool permissions only know the advertised tools (REQ-TRS-MCP-054).
+        if !self.profile.selects(&request.name) {
+            if let Some(group) = toolset::group_of(&request.name) {
+                let spec = self.profile.spec();
+                return Ok(CallToolResult::error(vec![Content::text(format!(
+                    "tool '{name}' is not enabled: it is in the `{group}` group, which the active tool profile `{spec}` does not \
+                     include. Enable it by starting the server with `--tools {spec},{group}` (or `--tools {spec},{name}`), or by adding \
+                     `{group}` to `[mcp] tools` in .syscribe.toml; `tool_help` with tool=\"{name}\" describes it.",
+                    name = request.name
+                ))]));
+            }
         }
         let tcc = ToolCallContext::new(self, request, context);
         Self::tool_router().call(tcc).await
@@ -5750,7 +5700,7 @@ impl ServerHandler for SyscribeMcp {
 /// `syscribe mcp` entry point: build a runtime, load the store, serve over stdio.
 /// `read_only` hides and rejects the write tools (`--read-only`); `watch`
 /// enables the file-watch auto-reload (off with `--no-watch`, REQ-TRS-MCP-048).
-pub fn cmd_mcp(model_root: &Path, read_only: bool, watch: bool) -> anyhow::Result<()> {
+pub fn cmd_mcp(model_root: &Path, read_only: bool, watch: bool, profile: toolset::Profile) -> anyhow::Result<()> {
     memory::tune_allocator();
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -5761,7 +5711,7 @@ pub fn cmd_mcp(model_root: &Path, read_only: bool, watch: bool) -> anyhow::Resul
         // client connects is missed (REQ-TRS-MCP-048).
         let armed = watch.then(|| watch::arm(&store.inputs.roots));
         let store = Arc::new(RwLock::new(store));
-        let handler = SyscribeMcp::new(store.clone(), read_only);
+        let handler = SyscribeMcp::new(store.clone(), read_only, profile);
         // Requests a client sends before `initialize` are answered -32601
         // instead of ending the session (GH #615, REQ-TRS-MCP-051).
         let transport = lifecycle::PreInitGate::new(rmcp::transport::IntoTransport::<

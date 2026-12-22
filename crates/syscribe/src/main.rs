@@ -1000,13 +1000,22 @@ fn main() {
             }
         };
         let _ = ValidateConfig::with_model_root(model_root);
-        println!("{}", agentguide::mcp_instructions(&agentguide::build(model_root, &elems), read_only));
+        let profile = mcp::profile_from_args(subcommand_args, model_root).unwrap_or_else(|m| {
+            eprintln!("{m}");
+            std::process::exit(1);
+        });
+        println!("{}", mcp::instructions_for(&agentguide::build(model_root, &elems), read_only, &profile));
         return;
     }
     if subcommand_args.first().map(String::as_str) == Some("mcp") {
         let read_only = subcommand_args.iter().any(|a| a == "--read-only");
         let watch = !subcommand_args.iter().any(|a| a == "--no-watch");
-        if let Err(e) = mcp::cmd_mcp(model_root, read_only, watch) {
+        // `--tools <spec>` / `[mcp] tools` (ADR-SYS-MCP-003): an unknown name in the flag ends start-up.
+        let profile = mcp::profile_from_args(subcommand_args, model_root).unwrap_or_else(|m| {
+            eprintln!("{m}");
+            std::process::exit(1);
+        });
+        if let Err(e) = mcp::cmd_mcp(model_root, read_only, watch, profile) {
             eprintln!("Error: mcp server failed: {e}");
             std::process::exit(1);
         }

@@ -262,7 +262,7 @@ Use these commands throughout the workflow. Run them in the project root.
 | `syscribe -m model/ done <PI-id>` | Whether the item may be called done and exactly what is missing (steps, questions, blockers, evidence, validate, gates, trace-code); never writes; exit 2 when something is missing |
 | `syscribe -m model/ claim <PI-id> --by <agent-id>` / `release <PI-id>` | Advisory ownership of a `PlanningItem` when several agents share a model (see Part 6e); a claim expires `[agents] claim_ttl` (default 24h) after `claimedAt`, after which `next` offers the item and another agent's `claim` takes it over — re-claim to keep a long task |
 | `syscribe -m model/ scripts list\|run\|validate` | User-authored Rhai extension scripts from the `[scripts]` directory (tooling, not model content) |
-| `syscribe -m model/ mcp [--read-only]` / `lsp` | Run the MCP server / language server for this model |
+| `syscribe -m model/ mcp [--read-only] [--tools core\|standard\|all\|<groups,tools>]` / `lsp` | Run the MCP server / language server for this model; `--tools standard` for clients that load every tool definition (Cursor); `tool_help` lists the rest |
 
 **Before writing a new element:**
 1. `template <type>` — get the frontmatter skeleton

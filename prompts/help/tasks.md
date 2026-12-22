@@ -7,6 +7,8 @@ or `syscribe help --search <keyword>` to find a command by what it does.
     Start a new model                syscribe init [<dir>] [--name <Name>]    (model/_index.md + model/.syscribe.toml; no model needed, never overwrites)
     ... with agent rules and guide   syscribe init --agent-policy --agent-guide AGENTS.md   (then: claude mcp add …, printed by init)
     ... with harness configuration   syscribe init --agent-policy --harness claude-code [--harness cursor]   (CLAUDE.md + .claude/settings.json hooks; see `help agent-guide`)
+    Serve the model to an LLM (MCP)  syscribe -m model/ mcp [--read-only]   (see `help mcp`)
+    ... fewer tools for Cursor etc.  syscribe -m model/ mcp --tools standard   (or [mcp] tools in .syscribe.toml; core | standard | all | groups | tools; `tool_help` lists the rest)
 
 ## Create and edit safely
     Find the next free id            syscribe -m model/ next-id REQ-FX

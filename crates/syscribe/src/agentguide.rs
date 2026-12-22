@@ -433,38 +433,96 @@ pub fn region(text: &str) -> Result<Option<(usize, usize)>, String> {
 }
 
 /// The MCP `initialize` instructions: a short, model-specific orientation (GH #440).
-pub fn mcp_instructions(g: &Guide, read_only: bool) -> String {
+/// The MCP `initialize` instructions. `has(tool)` says whether the session advertises `tool`: a
+/// sentence that names a tool is left out when the tool is not advertised (ADR-SYS-MCP-003).
+/// `profile` is the `--tools` spec when it is not `all`.
+pub fn mcp_instructions(g: &Guide, read_only: bool, has: &dyn Fn(&str) -> bool, profile: Option<&str>) -> String {
     let mut o = String::new();
-    o.push_str("Query and guard-write a Syscribe systems model over MCP. Read tools are token-efficient; ");
-    o.push_str("write tools default to dry_run and refuse commits that leave a dangling reference or link-type error; ");
-    o.push_str("every other new error is listed in the delta with gating:false, so read newErrors. ");
-    o.push_str("Relationship vocabulary is per-project: call the `link_types` tool to discover the project's declared link types before authoring a `links:` field, and never invent an undeclared one (E630); use `follow` to traverse any link. ");
-    o.push_str("The server watches the model files and reloads automatically when they change on disk (unless started with --no-watch); call `reload` only to force a re-read.\n\n");
+    o.push_str("Query and guard-write a Syscribe systems model over MCP. Read tools are token-efficient");
+    if read_only {
+        o.push_str(". ");
+    } else {
+        o.push_str("; write tools default to dry_run and refuse commits that leave a dangling reference or link-type error; ");
+        o.push_str("every other new error is listed in the delta with gating:false, so read newErrors. ");
+    }
+    if has("link_types") {
+        o.push_str("Relationship vocabulary is per-project: call the `link_types` tool to discover the project's declared link types before authoring a `links:` field, and never invent an undeclared one (E630)");
+    } else {
+        o.push_str("Relationship vocabulary is per-project: never invent an undeclared link type in a `links:` field (E630)");
+    }
+    o.push_str(if has("follow") { "; use `follow` to traverse any link. " } else { ". " });
+    o.push_str("The server watches the model files and reloads automatically when they change on disk (unless started with --no-watch); call `reload` only to force a re-read.\n");
+    o.push_str("`tool_help` gives any tool's full help and input schema");
+    match profile {
+        Some(spec) => o.push_str(&format!(
+            "; this session advertises the tool profile `{spec}`, and `tool_help` with no argument also lists the tools it leaves out (enable them with `syscribe mcp --tools <profile|group|tool,...>` or `[mcp] tools` in .syscribe.toml).\n\n"
+        )),
+        None => o.push_str(".\n\n"),
+    }
     if read_only {
         o.push_str("This server is READ-ONLY: it exposes no tool that writes.\n\n");
     }
-    o.push_str("Orient first: `describe_type` (fields, status vocabulary, the commands that act on a type), `gates`, `link_types`, `explain_finding`.\n");
-    if !read_only {
-        o.push_str("Add an element: `next_id` → `template` → `create_element` (dry_run, read the delta, then dry_run:false) → `validate_element`. Change one: `update_element` (dry_run first). ");
+    let named = |list: &[&str]| list.iter().filter(|t| has(t)).map(|t| format!("`{t}`")).collect::<Vec<_>>().join(", ");
+    o.push_str(&format!("Orient first: {}.\n", named(&["describe_type", "gates", "link_types", "explain_finding"])));
+    if has("create_element") {
+        o.push_str("Add an element: `next_id` → `template` → `create_element` (dry_run, read the delta, then dry_run:false) → `validate_element`. ");
     }
-    o.push_str("Before changing code, `owners` lists the design elements, requirements and tests a source path serves.\n");
-    o.push_str("Brief a PlanningItem with `context` (requirement text and ancestry, satisfying design and its code paths, hazards). ");
-    o.push_str("Pick work with `next_item`. Before calling it done run `done_check` for the item (it covers steps, questions, blockers, evidence, validate, gates and trace-code); `ready` must be true.\n");
-    o.push_str("Before calling work done run `validate` and `gates`; neither may report an error or a tripped gate.\n");
-    o.push_str("Rules: never invent an id (`next_id`); never set `claimedBy`/`claimedAt` through a tool — ownership is the CLI `syscribe claim`/`release`; ");
-    if read_only {
-        o.push_str("`questions` lists the PlanningItems' open decisions and `steps` shows a PlanningItem's breakdown; ");
-    } else {
-        o.push_str("when blocked on a decision record it with the `question` tool instead of guessing (`questions` lists the open ones, `steps` shows a PlanningItem's breakdown); ");
+    if has("update_element") {
+        o.push_str("Change one: `update_element` (dry_run first). ");
+    }
+    if has("owners") {
+        o.push_str("Before changing code, `owners` lists the design elements, requirements and tests a source path serves.\n");
+    }
+    if has("context") {
+        o.push_str("Brief a PlanningItem with `context` (requirement text and ancestry, satisfying design and its code paths, hazards).");
+    }
+    if has("next_item") {
+        o.push_str(" Pick work with `next_item`.");
+    }
+    if has("done_check") {
+        o.push_str(" Before calling it done run `done_check` for the item (it covers steps, questions, blockers, evidence, validate, gates and trace-code); `ready` must be true.");
+    }
+    o.push('\n');
+    if has("validate") && has("gates") {
+        o.push_str("Before calling work done run `validate` and `gates`; neither may report an error or a tripped gate.\n");
+    }
+    o.push_str(if has("next_id") { "Rules: never invent an id (`next_id`); never" } else { "Rules: never invent an id; never" });
+    o.push_str(" set `claimedBy`/`claimedAt` through a tool — ownership is the CLI `syscribe claim`/`release`; ");
+    let browse = match (has("questions"), has("steps")) {
+        (true, true) => "`questions` lists the open ones, `steps` shows a PlanningItem's breakdown",
+        (true, false) => "`questions` lists the open ones",
+        (false, true) => "`steps` shows a PlanningItem's breakdown",
+        (false, false) => "",
+    };
+    if !read_only && has("question") {
+        o.push_str("when blocked on a decision record it with the `question` tool instead of guessing");
+        if !browse.is_empty() {
+            o.push_str(&format!(" ({browse})"));
+        }
+        o.push_str("; ");
+    } else if !read_only {
+        o.push_str("when blocked on a decision record it as a question on the PlanningItem instead of guessing; ");
+    } else if !browse.is_empty() {
+        o.push_str(&format!("{}; ", browse.replace("the open ones", "the PlanningItems' open decisions")));
     }
     o.push_str("cite one requirement item by its anchor (`{#slug}` after the item's number, cited as `REQ-X#slug`), not by number, and a question as `PI-X#Q3` (W092 flags a dangling one); ");
     o.push_str("write a design value as a value reference `{{Elem.attr}}` instead of copying the number (E331 flags an unresolvable one, W096 a stale copy of a previous value); ");
     if !g.imported.is_empty() {
-        o.push_str("never edit a file under an `importedFrom:` package — its base files belong to the source tool; `update_element` on an imported requirement writes its overlay, and a source-owned field (`name`, the text) is changed in the source and re-imported; a stale overlay (W570) is re-reviewed, then accepted with the CLI `syscribe overlay accept <id>`; ");
+        o.push_str("never edit a file under an `importedFrom:` package — its base files belong to the source tool; ");
+        o.push_str(if has("update_element") { "`update_element`" } else { "an update" });
+        o.push_str(" on an imported requirement writes its overlay, and a source-owned field (`name`, the text) is changed in the source and re-imported; a stale overlay (W570) is re-reviewed, then accepted with the CLI `syscribe overlay accept <id>`; ");
     }
-    o.push_str("a trace link you add is your assertion, not a reviewed one — record it on the source as `linkProvenance: {<target>: {method: agent, by, date}}` and leave `reviewedBy` to a person (`link_review_list`); ");
+    o.push_str("a trace link you add is your assertion, not a reviewed one — record it on the source as `linkProvenance: {<target>: {method: agent, by, date}}` and leave `reviewedBy` to a person");
+    o.push_str(if has("link_review_list") { " (`link_review_list`); " } else { "; " });
     o.push_str("amend, never silently edit, an accepted ADR or approved Requirement — append an `amendments:` entry `{date, by, reason, kind: clarification|scope-change, ref?}` (a scope-change needs `ref` to the owner's answered question or ReviewRecord); ");
-    o.push_str("a `status` outside the type's vocabulary is refused; pass `by`, `reason`, `commit` and `expect_hash` to a write tool to attribute it, commit just that change and refuse a stale edit (`log` reads the history).\n\n");
+    o.push_str("a `status` outside the type's vocabulary is refused");
+    if !read_only {
+        o.push_str("; pass `by`, `reason`, `commit` and `expect_hash` to a write tool to attribute it, commit just that change and refuse a stale edit");
+        if has("log") {
+            o.push_str(" (`log` reads the history)");
+        }
+    }
+    o.push_str(".\n\n");
     o.push_str("Id prefixes: ");
     o.push_str(
         &g.ids
