@@ -206,8 +206,16 @@ impl<'a> StageContext<'a> {
         }
     }
 
-    /// The **effective** (inherited plus own) feature selection of Configuration `i`, canonical keys.
+    /// The **explicit** (inherited plus own, and derived abstract values) feature selection of
+    /// Configuration `i`, canonical keys — what the feature-tree closure starts from
+    /// ([`crate::resolved_variability::feature_states`]); it never names an implied feature.
     pub fn effective_selection(&self, i: usize) -> BTreeMap<String, bool> {
+        variability::canon_selection(&self.elements[i].frontmatter.explicit_feature_selections(), &self.alias)
+    }
+
+    /// The **closed** effective selection of Configuration `i` (`ADR-SYS-CFGVAL-002`): the explicit
+    /// one plus every feature the tree implies, canonical keys.
+    pub fn closed_selection(&self, i: usize) -> BTreeMap<String, bool> {
         variability::canon_selection(&self.elements[i].frontmatter.feature_selections(), &self.alias)
     }
 
@@ -306,6 +314,27 @@ impl StageContext<'_> {
                 .is_some_and(|&c| self.stage(c).map_or(true, |s| s <= view));
             if !decided {
                 open.insert(fd.qualified_name.clone());
+            }
+        }
+        if open.is_empty() {
+            return open;
+        }
+        // The feature-tree closure (`ADR-SYS-CFGVAL-002` decision 4): a mandatory member no
+        // Configuration of the chain names takes its parent's state, so it is open while its parent
+        // is; a feature the closure selects is not open.
+        let implied = self.elements[cfg_idx].frontmatter.implied_feature_selections();
+        open.retain(|q| !implied.contains_key(q));
+        let named: std::collections::HashSet<String> = chain.iter().flat_map(|&c| self.own_selection(c).into_keys()).collect();
+        let tree = crate::feature_tree::feature_tree(self.elements);
+        loop {
+            let before = open.len();
+            for n in &tree {
+                if n.mandatory && !named.contains(&n.qname) && !implied.contains_key(&n.qname) && n.parent.as_ref().is_some_and(|p| open.contains(p)) {
+                    open.insert(n.qname.clone());
+                }
+            }
+            if open.len() == before {
+                break;
             }
         }
         open

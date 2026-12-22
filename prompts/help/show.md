@@ -10,6 +10,13 @@ features, which are `FeatureDef` elements), and its documentation body. Accepts 
 name (Pkg::Sub::Name) or a stable id (REQ-*, TC-*, SG-*, …). User-defined links
 (`links:`) appear as one `links.<type>` row per link type.
 
+A `Configuration` gets a `## Feature selections` table of its effective selection (spec §9.8,
+ADR-SYS-CFGVAL-002): an entry it inherits is marked `(inherited)`, a derived abstract value
+`(derived …)`, and a feature it does not name but the feature tree selects `(implied by <child>)`
+(an ancestor of a selected feature) or `(mandatory)` (a mandatory member of a selected parent, or
+a mandatory top-level feature). `--json` adds `featureSelections`: one item per selection with
+`feature`, `selected`, `source` (`kind`: own, inherited, abstract, implied, mandatory) and `stage`.
+
 An `ADR` or `Requirement` with `amendments:` (GH #454) gets an `## Amendments` table before
 the documentation body — one row per well-formed entry in authored order: Date, Kind
 (`clarification`/`scope-change`), By, Reason, Ref. Add an entry with

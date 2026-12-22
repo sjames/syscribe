@@ -1712,6 +1712,23 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
         }
         unknown_keys.sort_unstable();
         for key in unknown_keys {
+            // `defaultValue:` was once documented for a FeatureDef and never part of the format
+            // (ADR-SYS-CFGVAL-002, REQ-TRS-CFGVAL-011): name what does what it was meant to.
+            if key == "defaultValue" && matches!(fm.element_type, Some(ElementType::FeatureDef)) {
+                findings.push(warning(
+                    "W047",
+                    &file,
+                    &format!(
+                        "unrecognized frontmatter field 'defaultValue' on feature '{}' — a feature has no default \
+                         selection: a feature a Configuration does not name takes its value from the Configuration's \
+                         effective selection (§9.10). To have it in every product whose parent is, declare it \
+                         `mandatory: true`; otherwise write it in each Configuration's `features:` map, or once in a \
+                         shared base Configuration that the others name in `derivedFrom:`",
+                        elem.qualified_name
+                    ),
+                ));
+                continue;
+            }
             findings.push(warning(
                 "W047",
                 &file,

@@ -6,7 +6,10 @@
 
 ## DESCRIPTION
 Resolves a Configuration's feature selections and parameter bindings into a set of
-named build variables and emits them in the requested format. By default the
+named build variables and emits them in the requested format. The selections are the
+Configuration's effective selection (spec §9.8, ADR-SYS-CFGVAL-002): a feature it does not
+name but the feature tree implies — an ancestor of a selected feature, a mandatory member
+of a selected parent, a mandatory top-level feature — is selected and emits `whenSelected`. By default the
 configuration is SAT-validated before output; use --no-validate to skip.
 
 Variable resolution order (last writer wins):

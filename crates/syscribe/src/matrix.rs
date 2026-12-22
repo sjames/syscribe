@@ -174,6 +174,9 @@ pub fn cmd_matrix_features(elements: &[RawElement], json: bool) {
     feats.sort_by_key(|e| e.qualified_name.clone());
 
     let selected = |sel: &BTreeMap<String, bool>, q: &str| sel.get(q).copied().unwrap_or(false);
+    // The selections the feature tree implies rather than the Configuration names
+    // (ADR-SYS-CFGVAL-002): `(✓)` in the text grid, `implied` in JSON.
+    let implied: Vec<BTreeMap<String, Option<String>>> = configs.iter().map(|c| c.frontmatter.implied_feature_selections()).collect();
 
     if json {
         let columns: Vec<String> = cfg_sel.iter().map(|(c, _)| c.clone()).collect();
@@ -181,10 +184,18 @@ pub fn cmd_matrix_features(elements: &[RawElement], json: bool) {
             .iter()
             .map(|fd| {
                 let mut cells = serde_json::Map::new();
-                for (cid, sel) in &cfg_sel {
+                let mut why = serde_json::Map::new();
+                for ((cid, sel), imp) in cfg_sel.iter().zip(&implied) {
                     cells.insert(cid.clone(), json!(selected(sel, &fd.qualified_name)));
+                    if let Some(by) = imp.get(&fd.qualified_name) {
+                        why.insert(cid.clone(), json!(if by.is_some() { "implied" } else { "mandatory" }));
+                    }
                 }
-                json!({ "feature": fd.qualified_name, "cells": cells })
+                let mut row = json!({ "feature": fd.qualified_name, "cells": cells });
+                if !why.is_empty() {
+                    row["implied"] = serde_json::Value::Object(why);
+                }
+                row
             })
             .collect();
         let doc = json!({
@@ -214,13 +225,22 @@ pub fn cmd_matrix_features(elements: &[RawElement], json: bool) {
     println!();
     for fd in &feats {
         print!("| {} |", fd.qualified_name);
-        for (_, sel) in &cfg_sel {
-            print!(" {} |", if selected(sel, &fd.qualified_name) { "✓" } else { "" });
+        for ((_, sel), imp) in cfg_sel.iter().zip(&implied) {
+            let cell = match (selected(sel, &fd.qualified_name), imp.contains_key(&fd.qualified_name)) {
+                (true, true) => "(✓)",
+                (true, false) => "✓",
+                _ => "",
+            };
+            print!(" {} |", cell);
         }
         println!();
     }
     println!();
-    println!("Legend: ✓ selected");
+    if implied.iter().any(|m| !m.is_empty()) {
+        println!("Legend: ✓ selected · (✓) implied by the feature tree (an ancestor of a selected feature, or a mandatory feature), not named by the Configuration");
+    } else {
+        println!("Legend: ✓ selected");
+    }
 }
 
 /// One participating TestCase of a column: `(effective appliesWhen, verifies, verdict, is_draft, transferred from,

@@ -64,7 +64,7 @@ fn spec_for(cmd: &str) -> Option<Spec> {
         "residual" => &[("--config", Value), ("--json", Switch)],
         "params" => &[("--json", Switch), ("--config", Value), ("--stage", Value), ("--out", Value), ("--schema", Value), ("--allow-open", Switch), ("--deny", ValueOrEq)],
         "sysml" | "link-types" | "binding-times" | "testplan" | "conduits" | "review" | "features" | "feature" => &[("--json", Switch)],
-        "configure" => &[("--json", Switch), ("--stage", Value)],
+        "configure" => &[("--json", Switch), ("--stage", Value), ("--open", Switch)],
         "export-html" => &[("--out", Value), ("--css", Value), ("--repos", Switch)],
         "matrix" => &[
             ("--json", Switch),

@@ -24,3 +24,9 @@ only `Nav::Gps` and `Nav::Map`), an element with `appliesWhen: Features::Nav` sh
 
 At a staged Configuration, an element gated on a `mandatory` member of an undecided feature shall
 be variant-retained, not dropped.
+
+`show <Configuration>` (text and `--json` `featureSelections`) and `configure` (text and
+`provenance.selections`) shall give each selection's source — `own`, `inherited`, `abstract`,
+`implied` with the selected child, or `mandatory` — and `matrix --features` shall show a selection
+the tree implies as `(✓)`, apart from an authored `✓`. `params export` shall produce the same
+`projection-hash` for a Configuration as before this requirement.

@@ -21,8 +21,15 @@ Configuration's projected model verifies the requirement (`verificationMethod:
 analysis` and every `budgetChecks:` entry passes, the rule `validate` and
 `requirement-coverage` apply; REQ-TRS-BUD-007): verified by budget analysis, not
 a TestCase, and counted as covered. In the flat view the row shows `budget`, and
-its JSON row carries `"verifiedBy": "budget"`. A Configuration with a `derivedFrom:` base contributes
-its effective (inherited + own) selection, spec §9.8.
+its JSON row carries `"verifiedBy": "budget"`. Each column is the Configuration's effective selection
+(spec §9.8, ADR-SYS-CFGVAL-002): its own and inherited entries plus what the feature tree implies
+— an unnamed ancestor of a selected feature, an unnamed mandatory member of a selected parent, a
+mandatory top-level feature.
+
+`--features` shows the Feature × Configuration selection grid: `✓` a feature the Configuration
+(or a `derivedFrom:` ancestor) selects, `(✓)` one the feature tree selects for it although it is
+not named; `--json` gives each row an `implied` map (Configuration → `implied` or `mandatory`) for
+those cells.
 
 `--stage <stage>` shows the grid as it can be known at that binding stage (ADR-SYS-BT-001):
 a feature whose binding window extends beyond the stage and that the column's

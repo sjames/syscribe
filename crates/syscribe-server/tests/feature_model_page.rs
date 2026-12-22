@@ -234,7 +234,10 @@ async fn a_saved_completion_is_a_valid_configuration_the_analysis_accepts() {
     let analysis: Value = serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
     let invalid = analysis["invalidConfigurations"].to_string();
     assert!(!invalid.contains("CONF-GEN-001"), "the saved product is valid: {analysis}");
-    assert!(invalid.contains("CONF-FAST-001"), "the hand-written partial configuration, which leaves a mandatory feature out, is not: {analysis}");
+    // The hand-written configuration names only Electric: its ancestors and the mandatory Wheels follow the
+    // feature tree (ADR-SYS-CFGVAL-002), so it is structurally valid; the Charger that Electric requires is
+    // `validate`'s E219, which the structural list leaves out. Before GH #623 the unnamed Wheels made it invalid.
+    assert!(!invalid.contains("CONF-FAST-001"), "a configuration that leaves a mandatory feature unnamed is structurally valid: {analysis}");
 
     let resp = app.oneshot(Request::builder().uri("/api/feature-model/configurations").body(Body::empty()).unwrap()).await.unwrap();
     let list: Value = serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap();

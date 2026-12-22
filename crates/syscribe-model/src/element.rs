@@ -3041,6 +3041,12 @@ pub struct InheritedConfiguration {
     /// Abstract features whose value in `features` was derived from the concrete selection
     /// (an abstract feature is not a choice, `E238`) rather than authored or inherited.
     pub derived: Vec<String>,
+    /// Features `features` selects because the feature tree implies them, not because the
+    /// Configuration or an ancestor names them (`ADR-SYS-CFGVAL-002`, `REQ-TRS-CFGVAL-007`): the
+    /// value is `Some(child)` for an unnamed ancestor of the selected `child`, `None` for an
+    /// unnamed mandatory member of a selected parent (or a mandatory top-level feature). Always
+    /// `true` in `features`. See `crate::config_inherit::close_selections`.
+    pub implied: std::collections::BTreeMap<String, Option<String>>,
 }
 
 impl RawFrontmatter {
@@ -3050,11 +3056,33 @@ impl RawFrontmatter {
     /// inherited ones). Returns an empty map for elements that are not
     /// configurations or that declare (and inherit) no selections. Use
     /// [`RawFrontmatter::declared_feature_selections`] for the authored map only.
+    ///
+    /// This is the Configuration's **effective selection** (`ADR-SYS-CFGVAL-002`): it also
+    /// contains, as `true`, every feature the feature tree implies (an unnamed ancestor of a
+    /// selected feature, an unnamed mandatory member of a selected parent, a mandatory top-level
+    /// feature) — see [`RawFrontmatter::implied_feature_selections`] for which, and
+    /// [`RawFrontmatter::explicit_feature_selections`] for the selection without them.
     pub fn feature_selections(&self) -> std::collections::BTreeMap<String, bool> {
         if let Some(inh) = &self.inherited {
             return inh.features.clone();
         }
         self.declared_feature_selections()
+    }
+
+    /// The effective selection without what the feature tree implies: own and inherited entries
+    /// and the derived values of abstract features (`REQ-TRS-CFGVAL-007` #explicit).
+    pub fn explicit_feature_selections(&self) -> std::collections::BTreeMap<String, bool> {
+        match &self.inherited {
+            Some(inh) => inh.features.iter().filter(|(k, _)| !inh.implied.contains_key(*k)).map(|(k, v)| (k.clone(), *v)).collect(),
+            None => self.declared_feature_selections(),
+        }
+    }
+
+    /// The features the feature tree adds to the effective selection, each with the selected child
+    /// that implies it (`None` for a mandatory feature). Empty for anything but a closed
+    /// `Configuration`.
+    pub fn implied_feature_selections(&self) -> std::collections::BTreeMap<String, Option<String>> {
+        self.inherited.as_ref().map(|i| i.implied.clone()).unwrap_or_default()
     }
 
     /// The **effective** `parameterBindings:` of a `Configuration` — own entries

@@ -672,6 +672,14 @@ pub fn show_json(elements: &[RawElement], resolver: &Resolver, full: &[RawElemen
     if let Some(base) = full.iter().find(|e| e.qualified_name == elem.qualified_name) {
         v["doc"] = serde_json::Value::String(base.doc.clone());
     }
+    // A Configuration's effective selection with the source of each entry (ADR-SYS-CFGVAL-002):
+    // own, inherited, abstract, implied (by a selected child) or mandatory.
+    if elem.frontmatter.element_type.as_ref() == Some(&ElementType::Configuration) {
+        if let Some(idx) = full.iter().position(|e| e.qualified_name == elem.qualified_name) {
+            let p = syscribe_model::provenance::provenance(full, idx);
+            v["featureSelections"] = syscribe_model::provenance::to_json(&p)["selections"].clone();
+        }
+    }
     if let Some(c) = config {
         v["config"] = serde_json::Value::String(c.to_string());
         let bs = entry_bindings(full, c, &elem.qualified_name);
@@ -1129,21 +1137,29 @@ pub fn cmd_show(
             } else {
                 None
             };
+            // ADR-SYS-CFGVAL-002: the features the feature tree implies are part of it, marked.
+            let implied = fm.implied_feature_selections();
             let any_inherited = own.as_ref().is_some_and(|o| {
-                sel.keys().any(|k| !o.contains_key(k) && !fm.inherited.as_ref().is_some_and(|i| i.derived.contains(k)))
+                sel.keys().any(|k| !o.contains_key(k) && !implied.contains_key(k) && !fm.inherited.as_ref().is_some_and(|i| i.derived.contains(k)))
             });
             if any_inherited {
                 println!("_Effective selection — entries marked (inherited) come from the derivedFrom base._");
+                println!();
+            }
+            if !implied.is_empty() {
+                println!("_Entries marked (implied by …) or (mandatory) are not named: the feature tree selects them._");
                 println!();
             }
             println!("| Feature | Selected |");
             println!("|---|---|");
             for (feat, on) in &sel {
                 let derived = fm.inherited.as_ref().is_some_and(|i| i.derived.contains(feat));
-                let mark = match &own {
-                    _ if derived => " (derived: an abstract feature follows from the concrete ones)",
-                    Some(o) if !o.contains_key(feat) => " (inherited)",
-                    _ => "",
+                let mark = match (&own, implied.get(feat)) {
+                    _ if derived => " (derived: an abstract feature follows from the concrete ones)".to_string(),
+                    (_, Some(Some(child))) => format!(" (implied by {child})"),
+                    (_, Some(None)) => " (mandatory)".to_string(),
+                    (Some(o), None) if !o.contains_key(feat) => " (inherited)".to_string(),
+                    _ => String::new(),
                 };
                 println!("| {} | {}{} |", feat, on, mark);
             }
@@ -3731,12 +3747,13 @@ fn provenance_for(elements: &[RawElement], conf: &str) -> Option<syscribe_model:
     Some(syscribe_model::provenance::provenance(elements, idx))
 }
 
-/// `configure <Configuration>`: assisted configuration (REQ-TRS-FMA-008). Treats
-/// the configuration's `features:` as a partial selection and reports
-/// satisfiability + forced/free features. Exit `1` if the partial selection is
-/// contradictory; dormant (exit 0) with no feature model.
-pub fn cmd_configure(elements: &[RawElement], conf: &str, json: bool, stage: Option<&str>) {
-    use syscribe_model::feature_model::{configure, ConfigureOutcome};
+/// `configure <Configuration>`: assisted configuration (REQ-TRS-FMA-008, REQ-TRS-CFGVAL-010).
+/// Reads the Configuration's effective selection as `validate` does (the features it leaves open
+/// are open, every other absent one deselected) — or, with `open`, every feature it does not name
+/// as open — and reports satisfiability + forced/free features and each selection's source. Exit
+/// `1` if the selection is contradictory; dormant (exit 0) with no feature model.
+pub fn cmd_configure(elements: &[RawElement], conf: &str, json: bool, stage: Option<&str>, open: bool) {
+    use syscribe_model::feature_model::{configure, configure_open, ConfigureOutcome};
     // REQ-TRS-BT-018: `--stage S` restricts the reported choices to features whose binding
     // window contains S (a feature with no window is unrestricted).
     let stage_bt = match stage {
@@ -3756,7 +3773,8 @@ pub fn cmd_configure(elements: &[RawElement], conf: &str, json: bool, stage: Opt
             Some(st) => names.into_iter().filter(|n| windows.get(n).map_or(true, |w| w.contains(st))).collect(),
         }
     };
-    match configure(elements, conf) {
+    let outcome = if open { configure_open(elements, conf) } else { configure(elements, conf) };
+    match outcome {
         ConfigureOutcome::Dormant => {
             if json {
                 println!("[]");
@@ -3778,6 +3796,7 @@ pub fn cmd_configure(elements: &[RawElement], conf: &str, json: bool, stage: Opt
                     "forcedFalse": forced_false,
                     "free": free,
                     "stage": stage_bt.map(|s| s.name()),
+                    "reading": if open { "open" } else { "closed" },
                     "explanation": explanation,
                     "provenance": provenance_for(elements, conf).map(|p| syscribe_model::provenance::to_json(&p)),
                 });
@@ -3787,6 +3806,9 @@ pub fn cmd_configure(elements: &[RawElement], conf: &str, json: bool, stage: Opt
                 println!();
                 if let Some(st) = stage_bt {
                     println!("- stage: {} (only features whose binding window contains it are listed)", st.name());
+                }
+                if open {
+                    println!("- reading: open (every feature the Configuration does not name is open)");
                 }
                 println!("- satisfiable: {}", satisfiable);
                 if let Some(e) = &explanation {
@@ -3799,6 +3821,16 @@ pub fn cmd_configure(elements: &[RawElement], conf: &str, json: bool, stage: Opt
                     println!("- free: {}", or_none(&free));
                 }
                 if let Some(p) = provenance_for(elements, conf) {
+                    if !p.selections.is_empty() {
+                        println!();
+                        println!("## Feature selections");
+                        println!();
+                        println!("| Feature | Selected | Source | Stage |");
+                        println!("|---|---|---|---|");
+                        for s in &p.selections {
+                            println!("| {} | {} | {} | {} |", s.feature, s.selected, s.source.describe(), s.stage.as_deref().unwrap_or("—"));
+                        }
+                    }
                     print_config_provenance(&p, None);
                 }
             }
@@ -5333,6 +5365,8 @@ status: draft
 featureModel: Features::MyFeatureDef
 # features: a map of <FeatureDef qualified name>: true/false (§9.8).
 # This is the only selection syntax honored by `matrix` and appliesWhen eval.
+# Name only the choices: a parent of a selected feature and a mandatory member
+# of a selected parent are selected without an entry (`show` marks them).
 features:
   Features::FeatureA: true
   Features::FeatureB: false

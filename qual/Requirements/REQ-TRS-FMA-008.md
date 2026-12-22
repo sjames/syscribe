@@ -11,7 +11,7 @@ The tool **shall** provide an assisted-configuration command, `configure <Config
 
 ### Partial-selection semantics
 
-- The named `Configuration`'s `features:` entries are treated as a **partial assignment** (assumptions): a feature set `true`/`false` is **fixed**; a feature **absent** from the map is **open** (free to be decided). This deliberately differs from the closed-world configuration-validity check ([[REQ-TRS-FMA-004]]), which treats absent features as deselected.
+- The named `Configuration`'s `features:` entries are treated as a **partial assignment** (assumptions): a feature set `true`/`false` is **fixed**; a feature **absent** from the map is **open** (free to be decided) when `configure` runs with `--open`, or when the Configuration is `draft`, staged with that feature still open, or empty. Without `--open`, a complete Configuration is read as `validate` reads it, absent features deselected (GH #623, ADR-SYS-CFGVAL-002), so satisfiable means valid; the closed-world check ([[REQ-TRS-FMA-004]]) is the same reading.
 
 ### Output
 
@@ -31,4 +31,4 @@ For the encoded model `Φ` and the partial assignment `P`:
 
 **Source:** ADR-FM-002.
 
-**Acceptance criteria:** Given `A requires B` with a partial selection `{A: true}` (B open), `configure` reports satisfiable, `B` forced-true, and any unrelated optional feature free. A contradictory partial selection (e.g. `{A: true, B: false}` with `A requires B`) is reported unsatisfiable with an explanation naming the conflict and exits `1`. With no `FeatureDef`, it prints a notice and exits `0`. Output is identical across runs.
+**Acceptance criteria:** Given `A requires B` with a partial selection `{A: true}` (B open, `configure --open`), `configure` reports satisfiable, `B` forced-true, and any unrelated optional feature free. A contradictory partial selection (e.g. `{A: true, B: false}` with `A requires B`) is reported unsatisfiable with an explanation naming the conflict and exits `1`. With no `FeatureDef`, it prints a notice and exits `0`. Output is identical across runs.

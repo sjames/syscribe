@@ -4,7 +4,7 @@ tc_TRS_FMA_008() {
 
     # Scenario: forced + free features from a partial selection {A: true}, A requires B.
     SCENARIO_NAME="configure reports forced and free features"; printf "  ▶ %s\n" "$SCENARIO_NAME"
-    local j; j=$("$SYSCRIBE" -m "$M" configure CONF-FMA8-PARTIAL-001 --json 2>/dev/null || true)
+    local j; j=$("$SYSCRIBE" -m "$M" configure CONF-FMA8-PARTIAL-001 --open --json 2>/dev/null || true)
     printf '%s' "$j" | jq -e '.satisfiable == true' >/dev/null 2>&1 \
         && pass "partial selection is satisfiable" || fail "partial selection not satisfiable"
     printf '%s' "$j" | jq -e '.forcedTrue | index("Features::B")' >/dev/null 2>&1 \

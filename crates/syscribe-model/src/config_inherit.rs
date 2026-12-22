@@ -206,7 +206,7 @@ fn effective(
     let own_sel = variability::canon_selection(&fm.declared_feature_selections(), alias);
     let own_bind = fm.parameter_bindings.clone();
     let result = match base_of.get(&i) {
-        None => InheritedConfiguration { features: own_sel, parameter_bindings: own_bind, derived: Vec::new() },
+        None => InheritedConfiguration { features: own_sel, parameter_bindings: own_bind, ..Default::default() },
         Some(&b) => {
             let base = effective(b, elements, base_of, alias, memo);
             // features: base overlaid by own.
@@ -246,7 +246,7 @@ fn effective(
             } else {
                 Some(serde_yaml::Value::Mapping(merged))
             };
-            InheritedConfiguration { features, parameter_bindings, derived: Vec::new() }
+            InheritedConfiguration { features, parameter_bindings, ..Default::default() }
         }
     };
     memo.insert(i, result.clone());
@@ -271,9 +271,82 @@ pub fn apply_configuration_inheritance(elements: &mut [RawElement]) {
         e.frontmatter.inherited = None;
     }
     inherit_selections(elements);
+    // The tree closure first, so that the abstract features are derived from a selection in which
+    // the unnamed mandatory members and ancestors are already on (`ADR-SYS-CFGVAL-002`).
+    close_selections(elements);
     // An abstract feature's value is derived from each Configuration's effective selection, so
     // it must follow inheritance here, for the walker and for every consumer that re-runs it.
     crate::feature_model::derive_abstract_selections(elements);
+    // Again, from the authored and derived values: a derived abstract value is an entry the
+    // closure never changes, and a mandatory member of an abstract feature follows it.
+    close_selections(elements);
+}
+
+/// Close each `Configuration`'s selection under the feature tree (`ADR-SYS-CFGVAL-002`,
+/// `REQ-TRS-CFGVAL-007`): add, as selected, every feature
+/// [`crate::resolved_variability::feature_states`] selects although no entry names it — an
+/// ancestor of a selected feature, a mandatory member of a selected parent, a mandatory top-level
+/// feature — and record why in `inherited.implied`. An entry the Configuration, an ancestor or the
+/// abstract-feature derivation writes is never changed. A Configuration with no selection (`W016`)
+/// is left alone, and so is one at a stage that leaves the parent of a mandatory member undecided
+/// (the member is open with it). Re-running recomputes the closure from the explicit entries.
+pub fn close_selections(elements: &mut [RawElement]) {
+    if !elements.iter().any(|e| matches!(e.frontmatter.element_type, Some(ElementType::FeatureDef))) {
+        return;
+    }
+    let mut updates: Vec<(usize, InheritedConfiguration)> = Vec::new();
+    {
+        let ctx = crate::staging::StageContext::new(elements);
+        let alias = variability::feature_id_to_qname(elements);
+        for (i, e) in elements.iter().enumerate() {
+            if !is_configuration(e) {
+                continue;
+            }
+            let fm = &e.frontmatter;
+            let explicit = variability::canon_selection(&fm.explicit_feature_selections(), &alias);
+            let had = fm.inherited.as_ref().is_some_and(|h| !h.implied.is_empty());
+            if explicit.is_empty() {
+                if had {
+                    // Nothing explicit left: drop a stale closure.
+                    let mut inh = fm.inherited.as_deref().cloned().unwrap_or_default();
+                    inh.features = explicit;
+                    inh.implied.clear();
+                    updates.push((i, inh));
+                }
+                continue;
+            }
+            let states = crate::resolved_variability::feature_states(&ctx, elements, i, ctx.stage(i));
+            let implied: BTreeMap<String, Option<String>> = states
+                .implied
+                .iter()
+                .filter(|(q, _)| states.state.get(*q) == Some(&crate::resolved_variability::FeatureState::Selected))
+                .map(|(q, why)| {
+                    let by = match why {
+                        crate::resolved_variability::Implication::ByChild(c) => Some(c.clone()),
+                        crate::resolved_variability::Implication::Mandatory => None,
+                    };
+                    (q.clone(), by)
+                })
+                .collect();
+            if implied.is_empty() && !had {
+                continue;
+            }
+            let mut inh = match fm.inherited.as_deref() {
+                Some(h) => h.clone(),
+                None => InheritedConfiguration { parameter_bindings: fm.parameter_bindings.clone(), ..Default::default() },
+            };
+            let mut features = explicit;
+            for q in implied.keys() {
+                features.insert(q.clone(), true);
+            }
+            inh.features = features;
+            inh.implied = implied;
+            updates.push((i, inh));
+        }
+    }
+    for (i, inh) in updates {
+        elements[i].frontmatter.inherited = Some(Box::new(inh));
+    }
 }
 
 fn inherit_selections(elements: &mut [RawElement]) {

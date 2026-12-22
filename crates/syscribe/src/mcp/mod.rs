@@ -613,6 +613,9 @@ struct FeatureCheckArgs {
 struct ConfigureArgs {
     #[schemars(description = toolset::D_CONFIG)]
     config: String,
+    /// Read every feature the Configuration does not name as open (default: as `validate` does).
+    #[serde(default)]
+    open: bool,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -4172,7 +4175,7 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "Assisted configuration: forced/free features for a Configuration.",
+        description = "Assisted configuration: whether a Configuration is a valid product, and its forced/free open features (open=true: every unnamed feature open).",
         annotations(read_only_hint = true)
     )]
     async fn configure(
@@ -4180,7 +4183,7 @@ impl SyscribeMcp {
         Parameters(args): Parameters<ConfigureArgs>,
     ) -> Result<CallToolResult, ErrorData> {
         let store = self.store.read().await;
-        ok(variability::configure_tool(&store.elements, &args.config))
+        ok(variability::configure_tool(&store.elements, &args.config, args.open))
     }
 
     #[tool(

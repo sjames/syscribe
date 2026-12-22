@@ -1,19 +1,35 @@
 # configure — assisted configuration
 
 ## SYNOPSIS
-    syscribe -m <root> configure <Configuration> [--stage <stage>] [--json]
+    syscribe -m <root> configure <Configuration> [--stage <stage>] [--open] [--json]
 
 ## DESCRIPTION
-From a partial selection in a Configuration, reports satisfiability and which
-features are forced vs free. Exits non-zero if the partial selection is
-contradictory. A Configuration with a `derivedFrom:` base is completed from its
-effective selection (the base's selections overlaid by its own, spec §9.8).
+Reports whether a Configuration is a valid product, which of its open features are
+forced vs free, and where each selection comes from. Exits non-zero if the selection is
+contradictory.
 
-Also lists every effective parameter value with its provenance — own, inherited
-from a named `derivedFrom:` ancestor, a `subConfigurations:` tier, `bindTo:`, a
-derived expression, fixed, or default — and the stage it was bound at
-(`bindingStage:`, ADR-SYS-BT-001). `--json` carries it as a `provenance` object
-(`bindingStage`, `selections`, `parameters`).
+The Configuration is read as `validate` reads it (ADR-SYS-CFGVAL-002, spec §9.8
+*Effective selection*): its effective selection — own and inherited `features:` entries,
+derived abstract values, and what the feature tree implies (an unnamed ancestor of a
+selected feature, an unnamed mandatory member of a selected parent, a mandatory
+top-level feature) — is fixed; a feature in its open set (every feature a `draft`
+Configuration leaves unnamed, or one a staged Configuration leaves to a later stage) is
+open; every other feature is deselected. So for a complete Configuration `satisfiable`
+means valid (no `E216`–`E220`/`E244`, no `E225`), and forced/free list the open features
+only — none for an `approved` unstaged Configuration.
+
+`--open` reads the Configuration as a partial assignment instead: the features it (or a
+`derivedFrom:` ancestor) names are fixed and every other feature is open, so forced/free
+show what its choices imply and what remains free. `--json` carries `reading` (`closed`
+or `open`).
+
+The selections are listed with their source — own, inherited from a named ancestor,
+abstract (follows the concrete features), implied by a selected child, or mandatory — and
+every effective parameter value with its provenance — own, inherited from a named
+`derivedFrom:` ancestor, a `subConfigurations:` tier, `bindTo:`, a derived expression,
+fixed, or default — and the stage it was bound at (`bindingStage:`, ADR-SYS-BT-001).
+`--json` carries them as a `provenance` object (`bindingStage`, `selections`,
+`parameters`).
 
 `--stage <stage>` restricts the forced/free report to features whose binding window
 contains the stage (a feature with no window is unrestricted); an unknown stage is a
@@ -21,6 +37,7 @@ usage error. `--json` then carries `stage`. See `residual` for what remains open
 
 ## EXAMPLES
     syscribe -m model/ configure CONF-UAV-DELIVERY-001
+    syscribe -m model/ configure CONF-UAV-DELIVERY-001 --open --json
 
 ## SEE ALSO
-    feature-check --deep, features, validate --config
+    feature-check --deep, features, validate --config, show <Configuration>

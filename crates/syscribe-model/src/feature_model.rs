@@ -1329,7 +1329,11 @@ pub fn configuration_validity_findings(elements: &[RawElement]) -> Vec<Finding> 
         if cfg.frontmatter.feature_selections().is_empty() {
             continue; // W016 already says it selects nothing
         }
-        let sel = ctx.effective_selection(i);
+        // The closed effective selection (`ADR-SYS-CFGVAL-002`): an unnamed mandatory member of a
+        // selected parent and an unnamed ancestor of a selected feature are already selected, so
+        // `E216` remains only for a mandatory feature written `false`.
+        let sel = ctx.closed_selection(i);
+        let implied = cfg.frontmatter.implied_feature_selections();
         let open = open_set(elements, &ctx, i, &sel, &fnames);
         let mut val: HashMap<&str, Option<bool>> =
             fnames.iter().map(|q| (*q, if open.contains(*q) { None } else { Some(sel.get(*q).copied().unwrap_or(false)) })).collect();
@@ -1365,7 +1369,8 @@ pub fn configuration_validity_findings(elements: &[RawElement]) -> Vec<Finding> 
         let derived: HashSet<&str> = cfg.frontmatter.inherited.as_ref().map(|h| h.derived.iter().map(String::as_str).collect()).unwrap_or_default();
         let own = ctx.own_selection(i);
         let inherited_from = |feats: &[&str]| -> String {
-            let decided: Vec<&str> = feats.iter().copied().filter(|q| sel.contains_key(*q) && !derived.contains(q)).collect();
+            let decided: Vec<&str> =
+                feats.iter().copied().filter(|q| sel.contains_key(*q) && !derived.contains(q) && !implied.contains_key(*q)).collect();
             if decided.is_empty() || decided.iter().any(|q| own.contains_key(*q)) {
                 return String::new();
             }
@@ -1397,15 +1402,16 @@ pub fn configuration_validity_findings(elements: &[RawElement]) -> Vec<Finding> 
         for &q in &fnames {
             let e = by_name[q];
             let p = parent.get(q).cloned().flatten();
-            // E216 — a mandatory member not selected while its parent is (a top-level one at all).
+            // E216 — a mandatory member deselected while its parent is selected (a top-level one at
+            // all). The closure selects every unnamed one, so only an explicit `false` is left.
             if is_mandatory_member(e) && v(q) == Some(false) {
                 match &p {
                     Some(p) if v(p) == Some(true) => push(
                         "E216",
-                        format!("mandatory feature '{q}' is not selected although its parent '{p}' is"),
+                        format!("mandatory feature '{q}' is deselected although its parent '{p}' is selected"),
                         &[p.as_str(), q],
                     ),
-                    None => push("E216", format!("mandatory top-level feature '{q}' is not selected"), &[q]),
+                    None => push("E216", format!("mandatory top-level feature '{q}' is deselected"), &[q]),
                     _ => {}
                 }
             }
@@ -2031,7 +2037,11 @@ pub fn derive_abstract_selections(elements: &mut [RawElement]) {
     for (idx, features, derived) in updates {
         let fm = &mut elements[idx].frontmatter;
         let parameter_bindings = fm.effective_parameter_bindings().cloned();
-        fm.inherited = Some(Box::new(crate::element::InheritedConfiguration { features, parameter_bindings, derived }));
+        // The tree closure is recomputed after this (`config_inherit::close_selections`); keep it
+        // marked as implied meanwhile, except where an abstract value now stands.
+        let mut implied = fm.implied_feature_selections();
+        implied.retain(|q, _| !derived.contains(q));
+        fm.inherited = Some(Box::new(crate::element::InheritedConfiguration { features, parameter_bindings, derived, implied }));
     }
 }
 
@@ -2066,8 +2076,12 @@ fn invalid_configurations(enc: &Encoding, elements: &[RawElement]) -> Vec<(usize
     let ctx = crate::staging::StageContext::new(elements);
     let fnames: Vec<&str> = enc.names.iter().map(String::as_str).collect();
     let mut out = Vec::new();
-    for (i, _) in elements.iter().enumerate().filter(|(_, e)| is(e, ElementType::Configuration)) {
-        let sel = ctx.effective_selection(i);
+    for (i, cfg) in elements.iter().enumerate().filter(|(_, e)| is(e, ElementType::Configuration)) {
+        if cfg.frontmatter.feature_selections().is_empty() {
+            continue; // W016, like `configuration_validity_findings`: nothing is selected, nothing is judged
+        }
+        // The same closed effective selection `validate` judges (`REQ-TRS-CFGVAL-009`).
+        let sel = ctx.closed_selection(i);
         let open = open_set(elements, &ctx, i, &sel, &fnames);
         if !open.is_empty() && ctx.stage(i).is_some() {
             continue; // judged by E758 (a valid completion remains), not as a complete selection
@@ -2553,33 +2567,66 @@ pub enum ConfigureOutcome {
     },
 }
 
-/// Treat a `Configuration`'s `features:` as a *partial* assignment (set features
-/// fixed; absent features open) and report whether it can be completed, plus the
-/// forced and free features.
+/// Assisted configuration of a `Configuration` (`REQ-TRS-FMA-008`, `REQ-TRS-CFGVAL-010`): whether
+/// its effective selection is a valid product, and which of its open features are forced or free.
+///
+/// Every feature of the closed effective selection (`ADR-SYS-CFGVAL-002`) is fixed, and every other
+/// feature is deselected unless it is in the open set `validate` uses (`REQ-TRS-CFGVAL-004`: what a
+/// `draft` Configuration does not name, what a staged one leaves to a later stage), so for a
+/// complete Configuration `satisfiable` means valid. An abstract feature is completed, as for
+/// `E225`. Forced and free features are reported over the open set only. A Configuration that
+/// selects nothing (`W016`) is read as [`configure_open`] reads it.
 pub fn configure(elements: &[RawElement], conf: &str) -> ConfigureOutcome {
+    configure_with(elements, conf, false)
+}
+
+/// As [`configure`], but read as a partial assignment: the features the Configuration (or an
+/// ancestor) names are fixed, and every other feature is open (`configure --open`).
+pub fn configure_open(elements: &[RawElement], conf: &str) -> ConfigureOutcome {
+    configure_with(elements, conf, true)
+}
+
+fn configure_with(elements: &[RawElement], conf: &str, open_world: bool) -> ConfigureOutcome {
     let fdefs: Vec<&RawElement> =
         elements.iter().filter(|e| is(e, ElementType::FeatureDef)).collect();
     if fdefs.is_empty() {
         return ConfigureOutcome::Dormant;
     }
-    let cfg = elements.iter().find(|e| {
+    let idx = elements.iter().position(|e| {
         is(e, ElementType::Configuration)
             && (e.frontmatter.id.as_deref() == Some(conf) || e.qualified_name == conf)
     });
-    let Some(cfg) = cfg else {
+    let Some(idx) = idx else {
         return ConfigureOutcome::NotFound;
     };
+    let cfg = &elements[idx];
 
     let enc = build_encoding(&fdefs);
     let feat_alias = crate::variability::feature_id_to_qname(elements);
     let mut assumptions: Vec<Lit> = Vec::new();
     let mut fixed: HashSet<usize> = HashSet::new();
-    for (feat, val) in
-        crate::variability::canon_selection(&cfg.frontmatter.feature_selections(), &feat_alias)
-    {
-        if let Some(&v) = enc.var_of.get(&feat) {
-            assumptions.push(if val { Lit::pos(v) } else { Lit::neg(v) });
+    let open_world = open_world || cfg.frontmatter.feature_selections().is_empty();
+    if open_world {
+        for (feat, val) in crate::variability::canon_selection(&cfg.frontmatter.explicit_feature_selections(), &feat_alias) {
+            if let Some(&v) = enc.var_of.get(&feat) {
+                assumptions.push(if val { Lit::pos(v) } else { Lit::neg(v) });
+                fixed.insert(v);
+            }
+        }
+    } else {
+        let ctx = crate::staging::StageContext::new(elements);
+        let sel = ctx.closed_selection(idx);
+        let fnames: Vec<&str> = enc.names.iter().map(String::as_str).collect();
+        let open = open_set(elements, &ctx, idx, &sel, &fnames);
+        for (v, name) in enc.names.iter().enumerate() {
+            if open.contains(name) {
+                continue;
+            }
             fixed.insert(v);
+            if enc.is_abstract.contains(name) {
+                continue; // completed by the solver, as for E225
+            }
+            assumptions.push(if sel.get(name).copied().unwrap_or(false) { Lit::pos(v) } else { Lit::neg(v) });
         }
     }
 
@@ -3046,7 +3093,9 @@ pub fn configurations_json(elements: &[RawElement]) -> serde_json::Value {
         .iter()
         .filter(|e| is(e, ElementType::Configuration))
         .map(|c| {
-            let mut sel = crate::variability::canon_selection(&c.frontmatter.feature_selections(), &alias);
+            // The explicit entries: what the feature tree implies (ADR-SYS-CFGVAL-002) is not a choice
+            // either, and the configurator shows it as forced.
+            let mut sel = crate::variability::canon_selection(&c.frontmatter.explicit_feature_selections(), &alias);
             // Abstract features' values are derived, not choices: leave them out of what is loaded as choices.
             if let Some(inh) = &c.frontmatter.inherited {
                 for d in &inh.derived {

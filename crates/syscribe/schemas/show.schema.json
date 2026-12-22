@@ -62,6 +62,60 @@
       "type": "string",
       "description": "The base file's hash, passed back as expect_hash; absent when it cannot be computed."
     },
+    "featureSelections": {
+      "type": "array",
+      "description": "A Configuration only: its effective selection (ADR-SYS-CFGVAL-002), one item per feature it selects or deselects, with where the value comes from. A feature the feature tree implies (an unnamed ancestor of a selected feature, an unnamed mandatory member of a selected parent, a mandatory top-level feature) has source kind implied (with by, the selected child) or mandatory.",
+      "items": {
+        "type": "object",
+        "required": [
+          "feature",
+          "selected",
+          "source"
+        ],
+        "properties": {
+          "feature": {
+            "type": "string",
+            "description": "The FeatureDef's qualified name."
+          },
+          "selected": {
+            "type": "boolean"
+          },
+          "source": {
+            "type": "object",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "own",
+                  "inherited",
+                  "abstract",
+                  "implied",
+                  "mandatory"
+                ]
+              },
+              "from": {
+                "type": "string",
+                "description": "inherited: the derivedFrom ancestor that names it."
+              },
+              "by": {
+                "type": "string",
+                "description": "implied: the selected child below it."
+              }
+            }
+          },
+          "stage": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The bindingStage of the Configuration that decided it, when staged."
+          }
+        }
+      }
+    },
     "config": {
       "type": "string",
       "description": "With --config only: the Configuration as given."

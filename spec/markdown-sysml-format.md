@@ -6108,10 +6108,11 @@ A `FeatureDef` represents one node in a feature model tree. It may be a leaf fea
 | `parentFeature` | string | optional | derived from directory | Qualified name of the parent `FeatureDef`. Normally inferred from the directory hierarchy; set explicitly only when the file cannot be placed at the canonical path. |
 | `requires` | list of strings | optional | absent | Qualified names of other `FeatureDef` elements that must also be selected when this feature is selected (cross-tree implication). |
 | `excludes` | list of strings | optional | absent | Qualified names of `FeatureDef` elements that must NOT be selected when this feature is selected (mutual exclusion). |
-| `defaultValue` | bool or string | optional | `false` for optional; see groupKind | Default selection state when not explicitly bound in a `Configuration`. |
 | `parameters` | list of parameter maps | optional | absent | Typed parameters carried by this feature (see §9.7). |
 | `contributesTo` | string | optional | absent | Qualified name of a system-level `FeatureDef` that this component-level feature partially realises. For fine-grained two-level traceability (optional; the primary binding is `satisfies:` on `Configuration`). |
 | `tags` | list of strings | optional | absent | Free labels. |
+
+A feature has **no default selection**: a feature a `Configuration` does not name takes its value from the Configuration's *effective selection* (§9.8). `defaultValue:` is not a field (`ADR-SYS-CFGVAL-002`); on a `FeatureDef` or a `featureTree:` entry it raises `W047`, whose message names the replacements — `mandatory: true` for a feature that is in every product its parent is, an explicit entry in each Configuration's `features:`, or one shared base Configuration named in `derivedFrom:`.
 
 ### `groupKind` values
 
@@ -6424,7 +6425,7 @@ Configuration IDs follow the pattern `^CONF(-[A-Z0-9]{2,12})+$`. Like `FEAT-*` a
 | `name` | string | **Required** | — | One-line human-readable label — free prose (spaces/punctuation allowed). |
 | `status` | enum | **Required** | — | `draft`, `review`, `approved`, `released`, `retired`. |
 | `featureModel` | string | **Required** | — | Qualified name of the feature model package this configuration selects from. |
-| `features` | map | optional | — | Feature selection: `FeatureDef qualified name: true/false`. A feature that does not appear is not selected (its `defaultValue` is not applied), unless the Configuration leaves it open (see *Validity against the feature model* below); an absent or empty `features:` map selects nothing and raises `W016`. A configuration with a `derivedFrom:` base declares only the entries it overrides (see *Configuration inheritance* below). |
+| `features` | map | optional | — | Feature selection: `FeatureDef qualified name: true/false`. A feature that does not appear takes its value from the *effective selection* (see *Effective selection* below): selected when the feature tree implies it, open when the Configuration leaves it open (see *Validity against the feature model* below), otherwise not selected; an absent or empty `features:` map selects nothing and raises `W016`. A configuration with a `derivedFrom:` base declares only the entries it overrides (see *Configuration inheritance* below). |
 | `parameterBindings` | map | optional | absent | Parameter value assignments keyed by the canonical dotted reference: `<FeatureDef qname>.<paramName>: <value>`. Resolves transitively through `subConfigurations:` (§14.7) at any depth, using the parameter's ordinary, already-mounted qname. |
 | `subConfigurations` | string or list | optional | absent | One or more other `Configuration` elements this one consolidates — reachable locally or via a `[repos]`-mounted peer repo (§14.7, `ADR-SYS-HPLE-001`). |
 | `satisfies` | list of strings | optional | absent | For component `Configuration` only: qualified names of system-level `FeatureDef` elements this configuration realises. This is the sole top-down binding in the two-level model. |
@@ -6504,16 +6505,30 @@ Long-range variant using 2.4 GHz band for better penetration in forested areas.
 2. **Effective selection.** The child's effective `features:` is the base's *effective* selection overlaid by the child's own `features:` entries — a child entry wins over the inherited entry for the same feature (a `FEAT-*` id key and the FeatureDef's qualified name name the same feature). Inheritance chains compose (a grandchild inherits through its parent).
 3. **Effective bindings.** The child keeps every `parameterBindings:` entry it declares; an inherited entry is kept unless the child binds the same `<feature>.<param>` itself, or the child's own `features:` sets that feature to `false` (a binding for a feature the child switched off is not carried over).
 4. **Nothing else is inherited** — `status`, `featureModel`, `subConfigurations:`, `buildOverrides:`, `baselineRef`, `tags` stay per-file.
-5. **Everything reads the effective selection** — projection (`--config`), `matrix`, `configure`, `validate --config`/`--all-configs`, `feature-check` (incl. `--deep` configuration validity), `build-config`, the per-Configuration rules (`E203`–`E206`, `E216`–`E220`/`E244`, `W015`–`W017`) and `subConfigurations:` consolidation (a consolidated Configuration's inherited bindings close its parameters for `E523`/`W513`). `show` marks inherited entries. The authored file is never rewritten. The effective selection is a property of the **whole** model (it depends on the base chain), so a tool that re-parses a single `Configuration` on its own — such as the language server's rename-safety check — re-derives inheritance over the full element set rather than reading the re-parsed file in isolation.
+5. **Everything reads the effective selection** (closed under the feature tree, *Effective selection* below) — projection (`--config`), `matrix`, `configure`, `validate --config`/`--all-configs`, `feature-check` (incl. `--deep` configuration validity), `build-config`, the per-Configuration rules (`E203`–`E206`, `E216`–`E220`/`E244`, `W015`–`W017`) and `subConfigurations:` consolidation (a consolidated Configuration's inherited bindings close its parameters for `E523`/`W513`). `show` marks inherited entries. The authored file is never rewritten. The effective selection is a property of the **whole** model (it depends on the base chain), so a tool that re-parses a single `Configuration` on its own — such as the language server's rename-safety check — re-derives inheritance over the full element set rather than reading the re-parsed file in isolation.
 6. **Checks.** A Configuration's `derivedFrom:` is not a requirement derivation: it never raises `E105`/`E017` and never enters `derivedChildren`. Instead: `E234` the base does not resolve, `E235` it resolves to a non-`Configuration`, `E236` the configuration is on an inheritance cycle, `E237` more than one base is named (a child with any of these inherits nothing), and `E215` the base is not `approved`/`released`.
+
+### Effective selection
+
+Each `Configuration` that selects anything has one **effective selection** (`ADR-SYS-CFGVAL-002`, `REQ-TRS-CFGVAL-007`): its *explicit* entries — its own `features:`, those it inherits through `derivedFrom:` and the derived values of abstract features — closed under the feature tree until nothing changes:
+
+1. an **ancestor** of a selected feature that no explicit entry names is selected (selecting a feature selects its parents, GH #228);
+2. a **mandatory** member that no explicit entry names takes its parent's state — selected under a selected parent, not selected under a deselected one, open under an open one (a staged Configuration's undecided feature) — and a mandatory top-level feature is selected;
+3. an explicit entry, `true` or `false`, is never changed by rules 1 and 2.
+
+A Configuration names only its choices: a product that selects `Nav::Gps` selects `Nav`, and a product that selects `Nav` selects its mandatory `Nav::Gps`. The open set (*Validity against the feature model* below) is applied to what the closure leaves unnamed; every other unnamed feature is not selected. A Configuration with no selection (`W016`) is not closed. Redundant explicit entries (naming what the tree implies) are allowed and silent. The authored file is never rewritten.
+
+Every command reads this one selection: projection and `appliesWhen:` evaluation (`list`, `export`, `validate --config`/`--all-configs`, `why-active`, `trace`, …), `matrix`, `build-config`, `show`, `configure`, `params export`, the parameter rules (`E203`, `W017`, `E519`, `E523`, `W513`), `W011`/`W012`, the validity checks below and `feature-check --deep`. A Configuration `validate` accepts is therefore projected, matrixed and built as the same product. Where selections are listed, the source of each is given: `own`, `inherited` (with the ancestor), `abstract`, `implied` (with the selected child below it) or `mandatory` — in `show` and its `featureSelections` JSON, in `configure` (text and `provenance.selections`) and, as `(✓)`, in `matrix --features`.
+
+Making a feature `mandatory: true` therefore changes every product that selects its parent without a change to any Configuration file; review it as a feature-model change (a `Baseline` with `frozenScope.config` detects the changed projection as drift).
 
 ### Validity against the feature model
 
-A `Configuration` is a bill-of-features (ISO/IEC 26580): `validate` and `feature-check` check every one against the constraints of the feature model (`ADR-SYS-CFGVAL-001`). The check evaluates the effective selection (inherited, own and derived abstract values) directly, with no solver, and reports each definitely violated constraint, naming the Configuration and the features involved:
+A `Configuration` is a bill-of-features (ISO/IEC 26580): `validate` and `feature-check` check every one against the constraints of the feature model (`ADR-SYS-CFGVAL-001`). The check evaluates the effective selection (above) directly, with no solver, and reports each definitely violated constraint, naming the Configuration and the features involved:
 
 | Code | Constraint |
 |---|---|
-| `E216` | A mandatory feature is selected whenever its parent is; a mandatory top-level feature always. |
+| `E216` | A mandatory feature is not deselected while its parent is selected; a mandatory top-level feature is not deselected. Only an explicit `false` (own or inherited) can break it: an unnamed mandatory feature follows its parent. |
 | `E217` | A selected `alternative` group has a number of selected children within its cardinality (default exactly one). |
 | `E218` | A selected `or` group has a number of selected children within its cardinality (default `1..*`). |
 | `E244` | A selected feature's parent feature is not deselected (a parent the Configuration does not name is implied by the selected child). |
@@ -6528,7 +6543,7 @@ The check is **three-valued**. Each Configuration has an *open* set of features:
 - a staged Configuration (`bindingStage:`, below) leaves open the features whose binding window reaches a later stage and that no Configuration of its `derivedFrom:` chain decided by its stage — the same set `--config` projection keeps undecided;
 - every other Configuration leaves nothing open.
 
-Selecting a feature selects its ancestors: an ancestor the Configuration does not name is selected (GH #228), for these checks and for `E225`. An open feature is otherwise unknown; every other feature the Configuration does not name is not selected. A constraint is reported only when no value of its open features satisfies it: an explicitly deselected mandatory feature, two selected children of an `alternative` group, fewer selected plus open children than a group's lower bound. Whether the open features can still be completed together is `feature-check --deep`'s `E758`.
+The open set is applied after the closure of the effective selection: a feature the tree implies is decided, and a mandatory member of an open feature is open with it. An open feature is unknown; every other feature the Configuration does not name is not selected. A constraint is reported only when no value of its open features satisfies it: an explicitly deselected mandatory feature, two selected children of an `alternative` group, fewer selected plus open children than a group's lower bound. Whether the open features can still be completed together is `feature-check --deep`'s `E758`.
 
 A Configuration with no selection (`W016`) gets none of these findings. A violation a Configuration inherits through `derivedFrom:` is reported on it as well, naming the ancestor that decided it (`inherited from CONF-…`). `validate --config <C>` reports `C`'s findings and `validate --all-configs` counts them in `C`'s row; `E518` names the code it finds on a `subConfigurations:` target. The codes are errors but do not block a guarded write (an alternative can be switched in two edits); the write's validation delta lists them. `feature-check --deep`'s `E225` is kept for what only the solver finds: it lists every structurally invalid Configuration but raises the finding only where none of `E216`/`E217`/`E218`/`E244` is.
 
@@ -6754,7 +6769,7 @@ Operator precedence is `not` > `and` > `or`; parentheses override. Every operand
 
 ### Evaluation
 
-Given a resolved `Configuration`, an element's `appliesWhen:` expression is evaluated against the configuration's `features:` selections (a feature absent from `features:` takes its `FeatureDef` default). The element is **included** iff the expression evaluates true (or is absent).
+Given a resolved `Configuration`, an element's `appliesWhen:` expression is evaluated against the configuration's effective selection (§9.8 *Effective selection*): a feature its `features:` does not name is selected when the feature tree implies it (an ancestor of a selected feature, a mandatory member of a selected parent, a mandatory top-level feature), unknown when the Configuration leaves it open, and otherwise not selected. A feature has no default value of its own. The element is **included** iff the expression evaluates true (or is absent).
 
 ```
 project(configuration, allElements) →
@@ -6919,7 +6934,7 @@ sourceFile: "src/flight/mixing_hex.rs"
 | `E237` | A `Configuration.derivedFrom:` names more than one base |
 | `E238` | (§9) a `Configuration` names an abstract feature in `features:`, selected or not: an abstract feature is not a choice, it follows from the concrete features |
 | `E239` | A `Configuration`'s `features:` key does not resolve to a `FeatureDef` |
-| `E216` | (`validate`, `feature-check`) A `Configuration` does not select a mandatory feature while selecting its parent, or does not select a mandatory top-level feature (three-valued, §9.8 *Validity against the feature model*) |
+| `E216` | (`validate`, `feature-check`) A `Configuration` deselects (`false`, own or inherited) a mandatory feature while selecting its parent, or deselects a mandatory top-level feature; an unnamed mandatory feature follows its parent and is not reported (§9.8 *Effective selection*, *Validity against the feature model*) |
 | `E217` | (`validate`, `feature-check`) A `Configuration` selects an `alternative` group with a number of selected children outside its cardinality (default exactly one) |
 | `E218` | (`validate`, `feature-check`) A `Configuration` selects an `or` group with a number of selected children outside its cardinality (default `1..*`; `cardinality: "2"` means `2..2`) |
 | `E244` | (`validate`, `feature-check`) A `Configuration` selects a feature while setting its parent feature to `false` |

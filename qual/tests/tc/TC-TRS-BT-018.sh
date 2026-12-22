@@ -10,8 +10,8 @@ tc_TRS_BT_018() {
 
     local plain staged resid
     _scn "items whose window excludes the stage are not listed as choices"
-    plain=$("$SYSCRIBE" -m "$B/chain" configure CONF-BT-A1 --json 2>/dev/null)
-    staged=$("$SYSCRIBE" -m "$B/chain" configure CONF-BT-A1 --stage compile --json 2>/dev/null)
+    plain=$("$SYSCRIBE" -m "$B/chain" configure CONF-BT-A1 --open --json 2>/dev/null)
+    staged=$("$SYSCRIBE" -m "$B/chain" configure CONF-BT-A1 --open --stage compile --json 2>/dev/null)
     printf '%s' "$plain" | jq -e '(.free|index("Features::Sensor"))!=null' >/dev/null && pass "without --stage Sensor is a free choice" || fail "Sensor missing without --stage: $plain"
     printf '%s' "$staged" | jq -e '(.free|index("Features::Sensor"))==null and .stage=="compile"' >/dev/null && pass "--stage compile drops the load-window Sensor" || fail "Sensor still listed: $staged"
     printf '%s' "$staged" | jq -e '(.free|index("Features::Radio"))!=null' >/dev/null && pass "the compile-window Radio is a compile-stage choice" || fail "Radio missing: $staged"

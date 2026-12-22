@@ -333,11 +333,11 @@ Rows are requirements, columns are `Configuration` elements; cells are **covered
 
 ### Configuration validity — every product against the feature model
 
-`validate` checks every `Configuration` (a bill-of-features) against the constraints of the feature model, on its effective selection (inherited, own and derived abstract values), by direct evaluation with no solver (`ADR-SYS-CFGVAL-001`). `feature-check` reports the same findings.
+`validate` checks every `Configuration` (a bill-of-features) against the constraints of the feature model, on its effective selection (inherited, own and derived abstract values, closed under the feature tree — *Effective selection* below), by direct evaluation with no solver (`ADR-SYS-CFGVAL-001`, `ADR-SYS-CFGVAL-002`). `feature-check` reports the same findings.
 
 | Code | The Configuration… |
 |---|---|
-| `E216` | does not select a mandatory feature whose parent it selects (or a mandatory top-level feature) |
+| `E216` | sets a mandatory feature to `false` (own or inherited) while selecting its parent, or sets a mandatory top-level feature to `false`; an unnamed mandatory feature follows its parent and is not reported |
 | `E217` | selects an `alternative` group with a number of selected children outside its cardinality (default exactly one) |
 | `E218` | selects an `or` group with a number of selected children outside its cardinality (default `1..*`) |
 | `E244` | selects a feature but sets its parent to `false` (a parent it does not name is implied by the selected child) |
@@ -345,7 +345,17 @@ Rows are requirements, columns are `Configuration` elements; cells are **covered
 
 `cardinality:` is a multiplicity: `"2..*"`, `"1..2"`, or an exact `"2"` meaning exactly two.
 
-A feature the Configuration does not name is **not selected** — except where the Configuration leaves it **open**:
+#### Effective selection — name your choices, the tree does the rest
+
+A Configuration names only its choices (`ADR-SYS-CFGVAL-002`, spec §9.8 *Effective selection*). Every command — projection (`--config`, `why-active`, `list`, …), `matrix`, `build-config`, `show`, `configure`, `params export`, the parameter rules and these validity checks — reads one **effective selection**: the explicit entries (own, inherited through `derivedFrom:`, derived abstract values) closed under the feature tree:
+
+- an unnamed **ancestor** of a selected feature is selected (`Nav::Gps: true` selects `Nav`);
+- an unnamed **mandatory** member takes its parent's state (selected, deselected, or open with an open parent), and an unnamed mandatory top-level feature is selected;
+- an explicit `true`/`false` is never changed; naming what the tree implies anyway is allowed and silent.
+
+`show <C>` marks those features `(implied by <child>)` or `(mandatory)` (`featureSelections` in `--json`), `configure` lists each selection's source, and `matrix --features` shows them as `(✓)`. There is no `defaultValue:` on a feature (`W047`): use `mandatory: true`, an entry in each Configuration, or a shared `derivedFrom:` base. Making a feature mandatory changes every product that selects its parent — review it as a feature-model change.
+
+A feature the effective selection does not name is **not selected** — except where the Configuration leaves it **open**:
 
 - a `draft` Configuration leaves open every feature it does not name, so a half-written product is reported only for what is already wrong (an explicit `false` on a mandatory feature, two alternatives selected, too many children of a group);
 - a staged Configuration (`bindingStage:`, see *Binding time and staged configuration*) leaves open the features a later stage may still decide.
@@ -563,13 +573,14 @@ Czarnecki, Helsen and Eisenecker (2005) name two ways to configure in stages:
 
 | Term | Definition | Where |
 |---|---|---|
-| **partial configuration** | A Configuration judged with some features neither selected nor deselected. In syscribe: a `draft` Configuration (every feature it does not name is open), and a staged Configuration with open features. `configure` always treats the Configuration as partial. Every other Configuration is *complete*: a feature it does not name is deselected (closed world). The term is FeatureIDE's and the literature's (Benavides et al. 2010, "valid partial configuration"); pure::variants calls the mode *partial evaluation*. | `ADR-SYS-CFGVAL-001`, spec §9.8 *Validity against the feature model* |
+| **partial configuration** | A Configuration judged with some features neither selected nor deselected. In syscribe: a `draft` Configuration (every feature it does not name is open), and a staged Configuration with open features. `configure` uses the same open set (so `satisfiable` means valid for a complete Configuration); `configure --open` treats any Configuration as partial. Every other Configuration is *complete*: a feature it does not name is deselected (closed world). The term is FeatureIDE's and the literature's (Benavides et al. 2010, "valid partial configuration"); pure::variants calls the mode *partial evaluation*. | `ADR-SYS-CFGVAL-001`, spec §9.8 *Validity against the feature model* |
 | **open** | A feature or parameter whose value the Configuration does not decide and a later decision may still fix. For a `draft` Configuration: every feature it does not name. For a staged Configuration: a feature whose binding window reaches a later stage and that no Configuration of its `derivedFrom:` chain has decided by its stage; a parameter whose window is still open and that nothing binds. Validity checks treat an open feature as *unknown* and report only what no value of it can repair. | spec §9.8 |
 | **undecided** | The projection's name for an open PLE feature of a staged Configuration: a real choice (not abstract or mandatory) that no Configuration of the chain names, whose window reaches a later stage. `params export` writes it `false  # undecided`; `show --config` marks an entry gated by it `(undecided)`. | spec §9.8, §12.8.3 |
 | **residual variability** | Everything a staged Configuration leaves open: its open features and its open parameters, grouped by the stage that can next bind them. Listed by `residual --config <C>`. A syscribe term (`ADR-SYS-BT-001`), not one of ISO/IEC 26580. | spec §9.8 |
 | **variant-retained** (`I750`) | An element whose `appliesWhen:` depends on an open feature, so a staged projection keeps it instead of dropping it, marked as possibly absent from the final product. `validate --config` lists it as the informational `I750`, `residual` lists the same set, and `W752` flags an element that relies on its absence. | spec §9.8 item 9 |
-| **implied ancestor** | A parent (or further ancestor) of a selected PLE feature that the Configuration does not name. It counts as selected for every configuration-validity check (`E216`–`E220`, `E225`) and for `parameterBindings:` (GH #228; GH #617, addendum to `ADR-SYS-CFGVAL-001`). Only an ancestor set explicitly to `false` while a descendant is selected is an error (`E244`). An unnamed *mandatory* feature is not implied the same way: it is reported by `E216`. | spec §9.8, [§1](#1-the-feature-model) |
-| **effective selection** | A Configuration's own `features:` overlaid on its base's effective selection (through `derivedFrom:`), with implied ancestors and the derived values of abstract features. Every command reads it. | spec §9.8 |
+| **implied ancestor** | A parent (or further ancestor) of a selected PLE feature that the Configuration does not name. It is part of the effective selection, selected for every command that reads a Configuration — projection, `matrix`, `build-config`, the configuration-validity checks (`E216`–`E220`, `E225`) and `parameterBindings:` (GH #228; `ADR-SYS-CFGVAL-001` addendum, `ADR-SYS-CFGVAL-002`). Only an ancestor set explicitly to `false` while a descendant is selected is an error (`E244`). Shown `(implied by <child>)` by `show`, source `implied` in JSON, `(✓)` in `matrix --features`. | spec §9.8 *Effective selection*, [§1](#1-the-feature-model) |
+| **implied mandatory member** | A `mandatory: true` feature that the Configuration does not name: it takes its parent's state — selected under a selected parent, deselected under a deselected one, open under an open one — and a mandatory top-level feature is selected. Part of the effective selection like an implied ancestor; `E216` is raised only for a mandatory feature written `false` (`ADR-SYS-CFGVAL-002`). Shown `(mandatory)` by `show`, source `mandatory` in JSON, `(✓)` in `matrix --features`. | spec §9.8 *Effective selection* |
+| **effective selection** | A Configuration's own `features:` overlaid on its base's effective selection (through `derivedFrom:`), with the derived values of abstract features, closed under the feature tree (implied ancestors, implied mandatory members). Every command reads it; a feature it does not name is open (for a partial configuration) or not selected. There is no per-feature default (`defaultValue:` is `W047`). | spec §9.8 *Effective selection*, `ADR-SYS-CFGVAL-002` |
 
 **Sources.** ISO/IEC 26580:2021, clause 3 and 8.4.5.2 (terms from the published preview, <https://www.iso.org/standard/43139.html>); the FeatureIDE, pure::variants and Kconfig sources and the Batory, Benavides and Czarnecki papers listed in `ADR-SYS-CFGVAL-001`; Gears terms from BigLever's published material (e.g. the *3-Tiered Methodology* whitepaper, <https://biglever.com/wp-content/uploads/2018/11/3_Tiered_Methodology_Adoption_whitepaper.pdf>); K. Czarnecki, M. Antkiewicz, "Mapping features to models: a template approach based on superimposed variants", GPCE 2005 (presence conditions).
 

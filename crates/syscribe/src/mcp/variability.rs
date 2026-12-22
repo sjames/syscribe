@@ -115,8 +115,9 @@ pub fn feature_check(elements: &[RawElement], deep: bool, root: &std::path::Path
 }
 
 /// `configure {config}` — forced/free features for a configuration.
-pub fn configure_tool(elements: &[RawElement], config: &str) -> Value {
-    match configure(elements, config) {
+pub fn configure_tool(elements: &[RawElement], config: &str, open: bool) -> Value {
+    let outcome = if open { syscribe_model::feature_model::configure_open(elements, config) } else { configure(elements, config) };
+    match outcome {
         ConfigureOutcome::Dormant => json!({ "dormant": true }),
         ConfigureOutcome::NotFound => json!({ "notFound": true }),
         ConfigureOutcome::Report {
@@ -131,6 +132,7 @@ pub fn configure_tool(elements: &[RawElement], config: &str) -> Value {
             "forcedFalse": forced_false,
             "free": free,
             "explanation": explanation,
+            "reading": if open { "open" } else { "closed" },
         }),
     }
 }

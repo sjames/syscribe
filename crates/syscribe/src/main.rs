@@ -2615,13 +2615,14 @@ fn main() {
             "configure" => {
                 let conf = subcommand_args.get(1).map(|s| s.as_str()).unwrap_or("");
                 if conf.is_empty() || conf.starts_with("--") {
-                    eprintln!("Usage: syscribe --model <root> configure <Configuration> [--stage <stage>] [--json]");
+                    eprintln!("Usage: syscribe --model <root> configure <Configuration> [--stage <stage>] [--open] [--json]");
                     std::process::exit(1);
                 }
                 let rest = subcommand_args.get(2..).unwrap_or(&[]);
                 let json = rest.iter().any(|a| a == "--json");
+                let open = rest.iter().any(|a| a == "--open");
                 let stage = rest.windows(2).find(|w| w[0] == "--stage").map(|w| w[1].as_str());
-                query::cmd_configure(&elems, conf, json, stage);
+                query::cmd_configure(&elems, conf, json, stage, open);
             }
             "build-config" => {
                 let conf = subcommand_args.windows(2)

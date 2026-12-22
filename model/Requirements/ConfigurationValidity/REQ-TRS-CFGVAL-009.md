@@ -18,4 +18,6 @@ tags:
 or inherited `features:` while its parent is selected in the effective selection, or when a
 `mandatory` top-level feature is `false` there. A `mandatory` member that the Configuration and its
 ancestors do not name shall raise no `E216`. `feature-check --deep` (`E225`, `E758`) shall evaluate
-the same effective selection, so that `validate` and `--deep` agree on every Configuration.
+the same effective selection, so that `validate` and `--deep` agree on every Configuration; a
+`Configuration` with no selection (`W016`) shall be listed by neither. A redundant explicit entry
+(naming what the tree implies) shall raise nothing.

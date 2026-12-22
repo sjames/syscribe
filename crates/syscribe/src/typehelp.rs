@@ -204,6 +204,17 @@ fn type_notes(ty: &str) -> Option<&'static str> {
              malformed (no name, empty definition, bad synonyms/avoid/acronym/status/replacedBy); E131 a word\n\
              defined twice. `glossary list|show|uses|candidates` reads them.",
         ),
+        "Configuration" => Some(
+            "Effective selection (spec §9.8, ADR-SYS-CFGVAL-002): name only the product's choices in `features:`.\n\
+             Every command reads the selection closed under the feature tree: an unnamed parent of a selected\n\
+             feature is selected (`implied`), an unnamed `mandatory: true` member takes its parent's state and a\n\
+             mandatory top-level feature is selected (`mandatory`); an explicit true/false is never changed, and\n\
+             a redundant entry is silent. E216 only for a mandatory feature set to false; E244 a selected feature\n\
+             whose parent is set to false. `show <CONF>` marks implied entries, `matrix --features` shows them as\n\
+             (✓), `configure <CONF>` reports validity as validate reads it (`--open`: every unnamed feature open).\n\
+             A feature has no default (`defaultValue:` is W047): use `mandatory: true`, an entry per\n\
+             Configuration, or a shared `derivedFrom:` base.",
+        ),
         "Glossary" => Some(
             "A Glossary sheet carries many Terms in one file: a flat `terms:` list of `{name, definition, id?,\n\
              synonyms?, acronym?, avoid?, status?, replacedBy?}` entries, exploded by the walker into ordinary Term\n\
