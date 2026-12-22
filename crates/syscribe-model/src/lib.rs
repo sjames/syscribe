@@ -35,6 +35,7 @@ pub mod derived;
 pub mod stage_timer;
 pub mod incremental;
 pub mod element;
+pub mod entry_binding;
 pub mod feature_edit;
 pub mod fileless;
 pub mod reserved_ids;

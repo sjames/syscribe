@@ -36,9 +36,11 @@ are `syscribe schema generator-request` and `generator-response` (derived from t
 resolves them (GH #592): `configuration`, `derivedFrom` (its ancestors), `stage`, `stages` (the
 vocabulary with each `binder`), `contractHash`, and every `features[]` entry (id, qualified name,
 name, description, `extRef`, parent, `groupKind`, `mandatory`, `isAbstract`, `requires`,
-`excludes`, `window`, `state`, `open`, `source`, `decidedBy`, `stage`), every `parameters[]` entry
+`excludes`, `window`, `state`, `open`, `source`, `decidedBy`, `stage`, and `gates`: the inline
+entries `Elem.path` the feature gates), every `parameters[]` entry
 (owning feature, type, unit, range, `enumValues`, `default`, `fallback`, `required`, `fixed`,
-`derivedFrom`, `window`, `value`, `open`, `source`, `decidedBy`, `stage`, `consumedBy`) and every
+`derivedFrom`, `window`, `value`, `open`, `source`, `decidedBy`, `stage`, `consumedBy`, and
+`consumedByEntries`: the entries bound to it; both omitted when empty) and every
 `constraints[]` entry (`expression`, `appliesWhen`, `applies`, `severity`, `state`). Nothing is
 filtered: compile-only items and the parameters of a feature that is off are sent too.
 - `state` is `selected`, `deselected` or `undecided` — no Configuration of the chain decided the

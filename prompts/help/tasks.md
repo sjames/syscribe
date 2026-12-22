@@ -89,6 +89,7 @@ or `syscribe help --search <keyword>` to find a command by what it does.
     Fail CI on stale generated code  syscribe -m model/ generate <alias> --check   (exit 2: edited by hand, source changed, output differs; validate = true on the entry adds W554)
     Generate a platform config file  syscribe -m model/ generate <alias> --config C [--stage S]   (the request's `variability` has every feature and parameter resolved; e.g. Android aconfig: examples/generators/aconfig/)
     See what a generator receives    syscribe -m model/ generate <alias> --config C --print-request   (schemas: syscribe schema generator-request / generator-response)
+    What an element leaves open      syscribe -m model/ show <Elem> --config C   (each entry's binding at C's stage: open values and undecided gates marked; --json: entryBindings)
 
 ## Understand a change
     What changed between revisions   syscribe -m model/ changes <revA> [<revB>]

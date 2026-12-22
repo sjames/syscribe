@@ -203,6 +203,11 @@ pub struct VariabilityFeature {
     pub decided_by: Option<String>,
     /// The `bindingStage:` of that Configuration.
     pub stage: Option<String>,
+    /// The inline entries (`Elem.path`) whose `appliesWhen:`, or an enclosing entry's, names this feature: the
+    /// feature decides whether they exist (GH #612). Omitted when there are none, so a model without gated entries
+    /// keeps its `contractHash`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gates: Vec<String>,
 }
 
 /// One declared parameter of a `FeatureDef`.
@@ -250,6 +255,11 @@ pub struct VariabilityParameter {
     pub stage: Option<String>,
     /// Elements or source files that read the parameter (`consumedBy:`).
     pub consumed_by: Vec<String>,
+    /// The entries bound to the parameter: `Elem.path` for a `features:` entry, the qualified name for an `Attribute`
+    /// or `AttributeDef` bound by its own value (GH #612). `consumedBy` keeps the elements. Omitted when there are
+    /// none, so a model without bound entries keeps its `contractHash`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub consumed_by_entries: Vec<String>,
 }
 
 /// A constraint's state for this Configuration.
@@ -416,6 +426,7 @@ pub fn from_resolved(r: &Resolved) -> Variability {
             source: f.decision.as_ref().and_then(|d| SourceKind::parse(&d.source)),
             decided_by: f.decision.as_ref().and_then(|d| d.by.clone()),
             stage: f.decision.as_ref().and_then(|d| d.stage.clone()),
+            gates: f.gates.clone(),
         })
         .collect();
     let parameters = r
@@ -442,6 +453,7 @@ pub fn from_resolved(r: &Resolved) -> Variability {
             decided_by: p.decision.as_ref().and_then(|d| d.by.clone()),
             stage: p.decision.as_ref().and_then(|d| d.stage.clone()),
             consumed_by: p.consumed_by.clone(),
+            consumed_by_entries: p.consumed_by_entries.clone(),
         })
         .collect();
     let constraints = r

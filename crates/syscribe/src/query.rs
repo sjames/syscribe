@@ -646,6 +646,39 @@ fn transfer_results_cell(elements: &[RawElement], config: &syscribe_model::confi
     (!cells.is_empty()).then(|| cells.join(" · "))
 }
 
+/// The bindings of the entries of `qname` in stored Configuration `config`, read on the base model `full` (GH #612);
+/// empty for an ad-hoc selection or an element with no variant-dependent entry.
+pub fn entry_bindings(full: &[RawElement], config: &str, qname: &str) -> Vec<syscribe_model::entry_binding::EntryBinding> {
+    let (Some(ci), Some(base)) = (syscribe_model::entry_binding::config_index(full, config), full.iter().find(|e| e.qualified_name == qname)) else {
+        return Vec::new();
+    };
+    if !syscribe_model::entry_binding::is_variant_dependent(base) {
+        return Vec::new();
+    }
+    syscribe_model::entry_binding::derive(full, &Resolver::new(full), base, ci)
+}
+
+/// `show --json [--config C]` (GH #612, REQ-TRS-BT-044 #json): the element as MCP `get_element` with `detail` returns
+/// it (`doc` the base file's), with `config` and `entryBindings` under `--config`.
+pub fn show_json(elements: &[RawElement], resolver: &Resolver, full: &[RawElement], key: &str, config: Option<&str>) {
+    let Some(elem) = resolve(elements, resolver, key) else {
+        eprintln!("Element not found: {key}");
+        std::process::exit(1);
+    };
+    let mut v = crate::mcp::util::elem_detail(elem);
+    if let Some(base) = full.iter().find(|e| e.qualified_name == elem.qualified_name) {
+        v["doc"] = serde_json::Value::String(base.doc.clone());
+    }
+    if let Some(c) = config {
+        v["config"] = serde_json::Value::String(c.to_string());
+        let bs = entry_bindings(full, c, &elem.qualified_name);
+        if !bs.is_empty() {
+            v["entryBindings"] = serde_json::json!(bs.iter().map(|b| b.to_json()).collect::<Vec<_>>());
+        }
+    }
+    println!("{}", serde_json::to_string_pretty(&v).unwrap_or_default());
+}
+
 pub fn cmd_show(
     elements: &[RawElement],
     resolver: &Resolver,
@@ -653,7 +686,7 @@ pub fn cmd_show(
     config: &syscribe_model::config::ValidateConfig,
     key: &str,
     show_related: bool,
-    lens: Option<&str>,
+    lens: Option<(&str, &[RawElement])>,
 ) {
     let Some(elem) = resolve(elements, resolver, key) else {
         eprintln!("Element not found: {key}");
@@ -661,6 +694,10 @@ pub fn cmd_show(
         std::process::exit(1);
     };
     let fm = &elem.frontmatter;
+    // GH #612 (REQ-TRS-BT-044 #show): under `--config` the binding each variant-dependent entry derives (read on the
+    // base model); without it, the windows of what the entries depend on.
+    let bindings = lens.map(|(c, full)| entry_bindings(full, c, &elem.qualified_name)).unwrap_or_default();
+    let windows = if lens.is_none() { syscribe_model::entry_binding::feature_windows(elements) } else { Default::default() };
     let type_str = tl(fm.element_type.as_ref());
 
     println!("# {}", elem.qualified_name);
@@ -675,7 +712,7 @@ pub fn cmd_show(
         println!("| **contentHash** | {} |", h);
     }
     // `show --config` (GH #601, REQ-TRS-VARVAL-005 #show): the fields below are the projected ones.
-    if let Some(c) = lens {
+    if let Some((c, _)) = lens {
         println!("| **config** | {c} — the element as projected onto it (gated entries reduced, bound values substituted); contentHash is the base file's |");
     }
     // An imported element (ADR-SYS-OVERLAY-001 point 8, REQ-TRS-OVERLAY-009): its source, its overlay and
@@ -1119,8 +1156,26 @@ pub fn cmd_show(
                 let mult = feat.get("multiplicity").and_then(|v| v.as_str()).unwrap_or("1");
                 let dir = feat.get("direction").and_then(|v| v.as_str()).unwrap_or("—");
                 let cell = |t: Option<String>| t.map(|t| t.replace('|', "\\|")).unwrap_or_else(|| "—".into());
-                let value = cell(feat.as_mapping().and_then(syscribe_model::variant_values::entry_value_text));
-                let when = cell(feat.get("appliesWhen").and_then(|a| syscribe_model::variant_values::condition_text(&[a])));
+                let when_text = feat.get("appliesWhen").and_then(|a| syscribe_model::variant_values::condition_text(&[a]));
+                let mut value_text = feat.as_mapping().and_then(syscribe_model::variant_values::entry_value_text);
+                let mut when_text = when_text;
+                if lens.is_none() {
+                    // the windows of the parameter a value is bound to and of the gate features (no Configuration)
+                    if let (Some(v), Some(raw)) = (value_text.as_mut(), feat.get("value").or_else(|| feat.get("default"))) {
+                        v.push_str(&syscribe_model::entry_binding::window_suffix(elements, resolver, raw));
+                    }
+                    when_text = when_text.map(|w| syscribe_model::entry_binding::annotate_condition(&w, &windows));
+                } else if let Some(b) = bindings.iter().find(|b| b.list == "features" && b.path == name && b.when == when_text) {
+                    // only what is still open is marked (owner decision 1)
+                    if let (Some(v), Some(m)) = (value_text.as_mut(), b.value_mark()) {
+                        v.push_str(&format!(" {m}"));
+                    }
+                    if let (Some(w), Some(m)) = (when_text.as_mut(), b.when_mark()) {
+                        w.push_str(&format!(" {m}"));
+                    }
+                }
+                let value = cell(value_text);
+                let when = cell(when_text);
                 println!("| {} | {} | {} | {} | {} | {} | {} |", name, ftype, typed, mult, dir, value, when);
             }
         }
@@ -2813,7 +2868,7 @@ fn print_citers(cs: &[syscribe_model::req_items::Citer<'_>]) {
 /// literal copy of the current value and every stale copy of a previous value in the elements
 /// that link to `Elem`. `false` when `key` is not such a reference (the caller falls back to the
 /// element listing).
-pub fn refs_value(elements: &[RawElement], resolver: &Resolver, model_root: &std::path::Path, key: &str, json: bool, full_model: &[RawElement]) -> bool {
+pub fn refs_value(elements: &[RawElement], resolver: &Resolver, model_root: &std::path::Path, key: &str, json: bool, full_model: &[RawElement], config: Option<&str>) -> bool {
     use syscribe_model::value_refs as vr;
     let key = key.trim().trim_start_matches("{{").trim_end_matches("}}").trim();
     // Only an `<elem>.<attr>` shape (no path separators) is a value key; an exact id / qualified
@@ -2857,6 +2912,23 @@ pub fn refs_value(elements: &[RawElement], resolver: &Resolver, model_root: &std
         if a.is_empty() && (attr.bound.is_some() || attr.when.is_some()) { vec![attr.clone()] } else { a }
     };
     let bound_to = |a: &vr::Attr| a.bound.as_deref().map(|b| b.trim_start_matches('{').trim_end_matches('}').trim().to_string());
+    // GH #612 (REQ-TRS-BT-044 #refs): the bound parameter's window; under `--config` the entry's derived binding.
+    let window_of = |a: &vr::Attr| -> Option<String> {
+        let ph = syscribe_model::placeholders::parse_whole(a.bound.as_deref()?)?;
+        syscribe_model::placeholders::param_window(elements, resolver, &ph.feature, &ph.param).map(|w| w.describe())
+    };
+    let bound_text = |a: &vr::Attr| bound_to(a).map(|p| match window_of(a) {
+        Some(w) => format!("{p} [{w}]"),
+        None => p,
+    });
+    let entry_bs = config.map(|c| entry_bindings(full_model, c, &t.qualified_name)).unwrap_or_default();
+    let binding_of = |a: &vr::Attr| entry_bs.iter().find(|b| b.path == a.path && b.when == a.when);
+    let marked = |a: &vr::Attr, v: String| -> String {
+        match binding_of(a).and_then(|b| b.value_mark()) {
+            Some(m) => format!("{v} {m}"),
+            None => v,
+        }
+    };
     let tlabel = vr::label(t);
     let full_key = format!("{tlabel}.{}", attr.path);
     let full = full_key.clone();
@@ -2916,7 +2988,16 @@ pub fn refs_value(elements: &[RawElement], resolver: &Resolver, model_root: &std
             "value": attr.value,
             "unit": attr.unit,
             "file": attr.file,
-            "alternatives": alts.iter().map(|a| serde_json::json!({"value": a.value, "unit": a.unit, "when": a.when, "boundTo": bound_to(a)})).collect::<Vec<_>>(),
+            "alternatives": alts.iter().map(|a| {
+                let mut x = serde_json::json!({"value": a.value, "unit": a.unit, "when": a.when, "boundTo": bound_to(a)});
+                if let Some(w) = window_of(a) {
+                    x["window"] = serde_json::json!(w);
+                }
+                if let Some(b) = binding_of(a) {
+                    x["binding"] = b.binding_json();
+                }
+                x
+            }).collect::<Vec<_>>(),
             "uses": uses.iter().map(|(e, line, raw)| serde_json::json!({"element": who(e), "file": e.file_path, "line": line, "raw": raw, "in": if *line == 0 { "machine" } else { "body" }})).collect::<Vec<_>>(),
             "copies": copies.iter().map(|(e, c)| serde_json::json!({"element": who(e), "file": e.file_path, "line": c.literal.line + 1, "literal": c.literal.text})).collect::<Vec<_>>(),
             "stale": stale.iter().map(|(e, c)| {
@@ -2936,18 +3017,25 @@ pub fn refs_value(elements: &[RawElement], resolver: &Resolver, model_root: &std
     if alts.len() > 1 {
         println!("Value: variant-dependent, {} alternatives ({})", alts.len(), attr.file);
         for a in &alts {
-            let v = match bound_to(a) {
+            let v = match bound_text(a) {
                 Some(p) => format!("bound to {p}"),
-                None => a.rendered().unwrap_or_else(|| "(no scalar value)".into()),
+                None => marked(a, a.rendered().unwrap_or_else(|| "(no scalar value)".into())),
             };
-            println!("- {v} {}", a.when.as_deref().map(|w| format!("when {w}")).unwrap_or_else(|| "(ungated)".into()));
+            let when_mark = binding_of(a).and_then(|b| b.when_mark()).map(|m| format!(" {m}")).unwrap_or_default();
+            println!("- {v} {}{when_mark}", a.when.as_deref().map(|w| format!("when {w}")).unwrap_or_else(|| "(ungated)".into()));
         }
         println!("Without --config a reference to it is left as written; `--config <CONF>` reads the product's value.");
-    } else if let Some(p) = bound_to(&attr) {
+    } else if let Some(p) = bound_text(&attr) {
         println!("Value: bound to {p}{} ({})", attr.when.as_deref().map(|w| format!(" when {w}")).unwrap_or_default(), attr.file);
         println!("Without --config a reference to it is left as written; `--config <CONF>` reads the product's value.");
     } else {
-        println!("Value: {}{} ({})", attr.rendered().unwrap_or_else(|| "(no scalar value)".into()), attr.when.as_deref().map(|w| format!(" when {w}")).unwrap_or_default(), attr.file);
+        let when_mark = binding_of(&attr).and_then(|b| b.when_mark()).map(|m| format!(" {m}")).unwrap_or_default();
+        println!(
+            "Value: {}{}{when_mark} ({})",
+            marked(&attr, attr.rendered().unwrap_or_else(|| "(no scalar value)".into())),
+            attr.when.as_deref().map(|w| format!(" when {w}")).unwrap_or_default(),
+            attr.file
+        );
     }
     for l in ko_lines.iter().filter(|_| ko_lines.len() > 1) {
         println!(

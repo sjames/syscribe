@@ -298,13 +298,15 @@ syscribe -m model/ generate aconfig --config CONF-UAV-DEPLOY-001 --stage runtime
 | `stage` | `--stage`, else the Configuration's `bindingStage:`; `null` when neither names one |
 | `stages[]` | The effective stage vocabulary in order: `name`, `description`, `binder` |
 | `contractHash` | `blake3:` of the object without itself: it changes exactly when the contract does |
-| `features[]` | Every `FeatureDef`, sorted by id: `id`, `qualifiedName`, `name`, `description` (the body), `extRef`, `parent`, `groupKind`, `mandatory`, `isAbstract`, `requires`, `excludes` (qualified names), `window` (`{earliest, latest}` or `null`), `state`, `open`, `source`, `decidedBy`, `stage` |
-| `parameters[]` | Every declared parameter, sorted by feature then name: `feature` (its id), `featureQualifiedName`, `name`, `type`, `unit`, `range` (`{min, max}`), `enumValues`, `isArray`, `default`, `fallback`, `required`, `fixed`, `derivedFrom` (the expression), `window`, `value`, `open`, `source`, `decidedBy`, `stage`, `consumedBy` |
+| `features[]` | Every `FeatureDef`, sorted by id: `id`, `qualifiedName`, `name`, `description` (the body), `extRef`, `parent`, `groupKind`, `mandatory`, `isAbstract`, `requires`, `excludes` (qualified names), `window` (`{earliest, latest}` or `null`), `state`, `open`, `source`, `decidedBy`, `stage`, and `gates` — the inline entries (`Elem.path`) whose `appliesWhen:` names the feature, so the feature decides whether they exist; omitted when there are none (GH #612) |
+| `parameters[]` | Every declared parameter, sorted by feature then name: `feature` (its id), `featureQualifiedName`, `name`, `type`, `unit`, `range` (`{min, max}`), `enumValues`, `isArray`, `default`, `fallback`, `required`, `fixed`, `derivedFrom` (the expression), `window`, `value`, `open`, `source`, `decidedBy`, `stage`, `consumedBy` (elements), and `consumedByEntries` — the entries bound to it (`Elem.path`; an `Attribute`/`AttributeDef` bound by its own value by its qualified name), omitted when there are none (GH #612) |
 | `constraints[]` | Every well-formed `parameterConstraints:` entry, sorted by id: `id`, `expression`, `appliesWhen`, `applies` (`null` while it reads an undecided feature), `severity`, `state` (`satisfied`, `violated`, `undetermined`, as `residual` reports it), `open` |
 
 **Nothing is filtered.** Compile-only features and parameters, items with no window and the
 parameters of a feature that is off are all sent; the generator selects what its format can hold.
-The same model gives a byte-identical object.
+The same model gives a byte-identical object. `gates` and `consumedByEntries` are omitted when empty, so
+a model with no gated or bound entry has the `contractHash` it had before they were added; a model
+that has such entries gets a new hash once, and `generate --check` reports that drift once.
 
 `value` is the effective value — the chain's binding, the fixed value, the derived value, `bindTo:`,
 the `default:`, then the `fallback:` — with its `source` (`own`, `inherited`, `subConfiguration`,

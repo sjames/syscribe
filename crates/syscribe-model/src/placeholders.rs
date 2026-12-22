@@ -701,6 +701,23 @@ fn same_unit(a: &str, b: &str) -> bool {
     n(a) == n(b)
 }
 
+/// A staged Configuration's stage and the features it leaves undecided there.
+struct StageView {
+    stage: BindingTime,
+    undecided: std::collections::HashSet<String>,
+}
+
+/// The binding window a parameter declares (`bindingTime:`/`latestBindingTime:`), if any.
+fn window_of_decl(d: &Decl) -> Option<crate::binding_time::BindingWindow> {
+    let s = |k: &str| d.entry.get(k).and_then(|v| v.as_str());
+    crate::binding_time::BindingWindow::read(s("bindingTime"), s("latestBindingTime")).0
+}
+
+/// The binding window of parameter `feature.param` (GH #612: readers print it beside a bound value).
+pub fn param_window(elements: &[RawElement], resolver: &Resolver, feature: &str, param: &str) -> Option<crate::binding_time::BindingWindow> {
+    decl(elements, resolver, feature, param).ok().as_ref().and_then(window_of_decl)
+}
+
 /// A parameter declared on a `FeatureDef`.
 struct Decl<'a> {
     feature_qname: String,
@@ -1013,6 +1030,21 @@ pub fn findings(elements: &[RawElement], resolver: &Resolver) -> Vec<(bool, &'st
     let alias = variability::feature_id_to_qname(elements);
     let sels: Vec<crate::projection::Selection> =
         configs.iter().map(|c| variability::canon_selection(&c.frontmatter.feature_selections(), &alias)).collect();
+    // GH #612: each Configuration's stage and the features it leaves undecided there (`None` when unstaged), the
+    // Configurations a staged one derives from, and the features' windows.
+    let stages: Vec<Option<StageView>> = if elements.iter().any(|e| e.frontmatter.binding_stage.is_some()) {
+        let ctx = crate::staging::StageContext::new(elements);
+        elements
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| e.frontmatter.element_type == Some(ElementType::Configuration))
+            .map(|(i, _)| ctx.stage(i).map(|stage| StageView { stage, undecided: crate::resolved_variability::undecided_at(&ctx, elements, i, Some(stage)) }))
+            .collect()
+    } else {
+        configs.iter().map(|_| None).collect()
+    };
+    let partial = crate::staging::partial_config_names(elements);
+    let feature_windows = crate::staging::feature_windows(elements);
     for e in elements {
         // A `{{Elem.attr}}` whose element resolves to a non-FeatureDef is a value reference (GH #452).
         let ours = |ph: &Placeholder| !crate::value_refs::is_value_target(elements, resolver, &ph.feature);
@@ -1070,14 +1102,8 @@ pub fn findings(elements: &[RawElement], resolver: &Resolver) -> Vec<(bool, &'st
                     continue;
                 }
             };
-            if BindingTime::from_yaml(d.entry.get("bindingTime")).is_some_and(BindingTime::is_runtime) {
-                out.push((
-                    false,
-                    "W246",
-                    e.file_path.clone(),
-                    format!("{at}placeholder '{}' references a runtime binding-time parameter, which has no value at projection time", ph.raw),
-                ));
-            }
+            // GH #612 (REQ-TRS-BT-043): the parameter's window decides whether a Configuration's stage leaves it open.
+            let window = window_of_decl(&d);
             // E254: a bound value's unit is the parameter's (owner decision 6); an entry with none takes it. A parameter
             // that declares no unit takes the entry's (the ADR addendum): only two declared units that differ clash.
             if let (Some(u), Some(pu)) = (used.as_ref().and_then(|u| u.unit.as_deref()), unit_of(&d)) {
@@ -1102,18 +1128,48 @@ pub fn findings(elements: &[RawElement], resolver: &Resolver) -> Vec<(bool, &'st
                 crate::projection::is_active_canon(e, sel, &pkg, &alias) && gate.as_ref().is_none_or(|x| x.eval(&|q: &str| sel.get(q).copied().unwrap_or(false)))
             };
             let mut escapes: Vec<String> = Vec::new();
+            let mut undecided: Vec<String> = Vec::new();
             let mut unbound: Vec<String> = Vec::new();
-            for (c, sel) in configs.iter().zip(&sels) {
+            let mut no_initial: Vec<String> = Vec::new();
+            let derived = d.entry.get("derivedFrom").is_some() || d.entry.get("bindTo").is_some();
+            for ((c, sel), st) in configs.iter().zip(&sels).zip(&stages) {
                 if !active(sel) {
                     continue;
                 }
                 let cid = c.frontmatter.id.clone().unwrap_or_else(|| c.qualified_name.clone());
+                let st = st.as_ref();
                 if sel.get(&d.feature_qname).copied() != Some(true) {
-                    escapes.push(cid);
-                } else if d.entry.get("derivedFrom").is_none()
-                    && d.entry.get("bindTo").is_none()
-                    && value_for(elements, resolver, Some(c), ph).is_none()
-                {
+                    // GH #612: a feature a later stage can still deselect is undecided there, not deselected.
+                    match st.filter(|s| s.undecided.contains(&d.feature_qname)) {
+                        Some(s) => {
+                            let later = feature_windows.get(&d.feature_qname).and_then(|w| w.after(s.stage)).map(|w| w.describe());
+                            undecided.push(match later {
+                                Some(w) => format!("{cid} (stage {}; it can still be deselected at {w})", s.stage.name()),
+                                None => format!("{cid} (stage {})", s.stage.name()),
+                            });
+                        }
+                        None => escapes.push(cid),
+                    }
+                    continue;
+                }
+                let bound_here = binding(elements, resolver, c, &d.feature_qname, &ph.param).is_some();
+                // W246 (owner decision 5): open at runtime, with no initial value from the Configuration, where only the
+                // running system can still give one. A Configuration a staged one derives from is completed by that one.
+                if let Some(w) = window.filter(|w| w.reaches_runtime() && !derived && !bound_here && !partial.contains(&c.qualified_name)) {
+                    let left = match st {
+                        Some(s) => w.after(s.stage),
+                        None => Some(w),
+                    };
+                    if left.is_some_and(|l| l.earliest.is_runtime()) {
+                        no_initial.push(cid.clone());
+                    }
+                }
+                // REQ-TRS-BT-043: a parameter open at the Configuration's stage is open, not unbound.
+                let open_here = match (st, window) {
+                    (Some(s), Some(w)) => w.after(s.stage).is_some(),
+                    _ => false,
+                };
+                if !derived && !open_here && value_for(elements, resolver, Some(c), ph).is_none() {
                     unbound.push(cid);
                 } else if used.is_some() {
                     // E247 widened to bound values: the parameter's own range / enumValues.
@@ -1140,6 +1196,35 @@ pub fn findings(elements: &[RawElement], resolver: &Resolver) -> Vec<(bool, &'st
                         if used.as_ref().is_some_and(|u| !u.path.is_empty()) { "entry" } else { "element" },
                         d.feature_qname,
                         escapes.join(", ")
+                    ),
+                ));
+            }
+            if !undecided.is_empty() {
+                out.push((
+                    true,
+                    "E242",
+                    e.file_path.clone(),
+                    format!(
+                        "{at}placeholder '{}': the {} is active in configuration(s) where '{}' is still undecided: {} — a later stage can deselect it; gate it with appliesWhen",
+                        ph.raw,
+                        if used.as_ref().is_some_and(|u| !u.path.is_empty()) { "entry" } else { "element" },
+                        d.feature_qname,
+                        undecided.join(", ")
+                    ),
+                ));
+            }
+            if !no_initial.is_empty() {
+                out.push((
+                    false,
+                    "W246",
+                    e.file_path.clone(),
+                    format!(
+                        "{at}placeholder '{}' references parameter {}.{}, which the running system binds ({}), and no initial value is given in configuration(s): {}",
+                        ph.raw,
+                        d.feature_qname,
+                        ph.param,
+                        window.map(|w| w.describe()).unwrap_or_default(),
+                        no_initial.join(", ")
                     ),
                 ));
             }
@@ -1172,6 +1257,32 @@ pub fn consumers(elements: &[RawElement], resolver: &Resolver, feature_qname: &s
                 let v = out.entry(ph.param.clone()).or_default();
                 if !v.contains(&e.qualified_name) {
                     v.push(e.qualified_name.clone());
+                }
+            }
+        }
+    }
+    for v in out.values_mut() {
+        v.sort();
+    }
+    out
+}
+
+/// As [`consumers`], per entry (GH #612, REQ-TRS-BT-044 #feature): a value bound to a parameter is named by its entry
+/// (`Elem.path`; an `Attribute`/`AttributeDef` bound by its own value by its qualified name), a placeholder in text,
+/// a field, a tagged value or a step by the element. Sorted.
+pub fn consumer_entries(elements: &[RawElement], resolver: &Resolver, feature_qname: &str) -> std::collections::BTreeMap<String, Vec<String>> {
+    let mut out: std::collections::BTreeMap<String, Vec<String>> = std::collections::BTreeMap::new();
+    for e in elements {
+        let uses = of_text(e).into_iter().map(|ph| (ph, e.qualified_name.clone())).chain(value_uses(e).into_iter().map(|u| {
+            let k = if u.path.is_empty() { e.qualified_name.clone() } else { format!("{}.{}", e.qualified_name, u.path) };
+            (u.ph, k)
+        }));
+        for (ph, k) in uses {
+            let q = resolver.resolve_ref(elements, &ph.feature).map(|f| f.qualified_name.as_str()).unwrap_or(&ph.feature);
+            if q == feature_qname && decl(elements, resolver, feature_qname, &ph.param).is_ok() {
+                let v = out.entry(ph.param.clone()).or_default();
+                if !v.contains(&k) {
+                    v.push(k);
                 }
             }
         }

@@ -1101,14 +1101,25 @@ fn main() {
                 // entries reduced to C's, bound values and placeholders substituted. `contentHash` stays the base file's.
                 let config = rest.windows(2).find(|w| w[0] == "--config").map(|w| w[1].as_str());
                 let key = first_positional(rest, &["--config"]).unwrap_or("");
+                // `--json` (GH #612, REQ-TRS-BT-044 #json): the element as MCP `get_element` with detail returns it, with
+                // `entryBindings` under `--config`.
+                let json = rest.iter().any(|a| a == "--json");
                 match config {
                     Some(c) => {
                         let view = lensed_for_key(&elems, Some(c), key);
                         let vres = Resolver::new(&view);
+                        if json {
+                            query::show_json(&view, &vres, &elems, key, Some(c));
+                            return;
+                        }
                         let result = validator::validate_with_config(&view, &show_cfg);
-                        query::cmd_show(&view, &vres, &result, &show_cfg, key, show_related, Some(c));
+                        query::cmd_show(&view, &vres, &result, &show_cfg, key, show_related, Some((c, &elems)));
                     }
                     None => {
+                        if json {
+                            query::show_json(&elems, &resolver, &elems, key, None);
+                            return;
+                        }
                         let result = validator::validate_with_config(&elems, &show_cfg);
                         query::cmd_show(&elems, &resolver, &result, &show_cfg, key, show_related, None);
                     }
@@ -1255,7 +1266,7 @@ fn main() {
                 };
                 let view = lensed_for_key(&elems, config, lens_key);
                 let vres = Resolver::new(&view);
-                if !query::refs_value(&view, &vres, model_root, key, json, &elems) {
+                if !query::refs_value(&view, &vres, model_root, key, json, &elems, config) {
                     if json {
                         eprintln!("refs --json is supported for an attribute value reference (`refs <Elem>.<attr> --json`); `{key}` is not one");
                         std::process::exit(1);

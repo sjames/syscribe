@@ -434,6 +434,21 @@ impl BindingWindow {
         self.earliest <= t && t <= self.latest
     }
 
+    /// The part of the window a Configuration at stage `st` leaves to later stages (GH #612): the stages after `st`,
+    /// and `runtime` itself when `st` is `runtime` (an initial value stays open). `None` when nothing is left.
+    pub fn after(self, st: BindingTime) -> Option<Self> {
+        if st.is_runtime() && self.contains(st) {
+            return Some(Self { earliest: st, latest: st });
+        }
+        let next = BindingTime(st.0.saturating_add(1));
+        (self.latest > st).then(|| Self { earliest: self.earliest.max(next), latest: self.latest })
+    }
+
+    /// `true` when the window contains the `runtime` stage.
+    pub fn reaches_runtime(self) -> bool {
+        BindingTime::parse(RUNTIME).is_some_and(|r| self.contains(r))
+    }
+
     /// `true` when this window closes before `other` opens — so a value in this window
     /// cannot be bound at or after anything in `other`.
     pub fn closes_before_opens(self, other: Self) -> bool {

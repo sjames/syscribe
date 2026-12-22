@@ -34,8 +34,12 @@ with the reference. Values below 10 and years are never searched for.
 group (same-name `features:` entries gated by `appliesWhen:`) or bound to a feature
 parameter (`value: "{{Features::F.p}}"`), `Value:` lists every alternative with its
 condition (`253 V when Features::Grid::EU`) or the parameter it is bound to
-(`bound to Features::F.p`); `--json` adds `alternatives` (`value`, `unit`, `when`,
-`boundTo`). Uses count references to any alternative. Without `--config` such a
+(`bound to Features::F.p`), followed by the parameter's binding window when it declares one
+(`bound to Features::P.maxCurrentA [load..runtime]`, GH #612); `--json` adds `alternatives`
+(`value`, `unit`, `when`, `boundTo`, and `window`). With `--config <C>` a stored
+Configuration's value is marked when it is still open there, as `show --config` marks it
+(`40 A (default; open, load..runtime)`), and an undecided condition `(undecided)`; `--json`
+adds the entry's `binding` object to each alternative. Uses count references to any alternative. Without `--config` such a
 reference is left as written in a rendered body; literal copies of every alternative are
 searched.
 

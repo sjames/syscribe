@@ -51,6 +51,16 @@
     },
     "selectedIn": {},
     "parameterConsumers": {},
+    "parameterConsumerEntries": {
+      "type": "object",
+      "description": "Per parameter, the consumers named per entry: `Elem.path` for a features entry bound to it, the element for a placeholder in text (GH #612). Present only when it differs from parameterConsumers.",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
     "parameterValues": {},
     "schemaVersion": {
       "const": "1.0"

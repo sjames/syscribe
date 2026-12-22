@@ -134,6 +134,16 @@ pub fn message(u: &Unknown) -> String {
             u.entry
         );
     }
+    if matches!(u.key.as_str(), "bindingTime" | "latestBindingTime") {
+        // GH #612 (ADR-SYS-BT-002 decision 1): an entry has no binding time of its own.
+        return format!(
+            "unrecognized key '{}' in features: entry '{}' — an entry takes no binding time of its own: its value \
+             is decided when the parameter it is bound to is, and its presence when the features that gate it are \
+             (ADR-SYS-BT-002); see the derived binding with `show --config <CONF> <Elem>` and `refs <Elem>.{}`, \
+             and declare a window on the FeatureDef or its parameter. '{}' is ignored",
+            u.key, u.entry, u.entry, u.key
+        );
+    }
     if u.element_field {
         format!(
             "unrecognized key '{}' in features: entry '{}' — '{}' is a field of an element, not of a \

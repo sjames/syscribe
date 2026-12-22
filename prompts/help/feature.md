@@ -10,7 +10,9 @@ element it gates (whose appliesWhen names it). Inline entries gated by it, or by
 feature beneath it, are listed under Gates as `Elem.entry (inline entry)` (`--json`: a
 gate with `"type": "features entry"` and `"entry": <path>`; GH #601). Consumers include
 the elements whose `features:` entry or Attribute value is bound to a parameter
-(`value: "{{Features::F.p}}"`). The argument may be the qualified name, the bare name or the stable `FEAT-*` id.
+(`value: "{{Features::F.p}}"`), listed per entry (`rateHz: Design::Drone.telemRate`, GH #612);
+an element that reads the parameter in text is listed by its qualified name. `--json` keeps
+`parameterConsumers` (elements) and adds `parameterConsumerEntries` (per entry) when they differ. The argument may be the qualified name, the bare name or the stable `FEAT-*` id.
 Errors (exit 1) on a non-FeatureDef arg.
 
 ## EXAMPLES

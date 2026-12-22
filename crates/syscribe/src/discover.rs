@@ -286,6 +286,8 @@ pub fn cmd_feature(elements: &[RawElement], arg: &str, json: bool) {
     // Placeholder consumers and per-configuration parameter values (GH #267).
     let resolver = syscribe_model::resolver::Resolver::new(elements);
     let consumers = syscribe_model::placeholders::consumers(elements, &resolver, q);
+    // GH #612 (REQ-TRS-BT-044 #feature): per entry, as the Gates section lists entries.
+    let consumer_entries = syscribe_model::placeholders::consumer_entries(elements, &resolver, q);
     let selecting_cfgs: Vec<&RawElement> = elements
         .iter()
         .filter(|e| is_type(e, ElementType::Configuration))
@@ -331,6 +333,11 @@ pub fn cmd_feature(elements: &[RawElement], arg: &str, json: bool) {
             "parameterConsumers": consumers,
             "parameterValues": values,
         });
+        let mut doc = doc;
+        // additive (GH #612): only when an entry, not the whole element, reads a parameter
+        if consumer_entries != consumers {
+            doc["parameterConsumerEntries"] = json!(consumer_entries);
+        }
         println!("{}", serde_json::to_string_pretty(&doc).unwrap());
         return;
     }
@@ -366,10 +373,10 @@ pub fn cmd_feature(elements: &[RawElement], arg: &str, json: bool) {
     if !params.is_empty() {
         println!();
         println!("## Consumers");
-        if consumers.is_empty() {
+        if consumer_entries.is_empty() {
             println!("(no element references a parameter of this feature)");
         }
-        for (p, els) in &consumers {
+        for (p, els) in &consumer_entries {
             println!("- {p}: {}", els.join(", "));
         }
         println!();

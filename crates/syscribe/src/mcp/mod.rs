@@ -5,7 +5,7 @@
 
 mod memory;
 mod store;
-mod util;
+pub(crate) mod util;
 pub(crate) mod variability;
 mod watch;
 mod write;
@@ -2006,7 +2006,9 @@ impl SyscribeMcp {
         between products (an appliesWhen-gated alternative or a value bound to a feature parameter) \
         stays as written unless config names a Configuration. config=<CONF> returns the element as \
         projected onto that Configuration (gated entries reduced, bound values substituted; config \
-        echoed in the result; contentHash and doc stay the base file's). An element imported from another \
+        echoed in the result; contentHash and doc stay the base file's), with entryBindings: one {path, binding} \
+        per gated or bound entry, binding = {open, presence (present|absent|undecided), value {parameter, source, \
+        stage, decidedBy}, dependsOn [{item, kind, window, state, open}]} (an entry has no binding time of its own). An element imported from another \
         tool (an importedFrom package) also returns imported {label, origin?}, overlay {path, baseHash, \
         state} and fieldOrigins (base | overlay | default per field); file stays its read-only base file.",
         annotations(read_only_hint = true)
@@ -2039,9 +2041,14 @@ impl SyscribeMcp {
                         args.config.as_deref().unwrap_or_default()
                     ));
                 };
+                // GH #612 (REQ-TRS-BT-044 #json): the binding each variant-dependent entry derives in that Configuration.
+                let entry_bindings = projected.as_ref().map(|(_, c)| crate::query::entry_bindings(&store.elements, c, &base.qualified_name)).unwrap_or_default();
                 let lens = |mut v: Value| -> Value {
                     if let (Some((_, c)), Some(obj)) = (&projected, v.as_object_mut()) {
                         obj.insert("config".into(), Value::String(c.clone()));
+                        if !entry_bindings.is_empty() {
+                            obj.insert("entryBindings".into(), Value::Array(entry_bindings.iter().map(|b| b.to_json()).collect()));
+                        }
                     }
                     v
                 };

@@ -96,6 +96,8 @@ pub struct ResolvedFeature {
     pub state: FeatureState,
     pub open: bool,
     pub decision: Option<Decision>,
+    /// The inline entries whose gate names this feature (`Elem.path`, GH #612 owner decision 3).
+    pub gates: Vec<String>,
 }
 
 impl ResolvedFeature {
@@ -136,6 +138,9 @@ pub struct ResolvedParam {
     pub open: bool,
     pub decision: Option<Decision>,
     pub consumed_by: Vec<String>,
+    /// The entries bound to the parameter (`Elem.path`; an `Attribute`/`AttributeDef` bound by its own value by its
+    /// qualified name), GH #612 owner decision 2. `consumed_by` keeps the elements.
+    pub consumed_by_entries: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -404,6 +409,7 @@ pub fn resolve(elements: &[RawElement], cfg_idx: usize, stage: Option<BindingTim
             state,
             open,
             decision,
+            gates: Vec::new(),
         });
     }
     // A parent implied by a selected child is decided where that child is, and is open only while
@@ -514,6 +520,7 @@ pub fn resolve(elements: &[RawElement], cfg_idx: usize, stage: Option<BindingTim
                 open,
                 decision,
                 consumed_by: strings(get("consumedBy")),
+                consumed_by_entries: Vec::new(),
             });
         }
     }
@@ -529,8 +536,22 @@ pub fn resolve(elements: &[RawElement], cfg_idx: usize, stage: Option<BindingTim
                     if !p.consumed_by.contains(&e.qualified_name) {
                         p.consumed_by.push(e.qualified_name.clone());
                     }
+                    // GH #612: the entry itself, beside the element
+                    let k = if u.path.is_empty() { e.qualified_name.clone() } else { format!("{}.{}", e.qualified_name, u.path) };
+                    if !p.consumed_by_entries.contains(&k) {
+                        p.consumed_by_entries.push(k);
+                    }
                 }
             }
+        }
+    }
+
+    // GH #612 (owner decision 3): the inline entries each feature gates.
+    let gated: Vec<&RawElement> = elements.iter().filter(|e| crate::variant_values::any_gated(&e.frontmatter)).collect();
+    if !gated.is_empty() {
+        let alias = crate::variability::feature_id_to_qname(elements);
+        for f in features.iter_mut() {
+            f.gates = gated.iter().flat_map(|e| crate::entry_binding::gated_by(e, &f.qname, &alias)).collect();
         }
     }
 

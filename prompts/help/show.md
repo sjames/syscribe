@@ -1,7 +1,7 @@
 # show — element details and documentation
 
 ## SYNOPSIS
-    syscribe -m <root> show <qname|id> [--config <CONF>] [--no-related]
+    syscribe -m <root> show <qname|id> [--config <CONF>] [--json] [--no-related]
 
 ## DESCRIPTION
 Prints an element's frontmatter fields (type, status, integrity level, extRef,
@@ -31,6 +31,23 @@ references rendered with the product's values; a `config` row says so. `contentH
 base file's (an edit with `--expect-hash` is still checked against the file). An element gated out
 of the Configuration is an error (exit 1).
 
+Binding time of an entry (GH #612, `ADR-SYS-BT-002`). An entry has no binding time of its own:
+its value is decided when the parameter it is bound to is, its presence when the features that
+gate it are. Without `--config`, a bound value is followed by its parameter's window
+(`{{Features::Propulsion.maxCurrentA}} A [load..runtime]`) and a gate feature that declares a
+window by it (`not Features::Telemetry [load..runtime]`). With `--config`, only what is still open
+at the Configuration's stage is marked: a value with its source and what is left of the window
+(`40 A (default; open, load..runtime)`; `20 Hz (initial; open at runtime)` for a value a
+`runtime`-stage Configuration set; `unbound` when nothing supplies one), an undecided gate
+`(undecided)`, and a decided gate an open feature can still change `(open)`. A model with no
+windows and no staged Configuration shows exactly as before.
+
+`--json` prints the element as MCP `get_element` with `detail` returns it (`qname`, `id`, `type`,
+`name`, `status`, `file`, `doc`, `frontmatter`, `contentHash`). With `--config` it adds `config` and
+`entryBindings`: one `{path, binding}` per gated or bound entry (absent ones too), `binding` being
+`{open, presence (present|absent|undecided), value {parameter, source, stage, decidedBy},
+dependsOn [{item, kind, window, state, open}]}`.
+
 After the documentation body come the §3.10 annotations attached from other files:
 one `## Documentation (<locale>)` section per locale variant (`locale:` +
 `qualifiedName:`), and one `## Note: <name>` section per `about:` comment that lists
@@ -52,6 +69,7 @@ just `impact`/`refs` for everything else. Text-mode only.
 
 ## OPTIONS
     --config <CONF> Show the element as projected onto a Configuration (id or qualified name).
+    --json          Print the element as JSON (with --config: entryBindings).
     --no-related    Suppress the "Related:" footer (scripting/piping).
 
 ## EXAMPLES
@@ -59,6 +77,7 @@ just `impact`/`refs` for everything else. Text-mode only.
     syscribe -m model/ show REQ-UAV-NAV-001
     syscribe -m model/ show REQ-UAV-NAV-001 --no-related
     syscribe -m model_gti/ show System::Hardware::ControlBoard --config CONF-GTI-US-M3-001   # one product's values
+    syscribe -m model_gti/ show System::GridTieInverter --config CONF-GTI-US-M3-001 --json   # each gated entry's derived binding
 
 ## SEE ALSO
     links, refs, trace, find, ls, lint-docs

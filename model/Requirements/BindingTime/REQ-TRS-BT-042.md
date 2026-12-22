@@ -17,10 +17,12 @@ For a `features:` entry, an inline connection entry, an `Attribute` and an `Attr
 
 1. {#presence} **Presence.** `present`, `absent` or `undecided`: the effective gate evaluated three-valued with the Configuration's undecided features unknown, as the clash check does.
 2. {#value} **Value.** The substituted value with the source and stage the resolved contract records for the parameter; through `bindTo:`, the source parameter's.
-3. {#open} **Open.** True when the presence is `undecided` or an item it depends on is `open` in the contract.
-4. {#nofield} **No field.** `bindingTime:`/`latestBindingTime:` on an entry stay `W047`; the hint names the derivation and `show --config`.
+3. {#open} **Open.** True when the presence is `undecided`, when a gate feature that is `open` in the contract can still change the presence (the gate evaluated with every open feature unknown is unknown), or when the entry is not absent and the parameter its value is bound to is `open`.
+4. {#nofield} **No field.** `bindingTime:`/`latestBindingTime:` on an entry stay `W047`; the hint names the derivation, `show --config` and `refs`.
+5. {#dependson} **Dependencies.** Each binding lists what it depends on: the bound parameter and every feature its effective gate names, each with its declared window, its state and whether it is open.
 
 **Acceptance criteria:**
-- In `examples/staged-configuration` extended with an entry bound to `Propulsion.maxCurrentA`, the entry is open at the `compile` Configuration (value from `default`) and closed at the `load` Configuration (value inherited).
+- In `examples/staged-configuration` extended with an entry bound to `Propulsion.maxCurrentA`, the entry is open at the `compile` Configuration (value from `default`), closed at the `load` Configuration that binds it (source `own`, stage `load`) and at the `runtime` Configuration (inherited); an entry bound to a parameter a `runtime` Configuration sets is open there (an initial value).
 - An entry gated by an undecided feature is `undecided` at the earlier stage and `present` once a later stage selects the feature.
-- An entry gated `A or B` is `present` in a Configuration that selects `A` while `B` is undecided.
+- An entry gated `A or B` is `present`, and not open, in a Configuration that selects and closes `A` while `B` is undecided.
+- An entry that is neither gated nor bound has no binding.
