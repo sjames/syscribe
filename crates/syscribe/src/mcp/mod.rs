@@ -3,6 +3,7 @@
 //! Exposes a curated set of read tools and guarded-write tools over an in-memory
 //! [`McpStore`], plus the format spec as resources and the authoring prompt.
 
+mod lifecycle;
 mod memory;
 mod store;
 pub(crate) mod util;
@@ -5761,7 +5762,20 @@ pub fn cmd_mcp(model_root: &Path, read_only: bool, watch: bool) -> anyhow::Resul
         let armed = watch.then(|| watch::arm(&store.inputs.roots));
         let store = Arc::new(RwLock::new(store));
         let handler = SyscribeMcp::new(store.clone(), read_only);
-        let service = handler.serve(rmcp::transport::stdio()).await?;
+        // Requests a client sends before `initialize` are answered -32601
+        // instead of ending the session (GH #615, REQ-TRS-MCP-051).
+        let transport = lifecycle::PreInitGate::new(rmcp::transport::IntoTransport::<
+            rmcp::RoleServer,
+            std::io::Error,
+            rmcp::transport::async_rw::TransportAdapterAsyncRW,
+        >::into_transport(rmcp::transport::stdio()));
+        let service = match handler.serve(transport).await {
+            Ok(service) => service,
+            // stdin closed before any `initialize`: the client went away, which
+            // is a clean shutdown (REQ-TRS-MCP-001), not a server failure.
+            Err(rmcp::service::ServerInitializeError::ConnectionClosed(_)) => return Ok(()),
+            Err(e) => return Err(e.into()),
+        };
         if let Some(armed) = armed {
             // A background task: dropped with the runtime once stdin closes.
             watch::spawn(armed, store, service.peer().clone());

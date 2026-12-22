@@ -2165,6 +2165,8 @@ Register it with Claude Code:
 claude mcp add syscribe -- /abs/path/to/syscribe -m /abs/path/to/model mcp
 ```
 
+Clients that probe before the handshake work too: a request sent before `initialize` (GitHub Copilot CLI opens with `server/discover`) is answered with JSON-RPC error `-32601` (method not found), notifications are ignored, and the server keeps waiting for `initialize`; after it, an unknown method also gets `-32601` and the session continues (GH #615).
+
 It exposes structured read tools and a small set of guarded-write tools; references are accepted as id / qualified-name / display-name, and write tools are `dry_run`-by-default, return every new/resolved finding (errors carry a `gating` flag), and refuse commits that leave a dangling reference, a reference to the wrong kind of element (`E104`, `E105`, `E235`, `E311`, `E711`, `E715`), an unwaived evidence `ref` that resolves to nothing (`E716`) or a link-type error. Run **`syscribe help mcp`** for the full, current tool list (kept in sync with the server by a test). By category:
 
 | Category | Tools |

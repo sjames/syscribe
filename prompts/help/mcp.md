@@ -25,6 +25,14 @@ MCP client (an editor, an agent runtime, …), not invoked interactively.
 - `--print-instructions` prints the server instructions a client receives in `initialize` (and
   exits), so they can be pasted into other agent configuration.
 
+## Client compatibility
+
+Until `initialize` arrives, a request for any other method (GitHub Copilot CLI
+opens with `server/discover`) is answered with JSON-RPC error `-32601` (method
+not found) and the server keeps waiting; `ping` is answered, notifications are
+ignored. After `initialize`, an unknown method also gets `-32601` and the
+session continues. If stdin closes before `initialize`, the server exits `0`.
+
 ## Server instructions
 
 The `initialize` response carries instructions **generated from the loaded model and
