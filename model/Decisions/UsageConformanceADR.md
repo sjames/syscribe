@@ -13,6 +13,10 @@ amendments:
     by: sjames
     reason: 'References may name a feature of an enclosing namespace; E686 takes a list as one value of a collection type (owner decisions, GH #599).'
     kind: clarification
+  - date: 2026-12-22
+    by: sjames
+    reason: 'Pointer to ADR-SYS-USAGE-002: W685 extended and W686 added; rule 8''s no-count-check sentence superseded (GH #627)'
+    kind: clarification
 ---
 
 ## Context
@@ -282,3 +286,9 @@ that the checks are tested. The scratch model and the trial's AUTOSAR shape are 
 - `E686` treats a list as one value when the feature's type is a collection: a library type whose
   name contains `Vector`, `Array` or `Matrix`, or that lies under `Collections::` or
   `VectorValues::`. The name match is a heuristic until library types declare it.
+
+## Addendum (2026-12-22): multiplicity counts
+
+ADR-SYS-USAGE-002 (GH #627) extends rule 8: `W685` also lists missing reference targets and
+contained usages below a feature's lower bound, and the new `W686` reports more usages than a
+feature's upper bound. "No `subsets:` count check is added" no longer holds.

@@ -2,7 +2,7 @@
 type: ADR
 id: ADR-SYS-USAGE-002
 name: "A complete usage names a target for every mandatory reference and enough usages for every mandatory part, item and port; more usages than a feature allows is a warning everywhere"
-status: proposed
+status: accepted
 tags:
   - format
   - references
@@ -239,83 +239,27 @@ The last two are other sensors, not speed sensors, but every sensor type special
 - **Do nothing for excess without `isComplete`.** More usages than allowed is never repaired by
   adding more, and it is silent today. The corpus has no case, so the warning costs nothing.
 
-## Open questions
+## Owner decisions (2026-12-22)
 
-1. **Type-only owned usages.** How does an owned usage that states neither `subsets:` nor
-   `redefines:` and whose name is no feature's count?
-   - (a) It counts for the one composite feature whose type it has exactly (no specialisation),
-     when exactly one feature matches. Otherwise it counts for none.
-   - (b) As (a), but a specialising type also matches.
-   - (c) It counts for nothing. The `W685`/`W686` message names the candidate feature and the
-     `subsets:` line to add.
-   - (d) As (a), plus an advisory warning (`W687`) asking for the explicit `subsets:`, so that
-     `export-sysml` keeps the meaning.
+The owner answered the eight questions on 2026-12-22; each took the recommended option.
 
-   *Recommended: (c).* It is SysML v2's reading. The fix is one line that the message spells out.
-   The corpus has no case of (a), and (b) gives a false positive on `model_auto`. If the owner
-   prefers (a), then `export-sysml` must write the implied `:> filter`, so that the model means the
-   same thing in other tools, and the ADR must say so.
-2. **Excess without `isComplete`.**
-   - (a) A warning `W686` everywhere, `--deny`-gateable.
-   - (b) A warning only for usages counted complete.
-   - (c) An error everywhere.
-
-   *Recommended: (a).* More usages never mend it and the corpus has none. It is not an error,
-   because SysML v2 lets subsetting usages share values.
-3. **Codes.**
-   - (a) Extend `W685` with missing references and part/item/port shortfalls; new `W686` for
-     excess.
-   - (b) New `W686` for missing references and parts, new `W687` for excess. `W685` stays
-     attributes-only.
-   - (c) Extend `W068` to cover excess.
-
-   *Recommended: (a).* One finding per incomplete usage, as `REQ-TRS-USAGE-009` already does.
-   `W068` is about narrowing a redefinition, not about counting usages. (b) is the option if the
-   owner wants to gate references and parts separately from attributes.
-4. **Gated usages under variability.**
-   - (a) In the base model, count a gated usage for the lower bound and not for the upper bound. Be
-     exact per Configuration (`--config`/`--all-configs`).
-   - (b) Check counts per Configuration only.
-   - (c) As (a), plus a SAT query in `feature-check --deep` for the largest number of usages
-     present together over all valid configurations, and the smallest.
-
-   *Recommended: (a)*, with (c) as a later issue. (a) never reports something that no product has.
-   (c) is exact but needs the solver on every count.
-5. **What a reference target is.**
-   - (a) `value:` only (feature-value binding, §7.13.4).
-   - (b) `value:` and `references:`.
-   - (c) (b), plus a `subsets:` that names a usage outside the owner's own features.
-   - (d) (c), and a target inherited along the usage's `subsets:`/`typedBy:` chain or as a
-     `default:` counts too.
-
-   *Recommended: (d).* An inherited binding is a binding in SysML v2, as for attributes, which
-   `given` already accepts. `subsets:` names the usage the reference is drawn from, and `W684`
-   already checks its type. Each declaration counts its distinct resolved targets.
-6. **Which composite features need explicit usages.**
-   - (a) Every inherited part, item and port with a lower bound of at least 1 (the issue's
-     reading).
-   - (b) Parts and items only: an inherited port exists by inheritance.
-   - (c) Every kind, except a feature the definition already fixes: a fixed multiplicity
-     (`n..n`) and a type that leaves nothing open by these same rules.
-
-   *Recommended: (c).* A count range is a choice the configuration makes. So is a mandatory
-   attribute of the part's type. An inherited `canIn [1] : CanPort` with nothing to set is no gap,
-   and (a) would ask every complete usage to restate every port. The issue's `filter [1..2]` is
-   still reported.
-7. **Completeness of owned usage elements.**
-   - (a) A usage element owned by a complete usage is complete unless it states
-     `isComplete: false` (rule 5).
-   - (b) Only `isComplete:` on the element or on an enclosing package (today).
-
-   *Recommended: (a).* GH #614 made inline entries deep. An owned file and an inline entry are the
-   same usage in SysML v2, so they should be checked alike.
-8. **Contribution of a usage with no multiplicity of its own.**
-   - (a) Its §7.6.3 effective lower bound (`f1 :> filter [1..2]` contributes 1, `w :> wheels [4]`
-     contributes 4). The `W686` message suggests `multiplicity: "1"`.
-   - (b) Always 1.
-
-   *Recommended: (a).* It is what every SysML v2 tool reads, and it gives the issue's three-filter
-   case. (b) makes `export-sysml` output mean something else elsewhere.
+1. **A child usage with only a type** counts for no feature; the `W685` message names it and the
+   `subsets: [<feature>]` line to add. Only a `subsets:`/`redefines:` of the feature, the feature's
+   own name, or inheritance along the usage's own `subsets:` chain counts.
+2. **More usages than the upper bound** is the new warning `W686`, with or without `isComplete`,
+   gateable with `--deny W686`.
+3. **Codes:** `W685` is extended to references and contained usages; `W686` is new for excess.
+4. **Per-product usages:** in the base model a gated usage counts toward the lower bound but not
+   the upper; under `--config`/`--all-configs` the check is exact. A SAT-based min/max over all
+   products is a later issue.
+5. **Reference targets:** `value:`, `references:`, a `subsets:` naming a usage outside the owner's
+   own features, or a target inherited along the usage's chain or a `default:`.
+6. **Which features need usages:** parts, items and ports with a lower bound of at least 1, except a
+   feature the definition already fixes (fixed multiplicity `n..n` and a type with nothing left to
+   set).
+7. **Child files of a complete usage** are complete unless they say `isComplete: false`.
+8. **Count of a usage with no multiplicity of its own:** its SysML effective lower bound
+   (`f1 :> filter` counts 1, `w :> wheels [4]` counts 4).
 
 ## Sources
 
