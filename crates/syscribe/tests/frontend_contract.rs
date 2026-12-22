@@ -152,6 +152,7 @@ fn cli_case(name: &str, scratch: &Path) -> Option<Vec<String>> {
         "scaffold" => s(&["new", "feature", "Gimbal", "--under", "Features", "--dry-run", "--json"]),
         "timeline" => s(&["timeline", "CONF-PLF-FLIGHT-001", "--json"]),
         "health" => s(&["health", "--json"]),
+        "show" => s(&["show", "REQ-PLF-003", "--config", "CONF-PLF-DEPLOY-001", "--json"]),
         _ => return None,
     })
 }

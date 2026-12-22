@@ -66,6 +66,7 @@ pub const SCHEMAS: &[Contract] = &[
     c!("health", "health --json"),
     c!("children", "children [<node>] [--view containment|configurations] --json"),
     c!("explain-feature", "explain-feature <feature> [--from <Configuration>] --json"),
+    c!("show", "show <element> [--config <Configuration>] --json"),
     c!("model-changed", "syscribe/modelChanged", lsp),
     // GH #592 (REQ-TRS-GENVAR-007): the generator plugin interface, derived from its Rust types.
     Contract {

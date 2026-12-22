@@ -1,0 +1,188 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://syscribe.dev/schemas/show.schema.json",
+  "title": "syscribe show <element> [--config <Configuration>] --json",
+  "description": "Stable contract (GH #612, REQ-TRS-BT-044). The element as MCP get_element with detail returns it; with --config, the element as projected onto that Configuration plus config and entryBindings. A new optional property is compatible; removing or retyping one, or changing its meaning, bumps schemaVersion.",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "qname",
+    "id",
+    "type",
+    "name",
+    "status",
+    "file",
+    "doc",
+    "frontmatter"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "1.0"
+    },
+    "qname": {
+      "type": "string"
+    },
+    "id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The stable id; null for a name-identified element without one."
+    },
+    "type": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "name": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "status": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "file": {
+      "type": "string"
+    },
+    "doc": {
+      "type": "string",
+      "description": "The Markdown body of the base file (not projected, also under --config)."
+    },
+    "frontmatter": {
+      "type": "object",
+      "description": "Every frontmatter field (null when not set); under --config the projected fields (gated entries reduced, bound values substituted)."
+    },
+    "contentHash": {
+      "type": "string",
+      "description": "The base file's hash, passed back as expect_hash; absent when it cannot be computed."
+    },
+    "config": {
+      "type": "string",
+      "description": "With --config only: the Configuration as given."
+    },
+    "entryBindings": {
+      "type": "array",
+      "description": "With --config only, and only when the element has a gated or bound entry: one item per variant-dependent entry, absent ones included.",
+      "items": {
+        "type": "object",
+        "required": [
+          "path",
+          "binding"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "The entry's path (currentLimit, outer.inner, connections[1]); empty for an element's own value."
+          },
+          "binding": {
+            "type": "object",
+            "required": [
+              "open",
+              "presence",
+              "dependsOn"
+            ],
+            "properties": {
+              "open": {
+                "type": "boolean",
+                "description": "The presence is undecided, an open gate feature can still change it, or the entry is not absent and its parameter is open."
+              },
+              "presence": {
+                "enum": [
+                  "present",
+                  "absent",
+                  "undecided"
+                ]
+              },
+              "value": {
+                "type": "object",
+                "description": "Only for an entry bound to a feature parameter.",
+                "required": [
+                  "parameter",
+                  "source",
+                  "stage",
+                  "decidedBy"
+                ],
+                "properties": {
+                  "parameter": {
+                    "type": "string"
+                  },
+                  "source": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "The resolved contract's source (own, inherited, default, ...); null when nothing supplies a value."
+                  },
+                  "stage": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "The bindingStage of the Configuration that decided it."
+                  },
+                  "decidedBy": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "The Configuration that decided it."
+                  }
+                }
+              },
+              "dependsOn": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "item",
+                    "kind",
+                    "window",
+                    "state",
+                    "open"
+                  ],
+                  "properties": {
+                    "item": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "enum": [
+                        "parameter",
+                        "feature"
+                      ]
+                    },
+                    "window": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "The declared binding window (compile, load..runtime); null when none is declared."
+                    },
+                    "state": {
+                      "enum": [
+                        "selected",
+                        "deselected",
+                        "undecided",
+                        "bound",
+                        "default",
+                        "unbound"
+                      ]
+                    },
+                    "open": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

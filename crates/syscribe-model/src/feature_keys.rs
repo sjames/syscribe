@@ -118,6 +118,23 @@ fn is_element_field(key: &str, value: &Value) -> bool {
     }
 }
 
+/// Whether `key` is a binding-time field, which only a `FeatureDef` and its parameters declare (ADR-SYS-BT-001 rule 3,
+/// ADR-SYS-BT-002 decision 1).
+pub fn is_binding_time_key(key: &str) -> bool {
+    matches!(key, "bindingTime" | "latestBindingTime")
+}
+
+/// The `W047` message for `bindingTime:`/`latestBindingTime:` written at the top level of an `Attribute` or
+/// `AttributeDef` (`type_label`) named `qname`: the same hint as on a `features:` entry.
+pub fn attribute_binding_time_message(key: &str, type_label: &str, qname: &str) -> String {
+    format!(
+        "unrecognized frontmatter field '{key}' on {type_label} '{qname}' — an {type_label} takes no binding time of its \
+         own: its value is decided when the parameter it is bound to is, and its presence when the features that gate \
+         it are (ADR-SYS-BT-002); see the derived binding with `show --config <CONF> {qname}` and `refs`, and declare \
+         a window on the FeatureDef or its parameter. '{key}' is ignored"
+    )
+}
+
 /// The `W047` message for one unrecognised feature-entry key.
 pub fn message(u: &Unknown) -> String {
     if u.key == "kind" {
@@ -134,7 +151,7 @@ pub fn message(u: &Unknown) -> String {
             u.entry
         );
     }
-    if matches!(u.key.as_str(), "bindingTime" | "latestBindingTime") {
+    if is_binding_time_key(&u.key) {
         // GH #612 (ADR-SYS-BT-002 decision 1): an entry has no binding time of its own.
         return format!(
             "unrecognized key '{}' in features: entry '{}' — an entry takes no binding time of its own: its value \

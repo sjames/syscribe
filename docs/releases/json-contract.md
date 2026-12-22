@@ -25,6 +25,7 @@ or changing what it means, bumps `schemaVersion` and is listed here. Clients ign
 | `health` | `health --json`, MCP `health`, LSP `syscribe/health` | 1.0 |
 | `children` | `children --json`, MCP `children`, LSP `syscribe/children` | 1.0 |
 | `explain-feature` | `explain-feature --json`, MCP `explain_feature`, LSP `syscribe/explainFeature` | 1.0 |
+| `show` | `show <element> [--config <Configuration>] --json` | 1.0 |
 | `model-changed` | LSP notification `syscribe/modelChanged` | 1.0 |
 | `generator-request` | what `generate <alias>` writes to a generator plugin's stdin (`--print-request` prints it) | 1.0 |
 | `generator-response` | what a generator plugin writes to its stdout | 1.0 |
@@ -35,6 +36,10 @@ parse the response (`ADR-SYS-GEN-002`, GH #592), so they cannot drift from the c
 
 ## Additive changes within 1.0
 
+- `show` was published (GH #612, `REQ-TRS-BT-044`): `show <element> --json` is the element as MCP `get_element`
+  with `detail` returns it (`qname`, `id`, `type`, `name`, `status`, `file`, `doc`, `frontmatter`, `contentHash`)
+  plus `schemaVersion`; with `--config` it adds `config` and, for an element with a gated or bound entry,
+  `entryBindings: [{path, binding: {open, presence, value?, dependsOn}}]`.
 - `generator-request` and `generator-response` were published (GH #592). The request gained `variability` (the
   Configuration's resolved features, parameters and constraints, with `--config`) and `options` (the
   `[plugins.<alias>.options]` table); every earlier key is unchanged. The generator manifest

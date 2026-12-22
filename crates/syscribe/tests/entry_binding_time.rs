@@ -184,6 +184,23 @@ fn binding_time_on_an_entry_is_w047_with_a_hint_to_the_derivation() {
     assert!(!l.contains("move it to the top level"), "{l}");
 }
 
+#[test]
+fn binding_time_at_the_top_of_an_attribute_is_w047_with_the_same_hint() {
+    // REQ-TRS-BT-042 #nofield: an Attribute or AttributeDef has no binding time of its own either; only a FeatureDef
+    // and its parameters declare one (ADR-SYS-BT-001 rule 3, ADR-SYS-BT-002 decision 1).
+    let fx = Fx::new("w047attr");
+    fx.write("Design/Ceiling.md", "---\ntype: Attribute\nname: Ceiling\nstatus: draft\nvalue: \"{{Features::Propulsion.maxCurrentA}}\"\nunit: A\nbindingTime: load\n---\n\nThe ceiling.\n");
+    fx.write("Design/Range.md", "---\ntype: AttributeDef\nname: Range\nstatus: draft\nlatestBindingTime: runtime\n---\n\nA range.\n");
+    let (out, _) = fx.run(&["validate"]);
+    let w = rows(&out, "W047");
+    for (file, key) in [("Ceiling.md", "bindingTime"), ("Range.md", "latestBindingTime")] {
+        let l = w.iter().find(|l| l.contains(file) && l.contains(key)).unwrap_or_else(|| panic!("{file} {key}: {out}"));
+        assert!(l.contains("ADR-SYS-BT-002") && l.contains("show --config") && l.contains("refs") && l.contains("FeatureDef"), "{l}");
+    }
+    // A FeatureDef's own bindingTime stays a recognised field.
+    assert!(!w.iter().any(|l| l.contains("Features/")), "{out}");
+}
+
 // ── TC-TRS-BT-043: the placeholder checks follow the stage ──────────────────────────────────────────────────────
 
 #[test]

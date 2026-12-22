@@ -79,6 +79,50 @@ fn residual_and_params_check_with_open_parameters_match_their_schemas() {
 }
 
 #[test]
+fn show_json_matches_its_schema_with_and_without_config() {
+    // GH #612 (REQ-TRS-BT-044 #json): `show --json` is a published contract. The entry_binding fixture has bound
+    // and gated entries whose presence is present, absent and undecided across its three staged Configurations.
+    let fx = repo("crates/syscribe/tests/fixtures/entry_binding/model");
+    let plain = assert_valid("show", &run(Some(&fx), &["show", "Design::Drone", "--json"]).0);
+    assert!(plain.get("config").is_none() && plain.get("entryBindings").is_none(), "only with --config: {plain}");
+    assert_eq!(plain["qname"], "Design::Drone");
+    let mut presences = std::collections::BTreeSet::new();
+    let mut decided = false;
+    for conf in ["CONF-UAV-BUILD-001", "CONF-UAV-DEPLOY-001", "CONF-UAV-FLIGHT-001"] {
+        let v = assert_valid("show", &run(Some(&fx), &["show", "Design::Drone", "--config", conf, "--json"]).0);
+        assert_eq!(v["config"], conf);
+        for b in v["entryBindings"].as_array().unwrap_or_else(|| panic!("{conf}: entryBindings: {v}")) {
+            presences.insert(b["binding"]["presence"].as_str().unwrap().to_string());
+            decided |= b["binding"]["value"]["decidedBy"].is_string();
+        }
+    }
+    assert_eq!(presences.into_iter().collect::<Vec<_>>(), ["absent", "present", "undecided"], "the fixture exercises every presence");
+    assert!(decided, "the fixture exercises a decided value");
+    // An element with no variant-dependent entry, and an id-identified one, under --config: no entryBindings.
+    let feat = assert_valid("show", &run(Some(&fx), &["show", "Features::Telemetry", "--config", "CONF-UAV-BUILD-001", "--json"]).0);
+    assert!(feat.get("entryBindings").is_none(), "{feat}");
+    assert_valid("show", &run(Some(&fx), &["show", "CONF-UAV-DEPLOY-001", "--json"]).0);
+
+    // The schema is not a rubber stamp: a wrong presence or a missing dependsOn is rejected.
+    let (text, _e, _c) = run(None, &["schema", "show"]);
+    let mut schemas = boon::Schemas::new();
+    let mut compiler = boon::Compiler::new();
+    let url = "https://syscribe.dev/schemas/show.schema.json";
+    compiler.add_resource(url, serde_json::from_str(&text).unwrap()).unwrap();
+    let idx = compiler.compile(url, &mut schemas).unwrap();
+    let base = serde_json::json!({"schemaVersion": "1.0", "qname": "A", "id": null, "type": "PartDef", "name": "A", "status": null, "file": "A.md", "doc": "", "frontmatter": {}});
+    assert!(schemas.validate(&base, idx).is_ok());
+    for binding in [serde_json::json!({"open": true, "presence": "maybe", "dependsOn": []}), serde_json::json!({"open": true, "presence": "present"})] {
+        let mut bad = base.clone();
+        bad["entryBindings"] = serde_json::json!([{"path": "x", "binding": binding}]);
+        assert!(schemas.validate(&bad, idx).is_err(), "should be rejected: {bad}");
+    }
+    // Listed in the contract changelog.
+    let doc = std::fs::read_to_string(repo("docs/releases/json-contract.md")).unwrap();
+    assert!(doc.contains("| `show` |"), "json-contract.md lists show");
+}
+
+#[test]
 fn the_schemas_reject_a_wrong_document() {
     // A validator that accepts anything proves nothing: a document missing required keys, or with a wrong type, fails.
     let mut schemas = boon::Schemas::new();

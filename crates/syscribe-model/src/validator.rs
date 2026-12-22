@@ -1722,6 +1722,17 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
             ));
         }
 
+        // W047 (REQ-TRS-BT-042 #nofield): an Attribute/AttributeDef has no binding time of its own; only a
+        // FeatureDef and its parameters declare one (ADR-SYS-BT-001 rule 3, ADR-SYS-BT-002 decision 1).
+        if matches!(fm.element_type, Some(ElementType::Attribute | ElementType::AttributeDef)) {
+            let label = if fm.element_type == Some(ElementType::Attribute) { "Attribute" } else { "AttributeDef" };
+            for (set, key) in [(fm.binding_time.is_some(), "bindingTime"), (fm.latest_binding_time.is_some(), "latestBindingTime")] {
+                if set {
+                    findings.push(warning("W047", &file, &crate::feature_keys::attribute_binding_time_message(key, label, &elem.qualified_name)));
+                }
+            }
+        }
+
         // W047 (REQ-TRS-SCHEMA-003, GH #553): an unrecognised key inside a `features:` entry.
         for u in crate::feature_keys::unknown(fm) {
             findings.push(warning("W047", &file, &crate::feature_keys::message(&u)));

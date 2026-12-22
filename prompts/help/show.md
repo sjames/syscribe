@@ -43,7 +43,8 @@ at the Configuration's stage is marked: a value with its source and what is left
 windows and no staged Configuration shows exactly as before.
 
 `--json` prints the element as MCP `get_element` with `detail` returns it (`qname`, `id`, `type`,
-`name`, `status`, `file`, `doc`, `frontmatter`, `contentHash`). With `--config` it adds `config` and
+`name`, `status`, `file`, `doc`, `frontmatter`, `contentHash`), plus `schemaVersion`; the JSON is the
+published contract `show` (see `syscribe schema show`). With `--config` it adds `config` and
 `entryBindings`: one `{path, binding}` per gated or bound entry (absent ones too), `binding` being
 `{open, presence (present|absent|undecided), value {parameter, source, stage, decidedBy},
 dependsOn [{item, kind, window, state, open}]}`.

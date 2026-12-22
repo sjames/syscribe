@@ -659,13 +659,16 @@ pub fn entry_bindings(full: &[RawElement], config: &str, qname: &str) -> Vec<sys
 }
 
 /// `show --json [--config C]` (GH #612, REQ-TRS-BT-044 #json): the element as MCP `get_element` with `detail` returns
-/// it (`doc` the base file's), with `config` and `entryBindings` under `--config`.
+/// it (`doc` the base file's), with `config` and `entryBindings` under `--config`. Published as the `show` contract
+/// (`schemaVersion`).
 pub fn show_json(elements: &[RawElement], resolver: &Resolver, full: &[RawElement], key: &str, config: Option<&str>) {
     let Some(elem) = resolve(elements, resolver, key) else {
         eprintln!("Element not found: {key}");
         std::process::exit(1);
     };
     let mut v = crate::mcp::util::elem_detail(elem);
+    // A published contract (`syscribe schema show`, crates/syscribe/schemas/show.schema.json).
+    v["schemaVersion"] = serde_json::Value::String("1.0".into());
     if let Some(base) = full.iter().find(|e| e.qualified_name == elem.qualified_name) {
         v["doc"] = serde_json::Value::String(base.doc.clone());
     }
