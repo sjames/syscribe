@@ -2,7 +2,7 @@
 type: ADR
 id: ADR-SYS-CFGVAL-001
 name: "Plain validate checks every Configuration (bill-of-features) against the feature model by direct, three-valued evaluation; SAT stays in feature-check --deep"
-status: proposed
+status: accepted
 tags:
   - variability
   - feature-model
@@ -188,68 +188,24 @@ Term mapping (the glossary itself is GH #619):
   finding does not say which kind of constraint broke and the three codes already in the spec
   stay dead. Open question 3, option (c).
 
-## Open questions
+## Owner decisions (2026-12-22)
 
-1. **Severity and `draft` Configurations.** A `draft` Configuration is "being assembled; feature
-   selection incomplete" (§9.8).
-   - (a) Errors for every Configuration, closed world for drafts too.
-   - (b) Errors; a `draft` Configuration is evaluated in partial mode (every absent feature is
-     open), every other status in full mode — pure::variants' partial and full evaluation.
-   - (c) Warning codes for drafts and error codes otherwise (a pair per rule, as `E243`/`W245`).
+The owner answered the seven questions on 2026-12-22; each took the recommended option.
 
-   *Recommended: (b).* It keeps one code per rule, never reports a draft for what it has not yet
-   decided, and still reports what it has decided wrongly (two alternatives, an explicitly
-   deselected mandatory feature).
-2. **Which staged Configurations are partial.**
-   - (a) Only those another staged Configuration derives from (`partial_config_names`, as `E225`
-     and `E219` today); a leaf staged Configuration is judged complete.
-   - (b) Every staged Configuration, with *U* = `staging::open_features` (the projection's
-     notion); `E219` and `E225` move to the same definition, and `E758` covers completion.
-   - (c) Staged Configurations are skipped; `E758` alone judges them.
-
-   *Recommended: (b).* A `load` Configuration that leaves a `runtime` feature to the running
-   system is partial, and projection already treats it so; the checks should agree.
-3. **Codes.**
-   - (a) Emit the specified `E216`/`E217`/`E218` and allocate one new code (next free in the
-     `E2xx` block, `E244`) for a feature selected without its parent.
-   - (b) `E216`–`E218`, with the parent case reported as `E216` ("parent/mandatory membership").
-   - (c) One code, `E225`, moved into `validate`.
-
-   *Recommended: (a).* One code per rule, each with its own `explain` text; the parent case is not
-   a mandatory violation.
-4. **`requires:`/`excludes:` in plain `validate`.**
-   - (a) Yes: `E219`/`E220` are raised by `validate` and still by `feature-check`.
-   - (b) No: they stay `feature-check` only.
-   - (c) Only under `validate --config`/`--all-configs`.
-
-   *Recommended: (a).* ISO/IEC 26580 3.6 does not distinguish cross-tree constraints from the
-   tree, the check is as cheap, and it closes the `E518` gap for a sub-Configuration that violates
-   one.
-5. **`E225` afterwards.**
-   - (a) `E225` stays in `--deep`, reported only when no structural code fires for that
-     Configuration (the abstract-completion clash that evaluation cannot name).
-   - (b) `E225` unchanged, so `--deep` repeats what `validate` says.
-   - (c) `E225` retired.
-
-   *Recommended: (a).* No duplicate findings, and the SAT-only case keeps a code; `E518`'s
-   message and `invalid_configs` keep working.
-6. **An absent mandatory feature.**
-   - (a) Closed world: absent under a selected parent is `E216`, as `E225` does today.
-   - (b) Implied: the effective selection completes mandatory children of a selected parent (as
-     abstract values are derived), so only an explicit `false` is `E216`; projection and
-     `appliesWhen:` see the completed selection.
-   - (c) (a) now, (b) as a separate decision together with the unread `FeatureDef.defaultValue`.
-
-   *Recommended: (c).* (b) is what pure::variants and FeatureIDE do and ISO/IEC 26580 does not
-   model common characteristics as features at all, but it changes projection results and needs
-   its own requirements.
-7. **A violation that a Configuration only inherits.**
-   - (a) Reported on every Configuration whose effective selection violates it, naming the
-     ancestor that decided the entries.
-   - (b) Reported only on the earliest Configuration of the `derivedFrom:` chain (as `E758`).
-
-   *Recommended: (a).* Each Configuration is a product that ships; (b) would let `validate --config`
-   on a derived product pass while it is invalid.
+1. **Severity and `draft`:** a `draft` Configuration is checked in partial mode (an absent
+   feature is open; only definite violations are reported); every other Configuration in full
+   mode (an absent feature is deselected). The findings are errors.
+2. **Staged Configurations:** every staged Configuration is partial by projection's
+   `open_features`; `E219` and `E225` move to the same definition.
+3. **Codes:** `E216` mandatory, `E217` alternative group, `E218` or-group and `cardinality:`
+   (an exact `"2"` meaning 2..2), and a new `E244` for a feature selected without its parent.
+4. **requires/excludes:** `E219`/`E220` join plain `validate` (closing the `E518` gap);
+   `feature-check` keeps reporting them.
+5. **`E225`:** kept only where no `validate` code fires (the case only the solver finds).
+6. **Absent mandatory feature:** counts as deselected (`E216`) now; implicit selection of
+   mandatory children, with the unread `defaultValue`, is a separate decision.
+7. **Inherited violation:** reported on every Configuration that inherits it, naming the
+   ancestor.
 
 ## Sources
 
