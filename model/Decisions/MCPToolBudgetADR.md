@@ -2,7 +2,7 @@
 type: ADR
 id: ADR-SYS-MCP-003
 name: "The MCP tools/list is kept small by lossless schema compaction, a per-tool description budget with on-demand help, and opt-in tool profiles; no dispatcher"
-status: proposed
+status: accepted
 tags:
   - mcp
   - llm
@@ -182,7 +182,7 @@ Estimated size with measures 1 and 2: `core` 26 tools, about 15,800 chars (80 % 
 A test builds the tool list in process (`SyscribeMcp::tool_router().list_all()` through the
 same `list_tools` path, compaction included) and fails when:
 
-- the compact JSON of the `all` list exceeds 56,000 bytes;
+- the compact JSON of the `all` list exceeds 48,000 bytes (owner decision 4);
 - the `core` list exceeds 17,000 bytes or 30 tools, or `standard` exceeds 40 tools;
 - any one tool exceeds 2,600 bytes;
 - any tool `description` exceeds 300 characters or any property description exceeds 100;
@@ -235,54 +235,21 @@ reviewed change.
   later issues). Merging near-duplicates (`coverage`/`coverage_gaps`/`coverage_matrix`,
   `search`/`search_text`) may follow, but it changes behaviour and needs its own decision.
 
-## Open questions
+## Owner decisions (2026-12-22)
 
-1. **Default profile.**
-   - (a) `all`: same tools as today, 32 % smaller.
-   - (b) `standard` (`core` + `planning`, 33 tools): 73 % smaller, fits Cursor; other tools need
-     `--tools`.
-   - (c) `core` (26 tools): 80 % smaller.
+The owner answered the six questions on 2026-12-22.
 
-   *Recommended: (a).* Claude Code and Copilot CLI on current models already defer the
-   definitions, so a smaller default saves them little and removes tools their prompts use. The
-   docs and `--print-instructions` should recommend `--tools standard` for Cursor and for
-   clients that load everything.
-2. **Members of `core`.**
-   - (a) The 26 of the table: the instruction sequence, navigation, validation and the five
-     generic write tools.
-   - (b) (a) without `delete_element`/`apply_changes`/`move_element` (rare in agent sessions;
-     23 tools).
-   - (c) (a) plus the planning tools (that is, `core` = `standard`).
-
-   *Recommended: (a).* The write set stays whole, so a `core` agent can make every change the
-   instructions describe. `standard` adds the PlanningItem workflow.
-3. **Where the profile is set.**
-   - (a) Both `--tools` and `[mcp] tools`, the flag winning.
-   - (b) `--tools` only: the client's server entry carries it.
-   - (c) `[mcp] tools` only.
-
-   *Recommended: (a).* The flag fits a per-client choice (Cursor versus Claude Code on the same
-   repository), and the configuration fits a project that wants one surface for every client.
-4. **Reaching a tool outside the profile in a running session.**
-   - (a) No: the call returns an error that says how to enable the tool (next session).
-   - (b) An `enable_tools {group}` tool with `listChanged: true` and
-     `notifications/tools/list_changed`.
-   - (c) A read-only dispatcher for unadvertised read tools.
-
-   *Recommended: (a)* for now. (b) can be added later without changing anything decided here,
-   once client support for `tools/list_changed` has been checked.
-5. **Byte budget.**
-   - (a) `all` ≤ 56,000 bytes, `core` ≤ 17,000 bytes and ≤ 30 tools, `standard` ≤ 40 tools,
-     each tool ≤ 2,600 bytes, description ≤ 300 chars, property description ≤ 100 chars.
-   - (b) Per-tool and per-description caps only, no total.
-   - (c) A tighter total (≤ 48,000 bytes), which needs `scaffold`, `knockout` and
-     `requirement_coverage` reshaped as well.
-
-   *Recommended: (a).* It holds the gain and leaves about 5 % headroom; the total is what makes
-   a new tool pay for itself.
-6. **`scaffold` (25 properties, the largest schema).**
-   - (a) Keep one tool, budgeted like the others (about 2,300 bytes after measures 1–2).
-   - (b) Split into `scaffold_feature`, `scaffold_configuration`, `scaffold_parameter`.
-
-   *Recommended: (a).* A split adds three descriptions and repeats the shared write parameters,
-   for a total about as large.
+1. **Default profile:** `all` (recommended). The docs and `--print-instructions` recommend
+   `--tools standard` for Cursor and for clients that load every definition.
+2. **Members of `core`:** the 26 tools of the table, including the five generic write tools
+   (recommended).
+3. **Where the profile is set:** both `--tools` and `[mcp] tools`, the flag winning; a call to a
+   tool outside the profile returns an error that says how to enable it. `enable_tools` with
+   `listChanged` may follow later (recommended, questions 3 and 4).
+4. **Byte budget:** the tighter total, option (c): `all` ≤ 48,000 bytes. The other caps of
+   option (a) stay: `core` ≤ 17,000 bytes and ≤ 30 tools, `standard` ≤ 40 tools, each tool
+   ≤ 2,600 bytes, description ≤ 300 chars, property description ≤ 100 chars. `scaffold`,
+   `knockout` and `requirement_coverage` are reshaped to fit (shorter property prose, shared
+   parameter wording, fewer optional properties where one property can carry the choice).
+5. **`scaffold`:** follows from decision 4. It stays one tool if it fits once reshaped; a split
+   is taken only if the total cannot otherwise be met, and is put to the owner first.

@@ -13,7 +13,7 @@ tags:
   - token-budget
 ---
 
-The test suite shall fail when the compact JSON of the `tools/list` result exceeds 56,000 bytes
+The test suite shall fail when the compact JSON of the `tools/list` result exceeds 48,000 bytes
 for `all`, or 17,000 bytes for `core`, when `core` advertises more than 30 tools or `standard` more than 40 tools,
 or when any one tool definition exceeds 2,600 bytes.
 
