@@ -26,8 +26,17 @@
 //! - `E688` — a feature that redefines a variation usage (an `isVariation: true` usage element, or a `features:`
 //!   entry with `isVariation: true`, whose nested entries are its variants) and chooses something that is none of
 //!   its variants, by `typedBy:`, `subsets:` or `value:`; a value naming a variant is not a reference to check;
-//! - `W685` — a usage marked `isComplete: true` (or beneath a package marked so) that gives no value for a
-//!   mandatory attribute it inherits.
+//! - `W685` — a usage marked `isComplete: true` (or beneath a package or usage marked so) that gives no value for a
+//!   mandatory attribute it inherits, names too few distinct targets for a mandatory reference, or has too few
+//!   usages for a mandatory part, item or port (GH #627, `ADR-SYS-USAGE-002`, REQ-TRS-USAGE-010..012);
+//! - `W686` — more usages (distinct targets, for a reference) counting for a feature than its upper bound allows,
+//!   complete or not (REQ-TRS-USAGE-013).
+//!
+//! A usage counts for feature `F` of its owner's definition chain when it redefines `F` (by `redefines:` or by name)
+//! or subsets it, as an owned usage element or a `features:` entry of the owner or of a usage the owner subsets; it
+//! contributes its effective lower bound (its own `multiplicity:`, else the one it inherits, SysML v2 §7.6.3). A
+//! usage subsetting another counted usage is not counted again; one stating only a type counts for nothing and is
+//! named in the finding. In the base model a gated usage counts toward the lower bound only (REQ-TRS-USAGE-014).
 //!
 //! `E687` and the other variation-membership rules are in [`crate::structure_checks`].
 //!
@@ -172,6 +181,14 @@ impl<'a> Decl<'a> {
         }
     }
 
+    /// The declaration as a [`FeatureDecl`] (a nested entry as an entry of its owner).
+    fn feature(&self) -> FeatureDecl<'a> {
+        match *self {
+            Decl::Element(e) => FeatureDecl::Element(e),
+            Decl::Entry { owner, entry, .. } => FeatureDecl::Inline { owner, entry },
+        }
+    }
+
     /// `Owner::feat`, how a finding names the feature a fact comes from (only a top-level entry or a usage
     /// element is ever redefined or subsetted).
     fn label(&self) -> String {
@@ -296,6 +313,14 @@ struct Ctx<'a, 'r> {
     /// A finding about one names the placeholder and the value, with [`crate::placeholders::IN_CONFIGS`] where the
     /// Configurations go.
     notes: HashMap<usize, String>,
+    /// Whether a usage typed by a definition that sets nothing leaves nothing open (GH #627), by qualified name.
+    closed: RefCell<HashMap<String, bool>>,
+    closing: RefCell<HashSet<String>>,
+    /// The owners of a usage element stating `subsets:`, `redefines:`, `references:` or `multiplicity:`: the only
+    /// owners besides those with such entries, or a `subsets:` of their own, that may exceed a bound (`W686`).
+    count_owners: HashSet<&'a str>,
+    /// The elements are one product's (`--config`): nothing present is optional any more.
+    projected: bool,
 }
 
 /// What a declaration redefines or subsets.
@@ -967,19 +992,20 @@ fn continued(w: &str) -> String {
     }
 }
 
-/// Every check of this module, parts A and B (see the module docs).
-pub fn check(elements: &[RawElement], resolver: &Resolver) -> Vec<Finding> {
-    run(elements, resolver, None, HashMap::new())
+/// Every check of this module, parts A and B (see the module docs). `projected`: the elements are one product's
+/// (`--config`), so a retained `appliesWhen:` no longer makes a usage optional (REQ-TRS-USAGE-014).
+pub fn check(elements: &[RawElement], resolver: &Resolver, projected: bool) -> Vec<Finding> {
+    run(elements, resolver, None, HashMap::new(), projected)
 }
 
 /// The checks of the elements named in `only` (W685 aside), where `notes` maps the address of each value substituted
 /// for a feature-parameter placeholder to the placeholder: a finding about one names it (GH #625,
 /// `placeholders::bound_value_findings`).
 pub fn check_bound(elements: &[RawElement], resolver: &Resolver, only: &HashSet<String>, notes: HashMap<usize, String>) -> Vec<Finding> {
-    run(elements, resolver, Some(only), notes)
+    run(elements, resolver, Some(only), notes, false)
 }
 
-fn run(elements: &[RawElement], resolver: &Resolver, only: Option<&HashSet<String>>, notes: HashMap<usize, String>) -> Vec<Finding> {
+fn run(elements: &[RawElement], resolver: &Resolver, only: Option<&HashSet<String>>, notes: HashMap<usize, String>, projected: bool) -> Vec<Finding> {
     let mut c = Ctx {
         elements,
         resolver,
@@ -989,7 +1015,21 @@ fn run(elements: &[RawElement], resolver: &Resolver, only: Option<&HashSet<Strin
         children: RefCell::new(None),
         variation_names: variation_names(elements),
         notes,
+        closed: RefCell::new(HashMap::new()),
+        closing: RefCell::new(HashSet::new()),
+        count_owners: HashSet::new(),
+        projected,
     };
+    if only.is_none() {
+        c.count_owners = elements
+            .iter()
+            .filter(|e| {
+                let f = &e.frontmatter;
+                f.subsets.as_ref().is_some_and(|s| !s.is_empty()) || f.redefines.is_some() || f.multiplicity.is_some() || f.references.is_some()
+            })
+            .filter_map(|e| e.qualified_name.rsplit_once("::").map(|(p, _)| p))
+            .collect();
+    }
     for e in elements {
         let fm = &e.frontmatter;
         let Some(ty) = fm.element_type.as_ref() else { continue };
@@ -1010,12 +1050,22 @@ fn run(elements: &[RawElement], resolver: &Resolver, only: Option<&HashSet<Strin
             c.walk_entries(e, list, "", None);
         }
     }
-    // W685 — opt-in completeness (REQ-TRS-USAGE-009): nothing to do unless some element states `isComplete:`.
-    if only.is_none() && elements.iter().any(|e| e.frontmatter.is_complete.is_some()) {
+    // W685 — opt-in completeness (REQ-TRS-USAGE-009..012): nothing to do unless some element states `isComplete:`.
+    // W686 — more usages than a feature allows (REQ-TRS-USAGE-013), complete or not.
+    if only.is_none() {
+        let any_complete = elements.iter().any(|e| e.frontmatter.is_complete.is_some());
         for e in elements {
-            if e.frontmatter.element_type.as_ref().is_some_and(is_usage) {
-                if let Some(via) = c.marked_complete(e) {
-                    c.check_complete(e, via);
+            if !e.frontmatter.element_type.as_ref().is_some_and(is_usage) {
+                continue;
+            }
+            match any_complete.then(|| c.marked_complete(e)).flatten() {
+                Some(via) => c.check_complete(e, via),
+                None => {
+                    if c.may_exceed(e) {
+                        if let Some(counts) = c.count_usages(e) {
+                            c.check_excess(e, &counts);
+                        }
+                    }
                 }
             }
         }
@@ -1269,21 +1319,26 @@ impl<'a> Ctx<'a, '_> {
         true
     }
 
-    /// Whether `e` is marked complete: its own `isComplete:`, else that of the nearest enclosing package that states
-    /// one. `Some(None)` when marked by itself, `Some(Some(pkg))` when by a package.
-    fn marked_complete(&self, e: &'a RawElement) -> Option<Option<String>> {
+    /// Whether `e` is marked complete: its own `isComplete:`, else that of the nearest enclosing package or usage
+    /// that states one (`ADR-SYS-USAGE-002` rule 5: a usage element owned by a usage counted complete is complete
+    /// unless it states `isComplete: false`).
+    fn marked_complete(&self, e: &'a RawElement) -> Option<Via> {
         if let Some(b) = e.frontmatter.is_complete {
-            return b.then_some(None);
+            return b.then_some(Via::Own);
         }
-        // The enclosing packages, nearest first, ending with the model root (qualified name "").
+        // The enclosing packages and usages, nearest first, ending with the model root (qualified name "").
         let mut q = e.qualified_name.as_str();
         while !q.is_empty() {
             let p = q.rsplit_once("::").map_or("", |(p, _)| p);
             if let Some(a) = self.resolver.get(self.elements, p) {
-                if matches!(a.frontmatter.element_type, Some(T::Package | T::LibraryPackage | T::Namespace)) {
-                    if let Some(b) = a.frontmatter.is_complete {
-                        let name = if p.is_empty() { "<model root>".to_string() } else { p.to_string() };
-                        return b.then_some(Some(name));
+                if let Some(b) = a.frontmatter.is_complete {
+                    match a.frontmatter.element_type.as_ref() {
+                        Some(T::Package | T::LibraryPackage | T::Namespace) => {
+                            let name = if p.is_empty() { "<model root>".to_string() } else { p.to_string() };
+                            return b.then_some(Via::Package(name));
+                        }
+                        Some(t) if is_usage(t) => return b.then_some(Via::Usage(p.to_string())),
+                        _ => {}
                     }
                 }
             }
@@ -1455,7 +1510,7 @@ impl<'a> Ctx<'a, '_> {
                     None => str_of(m, "name") == Some(n.as_str()),
                 })
                 .collect();
-            if Self::is_derived(base) || local.iter().any(|m| m.get("isDerived").and_then(Y::as_bool) == Some(true)) {
+            if Self::is_derived(base) || self.structure(base).is_some() || local.iter().any(|m| m.get("isDerived").and_then(Y::as_bool) == Some(true)) {
                 continue;
             }
             let start = match local.first() {
@@ -1494,7 +1549,8 @@ impl<'a> Ctx<'a, '_> {
         for n in names {
             let Some(base) = self.find_member(u, n, false) else { continue };
             let start = renamed.get(&base.qualified_name()).copied().or_else(|| self.find_member(u, n, true)).unwrap_or(base);
-            if Self::is_derived(base) || Self::is_derived(start) {
+            // A part, item or port (an untyped entry redefining one included) is counted, not valued (GH #627).
+            if Self::is_derived(base) || Self::is_derived(start) || self.structure(base).is_some() {
                 continue;
             }
             let start = Decl::from_feature(start);
@@ -1505,9 +1561,10 @@ impl<'a> Ctx<'a, '_> {
         }
     }
 
-    /// W685 (REQ-TRS-USAGE-009): `u` gives a value for every mandatory attribute it inherits, and so does each of its
-    /// inline part, item and port entries (GH #614).
-    fn check_complete(&mut self, u: &'a RawElement, via: Option<String>) {
+    /// W685 (REQ-TRS-USAGE-009..012): `u` gives a value for every mandatory attribute it inherits, and so does each of
+    /// its inline part, item and port entries (GH #614); it names a target for every mandatory reference and has
+    /// enough usages for every mandatory part, item and port it inherits (GH #627). Also runs [`Self::check_excess`].
+    fn check_complete(&mut self, u: &'a RawElement, via: Via) {
         let mut names = Vec::new();
         self.inherited_attributes(u, &mut HashSet::new(), &mut names);
         let mut missing = Vec::new();
@@ -1518,18 +1575,22 @@ impl<'a> Ctx<'a, '_> {
         if let Some(list) = u.frontmatter.features.as_deref() {
             self.check_complete_entries(u, list, "", None, &mut missing);
         }
-        if missing.is_empty() {
+        let counted = self.count_usages(u);
+        let (mut refs, mut parts, mut hints) = (Vec::new(), Vec::new(), Vec::new());
+        if let Some(c) = &counted {
+            self.shortfalls(c, &mut refs, &mut parts, &mut hints);
+            self.check_excess(u, c);
+        }
+        if missing.is_empty() && refs.is_empty() && parts.is_empty() {
             return;
         }
         let marked = match via {
-            None => "is marked `isComplete: true`".to_string(),
-            Some(p) => format!("is in the package '{p}', marked `isComplete: true`,"),
+            Via::Own => "is marked `isComplete: true`".to_string(),
+            Via::Package(p) => format!("is in the package '{p}', marked `isComplete: true`,"),
+            Via::Usage(p) => format!("is owned by the usage '{p}', marked `isComplete: true`,"),
         };
         let n = missing.len();
-        self.out.push((
-            false,
-            "W685",
-            u.file_path.clone(),
+        let msg = if refs.is_empty() && parts.is_empty() {
             format!(
                 "usage '{}' {marked} but gives no value for {n} mandatory attribute{} {}: {}; give each a value (an entry `{{name: <attribute>, value: …}}`{}), or set `isComplete: false` on the usage",
                 u.qualified_name,
@@ -1537,7 +1598,676 @@ impl<'a> Ctx<'a, '_> {
                 if own == n { "it inherits" } else if own == 0 { "its inline entries inherit" } else { "it or its inline entries inherit" },
                 missing.join(", "),
                 if own == n { "" } else { ", nested in the inline entry for a dotted path" }
+            )
+        } else {
+            let total = n + refs.len() + parts.len();
+            let mut todo = Vec::new();
+            if n > 0 {
+                todo.push(format!("give each attribute a value (an entry `{{name: <attribute>, value: …}}`{})", if own == n { "" } else { ", nested in the inline entry for a dotted path" }));
+            }
+            if !refs.is_empty() {
+                todo.push("name a target for each reference (`value:` or `references:` on an entry or child element named after it, or `subsets:` naming the target usage)".to_string());
+            }
+            if !parts.is_empty() {
+                todo.push("add usages for each part, item or port (an entry or child element with `subsets: [<feature>]`, or one named after the feature)".to_string());
+            }
+            let hint = if hints.is_empty() { String::new() } else { format!("; {}", hints.join("; ")) };
+            format!(
+                "usage '{}' {marked} but leaves {total} mandatory feature{} it inherits open: {}{hint}; {}, or set `isComplete: false` on the usage",
+                u.qualified_name,
+                if total == 1 { "" } else { "s" },
+                missing.into_iter().chain(refs).chain(parts).collect::<Vec<_>>().join(", "),
+                todo.join(", ")
+            )
+        };
+        self.out.push((false, "W685", u.file_path.clone(), msg));
+    }
+}
+
+/// How a usage is counted complete (`W685`).
+enum Via {
+    /// `isComplete: true` on the usage itself.
+    Own,
+    /// By the nearest enclosing package that states `isComplete:`.
+    Package(String),
+    /// By the nearest enclosing usage that states `isComplete:` (`ADR-SYS-USAGE-002` rule 5).
+    Usage(String),
+}
+
+/// A part, item or port feature of a usage's definition chain (GH #627).
+struct Feat<'a> {
+    fd: FeatureDecl<'a>,
+    name: String,
+    is_ref: bool,
+    /// The qualified names along its redefinition chain, itself first: a usage naming any of them counts for it.
+    chain: HashSet<String>,
+}
+
+/// One usage that counts for a feature: `(label, effective lower bound, states its own multiplicity, gated)`.
+type Counted = (String, u64, bool, bool);
+
+/// What counts for one feature of a usage (`ADR-SYS-USAGE-002` rules 1–4, 6).
+#[derive(Default)]
+struct Tally {
+    /// Usages that subset it (each adds its lower bound).
+    subsetting: Vec<Counted>,
+    /// Declarations that redefine it (each stands for the whole feature), with their effective multiplicity.
+    redefining: Vec<(Counted, Option<String>)>,
+    /// A counted usage whose lower bound is unknown (gated alternatives that disagree): no count finding.
+    unknown: bool,
+    /// The distinct targets of a reference: from every declaration, and from those present in every product.
+    targets_all: Vec<String>,
+    targets_fixed: Vec<String>,
+    /// `{{…}}` values: a target per product, unknown in the base model.
+    templates: usize,
+    /// `W068` (a redefinition widening the multiplicity) or `E686` (values in one `value:`) already reports it.
+    widened: bool,
+    /// Type-only usages whose type matches only this feature, with the `subsets:` line that would make each count.
+    hints: Vec<String>,
+    derived: bool,
+}
+
+impl Tally {
+    /// The count of usages: a redefinition stands for the whole feature, so the larger of the largest redefinition
+    /// and the sum of the subsetting usages. `fixed`: only usages present in every product.
+    fn count(&self, fixed: bool) -> u64 {
+        let keep = |g: bool| !fixed || !g;
+        let redef = self.redefining.iter().filter(|((_, _, _, g), _)| keep(*g)).map(|((_, lo, _, _), _)| *lo).max().unwrap_or(0);
+        let sub: u64 = self.subsetting.iter().filter(|(_, _, _, g)| keep(*g)).map(|(_, lo, _, _)| *lo).sum();
+        redef.max(sub)
+    }
+
+    fn is_empty(&self) -> bool {
+        self.subsetting.is_empty() && self.redefining.is_empty()
+    }
+}
+
+/// The features of a usage's chain and what counts for each.
+struct Counts<'a> {
+    feats: Vec<Feat<'a>>,
+    tallies: Vec<Tally>,
+}
+
+/// What one of a usage's declarations names in `redefines:`, `subsets:` or by its name.
+enum Hop<'a> {
+    /// A feature of the chain; `true` when redefined (explicitly or by name).
+    Feat(FeatureDecl<'a>, bool),
+    /// Another usage of the same owner (`g :> f1`): not counted again.
+    Nested,
+    /// A usage outside the owner's chain: a reference target.
+    Outside(String),
+}
+
+fn mult_of(m: Option<&(String, String)>) -> Option<(u64, Option<u64>)> {
+    m.and_then(|(t, _)| crate::structure_checks::parse_multiplicity(t))
+}
+
+fn plural(n: u64, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
+impl<'a> Ctx<'a, '_> {
+    fn decl_owner(&self, d: Decl<'a>) -> Option<&'a RawElement> {
+        match d {
+            Decl::Element(e) => e.qualified_name.rsplit_once("::").and_then(|(o, _)| self.resolver.get(self.elements, o)),
+            Decl::Entry { owner, .. } => Some(owner),
+        }
+    }
+
+    fn decl_name(d: Decl<'a>) -> Option<&'a str> {
+        match d {
+            Decl::Element(e) => e.qualified_name.rsplit("::").next(),
+            Decl::Entry { entry, .. } => str_of(entry, "name"),
+        }
+    }
+
+    /// The strings of `key` (`redefines`, `subsets`, `references`, `value`, `default`, `crosses`) on a declaration.
+    fn decl_strings(d: Decl<'a>, key: &str) -> Vec<&'a str> {
+        match d {
+            Decl::Element(e) => {
+                let fm = &e.frontmatter;
+                match key {
+                    "redefines" => fm.redefines.as_ref().map(strings).unwrap_or_default(),
+                    "subsets" => fm.subsets.iter().flatten().map(String::as_str).collect(),
+                    "references" => fm.references.iter().flatten().map(String::as_str).collect(),
+                    "crosses" => fm.crosses.iter().flatten().map(String::as_str).collect(),
+                    "value" => fm.value.as_ref().map(strings).unwrap_or_default(),
+                    "default" => fm.default.as_ref().map(strings).unwrap_or_default(),
+                    _ => Vec::new(),
+                }
+            }
+            Decl::Entry { entry, .. } => entry.get(key).map(strings).unwrap_or_default(),
+        }
+    }
+
+    fn decl_gated(d: Decl<'a>) -> bool {
+        match d {
+            Decl::Element(e) => e.frontmatter.applies_when.is_some(),
+            Decl::Entry { entry, .. } => entry.contains_key("appliesWhen"),
+        }
+    }
+
+    fn decl_multiplicity(d: Decl<'a>) -> Option<&'a str> {
+        match d {
+            Decl::Element(e) => e.frontmatter.multiplicity.as_deref(),
+            Decl::Entry { entry, .. } => str_of(entry, "multiplicity"),
+        }
+    }
+
+    /// `Some(referential)` for a part, item or port feature (or a `Reference` entry), else `None`.
+    fn structure(&self, fd: FeatureDecl<'a>) -> Option<bool> {
+        let d = Decl::from_feature(fd);
+        let (stated_ref, not_composite) = match fd {
+            FeatureDecl::Element(e) => {
+                if !matches!(e.frontmatter.element_type, Some(T::Part | T::Item | T::Port)) {
+                    return None;
+                }
+                (e.frontmatter.is_reference == Some(true), e.frontmatter.is_composite == Some(false))
+            }
+            FeatureDecl::Inline { entry, .. } => {
+                match str_of(entry, "type").filter(|t| crate::feature_keys::is_usage_kind(t)) {
+                    Some("Part" | "Item" | "Port") => {}
+                    Some("Reference") => return Some(true),
+                    Some(_) => return None,
+                    None => {
+                        let ty = self.type_element(d)?;
+                        if !matches!(ty.frontmatter.element_type, Some(T::PartDef | T::ItemDef | T::PortDef)) {
+                            return None;
+                        }
+                    }
+                }
+                (entry.get("isReference").and_then(Y::as_bool) == Some(true), entry.get("isComposite").and_then(Y::as_bool) == Some(false))
+            }
+        };
+        Some(stated_ref || not_composite || self.info(d).is_reference())
+    }
+
+    /// The elements `e` inherits features through, resolved.
+    fn bases_of(&self, e: &'a RawElement) -> Vec<&'a RawElement> {
+        let fm = &e.frontmatter;
+        [fm.supertype.as_ref(), fm.typed_by.as_ref()]
+            .into_iter()
+            .flatten()
+            .flat_map(strings)
+            .chain(fm.subsets.iter().flatten().map(String::as_str))
+            .filter_map(|r| self.scoped(&e.qualified_name, r))
+            .collect()
+    }
+
+    /// The part, item and port features declared by the definitions of `start`'s chain (and by `start` itself when
+    /// `include_self`), nearest first, one per name, without those redefined under another name; with the qualified
+    /// names of every element of the chain.
+    fn chain_features(&self, start: &'a RawElement, include_self: bool) -> (Vec<Feat<'a>>, HashSet<String>) {
+        let mut queue: std::collections::VecDeque<&'a RawElement> = if include_self { [start].into() } else { self.bases_of(start).into() };
+        let mut visited: HashSet<String> = HashSet::new();
+        let mut names: HashSet<&'a str> = HashSet::new();
+        let mut decls: Vec<(FeatureDecl<'a>, &'a str)> = Vec::new();
+        while let Some(b) = queue.pop_front() {
+            if !visited.insert(b.qualified_name.clone()) {
+                continue;
+            }
+            if b.frontmatter.element_type.as_ref().is_some_and(is_definition) {
+                let mut here: Vec<(FeatureDecl<'a>, &'a str)> = Vec::new();
+                for c in self.children(&b.qualified_name) {
+                    if c.frontmatter.element_type.as_ref().is_some_and(is_usage) {
+                        if let Some(n) = c.qualified_name.rsplit("::").next() {
+                            here.push((FeatureDecl::Element(c), n));
+                        }
+                    }
+                }
+                for m in b.frontmatter.features.iter().flatten().filter_map(Y::as_mapping) {
+                    if let Some(n) = str_of(m, "name") {
+                        here.push((FeatureDecl::Inline { owner: b, entry: m }, n));
+                    }
+                }
+                let mut seen_here = HashSet::new();
+                for (fd, n) in here {
+                    if !names.contains(n) && seen_here.insert(n) {
+                        decls.push((fd, n));
+                    }
+                }
+                names.extend(seen_here);
+            }
+            queue.extend(self.bases_of(b));
+        }
+        let mut feats: Vec<Feat<'a>> = Vec::new();
+        for (fd, n) in decls {
+            let Some(is_ref) = self.structure(fd) else { continue };
+            let mut chain = HashSet::new();
+            let mut cur = Some(fd);
+            while let Some(c) = cur {
+                if !chain.insert(c.qualified_name()) {
+                    break;
+                }
+                cur = self.redefined(Decl::from_feature(c));
+            }
+            feats.push(Feat { fd, name: n.to_string(), is_ref, chain });
+        }
+        // A feature a nearer one redefines under another name is that one.
+        let hidden: HashSet<String> = feats.iter().flat_map(|f| f.chain.iter().filter(|q| **q != f.fd.qualified_name()).cloned().collect::<Vec<_>>()).collect();
+        feats.retain(|f| !hidden.contains(&f.fd.qualified_name()));
+        (feats, visited)
+    }
+
+    /// The declarations that may count for a feature of `u`'s chain: its owned usage elements and `features:` entries,
+    /// then those of the usages it subsets (transitively), a nearer one hiding a farther one of the same name; with
+    /// the qualified names of every one of them.
+    fn members(&self, u: &'a RawElement) -> (Vec<Decl<'a>>, HashSet<String>) {
+        let mut out = Vec::new();
+        let mut names: HashSet<&'a str> = HashSet::new();
+        let mut all = HashSet::new();
+        let mut queue: std::collections::VecDeque<&'a RawElement> = [u].into();
+        let mut visited = HashSet::new();
+        while let Some(o) = queue.pop_front() {
+            if !visited.insert(o.qualified_name.clone()) {
+                continue;
+            }
+            let mut here: HashSet<&'a str> = HashSet::new();
+            for c in self.children(&o.qualified_name) {
+                if !c.frontmatter.element_type.as_ref().is_some_and(is_usage) {
+                    continue;
+                }
+                let Some(n) = c.qualified_name.rsplit("::").next() else { continue };
+                all.insert(c.qualified_name.clone());
+                here.insert(n);
+                if !names.contains(n) {
+                    out.push(Decl::Element(c));
+                }
+            }
+            for m in o.frontmatter.features.iter().flatten().filter_map(Y::as_mapping) {
+                let Some(n) = str_of(m, "name") else { continue };
+                let d = Decl::Entry { owner: o, entry: m, nested: None };
+                all.insert(d.label());
+                here.insert(n);
+                if !names.contains(n) {
+                    out.push(d);
+                }
+            }
+            names.extend(here);
+            for s in o.frontmatter.subsets.iter().flatten() {
+                if let Some(v) = self.scoped(&o.qualified_name, s).filter(|v| v.frontmatter.element_type.as_ref().is_some_and(is_usage)) {
+                    queue.push_back(v);
+                }
+            }
+        }
+        (out, all)
+    }
+
+    /// What `d` names in `redefines:` (else by its name) and `subsets:`.
+    fn hops(&self, d: Decl<'a>, members: &HashSet<String>, chain: &HashSet<String>) -> Vec<Hop<'a>> {
+        let mut out = Vec::new();
+        let Some(o) = self.decl_owner(d) else { return out };
+        let owner_of = |fd: &FeatureDecl<'a>| match fd {
+            FeatureDecl::Element(e) => e.qualified_name.rsplit_once("::").map_or(String::new(), |(p, _)| p.to_string()),
+            FeatureDecl::Inline { owner, .. } => owner.qualified_name.clone(),
+        };
+        let redefines = Self::decl_strings(d, "redefines");
+        if redefines.is_empty() {
+            if let Some(fd) = Self::decl_name(d).and_then(|n| self.find_member(o, n, false)) {
+                out.push(Hop::Feat(fd, true));
+            }
+        } else {
+            out.extend(redefines.into_iter().filter_map(|r| self.redefined_by_ref(o, false, r)).map(|fd| Hop::Feat(fd, true)));
+        }
+        for s in Self::decl_strings(d, "subsets") {
+            match self.redefined_by_ref(o, false, s) {
+                Some(fd) if members.contains(&fd.qualified_name()) => out.push(Hop::Nested),
+                Some(fd) if chain.contains(&owner_of(&fd)) => out.push(Hop::Feat(fd, false)),
+                Some(fd) => out.push(Hop::Outside(fd.qualified_name())),
+                None => match self.strict(d.scope(), s) {
+                    Some(e) if members.contains(&e.qualified_name) => out.push(Hop::Nested),
+                    Some(e) => out.push(Hop::Outside(e.qualified_name.clone())),
+                    None => {}
+                },
+            }
+        }
+        out
+    }
+
+    /// The feature of `feats` that `fd` is, or (climbing its redefinitions and subsettings) specialises.
+    fn feature_for(&self, fd: FeatureDecl<'a>, feats: &[Feat<'a>]) -> Option<usize> {
+        let mut cur = fd;
+        let mut seen = HashSet::new();
+        loop {
+            let q = cur.qualified_name();
+            if let Some(i) = feats.iter().position(|f| f.chain.contains(&q)) {
+                return Some(i);
+            }
+            if !seen.insert(q) {
+                return None;
+            }
+            match self.parent(Decl::from_feature(cur)) {
+                Parent::Found(n) => cur = n,
+                _ => return None,
+            }
+        }
+    }
+
+    /// The targets `d` names itself: `value:`, `default:`, `references:` (resolved; `{{…}}` counted apart).
+    fn own_targets(&self, d: Decl<'a>) -> (Vec<String>, usize) {
+        let mut keys = Vec::new();
+        let mut templates = 0;
+        for key in ["value", "default", "references"] {
+            for s in Self::decl_strings(d, key) {
+                if is_template(&Y::String(s.to_string())) {
+                    templates += 1;
+                } else if let Some(t) = self.resolve_reference(d.scope(), s) {
+                    keys.push(match t {
+                        Target::Elem(e) => e.qualified_name.clone(),
+                        Target::Feat(f) => f.label(),
+                    });
+                }
+            }
+        }
+        (keys, templates)
+    }
+
+    /// The targets reaching `start`: its own, else those along its redefinition chain.
+    fn chain_targets(&self, start: Decl<'a>) -> (Vec<String>, usize) {
+        let mut cur = start;
+        let mut seen = HashSet::new();
+        loop {
+            let t = self.own_targets(cur);
+            if !t.0.is_empty() || t.1 > 0 || !seen.insert(cur.label()) {
+                return t;
+            }
+            match self.parent(cur) {
+                Parent::Found(n) => cur = Decl::from_feature(n),
+                _ => return t,
+            }
+        }
+    }
+
+    fn crosses(fd: FeatureDecl<'a>) -> bool {
+        !Self::decl_strings(Decl::from_feature(fd), "crosses").is_empty()
+    }
+
+    /// What counts for each part, item and port feature of `u`'s chain; `None` when it has none.
+    fn count_usages(&self, u: &'a RawElement) -> Option<Counts<'a>> {
+        let (feats, mut chain) = self.chain_features(u, false);
+        if feats.is_empty() {
+            return None;
+        }
+        chain.insert(u.qualified_name.clone());
+        let (members, member_q) = self.members(u);
+        let mut tallies: Vec<Tally> = feats.iter().map(|_| Tally::default()).collect();
+        for (i, f) in feats.iter().enumerate() {
+            tallies[i].derived = Self::is_derived(f.fd) || Self::crosses(f.fd);
+        }
+        for d in members {
+            let hops = self.hops(d, &member_q, &chain);
+            // In a product (`--config`) only what its stage leaves undecided is still optional (REQ-TRS-BT-031).
+            let gated = Self::decl_gated(d) && (!self.projected || matches!(d, Decl::Element(e) if e.frontmatter.variant_retained));
+            let label = d.label();
+            let outside: Vec<String> = hops.iter().filter_map(|h| if let Hop::Outside(k) = h { Some(k.clone()) } else { None }).collect();
+            let mut counted = false;
+            for h in &hops {
+                let Hop::Feat(fd, redef) = h else { continue };
+                let Some(i) = self.feature_for(*fd, &feats) else { continue };
+                counted = true;
+                let info = self.info(d);
+                let t = &mut tallies[i];
+                if Self::is_derived(d.feature()) || !Self::decl_strings(d, "crosses").is_empty() {
+                    t.derived = true;
+                }
+                let Some((lo, _)) = mult_of(info.mult.known()) else {
+                    t.unknown = true;
+                    continue;
+                };
+                let own = Self::decl_multiplicity(d);
+                let fm = mult_of(self.feature_info(feats[i].fd).mult.known());
+                if feats[i].is_ref {
+                    let (mut keys, templates) = if *redef { self.chain_targets(d) } else { self.own_targets(d) };
+                    keys.extend(outside.iter().cloned());
+                    let raw = Self::decl_strings(d, "value").len() as u64;
+                    if fm.is_some_and(|(_, h)| h.is_some_and(|h| raw > h)) {
+                        t.widened = true;
+                    }
+                    for k in keys {
+                        if !t.targets_all.contains(&k) {
+                            t.targets_all.push(k.clone());
+                        }
+                        if !gated && !t.targets_fixed.contains(&k) {
+                            t.targets_fixed.push(k);
+                        }
+                    }
+                    t.templates += templates;
+                }
+                let entry = (label.clone(), lo, own.is_some(), gated);
+                if *redef {
+                    // W068 reports a redefinition widening the multiplicity (an entry, or an element naming it in `redefines:`).
+                    let w068 = matches!(d, Decl::Entry { .. }) || !Self::decl_strings(d, "redefines").is_empty();
+                    if let (true, Some(o), Some(b)) = (w068, own.and_then(crate::structure_checks::parse_multiplicity), fm) {
+                        if o.0 < b.0 || matches!((o.1, b.1), (None, Some(_))) || matches!((o.1, b.1), (Some(x), Some(y)) if x > y) {
+                            t.widened = true;
+                        }
+                    }
+                    let text = info.mult.known().map(|(m, _)| m.clone());
+                    t.redefining.push((entry, text));
+                } else {
+                    t.subsetting.push(entry);
+                }
+            }
+            if !counted && hops.is_empty() && Self::decl_strings(d, "subsets").is_empty() && Self::decl_strings(d, "redefines").is_empty() {
+                self.type_only_hint(d, &feats, &mut tallies);
+            }
+        }
+        // A reference no declaration redefines keeps the targets along its own chain (a `value:` or `default:`).
+        for (i, f) in feats.iter().enumerate() {
+            if !f.is_ref {
+                continue;
+            }
+            let t = &tallies[i];
+            let none_all = t.redefining.is_empty();
+            let none_fixed = t.redefining.iter().all(|((_, _, _, g), _)| *g);
+            if none_all || none_fixed {
+                let (keys, templates) = self.chain_targets(Decl::from_feature(f.fd));
+                let t = &mut tallies[i];
+                for k in keys {
+                    if none_all && !t.targets_all.contains(&k) {
+                        t.targets_all.push(k.clone());
+                    }
+                    if !t.targets_fixed.contains(&k) {
+                        t.targets_fixed.push(k);
+                    }
+                }
+                if none_all {
+                    t.templates += templates;
+                }
+            }
+        }
+        Some(Counts { feats, tallies })
+    }
+
+    /// REQ-TRS-USAGE-012 #typeonly: a part, item or port usage stating only a type, which is or specialises the type
+    /// of exactly one composite feature of the chain, is named in that feature's findings with the line to add.
+    fn type_only_hint(&self, d: Decl<'a>, feats: &[Feat<'a>], tallies: &mut [Tally]) {
+        let (kind_ok, stated) = match d {
+            Decl::Element(e) => (
+                matches!(e.frontmatter.element_type, Some(T::Part | T::Item | T::Port)),
+                e.frontmatter.typed_by.as_ref().and_then(|v| strings(v).into_iter().next()),
             ),
-        ));
+            Decl::Entry { entry, .. } => (
+                matches!(str_of(entry, "type").filter(|t| crate::feature_keys::is_usage_kind(t)), None | Some("Part" | "Item" | "Port")),
+                redefinition::stated_type_of_entry(entry),
+            ),
+        };
+        let Some(stated) = stated.filter(|_| kind_ok) else { return };
+        let matching: Vec<usize> = feats
+            .iter()
+            .enumerate()
+            .filter(|(_, f)| !f.is_ref)
+            .filter(|(_, f)| {
+                let info = self.feature_info(f.fd);
+                info.ty.known().is_some_and(|bt| redefinition::specializes(self.elements, self.resolver, d.scope(), stated, &bt.scope, &bt.reference) == Some(true))
+            })
+            .map(|(i, _)| i)
+            .collect();
+        if let [i] = matching[..] {
+            tallies[i].hints.push(format!("'{}' is typed '{stated}' but counts for no feature (`subsets: [{}]` on it would make it count)", d.label(), feats[i].name));
+        }
+    }
+
+    /// Whether the definition fixes `f`: a multiplicity `n..n` and a type that leaves nothing to set (`ADR-SYS-USAGE-002`
+    /// owner decision 6).
+    fn fixed(&self, f: &Feat<'a>) -> bool {
+        let Some((lo, hi)) = mult_of(self.feature_info(f.fd).mult.known()) else { return false };
+        hi == Some(lo) && self.type_element(Decl::from_feature(f.fd)).is_none_or(|t| self.closed(t))
+    }
+
+    /// Whether a usage typed by `t` that sets nothing leaves no mandatory attribute, reference or part count open.
+    fn closed(&self, t: &'a RawElement) -> bool {
+        let key = t.qualified_name.clone();
+        if let Some(b) = self.closed.borrow().get(&key) {
+            return *b;
+        }
+        if !self.closing.borrow_mut().insert(key.clone()) {
+            return true;
+        }
+        let mut names = Vec::new();
+        self.attributes_of(t, &mut HashSet::new(), &mut names);
+        let mut ok = names.iter().all(|n| {
+            let Some(base) = self.find_member(t, n, true) else { return true };
+            if Self::is_derived(base) || self.structure(base).is_some() {
+                return true;
+            }
+            let d = Decl::from_feature(base);
+            !self.mandatory(d) || self.given(d)
+        });
+        if ok {
+            let (feats, _) = self.chain_features(t, true);
+            ok = feats.iter().all(|f| {
+                if Self::is_derived(f.fd) || Self::crosses(f.fd) {
+                    return true;
+                }
+                let Some((lo, _)) = mult_of(self.feature_info(f.fd).mult.known()) else { return true };
+                if lo == 0 {
+                    return true;
+                }
+                if f.is_ref {
+                    let (k, tp) = self.chain_targets(Decl::from_feature(f.fd));
+                    !k.is_empty() || tp > 0
+                } else {
+                    self.fixed(f)
+                }
+            });
+        }
+        self.closing.borrow_mut().remove(&key);
+        self.closed.borrow_mut().insert(key, ok);
+        ok
+    }
+
+    /// W685's reference and part/item/port shortfalls of a usage counted complete (REQ-TRS-USAGE-010, -011).
+    fn shortfalls(&self, c: &Counts<'a>, refs: &mut Vec<String>, parts: &mut Vec<String>, hints: &mut Vec<String>) {
+        for (f, t) in c.feats.iter().zip(&c.tallies) {
+            if t.derived || t.unknown {
+                continue;
+            }
+            let info = self.feature_info(f.fd);
+            let Some((mtext, _)) = info.mult.known() else { continue };
+            let Some((lo, _)) = crate::structure_checks::parse_multiplicity(mtext) else { continue };
+            if lo == 0 {
+                continue;
+            }
+            let label = Self::missing_label(&f.name, f.fd);
+            if f.is_ref {
+                let n = (t.targets_all.len() + t.templates) as u64;
+                if n < lo {
+                    refs.push(format!("{label} (reference: {n} of {lo} targets)"));
+                }
+                continue;
+            }
+            if t.is_empty() && self.fixed(f) {
+                continue;
+            }
+            let n = t.count(false);
+            if n < lo {
+                parts.push(format!("{label} ({mtext}: {})", plural(n, "usage", "usages")));
+                hints.extend(t.hints.iter().cloned());
+            }
+        }
+    }
+
+    /// Whether `u` may own or inherit a usage counting for a feature beyond its upper bound: the cheap filter before
+    /// [`Self::count_usages`] for a usage not counted complete.
+    fn may_exceed(&self, u: &'a RawElement) -> bool {
+        let fm = &u.frontmatter;
+        fm.subsets.as_ref().is_some_and(|s| !s.is_empty())
+            || fm.features.iter().flatten().filter_map(Y::as_mapping).any(|m| m.contains_key("subsets") || m.contains_key("references"))
+            || self.count_owners.contains(u.qualified_name.as_str())
+    }
+
+    /// W686 (REQ-TRS-USAGE-013): the usages (targets, for a reference) counting for a feature of `u`'s chain exceed
+    /// its finite upper bound. Only usages present in every product count (REQ-TRS-USAGE-014).
+    fn check_excess(&mut self, u: &'a RawElement, c: &Counts<'a>) {
+        for (f, t) in c.feats.iter().zip(&c.tallies) {
+            if t.derived || t.unknown || t.widened {
+                continue;
+            }
+            let info = self.feature_info(f.fd);
+            let Some((ftext, _)) = info.mult.known() else { continue };
+            let label = Self::missing_label(&f.name, f.fd);
+            if f.is_ref {
+                let Some((_, Some(hi))) = crate::structure_checks::parse_multiplicity(ftext) else { continue };
+                let n = t.targets_fixed.len() as u64;
+                if n > hi {
+                    self.out.push((
+                        false,
+                        "W686",
+                        u.file_path.clone(),
+                        format!(
+                            "usage '{}' names {n} distinct targets for the reference {label}, more than its multiplicity '{ftext}' allows: {}; remove a target or a declaration naming it, or widen the multiplicity",
+                            u.qualified_name,
+                            t.targets_fixed.join(", ")
+                        ),
+                    ));
+                }
+                continue;
+            }
+            // A redefinition narrows the bound the other usages share.
+            let bound = t
+                .redefining
+                .iter()
+                .filter(|((_, _, _, g), _)| !*g)
+                .find_map(|(_, m)| m.clone())
+                .filter(|m| crate::structure_checks::parse_multiplicity(m).is_some())
+                .unwrap_or_else(|| ftext.clone());
+            let Some((_, Some(hi))) = crate::structure_checks::parse_multiplicity(&bound) else { continue };
+            let n = t.count(true);
+            if n <= hi {
+                continue;
+            }
+            let listed: Vec<String> = t
+                .redefining
+                .iter()
+                .map(|(c, _)| (c, " redefining it"))
+                .chain(t.subsetting.iter().map(|c| (c, "")))
+                .filter(|((_, _, _, g), _)| !*g)
+                .map(|((l, lo, _, _), how)| format!("'{l}' ({lo}{how})"))
+                .collect();
+            let unstated: Vec<String> = t.subsetting.iter().filter(|(_, _, own, g)| !*own && !*g).map(|(l, _, _, _)| format!("'{l}'")).collect();
+            let advice = if unstated.is_empty() {
+                "remove a usage, or widen the feature's multiplicity".to_string()
+            } else {
+                format!(
+                    "{} state{} no multiplicity and so take{} that of '{}' (SysML v2 §7.6.3): give each its own, such as `multiplicity: \"1\"`, or remove a usage",
+                    unstated.join(", "),
+                    if unstated.len() == 1 { "s" } else { "" },
+                    if unstated.len() == 1 { "s" } else { "" },
+                    f.name
+                )
+            };
+            let hint = if t.hints.is_empty() { String::new() } else { format!("; {}", t.hints.join("; ")) };
+            self.out.push((
+                false,
+                "W686",
+                u.file_path.clone(),
+                format!(
+                    "usage '{}' has more usages for {label} than its multiplicity '{bound}' allows: {} add up to {n}; {advice}{hint}",
+                    u.qualified_name,
+                    listed.join(", ")
+                ),
+            ));
+        }
     }
 }

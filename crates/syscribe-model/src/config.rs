@@ -34,6 +34,10 @@ pub struct ValidateConfig {
     /// checked (GH #328). Set by the `--config` lens; `None` checks the base model at fixed values and defaults.
     pub machine_config: Option<String>,
 
+    /// Set by `projection::validate_projected`: the elements are one product's, so an `appliesWhen:` still written on
+    /// a retained element or entry no longer makes it optional (GH #627, `W685`/`W686` count it as present).
+    pub projected: bool,
+
     /// Model root directory (the `-m` path). Bare relative `sourceFile:` values
     /// and `model:`-prefixed values resolve against it.
     pub model_root: Option<PathBuf>,
@@ -909,6 +913,7 @@ impl ValidateConfig {
         Self {
             transfer,
             machine_config: None,
+            projected: false,
             breakdown_adr_optional,
             require_amendments,
             require_reviewed_links,

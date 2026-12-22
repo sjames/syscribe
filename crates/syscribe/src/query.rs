@@ -4980,6 +4980,8 @@ type: Part
 name: myPart
 typedBy: SomePackage::SomePartDef
 # multiplicity: "1"
+# subsets: [someFeature]   # as a child of a usage: counts for its owner's part feature someFeature (W685/W686)
+# isComplete: true         # every mandatory attribute, reference and part it inherits is given (W685)
 # domain: system
 # satisfies:
 #   - REQ-PREFIX-001

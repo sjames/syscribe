@@ -640,6 +640,7 @@ pub fn validate_projected(
     // them: the elements themselves keep their symbolic text, which suspect links and baselines hash.
     let mut config = config.clone();
     config.machine_config = crate::placeholders::matching_config(full, &wanted).map(|c| c.qualified_name.clone());
+    config.projected = true;
     crate::stage_timer::mark("projection");
     let res = validator::validate_with_config(&active, &config);
     // Tagged values that hold a feature-parameter placeholder are checked at this variant's value

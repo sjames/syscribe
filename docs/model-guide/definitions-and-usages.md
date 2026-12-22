@@ -223,8 +223,49 @@ features:
 # W685: usage 'Bus' ... gives no value for 1 mandatory attribute its inline entries inherit: 'rx.id' of 'PduDef'
 ```
 
+### References and contained parts (GH #627)
+
+A complete usage also names a target for every mandatory reference it inherits and has enough usages for every
+mandatory part, item and port. Take a pump that names its supply and has one or two filters:
+
+```yaml
+# Defs/Pump.md
+type: PartDef
+name: Pump
+features:
+  - {name: supply, type: Part, isReference: true, typedBy: Defs::Supply, multiplicity: "1"}
+  - {name: filter, type: Part, typedBy: Defs::Filter, multiplicity: "1..2"}
+```
+
+```yaml
+# Site/pump1.md (Site/_index.md has isComplete: true)
+type: Part
+name: pump1
+typedBy: Defs::Pump
+# W685: usage 'Site::pump1' ... leaves 2 mandatory features it inherits open:
+#   'supply' of 'Defs::Pump' (reference: 0 of 1 targets), 'filter' of 'Defs::Pump' (1..2: 0 usages)
+```
+
+- **A reference target** is a `value:` (or `references:`) on an entry or child element named after the reference,
+  e.g. `features: [{name: supply, value: Site::s1}]`, or one inherited from the definition. Two declarations naming
+  the same element count once.
+- **A usage counts for a part feature** only when it says so: a child file `Site/pump1/f1.md` with
+  `subsets: [filter]` (or `redefines: filter`, or named `filter.md`), or an entry
+  `{name: f1, type: Part, typedBy: Defs::Filter, subsets: [filter]}`. A child with only `typedBy: Defs::Filter`
+  counts for nothing — SysML v2 never infers subsetting from a type — and the finding names it and the line to add.
+- **Each usage counts its lower bound.** With no `multiplicity:` of its own a usage takes the feature's (SysML v2
+  §7.6.3): `f1 :> filter` counts 1, but `w :> wheels` under `wheels [4]` counts 4. Give each of several usages
+  `multiplicity: "1"`.
+- **A feature the definition fixes** — multiplicity `n..n` and a type with nothing left to set — needs no usage.
+- **Child files of a complete usage are complete** too, unless they say `isComplete: false`.
+
+More usages than a feature allows is `W686`, whether or not the usage is complete: three filters subsetting
+`filter [1..2]`, or two unmarked wheels under `wheels [4]` (4 + 4 = 8). Gate it with `validate --deny W686`. In the
+base model a usage gated by `appliesWhen:` counts toward the lower bound but not the upper one; `validate --config`
+and `--all-configs` count each product exactly.
+
 ## Related commands
 
-- `syscribe explain E684` (or any of the codes above, `E687`, `E688`, `W685`) — what a finding means.
+- `syscribe explain E684` (or any of the codes above, `E687`, `E688`, `W685`, `W686`) — what a finding means.
 - `syscribe help Part` — the `features:` entry rules.
 - `syscribe -m model/ show <usage>` — the entry's type, marked "(inherited from …)".

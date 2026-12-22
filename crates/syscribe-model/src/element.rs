@@ -994,7 +994,9 @@ pub struct RawFrontmatter {
 pub struct ColdFrontmatter {
     pub is_variation: Option<bool>,
     /// On a usage or a package `_index.md`: the usage (or every usage beneath the package) gives a value for every
-    /// mandatory attribute it inherits, else `W685` (GH #599, REQ-TRS-USAGE-009). Opt-in; `W047` elsewhere.
+    /// mandatory attribute it inherits, a target for every mandatory reference and enough usages for every mandatory
+    /// part, item and port, else `W685` (GH #599/#627, REQ-TRS-USAGE-009..012); child usage elements of a complete
+    /// usage are complete unless they say `false`. Opt-in; `W047` elsewhere.
     pub is_complete: Option<bool>,
     pub expression: Option<String>,
     pub metadata: Option<Vec<serde_yaml::Value>>,

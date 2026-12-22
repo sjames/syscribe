@@ -290,7 +290,12 @@ fn type_notes(ty: &str) -> Option<&'static str> {
              usage it owns that is not `isVariant: true`, or a variation def specialising one, is E687; a\n\
              redefinition choosing none of the variants (`value:`, `typedBy:` a variant's type, `subsets:`) is E688.\n\
              `metadata:` on an entry is checked like an element's (E317/W045). `isComplete: true` on a usage (or a\n\
-             package `_index.md`) is opt-in: W685 lists each inherited mandatory attribute given no value.",
+             package `_index.md`, or an owning usage) is opt-in: W685 lists each inherited mandatory attribute given\n\
+             no value, each mandatory reference with too few targets (`value:`/`references:`) and each mandatory\n\
+             part/item/port with too few usages. A child usage counts for feature F only with `subsets: [F]`,\n\
+             `redefines: F` or the name F, adding its lower bound (its own `multiplicity:`, else F's); one with only\n\
+             a type counts for nothing. W686 (complete or not): the usages for F add up to more than F's upper\n\
+             bound — give each `multiplicity: \"1\"` or remove one; `--deny W686` gates it.",
         ),
         "PlanningItem" => Some(
             "Questions are citable from any element body as `PI-X#Q3`. validate: W092 the question does not\n\

@@ -28,7 +28,7 @@ computed by the tool and never authored.
 | `isAbstract` | All | bool | `false` |
 | `isVariation` | Def/Usage | bool | `false` |
 | `isVariant` | Usage | bool | `false` |
-| `isComplete` | Usage, Package `_index.md` | bool | absent — opt-in: the usage (every usage beneath the package) gives every mandatory inherited attribute a value, else W685 |
+| `isComplete` | Usage, Package `_index.md` | bool | absent — opt-in: the usage (every usage beneath the package or the usage) gives every mandatory inherited attribute a value, every mandatory reference a target and every mandatory part/item/port enough usages, else W685 |
 | `isIndividual` | Occurrence | bool | `false` |
 | `isReadonly` | Usage | bool | `false` |
 | `isDerived` | Usage | bool | `false` |
@@ -111,7 +111,7 @@ One way to say each thing:
 - **Values are checked against the effective type.** A value is checked against the feature's own `typedBy:`, else the type of the feature it redefines or subsets (GH #599, spec §8.5.4): range/pattern (E682; a `range:`/`pattern:` on the entry narrows its type in place, E683 if it widens), enumeration literal (E684), reference — on an `isReference: true` feature or one typed by a `PartDef`/`ItemDef`/`PortDef`/…, a qualified name or id optionally followed by `.feature` — that resolves (E685) to an element of the right type (W684, also for `subsets:`), and the number of values against the multiplicity, default `1` (E686). A list is checked member by member.
 - **Units.** `unit:` takes a symbol (`kg`, `SI::kg`, `W/(m*K)`). A near miss of a known unit (`kgg`) is W057 with a did-you-mean hint; other domain units (`USD`, `percent`) stay permissive. Declare project units in `.syscribe.toml`: `[units]` `kWhr = "kilowatt-hour"` (REQ-TRS-FMT-002).
 - **Variations and stereotypes.** `isVariation: true` on an entry makes its nested entries its variants; a redefinition chooses one by `value: <variant>`, `typedBy:` a variant's type or `subsets:` a variant — anything else is E688. A usage owned by a variation must be `isVariant: true` and a variation definition cannot specialise a variation (E687). `metadata:` on an entry is checked like an element's (E317, W045, E322–E327) and counted by `meta`.
-- **Completeness.** `isComplete: true` on a usage (or a package `_index.md`) asks for a value for every inherited attribute with lower bound ≥ 1: W685 lists the missing ones, including those of its inline part/item/port entries by path (`rx.id`) (REQ-TRS-USAGE-009).
+- **Completeness.** `isComplete: true` on a usage (or a package `_index.md`) asks for a value for every inherited attribute with lower bound ≥ 1: W685 lists the missing ones, including those of its inline part/item/port entries by path (`rx.id`) (REQ-TRS-USAGE-009). It also lists each mandatory reference with too few distinct targets (`value:`, `references:`) and each mandatory part/item/port with too few usages: a child element or entry counts for feature `F` only when it has `subsets: [F]`, `redefines: F` or the name `F`, adding its own lower bound (or `F`'s, when it states no `multiplicity:`); one with only a type counts for nothing. Child usage elements of a complete usage are complete unless they say `isComplete: false` (REQ-TRS-USAGE-010..012). More usages than `F`'s upper bound is W686, complete or not (REQ-TRS-USAGE-013).
 - **Keys.** An unknown key in an entry is W047 (it would be dropped silently); documentation is `doc:`, not `description:` (REQ-TRS-SCHEMA-003).
 
 ## Behavior and calculation

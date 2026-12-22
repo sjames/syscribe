@@ -10841,7 +10841,7 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
     // A usage checked against its definition, part A (REQ-TRS-USAGE-002..006, GH #599): values against the
     // feature's effective type (E682), enumerations (E684), references (E685/W684), value count (E686) and an
     // entry's own range/pattern (E680/E683).
-    for (is_error, code, file, msg) in crate::usage_values::check(elements, &resolver) {
+    for (is_error, code, file, msg) in crate::usage_values::check(elements, &resolver, config.projected) {
         findings.push(if is_error { error(code, &file, &msg) } else { warning(code, &file, &msg) });
     }
     // GH #625 (REQ-TRS-VARVAL-009): a value bound to a feature parameter, checked against its data type in each stored

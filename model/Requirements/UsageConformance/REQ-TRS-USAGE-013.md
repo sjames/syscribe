@@ -25,3 +25,5 @@ whether or not the usage is marked complete (`ADR-SYS-USAGE-002` rule 4, GitHub 
 3. {#overlap} **No duplicate.** A count already reported as `W068` (a redefinition widening its
    multiplicity) or `E686` (values in one `value:`) is not reported again as `W686`.
 4. {#gate} **Gate.** `W686` is a warning that `--deny W686` turns into a failing exit status.
+5. {#bound} **Bound.** The upper bound is that of the feature, or of a declaration redefining it in
+   the usage when there is one.

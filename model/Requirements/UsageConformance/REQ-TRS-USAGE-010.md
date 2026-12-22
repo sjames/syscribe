@@ -22,9 +22,12 @@ as the effective lower bound of each referential part, item or port feature it i
 2. {#target} **Target.** A target is given by a declaration that redefines the feature, by name or
    by `redefines:`: its `value:`, its `references:` entries, or its `subsets:` entries that name a
    usage outside the owner's own features. A `value:` or `default:` along the redefinition chain,
-   and a target inherited through the usage's own `subsets:` or `typedBy:` chain, count as well.
-   Two declarations naming the same element count as one target.
+   and a target inherited through the usage's own `subsets:` or `typedBy:` chain, count as well, as do
+   the `value:` and `references:` of a declaration that subsets the feature. A `{{…}}` value counts as
+   one target (it is checked per Configuration). Two declarations naming the same element count as
+   one target; a value that resolves to nothing is no target (`E685` reports it).
 3. {#finding} **Finding.** A shortfall is listed in the usage's one `W685`, as
    `'<feature>' of '<definition>' (reference: <n> of <bound> targets)`.
-4. {#exempt} **Exempt.** A feature with `isDerived: true`, a feature that is the target of a
-   `crosses:` entry, and a usage with `isComplete: false` raise no finding.
+4. {#exempt} **Exempt.** A feature with `isDerived: true`, a cross feature (one that states
+   `crosses:`, whose values come from connections), and a usage with `isComplete: false` raise no
+   finding.
