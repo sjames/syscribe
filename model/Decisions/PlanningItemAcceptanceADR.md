@@ -2,7 +2,7 @@
 type: ADR
 id: ADR-SYS-PLANITEM-003
 name: "PlanningItem acceptance criteria: an optional acceptance: list of A<n> criteria, evidence entries that name the criterion they prove, and a done item held to every criterion"
-status: proposed
+status: accepted
 tags:
   - planning
   - agents
@@ -253,59 +253,27 @@ evidence:
   bar; this ADR adds the per-item one.
 - **Slug ids (`{#readme}`) for criteria.** *Not chosen as recommended* (open question 3).
 
-## Open questions
+## Owner decisions (2026-12-22)
 
-1. **Field name.**
-   - (a) `acceptance:` (the issue) **— recommended**: short, and `criterion:` on the entry reads
-     naturally.
-   - (b) `acceptanceCriteria:` — Jira's term in full, longer in every item.
-   - (c) `doneWhen:` — plain, but not the term any tracker uses.
-2. **Which items the criterion rule (`E737`) applies to.**
-   - (a) Any `done` item that declares `acceptance:`, leaf or composite; criteria not aggregated
-     from children **— recommended**: the declaration is the item's own claim; a composite meets it
-     through its steps.
-   - (b) Leaves only, as the issue and `E719` say; a composite's `acceptance:` is display only.
-   - (c) Leaves only, and a composite's criteria are the union of its children's (aggregation).
-3. **Criterion id grammar.**
-   - (a) `A<n>`, allocated by `acceptance.add`, never reused **— recommended**: the same shape as
-     `Q<n>`, short in `criterion:` lists, no collision with Requirement anchors (lowercase slugs).
-   - (b) A lowercase slug (`readme`), as Requirement item anchors are: meaningful, but each must be
-     invented, and `PI-X#readme` needs PlanningItem anchors added to the citation rules.
-   - (c) Either form.
-4. **A criterion whose only evidence is waived.**
-   - (a) Met, as the issue proposes; shown as `waived` with its rationale in `show`, `steps`, `done`
-     and `check-ref` **— recommended**, together with decision 8 for who may remove a criterion.
-   - (b) Met only when the waiver's `rationale:` cites an owner decision (an answered question
-     `PI-X#Qn`, a `ReviewRecord`), as `W325` asks of a scope-change amendment; otherwise a warning.
-   - (c) Never met: a dropped criterion is removed from `acceptance:` (by a person, decision 8).
-5. **A `ref:` to a PlanningItem as criterion evidence.**
-   - (a) Counts only when that item is `done` **— recommended**: otherwise a composite meets its
-     criterion the moment it names an unfinished step.
-   - (b) Counts when it resolves, as for `E719` today.
-   - (c) As (a), and `E719` is changed the same way (a separate behaviour change for every model).
-6. **Evidence with no `criterion:` on an item that declares `acceptance:`.**
-   - (a) Allowed and silent **— recommended**: a merge commit or a review record proves the whole item.
-   - (b) An opt-in `[planning] require_criterion = true` warning on each such entry.
-   - (c) Always a warning.
-7. **Who may remove or reword a criterion.**
-   - (a) A person only, under the `[agents]` policy: an agent's write that drops an entry or changes
-     its `text` is refused; additions are free **— recommended**.
-   - (b) Anyone; changes are visible in `log <PI>` and review.
-   - (c) An agent may change criteria until the item leaves `todo`, then only a person.
-8. **MCP surface.**
-   - (a) `update_element` / `apply_changes` with the field spec, `E734`–`E736` gating, decision 8
-     guarding removal **— recommended**: no new tool, so the schema size (`ADR-SYS-MCP-003`) is unchanged.
-   - (b) A guarded `acceptance` tool (`add`, `attach evidence`) like `question`, so no client
-     replaces a whole list.
-9. **Relation to Requirements.**
-   - (a) Criteria are free prose about deliverables; citations in them are checked (`W092`);
-     the agent guide says to put product obligations in a Requirement **— recommended**.
-   - (b) As (a), and `lint-docs` flags a criterion containing `shall` as a probable requirement.
-   - (c) No guidance; any text.
-10. **Form of the record.**
-    - (a) This ADR stays its own decision; `ADR-SYS-PLANITEM-001` gets a pointer addendum recorded
-      with `amendment.add` on acceptance **— recommended** (the `ADR-SYS-PLANITEM-002` precedent).
-    - (b) An addendum inside `ADR-SYS-PLANITEM-001`.
+The owner answered the ten questions on 2026-12-22; each took the recommended option.
+
+1. **Field name:** `acceptance:`.
+2. **Which items `E737` applies to:** any `done` item that declares `acceptance:`, leaf or parent;
+   nothing is rolled up. A parent meets a criterion through a `done` child named in its evidence.
+3. **Id grammar:** `A<n>`, local to the item and never reused; citable as `PI-X#A1`.
+4. **Waived evidence:** a waived entry naming the criterion meets it, shown as waived with its
+   rationale wherever criteria are displayed.
+5. **A `ref:` to a PlanningItem:** counts for a criterion only once that item is `done`; `E719`
+   is unchanged.
+6. **Evidence with no `criterion:`:** allowed and silent.
+7. **Removing or rewording a criterion:** a person only, under the `[agents]` policy; additions
+   stay free.
+8. **MCP:** `update_element` with the field spec; the write is refused on `E734`–`E736`, plus the
+   removal guard. No new tool.
+9. **Relation to Requirements:** criteria are free prose about the item's deliverables; citations
+   in them are checked; the agent guide sends product obligations to a Requirement.
+10. **Form of the record:** this ADR stays separate; ADR-SYS-PLANITEM-001 gets a pointer
+    addendum recorded with `amendment.add`.
 
 ## Sources
 

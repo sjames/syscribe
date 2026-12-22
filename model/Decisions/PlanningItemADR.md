@@ -11,6 +11,10 @@ amendments:
     by: sjames
     reason: 'Pointer to ADR-SYS-PLANITEM-002: PlanningItem priority and next ordering (GH #622)'
     kind: clarification
+  - date: 2026-12-22
+    by: sjames
+    reason: 'Pointer to ADR-SYS-PLANITEM-003: PlanningItem acceptance criteria (GH #624)'
+    kind: clarification
 ---
 
 ## Context
@@ -250,3 +254,9 @@ PlanningItem priority and the order in which `next` offers items are decided in
 ADR-SYS-PLANITEM-002 (GH #622): an optional `priority: urgent | high | medium | low`, an effective
 priority inherited through `blockedBy:`, parent-to-child and unmet non-PlanningItem blockers, and
 `next` ordered by effective priority before today's resumable-then-id order.
+
+## Addendum (2026-12-22): acceptance criteria
+
+Per-item acceptance criteria and criterion-tagged evidence are decided in ADR-SYS-PLANITEM-003
+(GH #624): an optional `acceptance:` list of `A<n>` criteria, `criterion:` on an `evidence:`
+entry, and `E737` for a `done` item with a criterion that no evidence meets. `E719` is unchanged.
