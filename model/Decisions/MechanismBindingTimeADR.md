@@ -2,7 +2,7 @@
 type: ADR
 id: ADR-SYS-BT-003
 name: "The realisation mechanism bounds binding time: a latest stage on the consuming design element (realisedAt:), derived for build variables, checked against the windows of what it consumes"
-status: proposed
+status: accepted
 tags:
   - variability
   - binding-time
@@ -225,54 +225,21 @@ from where the mechanism lives. None puts it on a feature-usage entry, which agr
 - **Warn instead of erring on the derived build stage.** A build variable that takes a `load` value
   is a contradiction that no stage can repair, like `E229`. An error.
 
-## Open questions
+## Owner decisions (2026-12-23)
 
-1. **Partial overlap without a staged Configuration.** A consumer at `compile` reads an item whose
-   window is `compile..load`. No product has decided it late yet, but the product line allows it.
-   - (a) Silent in `validate`; `show` marks it; `E766` catches a staged Configuration that decides
-     it late.
-   - **(b) Recommended:** `W758`, a warning on the consumer, dormant unless both ends state a stage,
-     draft-suppressed, gate with `--deny W758`. It is the only signal for the many models with
-     windows and no staged Configuration (`model_gti/` is one), and the remedy is a decision either
-     way: narrow the window or move the mechanism later.
-   - (c) Opt-in under `[variability] realisation_overlap = true`, like `W756`.
-2. **Which element types take `realisedAt:`.**
-   - (a) Only the types that take `implementedBy:` today (`Part`, `PartDef`, `Interface`,
-     `InterfaceDef`).
-   - **(b) Recommended:** every SysML definition and usage kind, architecture and behaviour; `W047`
-     on native process types. `model_gti/` consumes its `load` parameters in `StateDef` machines,
-     which (a) would exclude.
-   - (c) Every element type.
-3. **Effective stage and mixed mechanisms.**
-   - **(a) Recommended:** own `realisedAt:`, else that of the definition it is `typedBy:`, else its
-     `supertype:` chain; no inheritance from a package. A usage inherits its definition's
-     realisation, as it inherits its features. An element with mixed mechanisms is split.
-   - (b) Own field only, no inheritance.
-   - (c) (a), plus a map form of `implementedBy:` entries (`{path, realisedAt}`) for an element whose
-     artefacts differ, judged per entry for `consumedBy:` paths and with the earliest for the
-     element's own edges.
-4. **Generators and the contract.**
-   - **(a) Recommended:** no derived stage for a generator. Each `parameters[]`/`features[]` item of
-     the request gains an optional `latestAccepted` (the earliest `realisedAt:` or derived stage among
-     the consumers present in the product, omitted when none states one), so a generator can map it
-     (aconfig: `READ_ONLY` when earlier than `runtime`). Omitted when empty, so the `contractHash` of
-     a model with no `realisedAt:` is unchanged.
-   - (b) An optional `realisedAt` on `[plugins.<alias>]`; `generate` reports every item in the
-     contract open after it. The core cannot know which items a generator writes, so this
-     over-reports.
-   - (c) Nothing in the contract.
-5. **A mechanism label.**
-   - **(a) Recommended:** the stage only. The check needs nothing more, and `implementedBy:` plus the
-     element's documentation already says how it is realised.
-   - (b) An optional free-text `mechanism:` beside `realisedAt:` (`ifdef`, `module`, `sysfs`), shown
-     by readers and never checked.
-   - (c) A closed `mechanism:` enumeration with stages mapped in `.syscribe.toml`, from which
-     `realisedAt:` is derived.
-6. **Field name.**
-   - **(a) Recommended:** `realisedAt:`, read as "this element is realised at `compile`, so what it
-     consumes must be decided by then". It names the mechanism's stage and cannot be mistaken for a
-     window.
-   - (b) `latestBindingTime:` reused on design elements. It is shorter, but it means "may still be
-     decided until", the opposite reading for a consumer, and `ADR-SYS-BT-002` reserves binding-time
-     fields for `FeatureDef` and parameters.
-   - (c) `acceptsUntil:`.
+The owner chose the recommended option on every question on 2026-12-23.
+
+1. **No staged Configuration:** `W758`, dormant unless both the item and the consumer state a stage,
+   draft-suppressed, gateable with `--deny W758`.
+2. **Types:** `realisedAt:` on every SysML definition and usage kind, architecture and behaviour
+   (including StateDefs); `W047` on native process types.
+3. **Effective stage:** the element's own value, else its `typedBy:` definition's, else its
+   `supertype:` chain's; no inheritance from a package; an element whose artefacts use different
+   mechanisms is split.
+4. **Generators:** no derived stage; an optional `latestAccepted` on each parameter and feature in the
+   request, omitted when empty so the `contractHash` does not change.
+5. **Mechanism label:** the stage only.
+6. **Field name:** `realisedAt:`.
+
+`examples/single-file-feature-model` (a load-time `Wdt.timeoutMs` with a `buildVar:`) is fixed with
+the implementation.
