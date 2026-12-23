@@ -1751,7 +1751,7 @@ pub struct ColdFrontmatter3 {
     /// `ResidualRisk.approvedBy` — who took the decision (a username, like `assignedTo`).
     #[serde(default, deserialize_with = "lenient_string::deserialize")]
     pub approved_by: Option<String>,
-    /// `ResidualRisk.expires` (`YYYY-MM-DD`) — when the decision must be reviewed again (W943).
+    /// `ResidualRisk.expires` (`YYYY-MM-DD`) — when the decision must be reviewed again (W943 under `validate --as-of`).
     #[serde(default, deserialize_with = "lenient_string::deserialize")]
     pub expires: Option<String>,
     /// `ResidualRisk.campaignHash` — the composite hash of the campaign the decision was taken on (W942).
@@ -1802,6 +1802,21 @@ pub struct ColdFrontmatter3 {
     pub replaced_by: Option<serde_yaml::Value>,
     /// `Glossary.terms` — the flat list of term entries the walker explodes into `Term`s.
     pub terms: Option<serde_yaml::Value>,
+    /// `recurs:` (`ADR-SYS-RECUR-001`, GH #638) — the period a TestCase, PlanningItem, ReviewRecord or an
+    /// element of a type declared `recurs = true` falls due again: a period string or a map
+    /// `{every, on, since, grace, lead, until}`. Raw YAML so a malformed value is reported (`E780`);
+    /// parsed by [`crate::recurrence`]. `W047` on any other built-in type, `W771` on another declared type.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recurs: Option<serde_yaml::Value>,
+    /// `completions:` — the log of a recurring PlanningItem's (or user-type element's) occurrences,
+    /// `{date, outcome?, by?, evidence?, note?}` (`ADR-SYS-RECUR-001` D4). Raw YAML (`E781`); excluded from
+    /// the suspect projection and the baseline seal.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub completions: Option<serde_yaml::Value>,
+    /// `ReviewRecord.repeats` — the first record of a recurring review chain, the one carrying `recurs:`
+    /// (`ADR-SYS-RECUR-001` D4, `E782`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repeats: Option<String>,
 }
 
 /// `include:`: a list (the members of a derived diagram's subject, or an annotated package's globs), or, on a
@@ -2582,7 +2597,7 @@ struct ColdWire {
     /// `ResidualRisk.approvedBy` — who took the decision (a username, like `assignedTo`).
     #[serde(default, deserialize_with = "lenient_string::deserialize")]
     pub approved_by: Option<String>,
-    /// `ResidualRisk.expires` (`YYYY-MM-DD`) — when the decision must be reviewed again (W943).
+    /// `ResidualRisk.expires` (`YYYY-MM-DD`) — when the decision must be reviewed again (W943 under `validate --as-of`).
     #[serde(default, deserialize_with = "lenient_string::deserialize")]
     pub expires: Option<String>,
     /// `ResidualRisk.campaignHash` — the composite hash of the campaign the decision was taken on (W942).
@@ -2633,6 +2648,13 @@ struct ColdWire {
     pub replaced_by: Option<serde_yaml::Value>,
     /// `Glossary.terms` — the flat list of term entries the walker explodes into `Term`s.
     pub terms: Option<serde_yaml::Value>,
+    /// `recurs:` (`ADR-SYS-RECUR-001`).
+    pub recurs: Option<serde_yaml::Value>,
+    /// `completions:` (`ADR-SYS-RECUR-001`).
+    pub completions: Option<serde_yaml::Value>,
+    /// `ReviewRecord.repeats` (`ADR-SYS-RECUR-001`).
+    #[serde(default, deserialize_with = "lenient_string::deserialize")]
+    pub repeats: Option<String>,
 }
 
 impl ColdWire {
@@ -2971,6 +2993,9 @@ impl ColdWire {
                     avoid: w.avoid,
                     replaced_by: w.replaced_by,
                     terms: w.terms,
+                    recurs: w.recurs,
+                    completions: w.completions,
+                    repeats: w.repeats,
                     user_type_keys: Vec::new(),
                 }),
             }),

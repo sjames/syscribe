@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="due-page" style="padding:1rem;overflow:auto;width:100%">
+  <style>
+    .due-table { border-collapse: collapse; margin-top: .75rem; }
+    .due-table th, .due-table td { border: 1px solid #ddd; padding: .3rem .6rem; text-align: left; }
+    .due-state { font-weight: 600; }
+    .due-overdue, .due-never, .due-failing, .due-expired { color: #b3261e; }
+    .due-due, .due-soon, .due-expiring { color: #8a5a00; }
+    .due-ok { color: #2e7d32; }
+    .due-ended { color: #777; }
+  </style>
+  <h1>Agenda</h1>
+  <p>What recurs (<code>recurs:</code>) or expires, as of the date below, sorted by due date — the same list as
+     <code>syscribe due --as-of {{ as_of }}</code>. Soon window: {{ within }}.</p>
+  <form method="get" action="/due">
+    <label>As of <input type="date" name="asOf" value="{{ as_of }}"></label>
+    <button type="submit">Show</button>
+  </form>
+  {% if !error.is_empty() %}<p class="detail-empty">{{ error }}</p>{% endif %}
+  {% if rows.is_empty() %}
+  <p class="detail-empty">Nothing recurs or expires in this model.</p>
+  {% else %}
+  <p>{{ counts }}</p>
+  <table class="due-table">
+    <tr><th>State</th><th>Due</th><th>Days</th><th>Element</th><th>Type</th><th>What</th><th>Last done</th></tr>
+    {% for r in rows %}
+    <tr>
+      <td class="due-state due-{{ r.state }}">{{ r.state }}{% if r.draft %} (draft){% endif %}</td>
+      <td>{{ r.due }}</td>
+      <td>{{ r.days }}</td>
+      <td><a href="#due-detail" hx-get="/ui/detail/{{ r.qualified_name }}" hx-target="#due-detail" hx-swap="innerHTML">{{ r.id }}</a> {{ r.name }}</td>
+      <td>{{ r.element_type }}</td>
+      <td>{{ r.what }}</td>
+      <td>{{ r.last }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% endif %}
+  <div id="due-detail" style="margin-top:1rem"></div>
+</div>
+{% endblock %}

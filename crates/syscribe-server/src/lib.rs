@@ -40,6 +40,7 @@ pub fn build_router(shared: SharedState, reload_tx: ReloadTx) -> Router {
         .route("/ui/element-card/{*qname}", get(element_card))
         .route("/planning", get(planning))
         .route("/heat", get(heat_page))
+        .route("/due", get(routes::ui::due_page))
         .route("/features", get(features_page))
         .route("/api/feature-model/diagram", get(routes::feature_model::diagram))
         .route("/api/feature-model/analysis", get(routes::feature_model::analysis))

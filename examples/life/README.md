@@ -42,3 +42,28 @@ cargo build --workspace   # once
 
 The validation warnings left are the goals' own: they are draft requirements with no breakdown
 (`W005`).
+
+## Recurring checks and expiry dates
+
+The cargo bike (`POS-001`) is serviced every year from its last service (`recurs: {every: P1Y,
+grace: P30D}` and a `completions:` log), the smoke alarms are tested on the 1st of each month
+(`PI-LIFE-004`, `recurs: {every: P1M, on: "01", lead: P3D}`), the weekly plan with the kids
+(`HAB-004`, `recurs: weekly`) takes its done date from the `lastReviewed` field the `Habit` type
+names as `doneField`, and paperwork and warranties expire (`expires = true` on `expiresOn` and
+`warrantyUntil`; the passport has a six-month lead). See `docs/model-guide/recurrence.md`.
+
+```bash
+./target/debug/syscribe -m examples/life/model due --as-of 2026-12-23
+#   soon      2026-12-27  HAB-004 Weekly plan with the kids
+#   expiring  2026-12-31  DOC-001 Home contents insurance
+#   soon      2027-01-01  PI-LIFE-004 Test the smoke alarms
+#   expiring  2027-03-14  DOC-002 Ana's passport
+#   ok        2027-04-11  POS-001 Cargo bike (service)
+#   expiring  2027-04-12  DOC-003 / POS-001 warranty
+./target/debug/syscribe -m examples/life/model set PI-LIFE-004 completion.add note="All chirp" --by ana --dry-run
+./target/debug/syscribe -m examples/life/model due --format ics > household.ics   # subscribe from a calendar app
+./target/debug/syscribe -m examples/life/model validate --as-of 2026-12-23     # adds I780/I781
+./target/debug/syscribe -m examples/life/model due --as-of 2027-06-01 --overdue   # exit 2: overdue
+```
+
+Plain `validate` reads no clock: the same model gives the same findings on any day.

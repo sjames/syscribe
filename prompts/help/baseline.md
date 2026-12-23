@@ -9,7 +9,7 @@
     syscribe -m <root> baseline diff <BL-A> <BL-B> [--detail]
     syscribe -m <root> baseline diff <BL> --current [--detail]
     syscribe -m <root> baseline list
-    syscribe -m <root> baseline show <BL-id>
+    syscribe -m <root> baseline show <BL-id> [--due]
 
 ## DESCRIPTION
 A `Baseline` (`BL-*`) is a named, dated, approved, frozen snapshot of a scope of the
@@ -78,7 +78,9 @@ commit (outside a git repository there is no default and `date:` is left unset).
 relative to the git root; older absolute paths still resolve). `verify` reports a
 `superseded` baseline as `skipped` and ignores it for the exit code. `diff <BL> --current`
 (and `verify <BL> --detail` on drift) list the added / removed / changed elements between the
-sealed baseline and the working tree.
+sealed baseline and the working tree. `show <BL> --due` adds the agenda of the baseline's scope as
+of its `date:` (what was overdue, due or expiring at the release; `syscribe help due`), so the
+answer is the same on any later day.
 
 ## EXAMPLES
     # the bundled models carry no Baseline yet; create one, then compare two

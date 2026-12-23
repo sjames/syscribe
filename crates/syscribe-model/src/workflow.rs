@@ -29,6 +29,17 @@ pub struct Candidate {
     pub kind: CandidateKind,
     /// Own and effective priority, with what raised it (GH #622, `REQ-TRS-PLANITEM-012`).
     pub priority: crate::priority::Effective,
+    /// A recurring item's occurrence (`ADR-SYS-RECUR-001` D7): its state and next due date as of the run's date.
+    pub due: Option<DueNote>,
+}
+
+/// The current occurrence of a recurring PlanningItem, as `next` orders by it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DueNote {
+    pub state: crate::recurrence::State,
+    pub next_due: Option<crate::recurrence::Date>,
+    /// 0 overdue or never done, 1 due, 2 soon (`crate::recurrence::next_rank`).
+    pub rank: u8,
 }
 
 /// What an offered item asks of the agent (GH #604, `REQ-TRS-NEXT-002`).
@@ -72,6 +83,8 @@ pub enum SkipKind {
     Blocked,
     /// An open question reserved to a person.
     WaitingOnPerson,
+    /// A recurring item not yet within its window, or whose recurrence has ended (`ADR-SYS-RECUR-001` D7).
+    NotDue,
 }
 
 impl SkipKind {
@@ -83,6 +96,7 @@ impl SkipKind {
             SkipKind::OpenSteps => "openSteps",
             SkipKind::Blocked => "blocked",
             SkipKind::WaitingOnPerson => "waitingOnPerson",
+            SkipKind::NotDue => "notDue",
         }
     }
 }
@@ -190,7 +204,15 @@ fn open_questions(item: &RawElement, default_human: bool) -> Vec<(String, bool)>
 /// `default_human` is `[agents] human_only_answers` (a question's own `answerBy:` wins). A claim
 /// older than `lease.ttl` no longer holds its item (GH #485): the item is offered, marked.
 pub fn next(elements: &[RawElement], default_human: bool, lease: Lease) -> NextReport {
+    next_as_of(elements, default_human, lease, None)
+}
+
+/// [`next`] with the recurrence of each PlanningItem judged as of `due.as_of` (`ADR-SYS-RECUR-001` D7): a recurring
+/// item is offered only when it is overdue, due, soon or never done, and within an effective priority such items come
+/// before the rest (overdue first). Priority itself is never raised by the clock. `None`: recurrence is ignored.
+pub fn next_as_of(elements: &[RawElement], default_human: bool, lease: Lease, due: Option<&crate::recurrence::AgendaContext>) -> NextReport {
     let resolver = Resolver::new(elements);
+    let no_chains = std::collections::HashMap::new();
     let priorities = crate::priority::compute_with(elements, &resolver);
     let active: Vec<&RawElement> = elements.iter().filter(|e| is_active(e, lease)).collect();
     let mut report = NextReport::default();
@@ -205,6 +227,20 @@ pub fn next(elements: &[RawElement], default_human: bool, lease: Lease) -> NextR
         if status != "todo" && status != "in_progress" {
             skip(SkipKind::Status, format!("status {status}"));
             continue;
+        }
+        // A recurring item has nothing to do until its occurrence is within its window.
+        let mut due_note = None;
+        if let Some(ctx) = due {
+            if let Some(a) = crate::recurrence::evaluate(item, elements, &no_chains, ctx).into_iter().find(|a| !a.is_expiry()) {
+                match crate::recurrence::next_rank(a.state) {
+                    Some(rank) => due_note = Some(DueNote { state: a.state, next_due: a.next_due, rank }),
+                    None => {
+                        let when = a.next_due.map(|d| format!(", next due {d}")).unwrap_or_default();
+                        skip(SkipKind::NotDue, format!("recurs: {}{when} as of {}", a.state.name(), ctx.as_of));
+                        continue;
+                    }
+                }
+            }
         }
         let claim = crate::claim_lease::claim(item, lease.ttl, lease.now);
         if let Some(crate::claim_lease::Claim::Live { by, .. }) = &claim {
@@ -261,11 +297,19 @@ pub fn next(elements: &[RawElement], default_human: bool, lease: Lease) -> NextR
             expired_claim,
             kind,
             priority,
+            due: due_note,
         });
     }
     // GH #622 (`REQ-TRS-PLANITEM-013`): the most pressing first; within a level, resumable then id.
+    // ADR-SYS-RECUR-001 D7: within a level, a due recurring item (overdue first) before the rest.
+    let due_rank = |c: &Candidate| c.due.as_ref().map(|d| d.rank).unwrap_or(3);
     report.candidates.sort_by(|a, b| {
-        b.priority.effective.cmp(&a.priority.effective).then_with(|| b.resumable.cmp(&a.resumable)).then_with(|| a.id.cmp(&b.id))
+        b.priority
+            .effective
+            .cmp(&a.priority.effective)
+            .then_with(|| due_rank(a).cmp(&due_rank(b)))
+            .then_with(|| b.resumable.cmp(&a.resumable))
+            .then_with(|| a.id.cmp(&b.id))
     });
     report.skipped.sort_by(|a, b| a.id.cmp(&b.id));
     report

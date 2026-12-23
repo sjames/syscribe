@@ -1445,6 +1445,13 @@ pub fn attach(data: &ResultsData, full: &[RawElement], config: &str, tests: Opti
     out.records = keep;
     out.by_record = crate::results::derive_by_record(&out.records);
     if !take.is_empty() {
+        // the tool-written dates (ADR-SYS-RECUR-001 D4a) move with their records
+        for r in &take {
+            let k = crate::results::record_key_string(r);
+            if let Some(d) = out.record_dates.remove(&k) {
+                sec.record_dates.insert(k, d);
+            }
+        }
         let mut tmp = ResultsData { records: take, ..Default::default() };
         stamp(&mut tmp, full, config);
         sec.records.extend(tmp.records);

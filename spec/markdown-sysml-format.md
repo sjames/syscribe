@@ -7590,6 +7590,7 @@ A finding code's first letter is its severity: `E` = error, `W` = warning, `I` =
 | `E400`–`E405`, `W400`–`W422` | Diagram elements | §8.16.2, §8.16.7, §8.16.8.2, §8.16.8.13, §8.16.9, §8.16.10 |
 | `E516`–`E519`, `E523`–`E525`, `W513` | Hierarchical product-line composition, cross-tier constraints, `exports:` | §14.7 |
 | `E520`–`E522`, `W520` | Release baselines | §8.19 |
+| `E780`–`E782`, `W780`–`W783`, `I780`, `I781` | Recurring checks and expiry dates (`recurs:`, `completions:`, `repeats:`, `validate --as-of`) | §12.15; `ADR-SYS-RECUR-001` |
 | `E530`–`E532`, `W530`–`W534` | **Reserved** for the parked sandboxed-WASM plugin design (`ADR-SYS-PLUGIN-001`); never emitted | — |
 | `W540`–`W544` | Native SysML v2 submodel ingestion (`sysmlSubmodel:`) | `ADR-SYS-SYSMLV2-001`; catalogue |
 | `E550`–`E554`, `W550`–`W554` | Foreign-format stdio plugins (`foreignFormat:`), results plugins and generators (`E554`, `W554`) | `ADR-SYS-PLUGIN-002`; `REQ-TRS-RESPLUG-001`; §12.8.2; catalogue |
@@ -8344,7 +8345,7 @@ argue for a `SafetyGoal`/parent `Argument`, discharged by `evidence`; `Assumptio
 | `W940` | Warning | a fault set defeats an invariant in the latest campaign recorded with `inject --record` and no `ResidualRisk` (proposed, accepted or mitigated) names exactly that set; sets whose faults are all in environment parts are skipped; reported on the composite (GH #341, §12.14) |
 | `W941` | Warning | a `ResidualRisk` the latest recorded campaign contradicts: proposed or accepted, but the design now survives its fault set; or mitigated, but the set still defeats an invariant (GH #341, §12.14) |
 | `W942` | Warning | a `ResidualRisk`'s `campaignHash` matches the current hash of no composite whose recorded campaign ran its fault set: the decision was taken on a different design (GH #341, §12.14) |
-| `W943` | Warning | a proposed or accepted `ResidualRisk` whose `expires` date has passed (GH #341, §12.14) |
+| `W943` | Warning | under `validate --as-of <date>` only: a proposed or accepted `ResidualRisk` whose `expires` date has passed as of that date (GH #341, §12.14; ADR-SYS-RECUR-001) |
 | `W944` | Warning | the latest recorded campaign of a subject ran on a composite hash the composite (as projected for the record's configuration) no longer has, or the composite can no longer be built to check: its verdicts may not hold; run the recorded `inject … --record` command again (GH #341, §12.14) |
 | `W945` | Warning | the campaign record file `.syscribe/campaigns.json` exists but cannot be read or parsed: no campaign is judged, and `inject --record` refuses to overwrite it (GH #341, §12.14) |
 | `W946` | Warning | a proposed, accepted or mitigated decision names a fault set the latest record for its configuration did not run (a narrower re-record dropped it): the decision is no longer checked; re-run the recorded command (GH #341, §12.14) |
@@ -9219,6 +9220,8 @@ range = "1.."
 | `home` | package qualified name | absent | Where `template`, MCP `create_element` (with no location) put a new element |
 | `renamedFrom` | list of type names | `[]` | Former names (§12.10a.5) |
 | `renamed` | `{ fields = {old = "new"}, statuses = {old = "new"} }` | none | Former field and status names (§12.10a.5) |
+| `recurs` | boolean | `false` | Elements of the type may carry `recurs:` and a `completions:` log (§12.15) |
+| `doneField` | a declared `date` field | absent | With `recurs = true`: that field holds the done date instead of a `completions:` log (§12.15) |
 
 Keys are accepted in camelCase or snake_case. A type name is UpperCamel (`^[A-Z][A-Za-z0-9]*$`) and must not equal, case-insensitively, a built-in element type name, `Unknown`, a declared link type, or another declared type or `renamedFrom` entry; an `idPrefix` must not be a built-in prefix, another declared type's or an `[ids.prefixes]` prefix. A malformed declaration raises `W770` on `.syscribe.toml` and is **ignored as a whole** (its elements then raise `E005`); an unknown key is `W770` and ignored.
 
@@ -9236,7 +9239,7 @@ Declared fields are authored under `custom_fields:` and carry a type:
 | `integer` | a whole number | `range` (`"0.."`, `"1..10"`, `"..5"`) |
 | `number` | a number, or `"<n> <unit>"` | `unit` (values in another convertible unit are converted; shown in the declared unit), `range` |
 | `boolean` | `true`/`false` | — |
-| `date` | `YYYY-MM-DD` | — |
+| `date` | `YYYY-MM-DD` | `expires = true` makes the field an expiry date on the agenda (§12.15), `lead = "P6M"` its soon window |
 | `datetime` | RFC 3339 | — |
 | `enum` | one of `values` | `values` (required) |
 | `user` | a Unix-style username; with a `[users]` roster, one on it | — |
@@ -9425,11 +9428,11 @@ A `ResidualRisk` element (`RISK-*`, id-identified, files `<id>.md`) records what
 
 The failure rate of the set is not copied onto the decision: it comes from the fault-tree events (`failureRate`), whose provenance is the fault tree's concern. ISO 26262 and IEC 61508 call an accepted defeat residual risk; an accepted deviation from a requirement is a different record and stays a `ReviewRecord` or an `ADR`.
 
-The validator ties decisions to the latest record of each campaign: `validate` judges the records made without `--config`, `validate --config C` those made with `C`. A defeated set no proposed, accepted or mitigated decision names is `W940` (on the composite), so a new defeat is loud and a decided one quiet; a set whose faults are all in parts that are not the product (`role: environment`/`external`) is a failure of the verification set-up and is skipped. A decision the campaign contradicts is `W941`: proposed or accepted while the design now survives the set (close it as `mitigated`), or `mitigated` while the set still defeats an invariant. A `campaignHash` that is not the current hash of any composite whose record ran the set is `W942`, and an expired proposed or accepted decision `W943`. A record whose composite hash the composite (projected for the record's configuration) no longer has, or a composite that no longer builds, is `W944`; its message prints the recorded command to re-run. An unreadable or unparseable record file is `W945`: nothing is judged, and `inject --record` refuses to overwrite the file. Each record stores its invocation (`--ft`, `--max-order`, `--fmea`), so a re-record that would drop sets an earlier record ran prints a warning naming the earlier command, and a decision whose set the latest record did not run is `W946`, because it is no longer checked. A malformed decision is `E942`, a reference that resolves to nothing `E943`, one of the wrong kind `E944`.
+The validator ties decisions to the latest record of each campaign: `validate` judges the records made without `--config`, `validate --config C` those made with `C`. A defeated set no proposed, accepted or mitigated decision names is `W940` (on the composite), so a new defeat is loud and a decided one quiet; a set whose faults are all in parts that are not the product (`role: environment`/`external`) is a failure of the verification set-up and is skipped. A decision the campaign contradicts is `W941`: proposed or accepted while the design now survives the set (close it as `mitigated`), or `mitigated` while the set still defeats an invariant. A `campaignHash` that is not the current hash of any composite whose record ran the set is `W942`, and — under `validate --as-of <date>` only, since plain `validate` reads no clock (ADR-SYS-RECUR-001, §12.15) — an expired proposed or accepted decision `W943`. A record whose composite hash the composite (projected for the record's configuration) no longer has, or a composite that no longer builds, is `W944`; its message prints the recorded command to re-run. An unreadable or unparseable record file is `W945`: nothing is judged, and `inject --record` refuses to overwrite the file. Each record stores its invocation (`--ft`, `--max-order`, `--fmea`), so a re-record that would drop sets an earlier record ran prints a warning naming the earlier command, and a decision whose set the latest record did not run is `W946`, because it is no longer checked. A malformed decision is `E942`, a reference that resolves to nothing `E943`, one of the wrong kind `E944`.
 
 `safety-case` adds a solution node "fault-injection campaign …: N sets, M survived, K defeated (J explained)" under the top-event goal of the campaign's `--ft` tree and under every goal a decision names, even when no decision exists yet; its children are the decisions (accepted: supported, proposed: unverified, contradicted by the campaign: failing). The node is undeveloped while any defeat is unexplained or contradicted; the goal verdicts are not changed. "Explained" means exactly what `W940` means: a proposed or accepted decision names the set (a `mitigated` decision on a still-defeating set is contradicted, `W941`). `audit --config C` counts the decisions and lists the unexplained defeats for `C`; plain `audit` lists, per configuration with records, how many defeats no decision explains.
 
-A `RISK-*` id needs at least one category segment like every other stable id (`RISK-GTI-001`, not `RISK-001`). `reviewDate`, `expires` and the `W943` comparison use the UTC calendar date.
+A `RISK-*` id needs at least one category segment like every other stable id (`RISK-GTI-001`, not `RISK-001`). `reviewDate` and `expires` are calendar dates; `W943` compares `expires` with the `--as-of` date.
 
 ```yaml
 ---
@@ -9446,6 +9449,78 @@ expires: 2027-10-12
 campaignHash: 1b08e8329d70
 ---
 ```
+
+### 12.15 Recurring Checks and Expiry Dates (`recurs:`, `completions:`, `due`)
+
+A check that must be done again — a periodic proof test, a monthly chore, an annual audit — carries
+`recurs:`; a date after which something is no longer valid is an *expiry date* (`ADR-SYS-RECUR-001`, GH #638).
+Together they form the model's *agenda*, listed by `syscribe due`.
+
+**Where.** `recurs:` is admitted on a `TestCase`, a `PlanningItem`, a `ReviewRecord`, and an element of a
+`[types]` type declared `recurs = true`; elsewhere it is `W047` (`W771` on a declared type). Expiry dates are a
+declared `date` field with `expires = true` (optional `lead = "<period>"`), `TestEnvironment.calibrationDue` and
+`ResidualRisk.expires`.
+
+| Field | On | Meaning |
+|---|---|---|
+| `recurs` | TestCase, PlanningItem, ReviewRecord, a `[types]` type with `recurs = true` | the period, or the map below (`E780`) |
+| `completions` | a recurring PlanningItem or `[types]` element (no `doneField`) | the occurrence log (`E781`) |
+| `repeats` | ReviewRecord | the first record (carrying `recurs:`) of the review this one repeats (`E782`) |
+
+**Grammar.** A period is a single-unit ISO 8601 duration — `P<n>D`, `P<n>W`, `P<n>M`, `P<n>Y` (no time part, no
+combined units, `n ≥ 1`) — or a word mapped one-to-one: `daily` (`P1D`), `weekly` (`P1W`), `monthly` (`P1M`),
+`quarterly` (`P3M`), `yearly`/`annually` (`P1Y`), `every <n> days|weeks|months|years`. The map form:
+
+| Key | Meaning |
+|---|---|
+| `every` | the period (required) |
+| `on` | a fixed calendar point: `"MM-DD"` for a yearly period, `"DD"` for a monthly one, a weekday (`monday`…) for a weekly one; none for days. Present: a *fixed* schedule; absent: *floating* |
+| `since` | `YYYY-MM-DD`: the first due date, or the start of the clock for an element never done |
+| `grace` | a period after the due date before it is overdue (default none) |
+| `lead` | the "soon" window before the due date (default `[due] within`, `P30D`) |
+| `until` | `YYYY-MM-DD`: no occurrence falls due after it (state `ended`) |
+
+A malformed `recurs:` is `E780`. Month and year arithmetic clamps to the last day of the month and always counts
+from the anchor (`2026-01-31 + P1M = 2026-02-28`, `+ P2M = 2026-03-31`).
+
+**Schedules.** Floating: next due = last done + period; never done = `since:` if given, else due at once (`never`).
+Fixed: the due dates are the grid `on:` + k·period (from `since:` when given); a completion counts for the latest
+grid point whose `lead` window has opened by the completion date, so a check done a few days early counts for the
+upcoming occurrence and one done late does not skip the next; the next due date is the following grid point.
+
+**Done date, per type.**
+
+| Type | Done date |
+|---|---|
+| `TestCase` | its latest passing result: the record's `finishedAt`, else `startedAt` (the calendar date in the timestamp's own UTC offset), else the date it was ingested. The results sidecar keeps the tool-written `lastPass` and `ingestedOn` per record key, so a later failure leaves the last pass and the test shows `failing`. With scenarios, the oldest per-scenario pass; with `runsOn:`, the oldest of the per-rig passes |
+| `PlanningItem` | the latest `completions:` entry with `outcome: done` (`set <PI> completion.add`). `status: done` ends the recurrence |
+| `ReviewRecord` | the latest `reviewDate` of a `closed` record among the one carrying `recurs:` and those whose `repeats:` names it (each occurrence is its own record; `E782` for a `repeats:` that is not a recurring ReviewRecord) |
+| a `[types]` type | its `completions:` log, or the `date` field its declaration names in `doneField` |
+
+`completions:` entries are `{date, outcome?: done|skipped|failed, by?, evidence?, note?}` (`E781` malformed);
+`completions` is excluded from the suspect projection (`W090`) and from a baseline's content hash, so logging an
+occurrence never makes a link suspect or a baseline drift.
+
+**States.** `overdue` (past due + grace), `due` (from the due date to the end of grace), `soon` (within the lead,
+or `due --within`, whichever is longer), `ok`, `never`, `failing` (a TestCase whose latest run failed after its
+last pass), `expired`, `expiring`, `ended`. An element in a terminal status — a retired TestCase or
+TestEnvironment, a waived ReviewRecord, a rejected or mitigated ResidualRisk, a user type's status other than its
+active ones (its first status, plus the second when the first is `draft`, or `[due] active_statuses`) — is off the
+agenda.
+
+**Validation reads no clock.** Plain `validate` raises only the shape codes (`E780`–`E782`). `validate --as-of
+YYYY-MM-DD` adds `W780` overdue or never done, `W781` expired, `W782` undeterminable done date, `W783` a
+calibration due date passed while `calibrationStatus: valid`, `I780` due or soon, `I781` expiring — none on a
+`draft` element — and `W943` for an expired ResidualRisk (§12.14). The claim TTL (`[agents] claim_ttl`) remains
+on the wall clock.
+
+**Commands.** `due [--as-of D] [--within P] [--type T] [--config C] [--overdue] [--json|--format ics]` (the
+`--overdue` gate exits 2; `ics` writes VTODOs with an `RRULE`); `set <id> completion.add` and `set <id>
+recurs=<period>`; `next --as-of D` offers a recurring PlanningItem only when due, soon, overdue or never done,
+and orders those first within an effective priority (overdue first); `done` on a recurring item prints the
+`completion.add` command; `baseline show <BL> --due` evaluates the agenda as of the baseline's `date`;
+`export-html --as-of D` adds an Agenda report. `.syscribe.toml` `[due]`: `within = "P30D"`,
+`[due.active_statuses] <Type> = [...]`.
 
 ---
 

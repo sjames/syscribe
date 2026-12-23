@@ -1,7 +1,7 @@
 # next — the PlanningItem an agent should take next, with the reasons for the rest
 
 ## SYNOPSIS
-    syscribe -m <root> next [--limit N] [--json]
+    syscribe -m <root> next [--limit N] [--as-of YYYY-MM-DD] [--json]
 
 ## DESCRIPTION
 Answers "what should I work on?" for any agent harness in one call (GH #485). It offers the `PlanningItem`s that are
@@ -31,12 +31,20 @@ and a cited question (`blockedBy: [PI-X#Q1]`, GH #595) is `answered` or `deferre
 
 The command only reads. To take the item: `claim <PI> --by <agent>`; for its briefing: `context <PI>`.
 
+A recurring item (`recurs:`, GH #638) is offered only while its occurrence is overdue, due, soon or never done,
+as of `--as-of` (default today); otherwise it is skipped with kind `notDue`. Within an effective priority, due
+recurring items come first (overdue, then due, then soon); the clock never raises a priority. Log the occurrence
+with `set <PI> completion.add`, never `status=done` (which ends the recurrence).
+
 ## OPTIONS
     --limit N   How many candidates to list (default 5).
+    --as-of D   Judge recurring items as of this date (YYYY-MM-DD or `today`; default today).
+                `--json` echoes it as `asOf`, and each candidate carries `due` (`{state, nextDue}`, null when
+                the item does not recur).
     --json      `{schemaVersion, next, candidates, candidateCount, skipped}`; `next` is null when nothing is offered.
                 Each candidate has `kind`: `work` (a leaf) or `close` (a composite whose steps are all done, with
                 `stepsDone` and a `note`; both are null for `work`). Each skipped item has `kind` beside its prose
-                `reason`: `status`, `claimed`, `openSteps`, `blocked` or `waitingOnPerson` — match on `kind`, not
+                `reason`: `status`, `claimed`, `openSteps`, `blocked`, `waitingOnPerson` or `notDue` — match on `kind`, not
                 on the reason text. Every candidate and skipped item carries `priority` (its own, null when
                 absent), `effectivePriority` (always one of the four), `raisedBy` (the nearest open item whose own
                 priority is the effective one, ties by id; null when nothing raises it) and `raisedVia` (the items

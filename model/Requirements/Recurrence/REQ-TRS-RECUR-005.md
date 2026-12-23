@@ -19,8 +19,8 @@ done date and the source of that date, its next due date, its state (`overdue`, 
 `ok`, `never`, `failing`, `expired`, `expiring`, `ended`) and the days left, sorted by due date.
 
 - With `--config C` an element the Configuration deselects **shall not** be listed.
-- With `--overdue` the command **shall** exit 2 when any element is `overdue`, `never` or
-  `expired`, and 0 otherwise.
+- With `--overdue` the command **shall** exit 2 when any element not in draft status is
+  `overdue`, `never` or `expired`, and 0 otherwise.
 - `--format ics` **shall** write one iCalendar (RFC 5545) `VTODO` per element with `DUE` set to the
   next due date and an `RRULE` when the recurrence is representable.
 - The MCP server **shall** expose a read-only `due` tool returning the `--json` shape.

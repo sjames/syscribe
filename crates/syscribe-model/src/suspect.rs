@@ -44,6 +44,9 @@ const EXCLUDED_KEYS: &[&str] = &[
     // GH #454: the amendment record documents a change; it is not itself one. Adding an entry
     // must not flip links to the amended ADR or requirement suspect — the edit it records does.
     "amendments",
+    // ADR-SYS-RECUR-001 D7: logging an occurrence of a recurring element is not a change to what it says
+    // (its `recurs:` period is normative and stays in the projection).
+    "completions",
     // ADR-SYS-REQLINT-001 D5: a waiver of a lint finding is editorial; adding one must not
     // flip the links to the requirement suspect.
     "lintWaivers",
@@ -136,14 +139,17 @@ pub fn projection_hash(elem: &RawElement) -> String {
 }
 
 /// Full-content hash of an element for release baselines (REQ-TRS-BL-002): freezes
-/// all frontmatter *and* body byte-exactly (editorial fields included). The only
-/// exclusion is a `Baseline`'s own `seal` block, which cannot hash itself.
+/// all frontmatter *and* body byte-exactly (editorial fields included). The exclusions
+/// are a `Baseline`'s own `seal` block, which cannot hash itself, and the `completions:`
+/// occurrence log of a recurring element (ADR-SYS-RECUR-001 D7).
 ///
 /// An overlaid imported element's local notes (its overlay body, ADR-SYS-OVERLAY-001) are
 /// part of the seal: a baseline freezes everything the model says, editorial content
 /// included. An element without local notes hashes exactly as before.
 pub fn content_hash(elem: &RawElement) -> String {
-    let h = element_hash(elem, &["seal"]);
+    // `completions:` (ADR-SYS-RECUR-001 D7) is the occurrence log of a recurring element: appending to it is not a
+    // change to frozen content, so a sealed scope does not drift when an occurrence is recorded.
+    let h = element_hash(elem, &["seal", "completions"]);
     match crate::overlay::local_notes(elem) {
         None => h,
         Some(notes) => {

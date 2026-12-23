@@ -48,5 +48,5 @@ async fn the_tree_and_the_api_name_the_declared_type() {
     assert_eq!(s, StatusCode::OK);
     let v: serde_json::Value = serde_json::from_str(&json).unwrap();
     let n = v.as_array().map(|a| a.len()).or_else(|| v["elements"].as_array().map(|a| a.len())).unwrap_or(0);
-    assert_eq!(n, 3, "{json}");
+    assert_eq!(n, 4, "{json}");
 }

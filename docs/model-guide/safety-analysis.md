@@ -837,7 +837,7 @@ campaignHash: 3f9a1c0be2d4   # the hash `inject` printed
 | `W940` | a defeated set has no proposed or accepted decision explaining it (on the composite) |
 | `W941` | a decision the campaign contradicts: accepted but the design now survives the set, or mitigated but it still defeats |
 | `W942` | `campaignHash` is not the current hash of the composite: review the decision |
-| `W943` | an accepted or proposed decision past its `expires` |
+| `W943` | an accepted or proposed decision past its `expires` — only under `validate --as-of <date>`; plain `validate` reads no clock (ADR-SYS-RECUR-001). `syscribe due` lists the decisions with their expiry |
 | `W944` | the recorded campaign ran on an older composite (or the composite no longer builds): run the recorded command again |
 | `W945` | `.syscribe/campaigns.json` cannot be read; nothing is judged and `--record` refuses to overwrite it |
 | `W946` | a decision names a set the latest record did not run (a narrower re-record dropped it) |

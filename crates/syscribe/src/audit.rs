@@ -843,6 +843,21 @@ fn finding_ids(findings: &[validator::Finding], code: &str, elements: &[RawEleme
     ids
 }
 
+/// Proposed or accepted ResidualRisk decisions whose `expires` date has passed as of the local date (the
+/// audit's former W943 count; `validate` raises W943 only under `--as-of`).
+fn expired_decisions(view: &[RawElement], in_scope: &dyn Fn(&RawElement) -> bool) -> usize {
+    use syscribe_model::recurrence;
+    let reg = syscribe_model::user_types::UserTypeRegistry::default();
+    let due = recurrence::DueConfig::default();
+    let users = std::collections::HashMap::new();
+    let ctx = recurrence::AgendaContext { user_types: &reg, due: &due, results: None, users: &users, as_of: recurrence::local_today(), within: None };
+    view.iter()
+        .filter(|e| is_type(e, ElementType::ResidualRisk) && in_scope(e))
+        .flat_map(|e| recurrence::element_agenda(e, view, &ctx))
+        .filter(|i| i.state == recurrence::State::Expired)
+        .count()
+}
+
 fn count_code(findings: &[validator::Finding], code: &str) -> usize {
     findings.iter().filter(|f| f.code == code).count()
 }
@@ -944,7 +959,8 @@ fn safety_section(
             "unexplainedDefeats": findings.iter().filter(|f| f.code == "W940").map(|f| f.message.clone()).collect::<Vec<_>>(),
             "contradictedDecisions": count_code(findings, "W941"),
             "staleDecisions": count_code(findings, "W942"),
-            "expiredDecisions": count_code(findings, "W943"),
+            // W943 is raised only under `validate --as-of` (ADR-SYS-RECUR-001); the audit counts as of today.
+            "expiredDecisions": expired_decisions(view, in_scope),
             "staleCampaigns": count_code(findings, "W944"),
         },
     })

@@ -464,7 +464,7 @@ Decisions on the defeats of recorded `inject` campaigns (GH #341). See [Safety a
 | <a id="w940"></a>W940 | Warning | a fault set defeats an invariant in the latest campaign recorded with `inject --record` and no `ResidualRisk` (proposed, accepted or mitigated) names exactly that set; sets whose faults are all in environment parts are skipped; reported on the composite (GH #341, §12.14) |
 | <a id="w941"></a>W941 | Warning | a `ResidualRisk` the latest recorded campaign contradicts: proposed or accepted, but the design now survives its fault set; or mitigated, but the set still defeats an invariant (GH #341, §12.14) |
 | <a id="w942"></a>W942 | Warning | a `ResidualRisk`'s `campaignHash` matches the current hash of no composite whose recorded campaign ran its fault set: the decision was taken on a different design (GH #341, §12.14) |
-| <a id="w943"></a>W943 | Warning | a proposed or accepted `ResidualRisk` whose `expires` date has passed (GH #341, §12.14) |
+| <a id="w943"></a>W943 | Warning | under `validate --as-of <date>` only: a proposed or accepted `ResidualRisk` whose `expires` date has passed as of that date (GH #341, §12.14; ADR-SYS-RECUR-001). Plain `validate` never raises it |
 | <a id="w944"></a>W944 | Warning | the latest recorded campaign of a subject ran on a composite hash the composite (as projected for the record's configuration) no longer has, or the composite can no longer be built to check: its verdicts may not hold; run the recorded `inject … --record` command again (GH #341, §12.14) |
 | <a id="w945"></a>W945 | Warning | the campaign record file `.syscribe/campaigns.json` exists but cannot be read or parsed: no campaign is judged, and `inject --record` refuses to overwrite it (GH #341, §12.14) |
 | <a id="w946"></a>W946 | Warning | a proposed, accepted or mitigated decision names a fault set the latest record for its configuration did not run (a narrower re-record dropped it): the decision is no longer checked; re-run the recorded command (GH #341, §12.14) |
@@ -605,6 +605,22 @@ A project declares its own element types in `[types.<Name>]` tables of the model
 | <a id="w772"></a>W772 | A former type, field or status name (`renamedFrom`, `renamed`); accepted, rewritten by `types migrate`. |
 
 Built-in codes widened for declared types: `E005` lists the declared types; `E004` (absent `id`/`name` on an id-identified type, absent `required` field without `default`); `E006`/`E101` (id grammar and uniqueness for `idPrefix` and its `[ids.prefixes]` extras); `E007` (status outside `statuses`); `W046` (a declared id-identified type is a valid `[ids.prefixes]` key); `E318`, `[linkTypes]` `sourceTypes`/`targetTypes` (declared names accepted).
+
+## Recurring checks and expiry dates (E780–E782, W780–W783, I780, I781, ADR-SYS-RECUR-001)
+
+`recurs:` makes a TestCase, PlanningItem, ReviewRecord or an element of a `[types]` type declared `recurs = true` fall due again; `completions:` logs its occurrences; `expires = true` on a declared date field, `calibrationDue` and `ResidualRisk.expires` are expiry dates. Shape codes are raised by every `validate`; the agenda codes only under `validate --as-of <date>` — plain `validate` reads no clock — never on a `draft` element. See the [Recurrence guide](../model-guide/recurrence.md) and `syscribe help due`.
+
+| Code | Condition |
+|---|---|
+| <a id="e780"></a>E780 | `recurs:` malformed: not a single-unit ISO 8601 period nor a recognised word, a map without `every:` or with an unknown key, an `on:` that does not fit the unit, a bad `since:`/`until:`; or a malformed `[due]` entry in `.syscribe.toml`. |
+| <a id="e781"></a>E781 | A `completions:` entry malformed: no/bad `date:`, `outcome:` not `done`/`skipped`/`failed`, `by:` not a username (or not on the `[users]` roster), bad `evidence:`, unknown key. |
+| <a id="e782"></a>E782 | A ReviewRecord's `repeats:` does not resolve to another ReviewRecord, or its chain cycles or ends without `recurs:`. |
+| <a id="w780"></a>W780 | `--as-of`: a recurring element is overdue (past due plus `grace:`) or never done with no `since:`. |
+| <a id="w781"></a>W781 | `--as-of`: an expiry date has passed on an element in an active status. |
+| <a id="w782"></a>W782 | `--as-of`: the done date of a recurring element cannot be determined. |
+| <a id="w783"></a>W783 | `--as-of`: a TestEnvironment's `calibrationDue` has passed while `calibrationStatus: valid`. |
+| <a id="i780"></a>I780 | `--as-of`: a recurring element is due, or due soon (within `lead:`, else `[due] within`). |
+| <a id="i781"></a>I781 | `--as-of`: an expiry date falls within its lead. |
 
 ## User-defined link types (E630–E636, W630, W631, §12.10, ADR-SYS-LINKTYPE-001)
 

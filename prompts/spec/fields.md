@@ -593,6 +593,7 @@ Fields defined in the full specification (`spec/markdown-sysml-format.md`) that 
 | `assetTable` | TARASheet | list of row mappings, each exploded into an `Asset` element (`id`, `name`, `status`, `assetOwner`, …) |
 | `baselineRef` | spec Appendix A | Opaque external baseline reference (e.g., a Git tag, CM baseline ID). |
 | `campaignHash` | spec §12.14 | the composite hash `inject` printed when the decision was taken (at least 12 hex digits) |
+| `completions` | PlanningItem, a `[types]` type with `recurs = true` | the occurrence log of a recurring element (spec §12.15): a list of `{date, outcome?: done\|skipped\|failed, by?, evidence?: [{ref\|path\|commit, rationale?}], note?}`; only `done` counts as the done date. Add one with `set <id> completion.add`; malformed is `E781`. Excluded from the suspect projection and the baseline content hash |
 | `clients` | spec §2.4 | Qualified names of the dependent (client) elements |
 | `constraints` | spec §8.3.3 | Constraint usages asserted across this interface's ends (e.g., conservation laws) |
 | `cvssSeverity` | VulnerabilityReport | declared severity bucket: `none` · `low` · `medium` · `high` · `critical`; a value outside the set, or one that disagrees with the bucket of `cvssScore`, is `W978` |
@@ -604,7 +605,9 @@ Fields defined in the full specification (`spec/markdown-sysml-format.md`) that 
 | `buildVar` | spec §22.2 | `CalculationDef`: the build variable `build-config` exports the calculation's result as (GH #492); `E251` when it cannot be evaluated. |
 | `integral` | spec §22.2 | `CalculationDef` with `buildVar`: the result must be a whole number (`E251` otherwise). |
 | `excludes` | FeatureDef | qualified names of `FeatureDef` elements that must NOT be selected when this feature is (mutual exclusion) |
-| `expires` | ResidualRisk | date by which the decision must be reviewed again; a proposed or accepted risk past it is `W943` |
+| `expires` | ResidualRisk | date by which the decision must be reviewed again; a proposed or accepted risk past it is `W943` under `validate --as-of <date>` (plain `validate` reads no clock); `due` lists it as an expiry date |
+| `recurs` | TestCase, PlanningItem, ReviewRecord, a `[types]` type with `recurs = true` | how often the element falls due again (spec §12.15): a single-unit ISO 8601 period (`P1Y`, `P6M`, `P2W`, `P30D`), a word (`daily`, `weekly`, `monthly`, `quarterly`, `yearly`, `annually`, `every <n> days\|weeks\|months\|years`) or a map `{every, on?, since?, grace?, lead?, until?}`; malformed is `E780`, elsewhere `W047`. `syscribe due` lists the agenda; `validate --as-of D` raises `W780`/`I780` |
+| `repeats` | ReviewRecord | the first ReviewRecord (the one carrying `recurs:`) of a periodic review this record is a later occurrence of (spec §12.15); `E782` when it does not resolve to one |
 | `faultSet` | spec §12.14 | the FMEA rows (`FMEAEntry`) and fault-tree events (`FaultTreeEvent`) whose joint failure the decision is about, by id or qualified name. It names a set exactly as `inject` reports it: `[A, B]` explains the set `A + B`, not `A` alone |
 | `fixedIn` | VulnerabilityReport | version that fixes the vulnerability; a `mitigated`/`resolved`/`fixed`/`closed` report needs this or `mitigatedBy` (`W976`) |
 | `goal` | ResidualRisk | the `SafetyGoal`(s) the defeated invariant protects (spec §12.14) |

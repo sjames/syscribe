@@ -857,6 +857,44 @@ fn heat_report(elements: &[RawElement], cfg: &syscribe_model::cyber_config::Cybe
     page_shell("Heat tables", rel_root, &nav, &body, &head, "")
 }
 
+/// The Agenda report of `export-html --as-of D` (ADR-SYS-RECUR-001): what recurs or expires, as of D.
+fn agenda_report(elements: &[RawElement], config: &ValidateConfig, as_of: syscribe_model::recurrence::Date) -> String {
+    use syscribe_model::recurrence;
+    let rel_root = "../";
+    let ctx = recurrence::AgendaContext {
+        user_types: &config.user_types,
+        due: &config.due,
+        results: config.results.as_ref(),
+        users: &config.users,
+        as_of,
+        within: None,
+    };
+    let items = recurrence::agenda(elements, &ctx);
+    let mut body = format!("<h1>Agenda as of {as_of}</h1>\n<p>What recurs or expires, sorted by due date (soon window {}); the same list as <code>syscribe due --as-of {as_of}</code>.</p>\n", config.due.within);
+    if items.is_empty() {
+        body.push_str("<p>Nothing recurs or expires in this model.</p>\n");
+    } else {
+        body.push_str("<table>\n<tr><th>State</th><th>Due</th><th>Days</th><th>Element</th><th>What</th><th>Last done</th></tr>\n");
+        for i in &items {
+            body.push_str(&format!(
+                "<tr><td>{}{}</td><td>{}</td><td>{}</td><td><a href=\"{rel_root}elements/{}.html\">{}</a> {}</td><td>{}</td><td>{}</td></tr>\n",
+                esc(i.state.name()),
+                if i.draft { " (draft)" } else { "" },
+                i.next_due.map(|d| d.to_string()).unwrap_or_else(|| "—".into()),
+                esc(&i.days_text()),
+                sanitize(&i.qualified_name),
+                esc(&i.id),
+                esc(&i.name),
+                esc(&i.what()),
+                esc(&i.last_done_text()),
+            ));
+        }
+        body.push_str("</table>\n");
+    }
+    let nav = build_nav(elements, rel_root, "");
+    page_shell(&format!("Agenda as of {as_of}"), rel_root, &nav, &body, "", "")
+}
+
 fn traceability_report(
     elements: &[RawElement],
     resolver: &Resolver,
@@ -980,6 +1018,24 @@ pub fn cmd_export_html(
     args: &[String],
 ) {
     let (out_dir, css) = parse_args(args);
+    // `--as-of D` (ADR-SYS-RECUR-001 D7): an Agenda report and the agenda codes in the validation report, as of an
+    // explicit date only — the site of the same model is the same on any day without it.
+    let as_of = match args.windows(2).find(|w| w[0] == "--as-of").map(|w| syscribe_model::recurrence::parse_as_of(&w[1])) {
+        Some(Ok(d)) => Some(d),
+        Some(Err(m)) => {
+            eprintln!("export-html: --as-of {m}");
+            std::process::exit(1);
+        }
+        None => None,
+    };
+    let dated;
+    let config = match as_of {
+        Some(d) => {
+            dated = ValidateConfig { as_of: Some(d), ..config.clone() };
+            &dated
+        }
+        None => config,
+    };
     let result = validator::validate_with_config(elements, config);
     // `--repos` (REQ-TRS-REPO-011): the coverage report over the composed view (GH #543).
     let repos = args.iter().any(|a| a == "--repos").then(|| {
@@ -1057,6 +1113,9 @@ fn write_site(
         traceability_report(elements, resolver, result),
     )?;
     syscribe_model::fsio::write(reports_dir.join("heat.html"), heat_report(elements, cyber))?;
+    if let Some(d) = config.as_of {
+        syscribe_model::fsio::write(reports_dir.join("agenda.html"), agenda_report(elements, config, d))?;
+    }
 
     Ok(())
 }

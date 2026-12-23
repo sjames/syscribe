@@ -63,7 +63,7 @@ fn standard_adds_planning_and_a_mixed_spec_adds_groups_and_single_tools() {
     let mut std = Mcp::start_with_args(&model, &["--tools", "standard"]);
     std.initialize();
     let got = names(&std.tools_list());
-    assert_eq!(got.len(), 36, "{got:?}");
+    assert_eq!(got.len(), 37, "{got:?}");
     assert!(got.contains("next_item") && got.contains("done_check") && !got.contains("features"));
 
     let mut mix = Mcp::start_with_args(&model, &["--tools=core,variability,trace_export"]);
@@ -107,7 +107,7 @@ fn mcp_tools_in_the_config_applies_and_the_flag_wins() {
     std::fs::write(&cfg, text).unwrap();
     let mut from_cfg = Mcp::start(&model);
     from_cfg.initialize();
-    assert_eq!(names(&from_cfg.tools_list()).len(), 36);
+    assert_eq!(names(&from_cfg.tools_list()).len(), 37);
     let mut flag = Mcp::start_with_args(&model, &["--tools", "all"]);
     flag.initialize();
     assert!(names(&flag.tools_list()).len() >= 86);

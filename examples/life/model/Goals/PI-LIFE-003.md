@@ -8,4 +8,4 @@ evidence:
   - ref: DOC-002
 ---
 
-Ana's passport (DOC-002) is valid until 2031; Ben's and Mila's are still to check.
+Ana's passport (DOC-002) expires in March 2027, before the trip: renew it (`due` lists it as expiring). Ben's and Mila's are still to check.

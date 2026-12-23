@@ -148,6 +148,49 @@ pub struct ResultsData {
     /// the stored sidecar. Never stored.
     #[serde(skip)]
     pub view_of: Option<String>,
+    /// Tool-written dates per record key (`ADR-SYS-RECUR-001` D4a): the local date of the ingest that last wrote the
+    /// record (`ingestedOn`) and the date of its last pass (`lastPass`), kept when a later non-pass supersedes the
+    /// record and dropped with it. Keyed by [`record_key_string`]. Kept beside `records` rather than on each record so
+    /// that a sidecar read by an older binary (whose records deny unknown fields) still loads.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub record_dates: std::collections::BTreeMap<String, RecordDates>,
+    /// The local date of this ingest, stamped as `ingestedOn` when it is merged; set by the parse. Never stored.
+    #[serde(skip)]
+    pub ingest_date: Option<String>,
+}
+
+/// The tool-written dates of one record key (`ADR-SYS-RECUR-001` D4a).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecordDates {
+    /// The local date of the ingest that last wrote this key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ingested_on: Option<String>,
+    /// The latest pass of this key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_pass: Option<LastPass>,
+}
+
+/// The date of a key's latest pass and where it came from: `finishedAt`, `startedAt` or `ingested`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LastPass {
+    pub date: String,
+    pub source: String,
+}
+
+/// The string a record's key is stored under in [`ResultsData::record_dates`]: its key as a JSON array.
+pub fn record_key_string(r: &crate::result_records::ResultRecord) -> String {
+    serde_json::to_string(&r.key()).unwrap_or_default()
+}
+
+/// The calendar date of a record's own timestamp, in the timestamp's UTC offset: `finishedAt`, else `startedAt`.
+pub fn record_timestamp_date(r: &crate::result_records::ResultRecord) -> Option<(crate::recurrence::Date, &'static str)> {
+    let p = r.provenance.as_ref()?;
+    p.finished_at
+        .as_deref()
+        .and_then(crate::recurrence::timestamp_date)
+        .map(|d| (d, "finishedAt"))
+        .or_else(|| p.started_at.as_deref().and_then(crate::recurrence::timestamp_date).map(|d| (d, "startedAt")))
 }
 
 /// The name a verdict is written with (`not-run`, `pass`, …).
@@ -493,6 +536,7 @@ impl ResultsData {
                 out.by_record = derive_by_record(&out.records);
             }
         }
+        out.record_dates = self.stamped_record_dates(existing, &out.records);
         // The verification slices (ADR-SYS-EVXFER-001) follow the records they describe.
         let mut slices = existing.map(|o| o.slices.clone()).unwrap_or_default();
         for (tc, m) in &self.slices {
@@ -505,6 +549,28 @@ impl ResultsData {
         });
         out.slices = slices;
         out
+    }
+
+    /// The `record_dates` after this ingest (`ADR-SYS-RECUR-001` D4a): the existing entries, each record of a records
+    /// ingest stamped `ingestedOn` and, when it passes, given a new `lastPass`; entries of keys no longer stored dropped.
+    fn stamped_record_dates(&self, existing: Option<&ResultsData>, kept: &[crate::result_records::ResultRecord]) -> std::collections::BTreeMap<String, RecordDates> {
+        let mut dates = existing.map(|o| o.record_dates.clone()).unwrap_or_default();
+        if self.section() == Section::Records {
+            let today = self.ingest_date.clone().unwrap_or_else(|| crate::recurrence::local_today().to_string());
+            for r in &self.records {
+                let e = dates.entry(record_key_string(r)).or_default();
+                e.ingested_on = Some(today.clone());
+                if r.verdict == Verdict::Pass {
+                    e.last_pass = Some(match record_timestamp_date(r) {
+                        Some((d, src)) => LastPass { date: d.to_string(), source: src.to_string() },
+                        None => LastPass { date: today.clone(), source: "ingested".to_string() },
+                    });
+                }
+            }
+        }
+        let live: std::collections::HashSet<String> = kept.iter().map(record_key_string).collect();
+        dates.retain(|k, _| live.contains(k));
+        dates
     }
 
     /// Merge this ingest into the sidecar under `model_root` (see
@@ -574,6 +640,7 @@ impl ResultsData {
                 out.records.extend(c.records.iter().cloned());
             }
             out.by_record.extend(c.by_record.iter().map(|(k, v)| (k.clone(), *v)));
+            out.record_dates.extend(c.record_dates.iter().map(|(k, v)| (k.clone(), v.clone())));
             // A configuration that reports a function has no use for the global failure detail of it,
             // and a bare leaf it reports supersedes the global class-qualified entries of that leaf
             // (`verdict_for` tries the qualified key first, which would otherwise mask the override).
@@ -1123,6 +1190,7 @@ impl ResultsData {
             scenario_meta: None,
             details: HashMap::new(),
             by_config: Default::default(),
+            ingest_date: Some(crate::recurrence::local_date_of(ingested_at_unix as i64).to_string()),
             ..Default::default()
         }
     }

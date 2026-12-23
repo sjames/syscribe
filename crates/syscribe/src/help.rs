@@ -192,6 +192,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("questions", include_str!("../../../prompts/help/questions.md")),
             ("next", include_str!("../../../prompts/help/next.md")),
             ("done", include_str!("../../../prompts/help/done.md")),
+            ("due", include_str!("../../../prompts/help/due.md")),
             ("claim", include_str!("../../../prompts/help/claim.md")),
             ("release", include_str!("../../../prompts/help/release.md")),
         ],

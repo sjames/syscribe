@@ -7,7 +7,7 @@ path, so the output directory can be zipped, copied, or opened straight from
 disk.
 
 ## SYNOPSIS
-    syscribe -m <root> export-html [--out <dir>] [--css <file>] [--repos]
+    syscribe -m <root> export-html [--out <dir>] [--css <file>] [--repos] [--as-of YYYY-MM-DD]
 
 ## OPTIONS
 
@@ -21,6 +21,10 @@ disk.
                   under "Peer requirements referenced by local elements". A peer
                   requirement gets no element page. Without `--repos` the site is
                   unchanged.
+  --as-of <date>  Add `reports/agenda.html` (what recurs or expires, as of the
+                  date; `syscribe help due`) and the as-of codes (W780–W783,
+                  I780, I781, W943) to the validation report. Without it the site
+                  reads no clock.
 
 ## Output layout
 

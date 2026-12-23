@@ -216,6 +216,13 @@ pub struct ValidateConfig {
     /// `transfer_max_asil` / `transfer_max_sil` / `transfer_max_dal`. Off by default; problems are `W619`.
     /// [`Self::with_model_root`] also installs it process-wide (`crate::evidence_transfer::install`).
     pub transfer: crate::evidence_transfer::TransferSettings,
+
+    /// `validate --as-of <date>` (`ADR-SYS-RECUR-001` D6): the calendar date the agenda codes `W780`–`W783`,
+    /// `I780`, `I781` and `W943` are judged at. `None` (the default) computes no agenda finding, so the output of
+    /// plain `validate` depends on the repository content alone.
+    pub as_of: Option<crate::recurrence::Date>,
+    /// The `[due]` table (`within`, `active_statuses`); problems are `E780` on `.syscribe.toml`.
+    pub due: crate::recurrence::DueConfig,
 }
 
 /// GH #216 — `[audit]` policy: which non-error finding codes fail the
@@ -662,7 +669,7 @@ struct UsersRootToml {
 /// feature stays dormant. Raw and unfiltered — the validator reports a
 /// malformed key as `W309` (mirroring `[ids.prefixes]`/`W046`'s split between
 /// "load raw here" and "validate + filter in `validator.rs`").
-fn load_users(model_root: &Path) -> HashMap<String, String> {
+pub fn load_users(model_root: &Path) -> HashMap<String, String> {
     std::fs::read_to_string(model_root.join(".syscribe.toml"))
         .ok()
         .and_then(|text| toml::from_str::<UsersRootToml>(&text).ok())
@@ -922,8 +929,11 @@ impl ValidateConfig {
         let req_lint = crate::req_lint::ReqLintConfig::load(&root);
         let transfer = crate::evidence_transfer::TransferSettings::load(&root);
         crate::evidence_transfer::install(&transfer);
+        let due = crate::recurrence::DueConfig::load(&root);
         Self {
             transfer,
+            as_of: None,
+            due,
             machine_config: None,
             projected: false,
             breakdown_adr_optional,

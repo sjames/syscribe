@@ -244,6 +244,37 @@ pub const REGISTRY: &[Capability] = &[
             "GH #637, ADR-SYS-USERTYPE-001",
         )
     },
+    // Recurring checks and expiry dates (ADR-SYS-RECUR-001): an older release reports W047 on `recurs:`/
+    // `completions:`/`repeats:` and W770 on the `[types]` keys, and has no `due`.
+    Capability {
+        uses_element: Some(|e| e.frontmatter.recurs.is_some() || e.frontmatter.completions.is_some() || e.frontmatter.repeats.is_some()),
+        uses_config: Some(|t| {
+            t.contains_key("due")
+                || t.get("types").and_then(|v| v.as_table()).is_some_and(|types| {
+                    types.values().filter_map(|d| d.as_table()).any(|d| {
+                        d.contains_key("recurs")
+                            || d.contains_key("doneField")
+                            || d.get("fields").and_then(|f| f.as_table()).is_some_and(|f| f.values().filter_map(|x| x.as_table()).any(|x| x.contains_key("expires")))
+                    })
+                })
+        }),
+        ..cap(
+            "recurrence",
+            "0.67.0",
+            &[
+                "TestCase.recurs",
+                "PlanningItem.recurs",
+                "PlanningItem.completions",
+                "ReviewRecord.recurs",
+                "ReviewRecord.repeats",
+                "config:[due]",
+                "config:[types.<Name>] recurs|doneField",
+                "config:[types.<Name>.fields.<f>] expires|lead",
+                "value:<declared type>.recurs|completions",
+            ],
+            "GH #638, ADR-SYS-RECUR-001",
+        )
+    },
 ];
 
 /// The capability called `name`.

@@ -1,6 +1,8 @@
 # A household model in Syscribe: five project element types and two link types
 # (ADR-SYS-USERTYPE-001, ADR-SYS-LINKTYPE-001). Goals use the native Requirement and
 # PlanningItem types. Run `syscribe -m examples/life/model types` to list the vocabulary.
+# Possessions and habits recur, and paperwork expires (ADR-SYS-RECUR-001): run
+# `syscribe -m examples/life/model due` for the agenda.
 
 [types.Person]
 description = "Someone in the household or a contact."
@@ -20,6 +22,8 @@ links = ["keptBy"]
 traceLinks = ["satisfies"]
 home = "Habits"
 sysmlKind = "occurrence"
+recurs = true
+doneField = "lastReviewed"
 [types.Habit.fields.cadence]
 type = "enum"
 values = ["daily", "weekly", "monthly"]
@@ -37,6 +41,9 @@ type = "integer"
 range = "0.."
 default = 0
 description = "Sessions in a row, as last counted."
+[types.Habit.fields.lastReviewed]
+type = "date"
+description = "When the habit was last done or reviewed: the done date of a recurring habit."
 
 [types.Possession]
 description = "Something owned that has a value, a warranty or a service schedule."
@@ -44,6 +51,7 @@ idPrefix = "POS"
 statuses = ["owned", "lent", "sold", "disposed"]
 links = ["ownedBy"]
 home = "Possessions"
+recurs = true
 [types.Possession.fields.purchased]
 type = "date"
 [types.Possession.fields.price]
@@ -51,6 +59,7 @@ type = "number"
 unit = "EUR"
 [types.Possession.fields.warrantyUntil]
 type = "date"
+expires = true
 [types.Possession.fields.serial]
 type = "string"
 [types.Possession.fields.insured]
@@ -71,6 +80,9 @@ required = true
 type = "date"
 [types.Paperwork.fields.expiresOn]
 type = "date"
+expires = true
+lead = "P6M"
+description = "Six months' lead: the time a passport renewal needs."
 [types.Paperwork.fields.keptIn]
 type = "string"
 description = "Where the original is: a folder, a drawer, a scan path."

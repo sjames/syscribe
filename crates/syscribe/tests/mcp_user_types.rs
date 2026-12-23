@@ -38,7 +38,7 @@ fn element_types_and_describe_type_list_the_declared_vocabulary() {
     let names: Vec<&str> = res["types"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
     assert_eq!(names, ["Habit", "JournalEntry", "Paperwork", "Person", "Possession"], "{res}");
     assert_eq!(res["types"][0]["idPrefix"], "HAB");
-    assert_eq!(res["types"][0]["elements"], 3);
+    assert_eq!(res["types"][0]["elements"], 4);
     let d = mcp.call_tool("describe_type", json!({}));
     assert!(d["declaredTypes"].as_array().unwrap().iter().any(|t| t == "Habit"), "{d}");
     let d = mcp.call_tool("describe_type", json!({"type": "habit"}));
@@ -60,17 +60,17 @@ fn create_and_update_an_element_of_a_declared_type() {
         "create_element",
         json!({
             "parent": "Habits", "type": "Habit",
-            "fields": {"id": "HAB-004", "name": "Read before bed", "status": "active",
+            "fields": {"id": "HAB-005", "name": "Read before bed", "status": "active",
                        "custom_fields": {"cadence": "daily", "target": 20}, "links": {"keptBy": "People::Mila"}},
             "dry_run": false
         }),
     );
     assert_eq!(res["written"], true, "{res}");
-    assert!(model.join("Habits/HAB-004.md").exists());
+    assert!(model.join("Habits/HAB-005.md").exists());
     // An ill-typed value is reported by the guarded write's re-validation as a new E770 (a preview).
     let res = mcp.call_tool(
         "update_element",
-        json!({"ref": "HAB-004", "fields": {"custom_fields": {"cadence": "hourly", "target": 20}}}),
+        json!({"ref": "HAB-005", "fields": {"custom_fields": {"cadence": "hourly", "target": 20}}}),
     );
     assert_ne!(res["written"], true, "{res}");
     let new_errors = res["validationDelta"]["newErrors"].as_array().unwrap_or_else(|| panic!("{res}"));

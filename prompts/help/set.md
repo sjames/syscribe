@@ -12,6 +12,8 @@
     syscribe -m <root> set <PI> question.answer <Qn> text=<answer> [by=<actor>] [--dry-run]
     syscribe -m <root> set <PI> question.defer <Qn> [--dry-run]
     syscribe -m <root> set <ADR|REQ> amendment.add kind=clarification|scope-change reason=<text> [ref=<ref>] [by=<who>] [date=<YYYY-MM-DD>] [--dry-run]
+    syscribe -m <root> set <id> completion.add [date=<YYYY-MM-DD>] [outcome=done|skipped|failed] [note=<text>] [by=<who>] [evidence.path=<p>|evidence.ref=<id>|evidence.commit=<sha>] [--dry-run]
+    syscribe -m <root> set <id> recurs=<period> [--dry-run]
     syscribe -m <root> set <qname|id> <scalar>=<value> [--dry-run]
     syscribe -m <root> set <qname|id> <list>.add <value> [--dry-run]
     syscribe -m <root> set <qname|id> <list>.remove <value> [--dry-run]
@@ -56,6 +58,16 @@ the `[agents]` policy an agent may add criteria but no write of an agent may rem
 `E736`'s message. When an entry with the same target already exists, the ids are added to that entry's
 `criterion:` (only that line changes, or one line is added) instead of the reported no-op; ids it already names,
 or no `criterion=` at all, stay the no-op.
+
+**`completion.add`** (GH #638, ADR-SYS-RECUR-001) logs one occurrence of a recurring element — a PlanningItem
+with `recurs:`, or an element of a `[types]` type declared `recurs = true` without a `doneField` — by appending
+`{date, outcome?, by?, evidence?, note?}` to `completions:`. `date` defaults to the local date, `by` to `--by`.
+Refused (exit 1) on an element that does not recur (give it `recurs:` first), on a `doneField` type (set that
+field instead: `set <id> custom.<field>=<date>`), or when the entry would be malformed (`E781`). Never set a
+recurring item `status=done` for an occurrence: that ends the recurrence. `syscribe due` shows the next one.
+
+**`recurs=<period>`** sets the short form of `recurs:` as written (`P6M`, `monthly`, `every 2 weeks`) after
+checking it parses (`E780`) and that the element's type admits it.
 
 **`amendment.add`** (GH #454) records a change to an accepted `ADR` or a confirmed `Requirement`:
 it appends `{date, by, reason, ref?, kind}` to `amendments:`. `date` defaults to today (UTC) and `by`

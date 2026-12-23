@@ -2408,6 +2408,16 @@ The two calls any agent harness (Claude Code, Codex, an editor agent) needs arou
 
 `done <PI>` judges the model as it would be with the item `done` and prints each check: `steps` (a composite's children are done), `questions` (none open), `blockers` (all met), `evidence` (`E719`, and `W310` for the requirements it achieves), `validate` (no errors), `gates` (no `[gates]` stereotype condition or coverage threshold tripped), `trace-code` (clean, when a `[traceCode]` table exists) and `status` (whether this invocation may set `done`: when `[agents] human_only_status` reserves it for a person and the invocation is an agent's, the result is a *handoff*: everything holds, but a person sets the status). The `--json` form is `{ready, needsPerson, missing, checks: [{check, result, detail}]}`. The MCP tools `next_item` and `done_check` return the same data, and the `close-planning-item` prompt starts from `done_check`.
 
+## `due` — recurring checks and expiry dates
+
+```bash
+syscribe -m model/ due [--as-of YYYY-MM-DD|today] [--within P30D] [--type T]... [--config C] [--overdue] [--json | --format ics]
+syscribe -m model/ set <PI-id> completion.add [date=…] [outcome=done|skipped|failed] [note=…] [evidence.path=…] --by <you>
+syscribe -m model/ validate --as-of YYYY-MM-DD    # adds W780–W783, I780, I781, W943
+```
+
+`due` lists every element with `recurs:` (TestCase, PlanningItem, ReviewRecord, a `[types]` type with `recurs = true`) and every expiry date (a declared date field with `expires = true`, `TestEnvironment.calibrationDue`, `ResidualRisk.expires`) with its last done date and source, next due date, state (`overdue`, `due`, `soon`, `ok`, `never`, `failing`, `expired`, `expiring`, `ended`) and days left, sorted by due date (GH #638, `ADR-SYS-RECUR-001`, spec §12.15). `--overdue` exits 2 when a non-draft item is overdue, never done or expired; `--format ics` writes an iCalendar to-do list with RRULEs. Plain `validate` reads no clock; the agenda codes need `--as-of`. A recurring PlanningItem logs occurrences with `completion.add` — `status: done` ends the recurrence — and `next --as-of` offers it only while it is due. `baseline show <BL> --due` evaluates the agenda as of the baseline's date; `export-html --as-of` adds an Agenda report; the web UI has an Agenda page (`/due`). Guide: [Recurring checks](../model-guide/recurrence.md).
+
 ## The planning gates: `[planning]`
 
 An opt-in `[planning]` table in `<model_root>/.syscribe.toml` tightens how PlanningItems and delivered work are tied together. Every key defaults to `false` (no table, no finding); keys are snake_case or camelCase; a malformed entry (not a table, unknown key, non-boolean value) is `W322` and ignored.

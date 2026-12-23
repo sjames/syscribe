@@ -761,6 +761,26 @@ fn cmd_show(elems: &[RawElement], resolver: &Resolver, model_root: &Path, rest: 
     if let Some(sup) = fm.supersedes.as_ref().filter(|v| !v.is_empty()) {
         println!("supersedes: {}", sup.join(", "));
     }
+    // `--due` (ADR-SYS-RECUR-001 D7): the agenda as of the baseline's date, so "what was overdue when we
+    // released?" has a reproducible answer.
+    if has_flag(rest, "--due") {
+        let Some(date) = fm.date.as_deref().and_then(syscribe_model::recurrence::Date::parse) else {
+            eprintln!("error: baseline `{}` records no `date:` to evaluate the agenda at", element_key(b));
+            return 1;
+        };
+        let vcfg = ValidateConfig::with_model_root(model_root);
+        let in_scope = match baseline::resolve_in_scope(elems, &scope) {
+            Ok(v) => v,
+            Err(m) => {
+                eprintln!("error: scope config did not resolve: {m}");
+                return 1;
+            }
+        };
+        let opts = crate::due::DueOptions { as_of: date, within: None, types: Vec::new() };
+        let items = crate::due::items(&in_scope, &vcfg, &opts);
+        println!();
+        print!("{}", syscribe_model::recurrence::agenda_text(&items, date, vcfg.due.within).replacen("# Due as of", "## Due as of", 1));
+    }
     let _ = PathBuf::new();
     0
 }

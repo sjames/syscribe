@@ -50,6 +50,17 @@ parse the response (`ADR-SYS-GEN-002`, GH #592), so they cannot drift from the c
 
 ## Additive changes within 1.0
 
+- GH #638 (`ADR-SYS-RECUR-001`): new `due --json` (also the MCP `due` tool) — `{schemaVersion: "1.0", asOf,
+  within, items: [{id, qualifiedName, name, type, file, status, kind: "recurring"|"expiry", field, recurs, every,
+  anchor: "floating"|"fixed"|null, on, grace, lead, until, lastDone, doneSource, nextDue, graceUntil, state,
+  scheduleState, daysLeft, draft, rrule, undetermined}], counts: {<state>: n}}`; `state` is one of `overdue`, `due`,
+  `soon`, `ok`, `never`, `failing`, `expired`, `expiring`, `ended`. `next --json` (MCP `next_item`) gained `asOf`
+  and a per-candidate `due` (`{state, nextDue}` for a recurring item, else `null`); a skip may have `kind:
+  "notDue"`. MCP `validate` gained an optional `asOf` argument (MCP `next_item` judges recurring items as of today). `show --json`/`list --json` carry
+  `recurs`, `completions` and `repeats` when authored. The results sidecar (`.syscribe/results.json`) gained a
+  top-level `record_dates` map (record key → `{ingestedOn?, lastPass?: {date, source}}`), absent when empty; record
+  entries themselves are unchanged, so an older binary reads the file. `capabilities` gained `recurrence` (since
+  0.67.0). Plain `validate` no longer raises `W943`; it is raised under `validate --as-of <date>`.
 - GH #637 (`ADR-SYS-USERTYPE-001`): elements of a type the project declares in `[types]` of `.syscribe.toml` carry
   that type name in every `type` field (`list --json`, `show --json`, `export`, MCP), as any built-in name does.
   `show --json` (and MCP `get_element` with detail) gained `declaredFields` — `[{name, value, valueType, isDefault,

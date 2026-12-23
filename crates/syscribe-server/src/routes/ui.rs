@@ -171,6 +171,8 @@ pub struct ElementDetailTemplate {
     /// `appliesWhen:`-gated group with its condition, and every value bound to a feature parameter, as
     /// `(attribute, value, condition)`. Empty for an element with neither, so its panel is unchanged.
     pub variant_values: Vec<(String, String, String)>,
+    /// Recurrence and expiry (ADR-SYS-RECUR-001): (what, next due, state, last done) as of today.
+    pub due_rows: Vec<(String, String, String, String)>,
 }
 
 /// The import provenance block of the detail panel (REQ-TRS-OVERLAY-009).
@@ -475,6 +477,7 @@ pub async fn element_detail(
                     .into_iter()
                     .map(|v| (v.path, v.value, v.when.unwrap_or_else(|| "(ungated)".into())))
                     .collect(),
+                due_rows: due_rows(&store, e),
             };
             Html(tmpl.render().unwrap_or_default())
         }
@@ -527,6 +530,7 @@ fn peer_detail_html(
         linked_from,
         imported: None,
         variant_values: Vec::new(),
+        due_rows: Vec::new(),
     };
     tmpl.render().unwrap_or_default()
 }
@@ -839,6 +843,116 @@ pub async fn requirements_page(Query(q): Query<RequirementsQuery>) -> Html<Strin
 pub struct HeatTemplate {
     pub css: &'static str,
     pub body: String,
+}
+
+/// The recurrence/expiry rows of one element's detail panel, as of the local date.
+fn due_rows(store: &crate::state::ModelStore, e: &syscribe_model::element::RawElement) -> Vec<(String, String, String, String)> {
+    use syscribe_model::recurrence;
+    let ctx = recurrence::AgendaContext {
+        user_types: &store.config.user_types,
+        due: &store.config.due,
+        results: store.config.results.as_ref(),
+        users: &store.config.users,
+        as_of: recurrence::local_today(),
+        within: None,
+    };
+    recurrence::element_agenda(e, &store.elements, &ctx)
+        .into_iter()
+        .map(|i| (i.what(), i.next_due.map(|d| d.to_string()).unwrap_or_else(|| "—".into()), i.state.name().to_string(), i.last_done_text()))
+        .collect()
+}
+
+#[derive(Template)]
+#[template(path = "due.html")]
+pub struct DueTemplate {
+    pub as_of: String,
+    pub within: String,
+    pub rows: Vec<DueRow>,
+    pub counts: String,
+    pub error: String,
+}
+
+pub struct DueRow {
+    pub state: String,
+    pub due: String,
+    pub days: String,
+    pub qualified_name: String,
+    pub id: String,
+    pub name: String,
+    pub element_type: String,
+    pub what: String,
+    pub last: String,
+    pub draft: bool,
+}
+
+#[derive(serde::Deserialize, Default)]
+pub struct DueQuery {
+    #[serde(rename = "asOf")]
+    pub as_of: Option<String>,
+    pub within: Option<String>,
+}
+
+/// `GET /due?asOf=YYYY-MM-DD` — the Agenda page (ADR-SYS-RECUR-001 D7): what recurs or expires, as of the
+/// picked date (default today), sorted by due date — the same list as `syscribe due`.
+pub async fn due_page(State(state): State<SharedState>, axum::extract::Query(q): axum::extract::Query<DueQuery>) -> Html<String> {
+    use syscribe_model::recurrence;
+    let store = state.read().await;
+    let mut error = String::new();
+    let as_of = match q.as_of.as_deref().filter(|s| !s.is_empty()).map(recurrence::parse_as_of) {
+        Some(Ok(d)) => d,
+        Some(Err(m)) => {
+            error = format!("asOf {m}; showing today");
+            recurrence::local_today()
+        }
+        None => recurrence::local_today(),
+    };
+    let within = match q.within.as_deref().filter(|s| !s.is_empty()).map(recurrence::Period::parse) {
+        Some(Ok(p)) => Some(p),
+        Some(Err(m)) => {
+            error = format!("within {m}");
+            None
+        }
+        None => None,
+    };
+    let ctx = recurrence::AgendaContext {
+        user_types: &store.config.user_types,
+        due: &store.config.due,
+        results: store.config.results.as_ref(),
+        users: &store.config.users,
+        as_of,
+        within,
+    };
+    let items = recurrence::agenda(&store.elements, &ctx);
+    let mut counts: Vec<String> = Vec::new();
+    for st in recurrence::State::ALL {
+        let n = items.iter().filter(|i| i.state == st).count();
+        if n > 0 {
+            counts.push(format!("{n} {}", st.name()));
+        }
+    }
+    let rows = items
+        .iter()
+        .map(|i| DueRow {
+            state: i.state.name().to_string(),
+            due: i.next_due.map(|d| d.to_string()).unwrap_or_else(|| "—".into()),
+            days: i.days_text(),
+            qualified_name: i.qualified_name.clone(),
+            id: i.id.clone(),
+            name: i.name.clone(),
+            element_type: i.element_type.clone(),
+            what: i.what(),
+            last: i.last_done_text(),
+            draft: i.draft,
+        })
+        .collect();
+    let tmpl = DueTemplate {
+        as_of: as_of.to_string(),
+        within: within.unwrap_or(store.config.due.within).iso(),
+        rows,
+        counts: counts.join(", "),
+        error,
+    };
+    Html(tmpl.render().unwrap_or_default())
 }
 
 /// `GET /heat` - FMEA, HARA and TARA heat tables (GH #223), server-rendered from

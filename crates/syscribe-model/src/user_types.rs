@@ -94,10 +94,12 @@ const KNOWN_KEYS: &[&str] = &[
     "home",
     "renamedFrom",
     "renamed",
+    "recurs",
+    "doneField",
 ];
 
 /// Keys accepted on a `[types.<Name>.fields.<field>]` table.
-const FIELD_KEYS: &[&str] = &["type", "values", "unit", "range", "pattern", "list", "required", "default", "description"];
+const FIELD_KEYS: &[&str] = &["type", "values", "unit", "range", "pattern", "list", "required", "default", "description", "expires", "lead"];
 
 // ── Names ─────────────────────────────────────────────────────────────────────
 
@@ -261,6 +263,10 @@ pub struct FieldDecl {
     pub required: bool,
     pub default: Option<Y>,
     pub description: Option<String>,
+    /// A `date` field whose value is an expiry date (`ADR-SYS-RECUR-001` D5): on the agenda as `expiring`/`expired`.
+    pub expires: bool,
+    /// The "expiring" window of an `expires` field, a period such as `P6M` (default `[due] within`).
+    pub lead: Option<String>,
 }
 
 impl FieldDecl {
@@ -299,6 +305,10 @@ pub struct UserTypeDecl {
     pub renamed_statuses: BTreeMap<String, String>,
     /// `[ids.prefixes]` entries for this type (D5).
     pub extra_prefixes: Vec<String>,
+    /// `recurs = true` (`ADR-SYS-RECUR-001` D8): elements of the type admit `recurs:` and `completions:`.
+    pub recurs: bool,
+    /// `doneField = "<date field>"`: the done date of a recurrence is this field instead of `completions:`.
+    pub done_field: Option<String>,
 }
 
 impl UserTypeDecl {
@@ -442,6 +452,8 @@ impl UserTypeRegistry {
                 renamed_fields: BTreeMap::new(),
                 renamed_statuses: BTreeMap::new(),
                 extra_prefixes: id_prefixes.get(name).cloned().unwrap_or_default(),
+                recurs: false,
+                done_field: None,
             };
             let mut defects = Vec::new();
             match &table[name.as_str()] {
@@ -713,6 +725,14 @@ fn parse_decl(
                 Some(h) => defects.push(format!("home '{h}' is not a package qualified name")),
                 None => defects.push("`home` must be a string".to_string()),
             },
+            "recurs" => match v.as_bool() {
+                Some(b) => d.recurs = b,
+                None => defects.push("`recurs` must be a boolean".to_string()),
+            },
+            "doneField" => match v.as_str() {
+                Some(f) => d.done_field = Some(f.to_string()),
+                None => defects.push("`doneField` must name a declared date field".to_string()),
+            },
             "renamedFrom" => match string_list(v) {
                 Some(list) => {
                     for r in &list {
@@ -758,6 +778,15 @@ fn parse_decl(
             _ => {}
         }
     }
+    // Recurrence (ADR-SYS-RECUR-001 D8): `doneField` names a declared date field of a recurring type.
+    if let Some(f) = &d.done_field {
+        match d.field(f) {
+            None => defects.push(format!("doneField '{f}' is not a declared field of the type")),
+            Some(fd) if fd.ty != FieldType::Date || fd.list => defects.push(format!("doneField '{f}' must be a single `date` field (it is {})", fd.type_label())),
+            Some(_) if !d.recurs => defects.push(format!("doneField '{f}' is set but the type does not recur — add `recurs = true`")),
+            _ => {}
+        }
+    }
     // Renames must point at something declared and never shadow a current name; chains are a cycle.
     for (old, new) in &d.renamed_fields {
         if d.field(new).is_none() {
@@ -797,6 +826,8 @@ fn parse_field(ty: &str, name: &str, t: &toml::Table, defects: &mut Vec<String>,
         required: false,
         default: None,
         description: None,
+        expires: false,
+        lead: None,
     };
     let mut default_raw: Option<&toml::Value> = None;
     let mut range_raw: Option<String> = None;
@@ -848,6 +879,15 @@ fn parse_field(ty: &str, name: &str, t: &toml::Table, defects: &mut Vec<String>,
                 Some(s) => f.description = Some(s.to_string()),
                 None => defects.push(format!("field '{name}': `description` must be a string")),
             },
+            "expires" => match v.as_bool() {
+                Some(b) => f.expires = b,
+                None => defects.push(format!("field '{name}': `expires` must be a boolean")),
+            },
+            "lead" => match v.as_str().map(crate::recurrence::Period::parse) {
+                Some(Ok(p)) => f.lead = Some(p.iso()),
+                Some(Err(e)) => defects.push(format!("field '{name}': lead {e}")),
+                None => defects.push(format!("field '{name}': `lead` must be a period string such as \"P6M\"")),
+            },
             _ => warnings.push(format!(
                 "[types.{ty}.fields.{name}] unknown key '{raw}' — key ignored (known: {})",
                 FIELD_KEYS.join(", ")
@@ -862,6 +902,12 @@ fn parse_field(ty: &str, name: &str, t: &toml::Table, defects: &mut Vec<String>,
     }
     if f.unit.is_some() && !f.ty.numeric() {
         defects.push(format!("field '{name}': `unit` is only for an integer or number"));
+    }
+    if f.expires && f.ty != FieldType::Date {
+        defects.push(format!("field '{name}': `expires` is only for a `date` field (ADR-SYS-RECUR-001 D5)"));
+    }
+    if f.lead.is_some() && !f.expires {
+        defects.push(format!("field '{name}': `lead` needs `expires = true`"));
     }
     if f.pattern.is_some() && f.ty != FieldType::String {
         defects.push(format!("field '{name}': `pattern` is only for a string"));
@@ -1341,6 +1387,10 @@ pub fn element_findings(
         if COMMON_FIELDS.contains(&key) || decl.trace_links.iter().any(|t| t == key) {
             continue;
         }
+        // ADR-SYS-RECUR-001 D8: a recurring type takes `recurs:`, and `completions:` unless it has a `doneField`.
+        if decl.recurs && (key == "recurs" || (key == "completions" && decl.done_field.is_none())) {
+            continue;
+        }
         if RELATIONSHIP_FIELDS.contains(&key) {
             out.push(err(
                 "E771",
@@ -1394,6 +1444,8 @@ fn field_json(f: &FieldDecl) -> serde_json::Value {
         "required": f.required,
         "default": f.default.as_ref().and_then(|d| serde_json::to_value(d).ok()),
         "description": f.description,
+        "expires": f.expires,
+        "lead": f.lead,
     })
 }
 
@@ -1414,6 +1466,8 @@ pub fn type_json(t: &UserTypeDecl, counts: Option<&HashMap<String, usize>>) -> s
         "home": t.home,
         "renamedFrom": t.renamed_from,
         "renamed": { "fields": t.renamed_fields, "statuses": t.renamed_statuses },
+        "recurs": t.recurs,
+        "doneField": t.done_field,
         "elements": counts.map(|c| c.get(&t.name).copied().unwrap_or(0)),
     })
 }
@@ -1845,6 +1899,8 @@ mod tests {
             required: false,
             default: None,
             description: None,
+            expires: false,
+            lead: None,
         };
         assert_eq!(number_in_unit(&f, &Y::String("30 h".into())).unwrap(), 1800.0);
         assert!(check_value(&f, &Y::String("30 kg".into()), &HashMap::new()).is_some());
@@ -1865,6 +1921,8 @@ mod tests {
             required: false,
             default: None,
             description: None,
+            expires: false,
+            lead: None,
         };
         assert!(check_value(&f, &Y::String("3200 EUR".into()), &HashMap::new()).is_none());
         assert!(check_value(&f, &Y::String("3200 USD".into()), &HashMap::new()).is_some());

@@ -13,15 +13,24 @@ use syscribe_model::resolver::Resolver;
 use syscribe_model::validator::{validate_with_config, Severity};
 use syscribe_model::workflow::{self, label};
 
-pub const NEXT_USAGE: &str = "Usage: syscribe -m <root> next [--limit N] [--json]";
+pub const NEXT_USAGE: &str = "Usage: syscribe -m <root> next [--limit N] [--as-of YYYY-MM-DD] [--json]";
 pub const DONE_USAGE: &str = "Usage: syscribe -m <root> done <PI-id> [--json]";
 
 // ── next ─────────────────────────────────────────────────────────────────────
 
 /// The `next` report as JSON (shared with the MCP tool).
-pub fn next_json(model_root: &Path, elements: &[RawElement], limit: usize) -> Value {
+pub fn next_json(model_root: &Path, elements: &[RawElement], config: &ValidateConfig, as_of: syscribe_model::recurrence::Date, limit: usize) -> Value {
     let policy = syscribe_model::agent_policy::load(model_root);
-    let report = workflow::next(elements, syscribe_model::agent_policy::default_human(policy.as_ref()), workflow::Lease::for_model(model_root));
+    // ADR-SYS-RECUR-001 D7: recurring items are judged as of `as_of` (default: the local date).
+    let ctx = syscribe_model::recurrence::AgendaContext {
+        user_types: &config.user_types,
+        due: &config.due,
+        results: config.results.as_ref(),
+        users: &config.users,
+        as_of,
+        within: None,
+    };
+    let report = workflow::next_as_of(elements, syscribe_model::agent_policy::default_human(policy.as_ref()), workflow::Lease::for_model(model_root), Some(&ctx));
     let shown: Vec<Value> = report
         .candidates
         .iter()
@@ -36,6 +45,8 @@ pub fn next_json(model_root: &Path, elements: &[RawElement], limit: usize) -> Va
                 "stepsDone": match c.kind { workflow::CandidateKind::Close { steps } => Some(steps), workflow::CandidateKind::Work => None },
                 "note": c.kind.note(),
                 "brief": format!("syscribe -m {} context {}", model_root.display(), c.id),
+                // ADR-SYS-RECUR-001: a recurring item's current occurrence, null otherwise.
+                "due": c.due.as_ref().map(|d| json!({"state": d.state.name(), "nextDue": d.next_due.map(|x| x.to_string())})),
             });
             with_priority(&mut v, &c.priority);
             v
@@ -46,6 +57,7 @@ pub fn next_json(model_root: &Path, elements: &[RawElement], limit: usize) -> Va
         "next": shown.first().cloned().unwrap_or(Value::Null),
         "candidates": shown,
         "candidateCount": report.candidates.len(),
+        "asOf": as_of.to_string(),
         "skipped": report
             .skipped
             .iter()
@@ -67,13 +79,28 @@ fn with_priority(v: &mut Value, p: &syscribe_model::priority::Effective) {
     }
 }
 
-pub fn cmd_next(model_root: &Path, elements: &[RawElement], args: &[String]) -> i32 {
+pub fn cmd_next(model_root: &Path, elements: &[RawElement], config: &ValidateConfig, args: &[String]) -> i32 {
     let json_out = args.iter().any(|a| a == "--json");
     let mut limit = 5usize;
+    let mut as_of = None;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
             "--json" => {}
+            "--as-of" => match args.get(i + 1).map(|v| syscribe_model::recurrence::parse_as_of(v)) {
+                Some(Ok(d)) => {
+                    as_of = Some(d);
+                    i += 1;
+                }
+                Some(Err(m)) => {
+                    eprintln!("next: --as-of {m}\n{NEXT_USAGE}");
+                    return 1;
+                }
+                None => {
+                    eprintln!("next: --as-of needs a date\n{NEXT_USAGE}");
+                    return 1;
+                }
+            },
             "--limit" => match args.get(i + 1).and_then(|v| v.parse::<usize>().ok()).filter(|n| *n > 0) {
                 Some(n) => {
                     limit = n;
@@ -91,7 +118,7 @@ pub fn cmd_next(model_root: &Path, elements: &[RawElement], args: &[String]) -> 
         }
         i += 1;
     }
-    let doc = next_json(model_root, elements, limit);
+    let doc = next_json(model_root, elements, config, as_of.unwrap_or_else(syscribe_model::recurrence::local_today), limit);
     if json_out {
         println!("{}", serde_json::to_string_pretty(&doc).unwrap());
         return if doc["next"].is_null() { 2 } else { 0 };
@@ -114,6 +141,9 @@ pub fn cmd_next(model_root: &Path, elements: &[RawElement], args: &[String]) -> 
                 c["effectivePriority"].as_str().unwrap_or("medium"),
                 raised
             );
+            if let (Some(st), Some(d)) = (c["due"]["state"].as_str(), c["due"]["nextDue"].as_str()) {
+                println!("     ~ recurring: {st}, due {d} (log it with `set {} completion.add`)", c["id"].as_str().unwrap_or(""));
+            }
             if let Some(note) = c["note"].as_str() {
                 println!("     > {note} (`done {}` says whether it may be closed)", c["id"].as_str().unwrap_or(""));
             }
@@ -223,9 +253,11 @@ pub fn done_checks(
     let unmet = workflow::unmet_blockers(elements, &resolver, item);
     out.push(if unmet.is_empty() { check("blockers", Verdict::Pass, "none unmet") } else { check("blockers", Verdict::Fail, format!("unmet: {}", unmet.join(", "))) });
 
-    // Evidence, validate: judge the model as it would be with the item done.
+    // Evidence, validate: judge the model as it would be with the item done. A recurring item (ADR-SYS-RECUR-001 D7)
+    // is never set done for an occurrence — `done` would end the recurrence — so it is judged as it is.
+    let recurring = is_recurring(item);
     let mut candidate: Vec<RawElement> = elements.to_vec();
-    if let Some(c) = candidate.iter_mut().find(|e| e.qualified_name == item.qualified_name) {
+    if let Some(c) = candidate.iter_mut().find(|e| e.qualified_name == item.qualified_name).filter(|_| !recurring) {
         c.frontmatter.status = Some("done".to_string());
     }
     let findings = validate_with_config(&candidate, config).findings;
@@ -234,7 +266,13 @@ pub fn done_checks(
         .filter(|f| f.file == item.file_path && matches!(f.code, "E719" | "W310"))
         .map(|f| format!("{}: {}", f.code, f.message))
         .collect();
-    out.push(if mine.is_empty() { check("evidence", Verdict::Pass, "the item and its requirements are evidenced") } else { check("evidence", Verdict::Fail, mine.join("; ")) });
+    out.push(if recurring {
+        check("evidence", Verdict::Skip, "recurring: an occurrence is logged with its evidence by `completion.add`, not proven by `done`")
+    } else if mine.is_empty() {
+        check("evidence", Verdict::Pass, "the item and its requirements are evidenced")
+    } else {
+        check("evidence", Verdict::Fail, mine.join("; "))
+    });
     // Acceptance criteria (GH #624, REQ-TRS-PLANITEM-017 #done): every criterion the item declares is met.
     let evals = syscribe_model::acceptance::evaluate_with_config(item, elements, &resolver, config);
     out.push(if evals.is_empty() {
@@ -294,12 +332,22 @@ pub fn done_checks(
         }
     });
 
+    // A recurring item logs the occurrence rather than ending the recurrence (ADR-SYS-RECUR-001 D7).
+    if recurring {
+        out.push(check("occurrence", Verdict::Pass, format!("recurring: log this occurrence with `set {id} completion.add`, not by setting the status done (which ends the recurrence)")));
+        return Ok((id, out));
+    }
     // May this invocation set `done`?
     out.push(match handoff(item) {
         Some(why) => check("status", Verdict::Handoff, why),
         None => check("status", Verdict::Pass, "this invocation may set status done"),
     });
     Ok((id, out))
+}
+
+/// A PlanningItem with a well-formed `recurs:` (ADR-SYS-RECUR-001): it logs occurrences instead of being set done.
+pub fn is_recurring(item: &RawElement) -> bool {
+    item.frontmatter.recurs.as_ref().is_some_and(|v| syscribe_model::recurrence::parse_recurs(v).is_ok())
 }
 
 /// `ready`: no check failed. A handoff is a pass that needs a person.
@@ -320,6 +368,10 @@ pub fn done_json(id: &str, checks: &[Check]) -> Value {
             .collect::<Vec<_>>(),
         "checks": checks.iter().map(|c| json!({"check": c.name, "result": c.verdict.name(), "detail": c.detail})).collect::<Vec<_>>(),
     })
+}
+
+fn resolver_item_recurs(elements: &[RawElement], r: &str) -> bool {
+    Resolver::new(elements).resolve_ref(elements, r).is_some_and(is_recurring)
 }
 
 pub fn cmd_done(model_root: &Path, elements: &[RawElement], config: &ValidateConfig, args: &[String]) -> i32 {
@@ -351,7 +403,13 @@ pub fn cmd_done(model_root: &Path, elements: &[RawElement], config: &ValidateCon
         };
         println!("{mark} {:<11} {}", c.name, c.detail);
     }
-    if ok {
+    let recurring = resolver_item_recurs(elements, refs[0]);
+    if ok && recurring {
+        println!(
+            "\nThis item recurs: log this occurrence instead of setting it done (that would end the recurrence):\n  syscribe -m {} set {id} completion.add [date=YYYY-MM-DD] [note=…] [evidence.path=…] --by <you>",
+            model_root.display()
+        );
+    } else if ok {
         if checks.iter().any(|c| c.verdict == Verdict::Handoff) {
             println!("\nEverything holds; a person sets `status: done` (`syscribe -m {} set {id} status=done --as-human`).", model_root.display());
         } else {

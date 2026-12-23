@@ -33,6 +33,7 @@ mod diagram_export;
 mod docrender;
 mod doctemplate;
 mod digest;
+mod due;
 mod discover;
 mod export;
 mod export_html;
@@ -1110,7 +1111,7 @@ fn main() {
     let results_failures = subcommand_args.first().map(String::as_str) == Some("results") && subcommand_args.get(1).map(String::as_str) == Some("failures");
     if results_failures || matches!(
         subcommand_args.first().map(String::as_str),
-        Some("validate" | "audit" | "trace" | "why" | "who-verifies" | "safety-case" | "coverage" | "matrix" | "testplan" | "verification-depth" | "stats" | "digest" | "trace-export" | "hara")
+        Some("validate" | "audit" | "trace" | "why" | "who-verifies" | "safety-case" | "coverage" | "matrix" | "testplan" | "verification-depth" | "stats" | "digest" | "trace-export" | "hara" | "due")
     ) {
         if let Some(key) = subcommand_args.windows(2).find(|w| w[0] == "--config").and_then(|w| runhist::config_key(&elems, &w[1])) {
             // With `[results] transfer` on, the lens also carries the evidence other Configurations transfer to it
@@ -1414,6 +1415,14 @@ fn main() {
                 vcfg_run.magicgrid = profile_ref.is_some_and(|p| p.magicgrid);
                 // GH #439: opt-in workflow hints (I910–I912).
                 vcfg_run.hints = rest.iter().any(|a| a == "--hints");
+                // ADR-SYS-RECUR-001 D6: the agenda codes (W780–W783, I780, I781, W943) only as of an explicit date;
+                // without --as-of validate reads no clock.
+                if let Some(v) = rest.windows(2).find(|w| w[0] == "--as-of").map(|w| w[1].as_str()) {
+                    match syscribe_model::recurrence::parse_as_of(v) {
+                        Ok(d) => vcfg_run.as_of = Some(d),
+                        Err(m) => cliargs::usage_exit(&format!("validate: --as-of {m}")),
+                    }
+                }
                 if let Some(rf) = results_file {
                     let inferred = if rf.ends_with(".xml") { "junit" } else { "cargo-json" };
                     let fmt = cliargs::or_exit(cliargs::enum_value(
@@ -2840,8 +2849,14 @@ fn main() {
                     std::process::exit(code);
                 }
             }
+            "due" => {
+                let code = due::cmd_due(model_root, &elems, &vcfg, subcommand_args.get(1..).unwrap_or(&[]));
+                if code != 0 {
+                    std::process::exit(code);
+                }
+            }
             "next" => {
-                let code = workflow_cmd::cmd_next(model_root, &elems, subcommand_args.get(1..).unwrap_or(&[]));
+                let code = workflow_cmd::cmd_next(model_root, &elems, &vcfg, subcommand_args.get(1..).unwrap_or(&[]));
                 if code != 0 {
                     std::process::exit(code);
                 }

@@ -105,6 +105,7 @@ pub mod view_table;
 pub mod remote;
 pub mod plantuml;
 pub mod residual_risk;
+pub mod recurrence;
 pub mod residual;
 pub mod resolved_variability;
 pub mod retention;

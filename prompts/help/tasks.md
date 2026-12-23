@@ -120,6 +120,10 @@ or `syscribe help --search <keyword>` to find a command by what it does.
 ## Evidence and variants
     Unplanned tests (no item names)  syscribe -m model/ coverage --json     (testCasesWithoutPlanningEvidence; W319 with [planning])
     Record test results              syscribe -m model/ ingest-results <file>
+    Schedule a recurring check       recurs: P1Y (or monthly, every 6 weeks, {every: P1M, on: "01", grace: P7D}) on a TestCase, PlanningItem, ReviewRecord or a [types] type with recurs = true  ->  syscribe help due
+    Log an occurrence of a check     syscribe -m model/ set <PI-id> completion.add [date=YYYY-MM-DD] [note=…] [evidence.path=…] --by <you>   (never status=done: that ends the recurrence; a TestCase logs by ingest-results)
+    What is due, overdue or expiring syscribe -m model/ due [--as-of YYYY-MM-DD] [--within P60D] [--json | --format ics]   (never compute dates yourself)
+    Fail CI on an overdue check      syscribe -m model/ due --overdue   (exit 2), or validate --as-of "$(date +%F)" --deny W780 --deny W781
     Requirement verdicts             syscribe -m model/ requirement-coverage --config <CONF>
     Check a machine ran an action    Then action <A> ran | did not run | ran <n> times  (or: Then the actions <A>, <B> ran in this order; add `since the start` for the whole run)  ->  syscribe -m model/ simulate <TC>; kills mutate's remove-action survivors
     Check a part ran an action       Then <part> ran action <A> | did not run action <A> | ran action <A> <n> times  (or: Then <part> ran the actions <A>, <B> in this order; add `since the start` for the whole run)  ->  syscribe -m model/ simulate <TC>; kills mutate's remove-action survivors of a composite

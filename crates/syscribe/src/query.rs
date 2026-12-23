@@ -4834,6 +4834,8 @@ verifies:
 # extRef: "RIG:SYS-012"    # the id your test tool uses; `ingest-results --format records` joins a result named by it
 # transferable: false      # never transfer this test's results to another Configuration ([results] transfer; its
 #                          # outcome depends on something the model does not capture, e.g. calibration data)
+# recurs: {every: P1Y, grace: P1M}   # a periodic proof test: due again a year after its latest pass
+#                          # (P6M, monthly, every 2 years; `syscribe help due`; validate --as-of raises W780 overdue)
 ---
 
 ## Test Procedure
@@ -4944,6 +4946,15 @@ achieves:
 #     status: open           # open | answered | deferred
 #     answerBy: human        # human | any — human: only a person answers it (an agent's answer is refused, W323);
 #                            # default any, or human under [agents] human_only_answers = true
+# recurs: P1M               # a recurring chore: P1W | P3M | yearly | every 6 weeks | {every: P1M, on: "01",
+#                            # grace: P7D, lead: P3D}. Never set a recurring item done for an occurrence
+#                            # (status: done ends the recurrence): log it with `set PI-PREFIX-001 completion.add`.
+# completions:              # the occurrence log (E781); `syscribe -m model/ due` shows the next due date
+#   - date: 2026-01-01
+#     outcome: done          # done | skipped | failed (only done counts)
+#     by: jdoe
+#     evidence:
+#       - path: reports/2026-01.pdf
 ---
 
 Describe the work item. Inspect with `syscribe -m model/ show PI-PREFIX-001`.
@@ -4993,6 +5004,8 @@ reviews:                # ≥1 element qnames / stable IDs covered by this revie
 #     description: "Action item description."
 #     disposition: closed   # open | closed | not_applicable
 #     closedBy: REQ-PREFIX-002
+# recurs: P1Y             # a periodic review (an audit): the next occurrence is a new ReviewRecord with
+# repeats: RR-PREFIX-000  #   `repeats:` naming the first; the latest closed reviewDate of the chain is the done date
 ---
 
 Summary of the review and its outcome (discussion lives in the linked `recordedAt` review).
@@ -6271,7 +6284,7 @@ goal: SG-PREFIX-001          # the SafetyGoal the defeated invariant protects
 mitigatedBy: [REQ-PREFIX-001]
 approvedBy: username         # required once accepted
 reviewDate: 2026-01-01
-expires: 2027-01-01          # W943 after this date
+expires: 2027-01-01          # W943 after this date (validate --as-of <date>; `due` lists it)
 campaignHash: 0123456789ab   # the composite hash `inject` printed when the decision was taken (W942)
 ---
 

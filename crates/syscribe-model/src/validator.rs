@@ -1725,6 +1725,17 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
         if fm.amendments.is_some() && !crate::amendments::hosts(fm.element_type.as_ref()) {
             unknown_keys.push("amendments");
         }
+        // ADR-SYS-RECUR-001 D1/D4: `recurs:` on a TestCase, PlanningItem or ReviewRecord, `completions:` on a
+        // PlanningItem, `repeats:` on a ReviewRecord (a declared type's own rule is W771, below).
+        if fm.recurs.is_some() && !crate::recurrence::builtin_hosts_recurs(fm.element_type.as_ref()) {
+            unknown_keys.push("recurs");
+        }
+        if fm.completions.is_some() && !crate::recurrence::builtin_hosts_completions(fm.element_type.as_ref()) {
+            unknown_keys.push("completions");
+        }
+        if fm.repeats.is_some() && !matches!(fm.element_type, Some(ElementType::ReviewRecord)) {
+            unknown_keys.push("repeats");
+        }
         // `elementBaselines:` belongs to the `_index.md` anchor of a `foreignFormat:`/`annotationFormat:`/
         // `sysmlSubmodel: true` package (GH #573, REQ-TRS-SUS-LINKS-009).
         if fm.element_baselines.is_some() && crate::fileless::anchor_kind(elem).is_none() {
@@ -7984,9 +7995,10 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
     }
 
     // E942–E944 / W940–W944: residual-risk decisions and the recorded fault-injection campaigns (GH #341).
-    let today = crate::residual_risk::today();
+    // `W943` (an expired decision) reads a date, so it is reported only under `--as-of` (ADR-SYS-RECUR-001
+    // owner decision 6), from the agenda below.
     for risk in elements.iter().filter(|e| matches!(e.frontmatter.element_type, Some(ElementType::ResidualRisk))) {
-        for (code, msg) in crate::residual_risk::element_findings(elements, &resolver, risk, &config.users, &today) {
+        for (code, msg) in crate::residual_risk::element_findings(elements, &resolver, risk, &config.users) {
             findings.push(if code.starts_with('E') { error(code, &risk.file_path, &msg) } else { warning(code, &risk.file_path, &msg) });
         }
     }
@@ -7995,6 +8007,23 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
         for (code, file, msg) in crate::residual_risk::campaign_findings(elements, machine_view, &resolver, root, config_id.as_deref()) {
             findings.push(warning(code, &file, &msg));
         }
+    }
+
+    // E780–E782: the shape of `recurs:`, `completions:` and `repeats:` (ADR-SYS-RECUR-001), always; the agenda codes
+    // W780–W783, I780, I781 and W943 only when an as-of date is given — plain `validate` reads no clock.
+    let due_cfg_file = config.model_root.as_ref().map(|r| r.join(".syscribe.toml")).filter(|p| p.exists()).map(|p| p.display().to_string());
+    findings.extend(crate::recurrence::shape_findings(elements, &resolver, &config.user_types, &config.users, &config.due, due_cfg_file.as_deref()));
+    if let Some(as_of) = config.as_of {
+        let ctx = crate::recurrence::AgendaContext {
+            user_types: &config.user_types,
+            due: &config.due,
+            results: config.results.as_ref(),
+            users: &config.users,
+            as_of,
+            within: None,
+        };
+        let items = crate::recurrence::agenda(elements, &ctx);
+        findings.extend(crate::recurrence::agenda_findings(&items, as_of));
     }
 
     // ── Tier 2 cross-reference checks (E825-E830) ────────────────────────────

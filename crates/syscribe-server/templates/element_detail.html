@@ -55,6 +55,17 @@
     </table>
   </div>
   {% endif %}
+  {% if !due_rows.is_empty() %}
+  <div class="detail-custom-fields detail-due">
+    <div class="detail-section-label">Recurrence and expiry (as of today; <a href="/due">Agenda</a>)</div>
+    <table class="custom-fields-table">
+      <tr><th>What</th><th>Next due</th><th>State</th><th>Last done</th></tr>
+      {% for r in due_rows %}
+      <tr><td>{{ r.0 }}</td><td>{{ r.1 }}</td><td class="due-state due-{{ r.2 }}">{{ r.2 }}</td><td>{{ r.3 }}</td></tr>
+      {% endfor %}
+    </table>
+  </div>
+  {% endif %}
   {% if !variant_values.is_empty() %}
   <div class="detail-custom-fields detail-variant-values">
     <div class="detail-section-label">Variant values</div>

@@ -44,7 +44,7 @@ pub(crate) const GROUPS: &[(&str, &[&str])] = &[
             "move_element", "delete_element", "apply_changes",
         ],
     ),
-    ("planning", &["next_item", "steps", "questions", "question", "done_check", "log", "changes"]),
+    ("planning", &["next_item", "steps", "questions", "question", "done_check", "log", "changes", "due"]),
     (
         "evidence",
         &[

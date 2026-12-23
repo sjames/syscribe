@@ -4,7 +4,7 @@
     syscribe -m <root> validate [--file <path>] [--json]
         [--deny <CODES>] [--deny-meta <Def.key=value>]... [--max-warnings <N>] [--warnings-as-errors] [--summary]
         [--new-since <rev> | --baseline-file <file>] [--write-baseline <file>] [--hints]
-        [--profile <name>] [--config <C>] [--all-configs]
+        [--profile <name>] [--config <C>] [--all-configs] [--as-of YYYY-MM-DD]
         [--results <file> [--format <fmt>]] [--fetch-remote]
 
 ## DESCRIPTION
@@ -45,6 +45,12 @@ may still decide, is reported only for what is already wrong. --config C reports
     --write-baseline <file> Save every current finding as an accepted list (the run itself is unchanged).
                             --new-since and --baseline-file are exclusive and do not combine with
                             --all-configs; with --config the same variant is judged at <rev>.
+    --as-of <date>          Also judge recurring checks and expiry dates as of this date (YYYY-MM-DD or `today`;
+                            ADR-SYS-RECUR-001): W780 overdue or never done, W781 expired, W782 done date
+                            undeterminable, W783 a calibration due date passed while still `valid`, I780 due or
+                            soon, I781 expiring, and W943 an expired ResidualRisk. None on a draft element.
+                            Without it validate reads no clock: the same content gives the same findings on any
+                            day. `syscribe help due` lists the agenda itself.
     --hints                 Also report informational workflow hints (I910–I913): a hand-edited claim, a duplicate
                             evidence entry, a status outside the type's vocabulary — each names the command
                             that does it properly. Info only; never changes the exit status unless --deny'd.

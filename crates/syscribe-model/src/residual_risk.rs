@@ -2,7 +2,7 @@
 //! `<model_root>/.syscribe/campaigns.json`, and a `type: ResidualRisk` element (`RISK-*`) records what was decided
 //! about a fault set the design does not survive. The validator ties the two together: a defeat in the latest
 //! recorded campaign that no decision names is `W940`, a decision the campaign contradicts is `W941`, a decision
-//! taken on a different composite is `W942`, an expired one `W943`, a recorded campaign the composite has since
+//! taken on a different composite is `W942`, an expired one `W943` (under `validate --as-of`), a recorded campaign the composite has since
 //! moved away from (or that cannot be checked) `W944`, an unreadable record file `W945`, and a decision on a set no
 //! latest campaign ran `W946`.
 
@@ -370,8 +370,9 @@ pub fn utc_date(unix_secs: i64) -> String {
 }
 
 /// The checks of one `ResidualRisk` on its own: `E942` (malformed), `E943` (a reference that resolves to nothing), `E944` (a
-/// reference to the wrong kind of element), `W943` (expired). `users` is the `[users]` roster (empty: not checked).
-pub fn element_findings(elements: &[RawElement], resolver: &Resolver, risk: &RawElement, users: &std::collections::HashMap<String, String>, today: &str) -> Vec<(&'static str, String)> {
+/// reference to the wrong kind of element). `users` is the `[users]` roster (empty: not checked). An expired decision
+/// (`W943`) reads a date, so it is reported by the as-of agenda (`crate::recurrence`, `validate --as-of`).
+pub fn element_findings(elements: &[RawElement], resolver: &Resolver, risk: &RawElement, users: &std::collections::HashMap<String, String>) -> Vec<(&'static str, String)> {
     let fm = &risk.frontmatter;
     let mut out: Vec<(&'static str, String)> = Vec::new();
     for (field, present) in [("id", fm.id.is_some()), ("name", fm.name.is_some()), ("status", fm.status.is_some()), ("faultSet", fm.fault_set.as_ref().is_some_and(|v| !v.is_empty()))] {
@@ -435,11 +436,6 @@ pub fn element_findings(elements: &[RawElement], resolver: &Resolver, risk: &Raw
     for r in fm.mitigated_by.iter().flatten() {
         if let Some((code, m)) = kind(r, &|t| matches!(t, ElementType::Requirement | ElementType::SafetyMechanism)) {
             out.push((code, format!("mitigatedBy {m}; it must be a Requirement or a SafetyMechanism")));
-        }
-    }
-    if let Some(e) = fm.expires.as_deref().filter(|e| is_date(e)) {
-        if e < today && !matches!(fm.status.as_deref(), Some("rejected") | Some("mitigated")) {
-            out.push(("W943", format!("the decision expired on {e}: review it and set a new `expires`")));
         }
     }
     out

@@ -472,6 +472,8 @@ impl RunRecord {
             transfers: Default::default(),
             withheld: Default::default(),
             view_of: None,
+            record_dates: Default::default(),
+            ingest_date: None,
             by_config: self
                 .by_config
                 .iter()
@@ -497,6 +499,8 @@ impl RunRecord {
                         transfers: Default::default(),
                         withheld: Default::default(),
                         view_of: None,
+                        record_dates: Default::default(),
+                        ingest_date: None,
                     };
                     r.count = r.by_leaf.len() + r.by_scenario.len();
                     (c.clone(), r)

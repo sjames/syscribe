@@ -180,6 +180,9 @@ struct ValidateArgs {
     limit: Option<u32>,
     /// Git revision: only findings absent there (the rest counted as `preexisting`).
     new_since: Option<String>,
+    /// YYYY-MM-DD: adds due-date codes.
+    #[serde(rename = "asOf")]
+    as_of: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
@@ -334,6 +337,13 @@ struct StepsArgs {
 struct NextItemArgs {
     /// How many candidates to list (default 5).
     limit: Option<u32>,
+}
+
+#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
+struct DueArgs {
+    /// Default today.
+    #[serde(rename = "asOf")]
+    as_of: Option<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -1452,6 +1462,8 @@ pub(crate) fn type_field_specs(type_name: &str) -> Vec<Value> {
             field_spec("questions", false, "list<{id, text, recommended?, status: open|answered|deferred, answer?, answeredBy?, answeredAt?, answerBy?: human|any}> (edit with `question`; answerBy human = only a person answers it — an agent's answer is refused)", None),
             field_spec("claimedBy", false, "string (set by `claim`)", None),
             field_spec("claimedAt", false, "timestamp (set by `claim`)", None),
+            field_spec("recurs", false, "period | {every, on?, since?, grace?, lead?, until?} (P1Y, P6M, monthly, every 2 weeks; E780). The `due` tool lists the next due date — never compute it yourself", None),
+            field_spec("completions", false, "list<{date, outcome?: done|skipped|failed, by?, evidence?, note?}> (the occurrence log of a recurring item, E781; add with `set <PI> completion.add`; never set a recurring item done for an occurrence)", None),
         ],
         "ADR" => vec![
             field_spec("id", true, "string", None),
@@ -1467,6 +1479,7 @@ pub(crate) fn type_field_specs(type_name: &str) -> Vec<Value> {
             field_spec("testLevel", true, "enum", Some(tc_level)),
             field_spec("verifies", false, "list<ref>", None),
             field_spec("sourceFile", false, "string", None),
+            field_spec("recurs", false, "period | {every, on?, since?, grace?, lead?, until?} (P1Y, P6M, monthly, every 2 weeks; E780). The `due` tool lists the next due date (a period after the latest pass) — never compute it yourself", None),
         ],
         // Not an element: the local half of an imported requirement or package (ADR-SYS-OVERLAY-001).
         // Any other local field of the target type may follow; source-owned fields are E572.
@@ -2719,7 +2732,18 @@ impl SyscribeMcp {
             read_guard = self.store.read().await;
             &read_guard
         };
-        let result = store.validation();
+        // ADR-SYS-RECUR-001 D6: the agenda codes only as of an explicit date (never cached: they depend on it).
+        let result = match args.as_of.as_deref() {
+            Some(d) => match syscribe_model::recurrence::parse_as_of(d) {
+                Ok(date) => {
+                    let mut cfg = store.config.clone();
+                    cfg.as_of = Some(date);
+                    std::sync::Arc::new(validate_with_config(&store.elements, &cfg))
+                }
+                Err(m) => return tool_error(format!("asOf {m}")),
+            },
+            None => store.validation(),
+        };
         let mut is_new: Vec<bool> = vec![true; result.findings.len()];
         let mut preexisting = 0u64;
         if let Some(rev) = &args.new_since {
@@ -3087,7 +3111,26 @@ impl SyscribeMcp {
     )]
     async fn next_item(&self, Parameters(args): Parameters<NextItemArgs>) -> Result<CallToolResult, ErrorData> {
         let store = self.store.read().await;
-        ok(crate::workflow_cmd::next_json(&store.model_root, &store.elements, args.limit.unwrap_or(5).max(1) as usize))
+        // Recurring items are judged as of today (the CLI `next --as-of` takes another date).
+        let as_of = syscribe_model::recurrence::local_today();
+        ok(crate::workflow_cmd::next_json(&store.model_root, &store.elements, &store.config, as_of, args.limit.unwrap_or(5).max(1) as usize))
+    }
+
+    #[tool(
+        description = "Agenda of recurring checks and expiry dates. Never compute due dates.",
+        annotations(read_only_hint = true)
+    )]
+    async fn due(&self, Parameters(args): Parameters<DueArgs>) -> Result<CallToolResult, ErrorData> {
+        let store = self.store.read().await;
+        let as_of = match args.as_of.as_deref().map(syscribe_model::recurrence::parse_as_of) {
+            Some(Ok(d)) => d,
+            Some(Err(m)) => return tool_error(format!("asOf {m}")),
+            None => syscribe_model::recurrence::local_today(),
+        };
+        let within = None;
+        // Model-wide; the CLI `due` adds --type, --within and --config (kept off the tool to fit the tools/list budget).
+        let opts = crate::due::DueOptions { as_of, within, types: Vec::new() };
+        ok(crate::due::due_json(&store.elements, &store.config, &opts))
     }
 
     #[tool(
@@ -4826,9 +4869,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "List the project's declared element types ([types] in .syscribe.toml): identity, statuses, typed \
-        fields, admitted links and trace fields, instance counts. Call before authoring an element of a project type; \
-        an undeclared type is E005.",
+        description = "The project's declared element types ([types]): identity, statuses, fields, \
+        links, counts. Call before authoring one; an undeclared type is E005.",
         annotations(read_only_hint = true)
     )]
     async fn element_types(
@@ -4853,9 +4895,8 @@ impl SyscribeMcp {
     }
 
     #[tool(
-        description = "The variability a Configuration leaves open: undecided features and parameters by the stage that can \
-        next bind them, closed windows, each parameter constraint's state, and the constraints the open choices can break \
-        (`breakable`, each with an example or `unknown`).",
+        description = "What a Configuration leaves open: undecided features and parameters by the stage that can next \
+        bind them, closed windows, constraint states, and constraints the open choices can break (`breakable`).",
         annotations(read_only_hint = true)
     )]
     async fn residual(&self, Parameters(args): Parameters<ResidualArgs>) -> Result<CallToolResult, ErrorData> {

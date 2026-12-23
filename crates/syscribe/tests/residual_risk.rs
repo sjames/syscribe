@@ -187,7 +187,10 @@ fn a_malformed_or_expired_decision() {
     let e = findings(&root, "E944");
     assert!(e.iter().any(|l| l.contains("faultSet entry") && l.contains("Requirement")), "{e:?}");
     assert!(e.iter().any(|l| l.contains("goal") && l.contains("SafetyGoal")), "{e:?}");
-    assert_eq!(findings(&root, "W943").len(), 1);
+    // W943 is reported only as of a date (ADR-SYS-RECUR-001): plain validate reads no clock.
+    assert_eq!(findings(&root, "W943").len(), 0);
+    let (_, t) = run(&root, &["validate", "--as-of", "2026-12-23"]);
+    assert_eq!(t.lines().filter(|l| l.contains("W943")).count(), 1, "{t}");
     let _ = std::fs::remove_dir_all(&root);
 }
 

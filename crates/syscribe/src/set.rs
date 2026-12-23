@@ -20,6 +20,8 @@
 //!   syscribe set <id> achieves.add <req-id>
 //!   syscribe set <ADR|REQ> amendment.add kind=clarification|scope-change reason=<text> [ref=<ref>] [by=<who>] [date=<YYYY-MM-DD>]
 //!   syscribe set <REQ> lintWaiver.add code=W110 reason=<text> [match=<word>] [item=<anchor|n>] [by=<who>]
+//!   syscribe set <PI> completion.add [date=<YYYY-MM-DD>] [outcome=done|skipped|failed] [note=<text>] [evidence.path=<p>]
+//!   syscribe set <id> recurs=<period>
 
 use std::path::Path;
 
@@ -1054,6 +1056,140 @@ fn cmd_amendment_add(
     }
 }
 
+/// `completion.add [date=<YYYY-MM-DD>] [outcome=done|skipped|failed] [note=<text>] [by=<who>]
+/// [evidence.path=<p>|evidence.ref=<id>|evidence.commit=<sha>]` (`ADR-SYS-RECUR-001` D4) — appends one occurrence
+/// to the `completions:` log of a recurring PlanningItem or user-type element. `date` defaults to the local date,
+/// `by` to `--by`. Refused when the element does not recur or takes no log (a `doneField` type), or the entry
+/// would be malformed (`E781`).
+fn cmd_completion_add(model_root: &Path, elem: &RawElement, kv_args: &[&str], dry_run: bool) {
+    use syscribe_model::recurrence;
+    let label = elem.frontmatter.id.clone().unwrap_or_else(|| elem.qualified_name.clone());
+    let reg = syscribe_model::user_types::UserTypeRegistry::load(model_root);
+    let decl = reg.of(elem.frontmatter.element_type.as_ref());
+    let hosts = recurrence::builtin_hosts_completions(elem.frontmatter.element_type.as_ref()) || decl.is_some_and(|d| d.recurs && d.done_field.is_none());
+    if !hosts {
+        let why = match decl {
+            Some(d) if d.recurs => format!("its type {} records the done date in `custom_fields.{}` (doneField): `set {label} custom.{}=<YYYY-MM-DD>`", d.name, d.done_field.clone().unwrap_or_default(), d.done_field.clone().unwrap_or_default()),
+            Some(d) => format!("its type {} is not declared `recurs = true`", d.name),
+            None => "only a recurring PlanningItem or an element of a type declared `recurs = true` keeps a `completions:` log".to_string(),
+        };
+        eprintln!("Refusing: {label} takes no completions: {why}.");
+        std::process::exit(1);
+    }
+    match elem.frontmatter.recurs.as_ref().map(recurrence::parse_recurs) {
+        Some(Ok(_)) => {}
+        Some(Err(e)) => {
+            eprintln!("Refusing: `recurs:` on {label} is malformed (E780: {}); fix it before logging an occurrence.", e.join("; "));
+            std::process::exit(1);
+        }
+        None => {
+            eprintln!("Refusing: {label} does not recur — give it `recurs:` first (`set {label} recurs=P1M`), or set it done once with `status=done`.");
+            std::process::exit(1);
+        }
+    }
+    let (mut date, mut outcome, mut note, mut by) = (None::<String>, None::<String>, None::<String>, None::<String>);
+    let mut evidence: Vec<(String, String)> = Vec::new();
+    for a in kv_args {
+        let Some((k, v)) = a.split_once('=') else {
+            eprintln!("completion.add: unrecognized argument '{a}' (expected date=, outcome=, note=, by=, evidence.path=, evidence.ref= or evidence.commit=)");
+            std::process::exit(1);
+        };
+        match k {
+            "date" => date = Some(v.to_string()),
+            "outcome" => outcome = Some(v.to_string()),
+            "note" => note = Some(v.to_string()),
+            "by" => by = Some(v.to_string()),
+            "evidence.path" | "evidence.ref" | "evidence.commit" => evidence.push((k["evidence.".len()..].to_string(), v.to_string())),
+            _ => {
+                eprintln!("completion.add: unrecognized argument '{a}' (expected date=, outcome=, note=, by=, evidence.path=, evidence.ref= or evidence.commit=)");
+                std::process::exit(1);
+            }
+        }
+    }
+    let date = date.unwrap_or_else(|| recurrence::local_today().to_string());
+    let by = by.or_else(|| crate::provenance::get().by.clone()).filter(|b| !b.trim().is_empty());
+    let mut lines = vec![format!("date: {}", line_scalar(&date))];
+    let mut entry = serde_json::Map::new();
+    entry.insert("date".into(), json!(date));
+    if let Some(o) = &outcome {
+        lines.push(format!("outcome: {}", line_scalar(o)));
+        entry.insert("outcome".into(), json!(o));
+    }
+    if let Some(b) = &by {
+        lines.push(format!("by: {}", line_scalar(b)));
+        entry.insert("by".into(), json!(b));
+    }
+    if !evidence.is_empty() {
+        lines.push("evidence:".to_string());
+        let mut ev = Vec::new();
+        for (k, v) in &evidence {
+            lines.push(format!("  - {k}: {}", line_scalar(v)));
+            ev.push(json!({ k.as_str(): v }));
+        }
+        entry.insert("evidence".into(), Value::Array(ev));
+    }
+    if let Some(n) = &note {
+        lines.push(format!("note: {}", line_scalar(n)));
+        entry.insert("note".into(), json!(n));
+    }
+    // The entry must be one `validate` accepts (E781).
+    let as_yaml: serde_yaml::Value = serde_yaml::to_value(serde_json::Value::Array(vec![Value::Object(entry.clone())])).unwrap_or(serde_yaml::Value::Null);
+    let users = syscribe_model::config::load_users(model_root);
+    let (_, errs) = recurrence::parse_completions(&as_yaml, &users);
+    if !errs.is_empty() {
+        eprintln!("Refusing the occurrence on {label} (E781): {}", errs.join("; ").replace("completions entry 1", "the entry"));
+        std::process::exit(1);
+    }
+    let existing: Vec<Value> = match elem.frontmatter.completions.as_ref().map(yaml_to_json) {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(a)) => a,
+        Some(_) => {
+            eprintln!("Refusing: `completions:` on {label} is not a list; fix that (E781) before adding an occurrence.");
+            std::process::exit(1);
+        }
+    };
+    let mut list = existing;
+    list.push(Value::Object(entry));
+    let content = syscribe_model::overlay::read_for_edit(elem);
+    let new_content = append_to_list_field(&content, &elem.file_path, "completions", &[lines], json!(list));
+    if preview_or_write(model_root, elem, &new_content, dry_run) {
+        crate::say!(
+            "Logged an occurrence of {label} on {date}{}{} — `syscribe due` shows the next one",
+            outcome.as_deref().filter(|o| *o != "done").map(|o| format!(" ({o})")).unwrap_or_default(),
+            by.map(|b| format!(", by {b}")).unwrap_or_default()
+        );
+    }
+}
+
+/// `recurs=<period>` (`ADR-SYS-RECUR-001` D2): sets the short form of `recurs:` as typed, after checking it parses
+/// (`E780`) and that the element's type admits it. A map form is replaced by the short form.
+fn cmd_set_recurs(model_root: &Path, elem: &RawElement, value: &str, dry_run: bool) {
+    let label = elem.frontmatter.id.clone().unwrap_or_else(|| elem.qualified_name.clone());
+    let reg = syscribe_model::user_types::UserTypeRegistry::load(model_root);
+    if !syscribe_model::recurrence::hosts_recurs(elem, &reg) {
+        eprintln!("Refusing: {label} cannot recur — `recurs:` is admitted on a TestCase, PlanningItem, ReviewRecord or an element of a type declared `recurs = true` in .syscribe.toml.");
+        std::process::exit(1);
+    }
+    if let Err(e) = syscribe_model::recurrence::Period::parse(value) {
+        eprintln!("Refusing recurs={value} on {label} (E780): {e}");
+        std::process::exit(1);
+    }
+    let content = syscribe_model::overlay::read_for_edit(elem);
+    let mut fields = serde_json::Map::new();
+    fields.insert("recurs".to_string(), json!(value));
+    let new_content = match apply_update_fields(&content, Some(&Value::Object(fields)), None) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("Cannot patch {}: {e}", elem.file_path);
+            std::process::exit(1);
+        }
+    };
+    if preview_or_write(model_root, elem, &new_content, dry_run) {
+        let iso = syscribe_model::recurrence::Period::parse(value).map(|p| p.iso()).unwrap_or_default();
+        crate::say!("Set recurs: {value} ({iso}) on {label}");
+    }
+}
+
 /// `lintWaiver.add code=W1xx reason=<text> [match=<word>] [item=<anchor|n>] [by=<who>]` (GH #586,
 /// `ADR-SYS-REQLINT-001` D5) — appends one entry to a Requirement's `lintWaivers:`. `by` defaults
 /// to `--by`. Refused on a non-Requirement, a code outside W110–W118, or an empty reason. With
@@ -1657,6 +1793,15 @@ pub fn cmd_set(
         cmd_amendment_add(model_root, elements, resolver, elem, &op_args[1..], dry_run);
         return;
     }
+    if op == "completion.add" {
+        cmd_completion_add(model_root, elem, &op_args[1..], dry_run);
+        return;
+    }
+    if let Some(v) = op.strip_prefix("recurs=") {
+        refuse_extra(op_args, 1);
+        cmd_set_recurs(model_root, elem, v, dry_run);
+        return;
+    }
     if op == "lintWaiver.add" {
         cmd_lint_waiver_add(model_root, elem, &op_args[1..], dry_run);
         return;
@@ -1724,11 +1869,11 @@ pub fn cmd_set(
         let stem = op.strip_suffix(".add").or_else(|| op.strip_suffix(".remove")).unwrap_or(op);
         let hint = crate::suggest::did_you_mean(
             stem,
-            ["evidence", "achieves", "acceptance", "amendment", "lintWaiver"].into_iter().chain(LIST_FIELDS.iter().copied()),
+            ["evidence", "achieves", "acceptance", "amendment", "lintWaiver", "completion"].into_iter().chain(LIST_FIELDS.iter().copied()),
         );
         let hint = if hint.is_empty() || !op.ends_with(".add") { hint } else { format!("{hint} (as '<field>.add')") };
         eprintln!(
-            "Unrecognized `set` operation '{op}'{hint} — expected status=<value>, <scalar>=<value>, evidence.add, achieves.add, acceptance.add, amendment.add, lintWaiver.add or <list>.add|<list>.remove <value>. Scalar fields: {}. List fields: {}.",
+            "Unrecognized `set` operation '{op}'{hint} — expected status=<value>, <scalar>=<value>, recurs=<period>, evidence.add, achieves.add, acceptance.add, amendment.add, completion.add, lintWaiver.add or <list>.add|<list>.remove <value>. Scalar fields: {}. List fields: {}.",
             SCALAR_FIELDS.join(", "),
             LIST_FIELDS.join(", ")
         );

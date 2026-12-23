@@ -26,6 +26,7 @@ fn capabilities() -> Value {
 /// Every addition since v0.66.0 (the ADR's Context table) and the three older entries of the former `W329` table.
 const BACKFILL: &[(&str, &str)] = &[
     ("userTypes", "0.67.0"),
+    ("recurrence", "0.67.0"),
     ("linkProvenance", "0.67.0"),
     ("filelessBaselines", "0.67.0"),
     ("usageSubsetting", "0.67.0"),

@@ -549,7 +549,7 @@ Scenario-level `@verifies` claims, checked against the TestCase's `verifies:`. `
 | `W940` | a fault set defeats an invariant in the latest campaign recorded with `inject --record` and no `ResidualRisk` (proposed, accepted or mitigated) names exactly that set; sets whose faults are all in environment parts are skipped; reported on the composite (GH #341, §12.14) |
 | `W941` | a `ResidualRisk` the latest recorded campaign contradicts: proposed or accepted, but the design now survives its fault set; or mitigated, but the set still defeats an invariant (GH #341, §12.14) |
 | `W942` | a `ResidualRisk`'s `campaignHash` matches the current hash of no composite whose recorded campaign ran its fault set: the decision was taken on a different design (GH #341, §12.14) |
-| `W943` | a proposed or accepted `ResidualRisk` whose `expires` date has passed (GH #341, §12.14) |
+| `W943` | under `validate --as-of <date>` only (ADR-SYS-RECUR-001): a proposed or accepted `ResidualRisk` whose `expires` date has passed as of that date (GH #341, §12.14). Plain `validate` reads no clock and never raises it |
 | `W944` | the latest recorded campaign of a subject ran on a composite hash the composite (as projected for the record's configuration) no longer has, or the composite can no longer be built to check: its verdicts may not hold; run the recorded `inject … --record` command again (GH #341, §12.14) |
 | `W945` | the campaign record file `.syscribe/campaigns.json` exists but cannot be read or parsed: no campaign is judged, and `inject --record` refuses to overwrite it (GH #341, §12.14) |
 | `W946` | a proposed, accepted or mitigated decision names a fault set the latest record for its configuration did not run (a narrower re-record dropped it): the decision is no longer checked; re-run the recorded command (GH #341, §12.14) |
@@ -882,6 +882,28 @@ Dormant unless `.syscribe.toml` declares `[types]`. `syscribe -m <root> types` l
 | `W772` | An element uses a former name: a type in the declaration's `renamedFrom`, a field or status in its `renamed` table. Accepted under the new name; `types migrate` rewrites it |
 
 The built-in codes apply to declared types as to built-in ones: `E005` lists the declared types; `E004` an absent `id`/`name` on an id-identified type or a `required` field with no `default`; `E006` an id not matching `^<idPrefix>(-[A-Z0-9]{2,12})*-[0-9]{3,8}$` (or an `[ids.prefixes]` extra); `E101` a duplicate id; `E007` a status outside the declared `statuses` (any status on a type with `statuses = []`); `W046` accepts a declared id-identified type as an `[ids.prefixes]` key; `E318` and `[linkTypes]` `sourceTypes`/`targetTypes` accept declared type names.
+
+## Recurring checks and expiry dates (E780–E782, W780–W783, I780, I781, ADR-SYS-RECUR-001)
+
+`recurs:` on a TestCase, PlanningItem, ReviewRecord or an element of a `[types]` type declared `recurs = true`;
+`completions:` on a recurring PlanningItem or user-type element; `expires = true` on a declared `date` field. The
+shape codes are raised by every `validate`; the agenda codes only by `validate --as-of <date>` (plain `validate`
+reads no clock), are not raised on a `draft` element, and are `--deny`-gateable. `syscribe -m <root> due` lists the
+agenda (`syscribe help due`).
+
+| Code | Condition |
+|---|---|
+| `E780` | `recurs:` is malformed: not a single-unit ISO 8601 period (`P6M`, `P2W`; no `PT`, no combined units, no zero) nor a recognised word (`daily`, `weekly`, `monthly`, `quarterly`, `yearly`, `annually`, `every <n> days\|weeks\|months\|years`); a map without `every:` or with an unknown key; an `on:` that does not fit the unit (`MM-DD` for years, `DD` for months, a weekday for weeks, none for days); a `since:`/`until:` that is not a `YYYY-MM-DD` date, or `until:` before `since:`. Also a malformed `[due]` entry in `.syscribe.toml` (bad `within` period, `active_statuses` not a list of strings) |
+| `E781` | A `completions:` entry is malformed: not a list of maps, no `date:` or not a `YYYY-MM-DD` date, an `outcome:` other than `done`, `skipped`, `failed`, a `by:` that is not a username (or not on the `[users]` roster), an `evidence:` entry that is not `ref:`/`path:`/`commit:` (with an optional `rationale:`), or an unknown key |
+| `E782` | `repeats:` on a ReviewRecord does not resolve, resolves to something that is not a ReviewRecord, names the record itself, or the chain it starts has a cycle or ends at a ReviewRecord with no `recurs:` |
+| `W780` | (`--as-of`) A recurring element is overdue (past its next due date plus `grace:`) or was never done and has no `since:` |
+| `W781` | (`--as-of`) An expiry date (a declared date field with `expires = true`, a TestEnvironment's `calibrationDue`) has passed on an element in an active status |
+| `W782` | (`--as-of`) The done date of a recurring element cannot be determined: a TestCase with results but no date (no timestamp, no ingest date), a user type's `doneField` holding no date |
+| `W783` | (`--as-of`) A TestEnvironment's `calibrationDue` has passed while `calibrationStatus:` is still `valid` (the status is never computed from the clock) |
+| `I780` | (`--as-of`) A recurring element is due (from its due date to the end of its grace) or due soon (within its `lead:`, else `[due] within`, P30D) |
+| `I781` | (`--as-of`) An expiry date falls within its `lead` (a field's `lead`, else `[due] within`) |
+
+`recurs:`/`completions:`/`repeats:` on an element that does not admit them is `W047` (`W771` on a user type); `expires`/`lead`/`recurs`/`doneField` misdeclared in `[types]` is `W770`.
 
 ## User-defined link types (E630–E636, W630, W631, ADR-SYS-LINKTYPE-001)
 

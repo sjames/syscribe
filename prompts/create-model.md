@@ -263,7 +263,8 @@ Use these commands throughout the workflow. Run them in the project root.
 | `syscribe -m model/ propagate [--from CONF] [--select FEAT-X=true]` | What a partial feature selection forces on, off or leaves free, with clashes explained — no file written |
 | `syscribe -m model/ context <ref> [--depth N] [--max-bytes N]` | One bounded briefing on an element: neighbours, verifying tests with verdict and rig, a PlanningItem's work state plus its requirements' full text, ancestry and `breakdownAdr`, the satisfying design with its `implementedBy:` paths, and hazards (claim lease, protected paths, suspect links), findings — use it before starting work instead of several show/trace calls |
 | `syscribe -m model/ questions [--open]` / `steps <PI>` / `set <PI> question.add\|answer\|defer` | A PlanningItem's decisions awaiting an answer (record one instead of guessing when blocked) and its child-item breakdown with a roll-up. A question with `answerBy: human` (or every question under `[agents] human_only_answers`, unless it says `answerBy: any`) is a person's to answer: never `question.answer` it yourself — `questions --json` shows `answerBy` |
-| `syscribe -m model/ next [--limit N]` | The `PlanningItem` to take next (unclaimed, unblocked, leaf), its hazards, and why every other item is not offered; exit 2 when nothing is |
+| `syscribe -m model/ next [--limit N] [--as-of D]` | The `PlanningItem` to take next (unclaimed, unblocked, leaf), its hazards, and why every other item is not offered; a recurring item is offered only when due, soon or overdue (`notDue` otherwise); exit 2 when nothing is |
+| `syscribe -m model/ due [--as-of D] [--within P] [--type T] [--overdue] [--json\|--format ics]` | The agenda of recurring checks (`recurs:`) and expiry dates: last done, next due, state (`overdue`, `due`, `soon`, `ok`, `never`, `failing`, `expired`, `expiring`, `ended`). Use it — never compute due dates yourself. `validate --as-of D` adds `W780`–`W783`/`I780`/`I781`; plain `validate` reads no clock |
 | `syscribe -m model/ done <PI-id>` | Whether the item may be called done and exactly what is missing (steps, questions, blockers, evidence, acceptance criteria, validate, gates, trace-code); never writes; exit 2 when something is missing |
 | `syscribe -m model/ set <PI> acceptance.add text=…` / `set <PI> evidence.add ref=… criterion=A1` | A PlanningItem's acceptance criteria (`acceptance: [{id: A1, text}]`, what the item must deliver — a product obligation belongs in a Requirement) and the evidence that proves each (`criterion:` on an evidence entry). A done item must meet every criterion (`E737`); a waived entry meets one, shown as waived. Under `[agents]` an agent may add a criterion but not remove or reword one |
 | `syscribe -m model/ claim <PI-id> --by <agent-id>` / `release <PI-id>` | Advisory ownership of a `PlanningItem` when several agents share a model (see Part 6e); a claim expires `[agents] claim_ttl` (default 24h) after `claimedAt`, after which `next` offers the item and another agent's `claim` takes it over — re-claim to keep a long task |
@@ -896,6 +897,12 @@ a `repo:` that is not checked out is the warning `W334`, and `set` refuses it un
 When several agents share one model, `claim <PI-id> --by <agent-id>` before starting and
 `release <PI-id>` when finished (advisory `claimedBy:`/`claimedAt:` — never hand-edit them). A claim
 expires `[agents] claim_ttl` (default 24h) after `claimedAt`; re-claim to keep a longer task.
+A recurring chore carries `recurs:` (`P1M`, `weekly`, `every 6 weeks`, or `{every, on, since, grace, lead,
+until}`; `E780` malformed): log each occurrence with `set <PI-id> completion.add [date=…] [note=…]
+[evidence.path=…] --by <you>` (a `completions:` entry, `E781` malformed) and never set it `done` for an
+occurrence — `status: done` ends the recurrence. A TestCase with `recurs:` falls due a period after its
+latest pass; a ReviewRecord recurs through `repeats:` chains (`E782`). Ask `syscribe -m model/ due` what is
+due; never compute a date yourself.
 Template: `template PlanningItem`.
 
 ---

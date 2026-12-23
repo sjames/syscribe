@@ -43,7 +43,7 @@ what `tools/list` advertises. `<spec>` is a comma-separated list of:
 | Group | Tools |
 |---|---|
 | `core` | `search`, `get_element`, `list_by_type`, `tree`, `children`, `neighbors`, `follow`, `trace`, `impact`, `context`, `check_ref`, `next_id`, `template`, `describe_type`, `element_types`, `explain_finding`, `validate`, `validate_element`, `gates`, `coverage`, `health`, `owners`, `create_element`, `update_element`, `move_element`, `delete_element`, `apply_changes` |
-| `planning` | `next_item`, `steps`, `questions`, `question`, `done_check`, `log`, `changes` |
+| `planning` | `next_item`, `steps`, `questions`, `question`, `done_check`, `log`, `changes`, `due` |
 | `evidence` | `coverage_matrix`, `coverage_gaps`, `evidence`, `requirement_coverage`, `exec_coverage`, `knockout`, `trace_export`, `results_transfer`, `ingest_results`, `suspect_list`, `suspect_accept`, `link_review_list`, `link_types`, `req_lint`, `glossary`, `trace_code` |
 | `variability` | `features`, `feature_check`, `configure`, `project`, `diff_configs`, `why_active`, `explain_feature`, `edit_feature`, `bind`, `scaffold`, `binding_times`, `change_impact`, `propagate`, `residual`, `timeline` |
 | `diagrams` | `render_diagram`, `generate_view`, `diagram_coverage`, `lint_docs` |
@@ -209,7 +209,7 @@ local elements reference, judged by local test cases and derivations only). With
   notation, one-way and lossy (ADR-SYS-SYSMLV2-002): unsupported elements become `// skipped:`
   comments, fields with no SysML v2 text form `// dropped:` comments, and a summary closes the text;
   same text as `export-sysml [<package>]`. Returns text; never writes to disk.
-- `validate {file?, severity?, limit?, new_since?}` / `validate_element {ref}` — findings.
+- `validate {file?, severity?, limit?, new_since?, asOf?}` / `validate_element {ref}` — findings; `asOf` (YYYY-MM-DD) adds the agenda codes W780–W783, I780, I781 and W943 as of that date (without it, no clock is read).
   `new_since: "<git-rev>"` reports only the findings absent at that revision and states how many
   were `preexisting` (the CLI's `validate --new-since`; a finding is identified by code, element
   and message, not file or line).
@@ -266,6 +266,7 @@ local elements reference, judged by local test cases and derivations only). With
   `syscribe propagate --json`.
 - `steps {item, open?}` — a PlanningItem's child items as a tree with status, owner, claim, blockers,
   open questions and a roll-up of leaves done; parent/leaf disagreements are `hints`, not findings.
+- `due {asOf?}` — the agenda of recurring checks (`recurs:`) and expiry dates as of a date (default today): last done, next due, state, days left; read-only. Same data as `syscribe due --json`. Use it instead of computing dates.
 - `next_item {limit?}` — the PlanningItem to take next (unclaimed, unblocked, leaf; the most pressing
   effective `priority` first, GH #622, then unclaimed `in_progress`, then id; each item carries `priority`,
   `effectivePriority`, `raisedBy`, `raisedVia`), each candidate's hazards, and every item not offered with the reason; an item whose claim is older

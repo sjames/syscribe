@@ -14,6 +14,10 @@ identity (id prefix or name-identified), lifecycle, typed fields, admitted link 
 trace fields, and its element count; every ignored declaration is listed with its `W770`
 reason. Run it before authoring an element of a project type, and never invent a type.
 
+A declaration may make its elements recur (`recurs = true`, with an optional `doneField = "<date field>"` holding
+the done date instead of a `completions:` log) and a `date` field an expiry date (`expires = true`, optional
+`lead = "P6M"`); `syscribe help due` lists the agenda they feed (ADR-SYS-RECUR-001).
+
 `--json` returns `{types, ignored, inventory}`: the same declared vocabulary the MCP
 `element_types` tool returns, plus the per-type counts.
 

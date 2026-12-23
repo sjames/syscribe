@@ -58,6 +58,8 @@ cardinality = "1"
 | `statuses` | `draft`, `active`, `retired` | The lifecycle; the first is the initial one; `[]` means no status |
 | `fields.<field>` | — | Typed fields (below) |
 | `openFields` | `false` | Accept undeclared `custom_fields:` keys |
+| `recurs` | `false` | Elements may carry `recurs:` and a `completions:` log — see [Recurring checks](recurrence.md) |
+| `doneField` | absent | With `recurs = true`: a declared `date` field holding the done date instead of a log |
 | `links` | `[]` | Declared link types an element may hold |
 | `traceLinks` | `[]` | Built-in relationship fields an element may hold: `satisfies`, `refines`, `allocatedTo`, `dependsOn` |
 | `sysmlKind` | `item` | SysML v2 base kind for `export-sysml` |
@@ -76,7 +78,7 @@ name; a malformed declaration is `W770` and ignored as a whole. Extra id prefixe
 | `integer` | whole number | `range` |
 | `number` | number or `"<n> <unit>"` | `unit` (converted: `"0.5 h"` is 30 for `unit = "min"`), `range` |
 | `boolean` | `true` / `false` | |
-| `date` | `YYYY-MM-DD` | |
+| `date` | `YYYY-MM-DD` | `expires = true` puts the date on the agenda as an expiry date, `lead = "P6M"` its soon window ([Recurring checks](recurrence.md)) |
 | `datetime` | RFC 3339 | |
 | `enum` | one of `values` | `values` |
 | `user` | a username (checked against `[users]` when set) | |

@@ -345,7 +345,26 @@ fn type_notes(ty: &str) -> Option<&'static str> {
              type, I914 (--hints) a prose acceptance section or task list with no field. `set PI-X\n\
              acceptance.add text=…`, `set PI-X evidence.add ref=… criterion=A1` (an existing entry gains the\n\
              criterion); `done` checks them, `check-ref PI-X#A1` prints the state, `show`/`context`/`steps`/`list\n\
-             --json` display them. Under [agents] an agent may add a criterion but not remove or reword one.",
+             --json` display them. Under [agents] an agent may add a criterion but not remove or reword one.\n\
+             \n\
+             Recurrence (GH #638): `recurs: P1M` (or `weekly`, `every 6 weeks`, `{every: P1M, on: \"01\", grace:\n\
+             P7D, lead: P3D}`) makes a chore that falls due again. Each occurrence is logged in `completions:\n\
+             [{date, outcome: done|skipped|failed, by, evidence, note}]` with `set PI-X completion.add` (E781\n\
+             malformed); never set a recurring item done for an occurrence — `status: done` ends the recurrence.\n\
+             `due` lists the next due date; `next` offers a recurring item only when it is due, soon or overdue\n\
+             (overdue first within a priority); `validate --as-of D` raises W780 overdue, I780 due.",
+        ),
+        "TestCase" => Some(
+            "Recurrence (GH #638): `recurs: {every: P1Y, grace: P1M}` makes a periodic proof test: it falls due\n\
+             a period after its latest pass (the result's finishedAt, else startedAt, else the ingest date; with\n\
+             runsOn: the oldest per-rig pass). A later failure shows it `failing`. `syscribe due --type TestCase`\n\
+             lists them; `validate --as-of D` raises W780 overdue or never run, I780 due soon.",
+        ),
+        "ReviewRecord" => Some(
+            "Recurrence (GH #638): `recurs: P1Y` on the first ReviewRecord of a periodic review; each later\n\
+             occurrence is its own ReviewRecord with `repeats: <first RR>` (E782 when it does not resolve to a\n\
+             ReviewRecord with recurs:). The done date is the latest reviewDate of a closed record of the chain;\n\
+             `syscribe due` lists the next one.",
         ),
         _ => None,
     }
