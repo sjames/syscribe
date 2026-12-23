@@ -1,0 +1,41 @@
+---
+type: Requirement
+id: REQ-TRS-CFGVAL-014
+name: "A Configuration declares the inherited decisions it overrides in an overrides list"
+status: draft
+reqDomain: software
+reqClass: derived
+verificationMethod: test
+derivedFrom: [REQ-TRS-CFGVAL-000]
+breakdownAdr: ADR-SYS-CFGVAL-003
+tags:
+  - variability
+  - configuration
+  - validation
+---
+
+A `Configuration` shall accept an optional `overrides:` field: a list of strings, each a feature
+reference or a `<feature>.<param>` key in a form that `features:` or `parameterBindings:` accepts.
+`overrides:` shall not be inherited through `derivedFrom:`.
+
+`validate` shall raise:
+
+- error `E245` when `overrides:` is not a list of strings, or when an entry resolves to no
+  `FeatureDef` or declared parameter of the Configuration's own `derivedFrom:` chain (a key reached
+  only through `subConfigurations:` is `E245`);
+- warning `W235` when an entry overrides nothing: the Configuration has no own entry for the key,
+  its own entry has the same value as the nearest ancestor that authors the key, no ancestor
+  authors the key, or the Configuration has no `derivedFrom:`.
+
+## Rationale
+
+`ADR-SYS-CFGVAL-003` decision 3. The declaration is on the child, where the change is made, and is
+a list so that adding it changes no type of a `features:` value.
+
+**Acceptance criteria:**
+- A child listing a feature it overrides is clean; the same list in a Configuration with no
+  `derivedFrom:` is `W235`.
+- An entry naming a feature the child does not set is `W235`; an entry naming no feature or
+  parameter is `E245`; `overrides: Features::X` (a string, not a list) is `E245`.
+- A grandchild of a child with `overrides:` that sets nothing raises no finding for the parent's
+  list.
