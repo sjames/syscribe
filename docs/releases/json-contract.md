@@ -28,7 +28,7 @@ or changing what it means, bumps `schemaVersion` and is listed here. Clients ign
 | `show` | `show <element> [--config <Configuration>] --json` | 1.0 |
 | `capabilities` | `capabilities [-m <root>] --json`, LSP `initialize` `capabilities.experimental.syscribe` | 1.0 |
 | `model-changed` | LSP notification `syscribe/modelChanged` | 1.0 |
-| `generator-request` | what `generate <alias>` writes to a generator plugin's stdin (`--print-request` prints it) | 2.0 |
+| `generator-request` | what `generate <alias>` writes to a generator plugin's stdin (`--print-request` prints it) | 2.1 |
 | `generator-response` | what a generator plugin writes to its stdout | 1.0 |
 
 The two generator schemas are not hand-written: they are derived from the Rust types that serialise the request and
@@ -50,6 +50,12 @@ parse the response (`ADR-SYS-GEN-002`, GH #592), so they cannot drift from the c
 
 ## Additive changes within 1.0
 
+- GH #620 (`ADR-SYS-GEN-003`, `REQ-TRS-BT-050..052`): **`generator-request` 2.1** — `variability` gained an
+  optional `guards[]`: `{id, kind, severity, status, items, checkAt, expr, reason?, example}`, one per rule the open
+  items can break, with `expr` a JSON tree over a closed node set (`GuardExpr` in the schema) or `null` with `reason`.
+  Omitted when empty, so a Configuration with nothing open keeps its `contractHash`. `residual` `breakable[]` items
+  gained optional `guard`, `checkAt`, `expr` and `reason`; `params-check` `findings[]`, `undetermined[]` and
+  `undeterminedRules[]` items gained an optional `guard`. `capabilities` gained `runtimeGuards` (since 0.67.0).
 - GH #620 (`ADR-SYS-FEATLIFE-001`, `REQ-TRS-FEATLIFE-006`): a feature that is not active carries an optional
   `lifecycle` — in `generator-request` `variability.features[]` `{status, replacedBy}` (`replacedBy` omitted when
   empty), omitted for an active feature so a model without `status:` on a `FeatureDef` keeps its `contractHash`; in

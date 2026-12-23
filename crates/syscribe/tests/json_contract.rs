@@ -169,8 +169,9 @@ fn capabilities_describe_the_installed_binary() {
     assert_eq!(v["version"], env!("CARGO_PKG_VERSION"));
     // Every published contract is advertised with the version the schema pins, and its command exists.
     for (name, info) in v["jsonSchemas"].as_object().unwrap() {
-        // generator-request is at 2.0 (GH #626: an override is `source: override`), every other contract at 1.0.
-        let pinned = if name == "generator-request" { "2.0" } else { "1.0" };
+        // generator-request is at 2.1 (GH #626: an override is `source: override`; GH #620: `guards[]`, additive),
+        // every other contract at 1.0.
+        let pinned = if name == "generator-request" { "2.1" } else { "1.0" };
         assert_eq!(info["version"], pinned, "{name}");
         assert_eq!(info["available"], true, "{name}: {info}");
     }

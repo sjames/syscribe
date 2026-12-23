@@ -40,6 +40,8 @@ use crate::validator::{Finding, Severity};
 #[derive(Debug, Clone, PartialEq)]
 pub struct Undetermined {
     pub id: String,
+    /// The guard id of the entry (`ADR-SYS-GEN-003` decision 5): its constraint id.
+    pub guard: String,
     pub expression: String,
     /// The parameters it reads that have no value.
     pub open: Vec<String>,
@@ -51,6 +53,8 @@ pub struct Undetermined {
 pub struct UndeterminedRule {
     /// `parent`, `group`, `requires` or `excludes`.
     pub kind: &'static str,
+    /// The guard id of the rule (`ADR-SYS-GEN-003` decision 5), `rule:<kind>:<FEAT-id>[:<FEAT-id>]`.
+    pub guard: String,
     /// The rule in words.
     pub label: String,
     /// The features the rule names.
@@ -63,6 +67,8 @@ pub struct UndeterminedRule {
 #[derive(Debug, Clone, Default)]
 pub struct ValuesValidity {
     pub findings: Vec<Finding>,
+    /// The guard id of each of `findings` (same order): the rule an `E763`, `E764` or `W755` names.
+    pub finding_guards: Vec<Option<String>>,
     pub undetermined: Vec<Undetermined>,
     pub undetermined_rules: Vec<UndeterminedRule>,
 }
@@ -209,9 +215,12 @@ pub fn check_values(elements: &[RawElement], cfg_idx: usize, contract: &Contract
     let carried: HashSet<String> = contract.params.iter().map(|p| format!("{}.{}", p.feature_qname, p.name)).collect();
     let cand = candidate(elements, cfg_idx, &stage, &toggles, &params, &carried);
     let me = label(&cand[cfg_idx]);
-    let push = |out: &mut ValuesValidity, code: &'static str, severity: Severity, message: String| {
+    let push = |out: &mut ValuesValidity, code: &'static str, severity: Severity, message: String, guard: String| {
         out.findings.push(Finding { code, file: file.to_string(), message, severity });
+        out.finding_guards.push(Some(guard));
     };
+    let ids = crate::guards::feature_ids(elements);
+    let id_of = |q: &str| ids.get(q).cloned().unwrap_or_else(|| q.to_string());
     let r = resolve(&cand, cfg_idx, Some(contract.stage));
     // What the file leaves undecided (a toggle marked undecided, or a feature it does not carry that
     // the Configuration leaves undecided at the stage) is unknown, not deselected.
@@ -230,11 +239,13 @@ pub fn check_values(elements: &[RawElement], cfg_idx: usize, contract: &Contract
                     continue;
                 }
                 let undecided = b.example.iter().map(|(q, _)| q.clone()).collect();
-                out.undetermined_rules.push(UndeterminedRule { kind: b.kind, label: b.label, features: b.features, undecided });
+                let guard = crate::guards::rule_id(b.kind, &b.owner, b.target.as_deref(), &id_of);
+                out.undetermined_rules.push(UndeterminedRule { kind: b.kind, guard, label: b.label, features: b.features, undecided });
             }
         }
         for v in violated {
-            push(&mut out, "E763", Severity::Error, format!("{} — {me} with this file breaks the rule `validate` reports as {}", v.message, v.code));
+            let guard = violation_guard(&v, &id_of);
+            push(&mut out, "E763", Severity::Error, format!("{} — {me} with this file breaks the rule `validate` reports as {}", v.message, v.code), guard);
         }
     }
     for c in &r.constraints {
@@ -245,16 +256,35 @@ pub fn check_values(elements: &[RawElement], cfg_idx: usize, contract: &Contract
                     msg.push_str(&format!(" — whatever the parameters the file does not set ({}) become", c.open.join(", ")));
                 }
                 if c.warning {
-                    push(&mut out, "W755", Severity::Warning, msg);
+                    push(&mut out, "W755", Severity::Warning, msg, c.id.clone());
                 } else {
-                    push(&mut out, "E764", Severity::Error, msg);
+                    push(&mut out, "E764", Severity::Error, msg, c.id.clone());
                 }
             }
-            Tri::Undetermined => out.undetermined.push(Undetermined { id: c.id.clone(), expression: c.expression.clone(), open: c.open.clone() }),
+            Tri::Undetermined => out.undetermined.push(Undetermined { id: c.id.clone(), guard: c.id.clone(), expression: c.expression.clone(), open: c.open.clone() }),
             Tri::Satisfied => {}
         }
     }
     out
+}
+
+/// The guard id of a broken feature rule (`ADR-SYS-GEN-003` decision 5), named as [`breakable`] names it:
+/// `E244` the `parent` rule of the child, `E217`/`E218` the `group` rule of the group, `E219`/`E220` the
+/// `requires`/`excludes` rule of the declaring feature, `E216` the `mandatory` rule of the member (a rule
+/// no guard lists: a mandatory member follows its parent).
+fn violation_guard(v: &crate::feature_model::RuleViolation, id_of: &dyn Fn(&str) -> String) -> String {
+    let f = |i: usize| v.features.get(i).map(String::as_str);
+    let (kind, owner, target) = match v.code {
+        "E244" => ("parent", f(0), f(1)),
+        "E217" | "E218" => ("group", f(0), None),
+        "E219" => ("requires", f(0), f(1)),
+        "E220" => ("excludes", f(0), f(1)),
+        // features: [parent, member], or [member] for a top-level one
+        "E216" if v.features.len() > 1 => ("mandatory", f(1), f(0)),
+        "E216" => ("mandatory", f(0), None),
+        _ => ("rule", f(0), f(1)),
+    };
+    crate::guards::rule_id(kind, owner.unwrap_or(""), target, id_of)
 }
 
 /// Whether `v` (a rule broken whatever the unknown features become) is the rule `b` names.
@@ -332,6 +362,59 @@ pub struct Breakable {
     /// One combination that breaks it: open features (`true`/`false`) and open parameters (a value
     /// inside the effective range), sorted by item. Empty when the status is `unknown`.
     pub example: Vec<(String, ExampleValue)>,
+    /// The guard id (`ADR-SYS-GEN-003` decision 2): the constraint's id, else
+    /// `rule:<kind>:<FEAT-id>[:<FEAT-id>]` ([`crate::guards::rule_id`]).
+    pub guard: String,
+    /// The rule as a normalised tree over the open items (decision 3): closed items substituted and the
+    /// tree simplified, `appliesWhen:` as the antecedent of an implication, derived parameters inlined; or
+    /// why it cannot be one.
+    pub expr: Result<crate::guards::G, String>,
+    /// Every open feature and parameter the rule reads, the features of its `appliesWhen:` included,
+    /// sorted (qualified names; `<qname>.<param>`).
+    pub guard_items: Vec<String>,
+    /// The stages after the Configuration's stage (and `runtime` itself at `runtime`) at which one of
+    /// `guard_items` can still be bound, in vocabulary order.
+    pub check_at: Vec<String>,
+}
+
+impl Breakable {
+    /// `error` for a feature rule, else the constraint's severity.
+    pub fn guard_severity(&self) -> &'static str {
+        self.severity.unwrap_or("error")
+    }
+
+    /// The `expr` of the guard in its wire form (each feature by `id_of(qname)`), `null` when the rule
+    /// cannot be one.
+    pub fn expr_json(&self, id_of: &dyn Fn(&str) -> String) -> serde_json::Value {
+        match &self.expr {
+            Ok(g) => g.to_json(id_of),
+            Err(_) => serde_json::Value::Null,
+        }
+    }
+
+    /// The `example` as `[{item, value}]`.
+    pub fn example_json(&self) -> serde_json::Value {
+        self.example.iter().map(|(item, v)| serde_json::json!({"item": item, "value": v.to_json()})).collect()
+    }
+
+    /// The guard object of the generator contract (`ADR-SYS-GEN-003` decision 2): `id`, `kind`,
+    /// `severity`, `status`, `items`, `checkAt`, `expr`, `reason` (only when `expr` is null), `example`.
+    pub fn guard_json(&self, id_of: &dyn Fn(&str) -> String) -> serde_json::Value {
+        let mut g = serde_json::json!({
+            "id": self.guard,
+            "kind": self.kind,
+            "severity": self.guard_severity(),
+            "status": self.status.name(),
+            "items": self.guard_items,
+            "checkAt": self.check_at,
+            "expr": self.expr_json(id_of),
+            "example": self.example_json(),
+        });
+        if let Err(why) = &self.expr {
+            g["reason"] = why.clone().into();
+        }
+        g
+    }
 }
 
 /// The most open parameters whose range corners are tried for an example (2^n combinations).
@@ -383,22 +466,35 @@ pub fn breakable(elements: &[RawElement], cfg_idx: usize) -> Vec<Breakable> {
     let r = resolve(elements, cfg_idx, Some(stage));
     let free: HashSet<String> = r.features.iter().filter(|f| f.open).map(|f| f.qname.clone()).collect();
     let fixed: HashMap<String, bool> = r.features.iter().map(|f| (f.qname.clone(), f.state == FeatureState::Selected)).collect();
+    let variable = variable_features(&r.features);
+    let terms = Terms::new(&r.features, &variable, &fixed);
+    let ids = crate::guards::feature_ids(elements);
+    let id_of = |q: &str| ids.get(q).cloned().unwrap_or_else(|| q.to_string());
     let mut out: Vec<Breakable> = breakable_feature_rules(elements, &fixed, &free)
         .into_iter()
-        .map(|b| Breakable {
-            kind: b.kind,
-            id: None,
-            label: b.label,
-            applies_when: None,
-            items: b.features,
-            severity: None,
-            status: BreakStatus::Breakable,
-            example: b.example.into_iter().map(|(k, v)| (k, ExampleValue::Bool(v))).collect(),
+        .map(|b| {
+            let guard = crate::guards::rule_id(b.kind, &b.owner, b.target.as_deref(), &id_of);
+            let expr = Ok(rule_expr(&b, &terms, elements));
+            let guard_items: Vec<String> = b.example.iter().map(|(k, _)| k.clone()).collect();
+            let check_at = check_at(&guard_items, &r, stage);
+            Breakable {
+                kind: b.kind,
+                id: None,
+                label: b.label,
+                applies_when: None,
+                items: b.features,
+                severity: None,
+                status: BreakStatus::Breakable,
+                example: b.example.into_iter().map(|(k, v)| (k, ExampleValue::Bool(v))).collect(),
+                guard,
+                expr,
+                guard_items,
+                check_at,
+            }
         })
         .collect();
 
     // ── parameterConstraints ──
-    let variable = variable_features(&r.features);
     let known = |q: &str| -> Option<bool> {
         if variable.contains(q) {
             return None;
@@ -594,6 +690,33 @@ pub fn breakable(elements: &[RawElement], cfg_idx: usize) -> Vec<Breakable> {
             _ => {}
         }
         example.sort_by(|a, b| a.0.cmp(&b.0));
+        // The guard (ADR-SYS-GEN-003): the expression over the open items, under its `appliesWhen:`.
+        let pctx = ParamCtx { open: &open, open_derived: &open_derived, params: &params, alias: &alias, point: &point };
+        let body = crate::expr::parse(expr)
+            .map_err(|x| format!("the expression does not parse: {x}"))
+            .and_then(|parsed| crate::guards::from_expr(&parsed, &|n: &str| pctx.term(&canon_param(n, &alias), 0)))
+            .and_then(|t| match t.pending {
+                Some(_) => Err("a literal with a unit that nothing gives a unit to".to_string()),
+                None => Ok(t.g),
+            });
+        let mut guard_items = inputs.clone();
+        let gexpr = match (e.applies, e.applies_when.as_deref()) {
+            (None, Some(aw)) => match crate::variability::applies_when_expr(&Value::String(aw.to_string())) {
+                Ok(Some(aw)) => {
+                    let aw = aw.canonicalize(&|q: &str| crate::variability::canon_feature_ref(q, &alias));
+                    for q in aw.operands() {
+                        terms.support(&q, &mut guard_items);
+                    }
+                    body.map(|b| crate::guards::G::Implies(Box::new(crate::guards::from_feature_expr(&aw, &|q| terms.term(q))), Box::new(b)))
+                }
+                _ => Err("the appliesWhen: does not parse".to_string()),
+            },
+            _ => body,
+        }
+        .map(crate::guards::G::simplify);
+        guard_items.sort();
+        guard_items.dedup();
+        let check_at = check_at(&guard_items, &r, stage);
         out.push(Breakable {
             kind: "parameterConstraint",
             id: Some(e.state.id.clone()),
@@ -603,9 +726,166 @@ pub fn breakable(elements: &[RawElement], cfg_idx: usize) -> Vec<Breakable> {
             severity: Some(if e.state.warning { "warning" } else { "error" }),
             status,
             example,
+            guard: e.state.id.clone(),
+            expr: gexpr,
+            guard_items,
+            check_at,
         });
     }
     out
+}
+
+/// [`breakable`] for Configuration `elements[cfg_idx]` at `stage` instead of its own `bindingStage:`
+/// (`generate --stage`): the Configuration is judged as if staged there. `None`, or its own stage, is
+/// [`breakable`] itself.
+pub fn breakable_at(elements: &[RawElement], cfg_idx: usize, stage: Option<crate::binding_time::BindingTime>) -> Vec<Breakable> {
+    let own = StageContext::new(elements).stage(cfg_idx);
+    match stage {
+        Some(st) if Some(st) != own => {
+            let mut cand = elements.to_vec();
+            cand[cfg_idx].frontmatter.binding_stage = Some(st.name());
+            breakable(&cand, cfg_idx)
+        }
+        _ => breakable(elements, cfg_idx),
+    }
+}
+
+/// How each feature reads in a guard: an open choice is a leaf, a mandatory member follows its parent, a
+/// non-mandatory abstract feature with a variable child is the `or` of its children, and every other
+/// feature is its decided value (the same definitions [`crate::feature_model::breakable_feature_rules`]
+/// gives the solver).
+struct Terms<'a> {
+    by_q: HashMap<&'a str, &'a ResolvedFeature>,
+    children: HashMap<&'a str, Vec<&'a str>>,
+    variable: &'a HashSet<String>,
+    fixed: &'a HashMap<String, bool>,
+}
+
+impl<'a> Terms<'a> {
+    fn new(features: &'a [ResolvedFeature], variable: &'a HashSet<String>, fixed: &'a HashMap<String, bool>) -> Self {
+        let mut children: HashMap<&str, Vec<&str>> = HashMap::new();
+        for f in features {
+            if let Some(p) = f.parent.as_deref() {
+                children.entry(p).or_default().push(f.qname.as_str());
+            }
+        }
+        Terms { by_q: features.iter().map(|f| (f.qname.as_str(), f)).collect(), children, variable, fixed }
+    }
+
+    fn is_free(f: &ResolvedFeature) -> bool {
+        f.open && !(f.mandatory && f.parent.is_some())
+    }
+
+    fn term(&self, q: &str) -> crate::guards::G {
+        use crate::guards::G;
+        match self.by_q.get(q) {
+            Some(f) if Self::is_free(f) => G::Feature(q.to_string()),
+            Some(f) if self.variable.contains(q) => match (&f.parent, f.mandatory) {
+                (Some(p), true) => self.term(p),
+                _ => G::Or(self.children.get(q).into_iter().flatten().map(|c| self.term(c)).collect()),
+            },
+            _ => G::Bool(self.fixed.get(q).copied().unwrap_or(false)),
+        }
+    }
+
+    /// The open choices `q` reads, directly or through what it follows.
+    fn support(&self, q: &str, out: &mut Vec<String>) {
+        match self.by_q.get(q) {
+            Some(f) if Self::is_free(f) => out.push(q.to_string()),
+            Some(f) if self.variable.contains(q) => match (&f.parent, f.mandatory) {
+                (Some(p), true) => self.support(p, out),
+                _ => self.children.get(q).into_iter().flatten().for_each(|c| self.support(c, out)),
+            },
+            _ => {}
+        }
+    }
+}
+
+/// A feature rule as a guard tree: `parent` and `requires` an implication, `excludes` the negated
+/// conjunction, `group` the group implying the cardinality of its children (as `params check` judges it:
+/// `E217`/`E218` only for a selected group).
+fn rule_expr(b: &crate::feature_model::OpenRuleBreak, t: &Terms, elements: &[RawElement]) -> crate::guards::G {
+    use crate::guards::G;
+    let owner = t.term(&b.owner);
+    let target = || b.target.as_deref().map_or(G::Bool(false), |x| t.term(x));
+    let g = match b.kind {
+        "excludes" => G::Not(Box::new(G::And(vec![owner, target()]))),
+        "group" => {
+            let e = elements.iter().find(|e| e.qualified_name == b.owner && e.frontmatter.element_type == Some(ElementType::FeatureDef));
+            let ch = b.features.get(1..).unwrap_or(&[]);
+            let gk = e.and_then(|e| e.frontmatter.group_kind.as_deref()).unwrap_or("optional");
+            let (lo, hi) = crate::feature_model::group_card(gk, e.and_then(|e| e.frontmatter.cardinality.as_deref()), ch.len());
+            G::Implies(Box::new(owner), Box::new(G::Count(ch.iter().map(|c| t.term(c)).collect(), lo as u64, hi.map(|h| h as u64))))
+        }
+        _ => G::Implies(Box::new(owner), Box::new(target())),
+    };
+    g.simplify()
+}
+
+/// A parameter as a guard term: an open one is a leaf, an open derived one is its `derivedFrom:` expression
+/// (each input in turn), and a closed one is its decided value.
+struct ParamCtx<'a> {
+    open: &'a HashSet<String>,
+    open_derived: &'a HashSet<String>,
+    params: &'a HashMap<String, &'a crate::resolved_variability::ResolvedParam>,
+    alias: &'a HashMap<String, String>,
+    point: &'a dyn Fn(&str) -> Option<f64>,
+}
+
+impl ParamCtx<'_> {
+    fn term(&self, k: &str, depth: usize) -> Result<crate::guards::Typed, String> {
+        use crate::guards::{Typed, G};
+        let Some(p) = self.params.get(k) else { return Err(format!("`{k}` names no parameter")) };
+        let unit = p.unit.clone();
+        if self.open.contains(k) {
+            return Ok(Typed::with_unit(G::Param(p.feature_qname.clone(), p.name.clone()), unit));
+        }
+        if self.open_derived.contains(k) {
+            if depth > 16 {
+                return Err(format!("the derived parameter `{k}` nests too deep"));
+            }
+            let src = p.derived_from.as_deref().unwrap_or_default();
+            let parsed = crate::expr::parse(src).map_err(|e| format!("the derivedFrom of `{k}` does not parse: {e}"))?;
+            let fq = p.feature_qname.as_str();
+            let sibling = |s: &str| self.params.contains_key(&format!("{fq}.{s}"));
+            let name = |n: &str| match crate::derived::input(fq, n, sibling) {
+                Some((f, nn)) => self.term(&canon_param(&format!("{f}.{nn}"), self.alias), depth + 1),
+                None => Err(format!("`{n}` in the derivedFrom of `{k}` names no parameter")),
+            };
+            let t = crate::guards::from_expr(&parsed, &name)?;
+            if t.pending.is_some() {
+                return Err(format!("a literal with a unit in the derivedFrom of `{k}`"));
+            }
+            return Ok(Typed::with_unit(t.g, unit.or(t.unit)));
+        }
+        match (self.point)(k) {
+            Some(v) => Ok(Typed::with_unit(G::Num(v), unit)),
+            None => Err(format!("the parameter `{k}` has no numeric value")),
+        }
+    }
+}
+
+/// The stages after `stage` (and `runtime` itself at `runtime`) at which one of `items` can still be
+/// bound, from their windows, in vocabulary order.
+fn check_at(items: &[String], r: &crate::resolved_variability::Resolved, stage: crate::binding_time::BindingTime) -> Vec<String> {
+    use crate::binding_time::BindingTime;
+    let vocab = crate::binding_time::active();
+    let mut ranks: std::collections::BTreeSet<usize> = std::collections::BTreeSet::new();
+    for it in items {
+        let w = r
+            .features
+            .iter()
+            .find(|f| f.qname == *it)
+            .and_then(|f| f.window)
+            .or_else(|| r.params.iter().find(|p| format!("{}.{}", p.feature_qname, p.name) == *it).and_then(|p| p.window));
+        let Some(after) = w.and_then(|w| w.after(stage)) else { continue };
+        for s in vocab.stages() {
+            if let Some(bt) = BindingTime::parse(&s.name).filter(|bt| after.contains(*bt)) {
+                ranks.insert(bt.rank());
+            }
+        }
+    }
+    ranks.into_iter().filter_map(|i| vocab.stages().get(i).map(|s| s.name.clone())).collect()
 }
 
 /// `W756` (opt-in, `[variability] residual_constraints = true`, `REQ-TRS-BT-041`): a staged

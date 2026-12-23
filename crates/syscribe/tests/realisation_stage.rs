@@ -427,7 +427,14 @@ fn the_aconfig_contract_hash_is_unchanged() {
     let fx = Fx::of("aconfig", "examples/generators/aconfig/model");
     for (c, h) in ACONFIG_HASHES {
         let req = fx.json(&["generate", "aconfig", "--print-request", "--config", c]);
-        assert_eq!(req["variability"]["contractHash"], *h, "{c}");
+        // GH #620 (`ADR-SYS-GEN-003`) added `guards[]`, which changes the hash of a contract with open rules;
+        // without it the contract is still the one pinned before GH #616.
+        let mut v: syscribe_model::plugins::generator_api::Variability =
+            serde_json::from_value(req["variability"].clone()).unwrap();
+        assert!(!v.guards.is_empty(), "{c}: the aconfig example has open rules");
+        assert_eq!(syscribe_model::plugins::generator_api::contract_hash(&v), v.contract_hash, "{c}: the hash is recomputable");
+        v.guards.clear();
+        assert_eq!(syscribe_model::plugins::generator_api::contract_hash(&v), *h, "{c}");
     }
 }
 

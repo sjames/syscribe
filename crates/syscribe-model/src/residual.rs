@@ -71,6 +71,8 @@ pub struct Residual {
     pub retention: crate::retention::RetentionReport,
     /// The constraints the open choices can break (REQ-TRS-BT-041), [`crate::late_bound::breakable`].
     pub breakable: Vec<crate::late_bound::Breakable>,
+    /// The `FEAT-*` id of each feature, for the guard trees of `breakable` (`ADR-SYS-GEN-003`).
+    pub feature_ids: std::collections::HashMap<String, String>,
 }
 
 /// The residual variability of `elements[cfg_idx]`.
@@ -183,6 +185,7 @@ pub fn residual(elements: &[RawElement], cfg_idx: usize) -> Residual {
         constraints: constraint_states(elements, cfg_idx),
         retention: crate::retention::report(elements, cfg_idx),
         breakable: crate::late_bound::breakable(elements, cfg_idx),
+        feature_ids: crate::guards::feature_ids(elements),
     }
 }
 
@@ -194,6 +197,7 @@ impl Residual {
 
     pub fn to_json(&self) -> serde_json::Value {
         let win = |w: &BindingWindow| serde_json::json!({"earliest": w.earliest.name(), "latest": w.latest.name()});
+        let id_of = |q: &str| self.feature_ids.get(q).cloned().unwrap_or_else(|| q.to_string());
         serde_json::json!({
             "schemaVersion": "1.0",
             "configuration": self.configuration,
@@ -217,11 +221,19 @@ impl Residual {
                 "id": c.id, "expression": c.expression, "state": c.state.name(),
                 "severity": if c.warning { "warning" } else { "error" }, "open": c.open,
             })).collect::<Vec<_>>(),
-            "breakable": self.breakable.iter().map(|b| serde_json::json!({
-                "kind": b.kind, "id": b.id, "label": b.label, "appliesWhen": b.applies_when, "items": b.items, "severity": b.severity,
-                "status": b.status.name(),
-                "example": b.example.iter().map(|(item, v)| serde_json::json!({"item": item, "value": v.to_json()})).collect::<Vec<_>>(),
-            })).collect::<Vec<_>>(),
+            "breakable": self.breakable.iter().map(|b| {
+                let mut o = serde_json::json!({
+                    "kind": b.kind, "id": b.id, "label": b.label, "appliesWhen": b.applies_when, "items": b.items, "severity": b.severity,
+                    "status": b.status.name(),
+                    "example": b.example_json(),
+                    // ADR-SYS-GEN-003: the guard the generator contract carries for this rule
+                    "guard": b.guard, "checkAt": b.check_at, "expr": b.expr_json(&id_of),
+                });
+                if let Err(why) = &b.expr {
+                    o["reason"] = why.clone().into();
+                }
+                o
+            }).collect::<Vec<_>>(),
         })
     }
 }
@@ -232,7 +244,7 @@ mod tests {
 
     #[test]
     fn json_shape_is_stable_for_an_empty_residual() {
-        let r = Residual { configuration: "CONF-X".into(), stage: None, groups: vec![], constraints: vec![], retention: Default::default(), breakable: vec![] };
+        let r = Residual { configuration: "CONF-X".into(), stage: None, groups: vec![], constraints: vec![], retention: Default::default(), breakable: vec![], feature_ids: Default::default() };
         let j = r.to_json();
         assert_eq!(j["configuration"], "CONF-X");
         assert!(j["bindingStage"].is_null() && j["groups"].as_array().unwrap().is_empty());

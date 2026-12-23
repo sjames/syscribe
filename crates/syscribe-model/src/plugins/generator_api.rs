@@ -21,8 +21,9 @@ use crate::resolved_variability::{resolve, FeatureState, Resolved};
 
 /// The published `generator-request` schema's version (`syscribe schema`). 2.0 (GH #626): an own entry
 /// that overrides an ancestor's decision is reported with `source: "override"` and an `overrides`
-/// object, where 1.0 reported it as `own`.
-pub const REQUEST_SCHEMA_VERSION: &str = "2.0";
+/// object, where 1.0 reported it as `own`. 2.1 (GH #620, `ADR-SYS-GEN-003`): `variability.guards[]`,
+/// additive.
+pub const REQUEST_SCHEMA_VERSION: &str = "2.1";
 
 /// The published `generator-response` schema's version (`syscribe schema`).
 pub const RESPONSE_SCHEMA_VERSION: &str = "1.0";
@@ -78,6 +79,234 @@ pub struct Variability {
     pub parameters: Vec<VariabilityParameter>,
     /// One entry per well-formed `parameterConstraints:` entry, sorted by id.
     pub constraints: Vec<VariabilityConstraint>,
+    /// The rules the items still open at `stage` can break, which the running system has to check (ADR-SYS-GEN-003, REQ-TRS-BT-050): the feature rules first, then the `parameterConstraints:` entries by id, exactly as `residual --json` lists them in `breakable[]`. Omitted when empty, so the `contractHash` of a Configuration with no open rule is unchanged.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub guards: Vec<Guard>,
+}
+
+/// One rule the open items can break (ADR-SYS-GEN-003 decision 2).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Guard {
+    /// Stable id: the `parameterConstraints:` id, or for a feature rule `rule:<kind>:<FEAT-id>[:<FEAT-id>]` (the child then the parent of a `parent` rule, the group of a `group` rule, the declaring then the named feature of `requires`/`excludes`). `params check --json` names the same id in the `guard` key of its findings.
+    pub id: String,
+    /// The kind of rule.
+    pub kind: GuardKind,
+    /// `error` for a feature rule; the constraint's `severity`.
+    pub severity: Severity,
+    /// `breakable` (a breaking example exists) or `unknown` (neither proved safe nor broken). A rule proved safe is not listed.
+    pub status: GuardStatus,
+    /// Every open feature (qualified name) and parameter (`<feature qualified name>.<parameter>`) the rule reads, the features of its `appliesWhen:` included, sorted.
+    pub items: Vec<String>,
+    /// The stages after the contract's stage (and `runtime` itself at `runtime`) at which one of `items` can still be bound, in vocabulary order: where the check belongs (the loader, every runtime change, or both).
+    pub check_at: Vec<String>,
+    /// The rule as a normalised expression over the open items (closed items substituted and simplified, `appliesWhen:` as the antecedent of `implies`, derived parameters inlined, numeric literals in the declared unit of the parameter they are compared with). True when the rule holds. Null when the rule cannot be expressed in the node set; `reason` says why.
+    pub expr: Option<GuardExpr>,
+    /// Why `expr` is null (a function or calculation call, `if … then … else`, a unit that cannot be converted, …); omitted otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// One breaking assignment of open items, as `residual` gives it; empty when the status is `unknown`.
+    pub example: Vec<GuardExample>,
+}
+
+/// The kind of rule a guard checks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum GuardKind {
+    /// A selected feature needs its parent.
+    Parent,
+    /// A selected `alternative`/`or` group selects a number of its children inside its cardinality.
+    Group,
+    /// `requires:`.
+    Requires,
+    /// `excludes:`.
+    Excludes,
+    /// A `parameterConstraints:` entry.
+    ParameterConstraint,
+}
+
+/// Whether a guard's rule was shown breakable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum GuardStatus {
+    /// Some values of the open items break it; `example` is one.
+    Breakable,
+    /// Neither proved safe nor shown breakable.
+    Unknown,
+}
+
+/// One value of a guard's breaking example.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GuardExample {
+    /// The item (as in `items`).
+    pub item: String,
+    /// Its value: a boolean for a feature, a number for a parameter.
+    pub value: serde_json::Value,
+}
+
+/// A guard expression: one of a closed set of JSON nodes (ADR-SYS-GEN-003 decision 3). Booleans: `feature`, `lit` (boolean), `not`, `and`, `or`, `implies`, `count`, `cmp`; numbers: `param`, `lit` (number), `arith`, `neg`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum GuardExpr {
+    Feature(FeatureNode),
+    Param(ParamNode),
+    Lit(LitNode),
+    Not(NotNode),
+    And(AndNode),
+    Or(OrNode),
+    Implies(ImpliesNode),
+    Count(CountNode),
+    Cmp(CmpNode),
+    Arith(ArithNode),
+    Neg(NegNode),
+}
+
+/// Whether a feature is selected.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FeatureNode {
+    /// The feature's `FEAT-*` id (its qualified name when it has none): the key of the values file's `features:`.
+    pub feature: String,
+}
+
+/// A parameter's value.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ParamNode {
+    /// The parameter: the values file's `parameters.<feature>.<name>`.
+    pub param: ParamRef,
+}
+
+/// A parameter, as the values file keys it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ParamRef {
+    /// The owning feature's `FEAT-*` id (its qualified name when it has none).
+    pub feature: String,
+    /// The parameter name.
+    pub name: String,
+}
+
+/// A literal.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LitNode {
+    /// A boolean or a number (in the declared unit of the parameter it is compared with).
+    pub lit: GuardLit,
+}
+
+/// A literal value.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum GuardLit {
+    Bool(bool),
+    Num(serde_json::Number),
+}
+
+/// Negation.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NotNode {
+    /// The negated expression.
+    pub not: Box<GuardExpr>,
+}
+
+/// Conjunction.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AndNode {
+    /// True when every member is.
+    pub and: Vec<GuardExpr>,
+}
+
+/// Disjunction.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OrNode {
+    /// True when some member is.
+    pub or: Vec<GuardExpr>,
+}
+
+/// Implication.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ImpliesNode {
+    /// `[a, b]`: false only when `a` is true and `b` false.
+    #[schemars(length(min = 2, max = 2))]
+    pub implies: Vec<GuardExpr>,
+}
+
+/// Cardinality.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CountNode {
+    /// The members counted.
+    pub count: Vec<GuardExpr>,
+    /// True when at least this many members are true…
+    pub min: u64,
+    /// …and at most this many (null: no upper bound).
+    pub max: Option<u64>,
+}
+
+/// A comparison of two numbers.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CmpNode {
+    /// The operator; `==`/`!=` compare within `f64::EPSILON`, as `params check` does.
+    pub cmp: CmpOp,
+    /// The two operands.
+    #[schemars(length(min = 2, max = 2))]
+    pub args: Vec<GuardExpr>,
+}
+
+/// A comparison operator.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub enum CmpOp {
+    #[serde(rename = "<")]
+    Lt,
+    #[serde(rename = "<=")]
+    Le,
+    #[serde(rename = "==")]
+    Eq,
+    #[serde(rename = "!=")]
+    Ne,
+    #[serde(rename = ">=")]
+    Ge,
+    #[serde(rename = ">")]
+    Gt,
+}
+
+/// Arithmetic on two numbers.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ArithNode {
+    /// The operator.
+    pub arith: ArithOp,
+    /// The two operands.
+    #[schemars(length(min = 2, max = 2))]
+    pub args: Vec<GuardExpr>,
+}
+
+/// An arithmetic operator.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub enum ArithOp {
+    #[serde(rename = "+")]
+    Add,
+    #[serde(rename = "-")]
+    Sub,
+    #[serde(rename = "*")]
+    Mul,
+    #[serde(rename = "/")]
+    Div,
+}
+
+/// Arithmetic negation.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NegNode {
+    /// The negated number.
+    pub neg: Box<GuardExpr>,
 }
 
 /// One stage of the vocabulary.
@@ -458,11 +687,32 @@ pub fn variability(elements: &[RawElement], cfg_idx: usize, stage: Option<Bindin
         for p in v.parameters.iter_mut() {
             p.latest_accepted = la.get(&format!("{}.{}", p.feature_qualified_name, p.name)).map(|s| s.name());
         }
-        v.contract_hash = String::new();
-        let text = serde_json::to_string(&v).unwrap_or_default();
-        v.contract_hash = format!("blake3:{}", blake3::hash(text.as_bytes()).to_hex());
+    }
+    // GH #620 (ADR-SYS-GEN-003, REQ-TRS-BT-050): the rules the open items can break, as `residual` lists them.
+    v.guards = guards(elements, cfg_idx, stage);
+    if !la.is_empty() || !v.guards.is_empty() {
+        v.contract_hash = contract_hash(&v);
     }
     v
+}
+
+/// `blake3:<hex>` of a contract serialized with an empty `contractHash`: the value `contractHash` carries.
+pub fn contract_hash(v: &Variability) -> String {
+    let mut v = v.clone();
+    v.contract_hash = String::new();
+    let text = serde_json::to_string(&v).unwrap_or_default();
+    format!("blake3:{}", blake3::hash(text.as_bytes()).to_hex())
+}
+
+/// The guards of Configuration `elements[cfg_idx]` at `stage`: [`crate::late_bound::breakable_at`] in wire form.
+pub fn guards(elements: &[RawElement], cfg_idx: usize, stage: Option<BindingTime>) -> Vec<Guard> {
+    let b = crate::late_bound::breakable_at(elements, cfg_idx, stage);
+    if b.is_empty() {
+        return Vec::new();
+    }
+    let ids = crate::guards::feature_ids(elements);
+    let id_of = |q: &str| ids.get(q).cloned().unwrap_or_else(|| q.to_string());
+    b.iter().filter_map(|b| serde_json::from_value(b.guard_json(&id_of)).ok()).collect()
 }
 
 /// The wire form of a resolved contract.
@@ -559,9 +809,9 @@ pub fn from_resolved(r: &Resolved) -> Variability {
         features,
         parameters,
         constraints,
+        guards: Vec::new(),
     };
-    let text = serde_json::to_string(&v).unwrap_or_default();
-    v.contract_hash = format!("blake3:{}", blake3::hash(text.as_bytes()).to_hex());
+    v.contract_hash = contract_hash(&v);
     v
 }
 
@@ -574,7 +824,7 @@ mod tests {
         let req: serde_json::Value = serde_json::from_str(&request_schema()).unwrap();
         assert_eq!(req["$schema"], "https://json-schema.org/draft/2020-12/schema");
         let defs = req["$defs"].as_object().unwrap();
-        for def in ["Variability", "VariabilityFeature", "VariabilityParameter", "VariabilityConstraint"] {
+        for def in ["Variability", "VariabilityFeature", "VariabilityParameter", "VariabilityConstraint", "Guard"] {
             let props = defs[def]["properties"].as_object().unwrap_or_else(|| panic!("{def}"));
             assert!(!props.is_empty());
             for (k, p) in props {

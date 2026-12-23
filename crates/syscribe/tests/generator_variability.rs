@@ -540,7 +540,7 @@ fn a_changed_option_makes_check_report_the_output() {
 fn the_schemas_are_published_without_a_model() {
     let (o, _e, c) = run_bare(&["schema"]);
     assert_eq!(c, 0);
-    assert!(o.contains("| generator-request | 2.0 |") && o.contains("| generator-response | 1.0 |"), "{o}");
+    assert!(o.contains("| generator-request | 2.1 |") && o.contains("| generator-response | 1.0 |"), "{o}");
     for name in ["generator-request", "generator-response"] {
         let (o, e, c) = run_bare(&["schema", name]);
         assert_eq!(c, 0, "{e}");

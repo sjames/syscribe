@@ -248,6 +248,14 @@ pub const REGISTRY: &[Capability] = &[
             "GH #620, ADR-SYS-FEATLIFE-001",
         )
     },
+    // Nothing in a model shows it: a model whose generator reads `variability.guards[]` names it in `requires`, so an
+    // older release, which sends no guards and checks nothing at run time, is refused (ADR-SYS-GEN-003).
+    cap(
+        "runtimeGuards",
+        "0.67.0",
+        &["value:generator request variability.guards[]", "value:params check --json findings[].guard"],
+        "GH #620, ADR-SYS-GEN-003",
+    ),
     // A model that declares element types needs a release that reads `[types]`; an older one reports E005 on
     // every element of them (ADR-SYS-USERTYPE-001 D6).
     Capability {

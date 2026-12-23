@@ -6,7 +6,7 @@
   "files": [
     {
       "path": "flag_values.textproto",
-      "contentHash": "blake3:5f2bce860cea7d8c6f33bf737ecfc496c106dc99363aefd4b5599d2b7ac75d83",
+      "contentHash": "blake3:ece3e9600f00723d77ae3c8a78e431a04854ccd018e16ec46a678f90e5bfff41",
       "sources": [
         {
           "ref": "CONF-UAV-FLIGHT-001",
@@ -54,7 +54,7 @@
     },
     {
       "path": "flags.aconfig",
-      "contentHash": "blake3:fac1c5e86f9ca570c7a0270ba0ed8935250510b359f7f227454c219103518078",
+      "contentHash": "blake3:938034341774b5782227f2b2ed0f5db52170b94f48e2299e9b2bfe66829fbc6e",
       "sources": [
         {
           "ref": "CONF-UAV-FLIGHT-001",

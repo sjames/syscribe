@@ -480,3 +480,74 @@ fn tc_featlife_006_set_status_and_replaced_by() {
     let (o, code) = fx.run(&["set", "CONF-SHOP-ONE", "replacedBy.add", "FEAT-LOGGER"]);
     assert_eq!(code, 1, "{o}");
 }
+
+// ── TC-TRS-FEATLIFE-007 ─────────────────────────────────────────────────────
+// REQ-TRS-FEATLIFE-001 #suspect: a lifecycle change of a feature (`status:`, `replacedBy:`) makes no trace link to it
+// suspect; a normative change still does.
+
+/// The fixture plus a design element linking `FEAT-CAMERA` through a custom link type, with every link baselined.
+fn suspect_fixture(tag: &str) -> Fx {
+    let fx = Fx::new(tag);
+    fx.write(
+        ".syscribe.toml",
+        "[plugins.gen]\nkind = \"generator\"\ncommand = \"true\"\n\n[linkTypes.realizes]\ndescription = \"realises a feature\"\n",
+    );
+    fx.write("Design/_index.md", "---\ntype: Package\nname: Design\n---\n\nThe design.\n");
+    fx.write("Design/CameraDriver.md", "---\ntype: PartDef\nname: CameraDriver\nlinks:\n  realizes: FEAT-CAMERA\n---\n\nDrives the camera.\n");
+    let (o, code) = fx.run(&["suspect", "accept", "--all-unbaselined"]);
+    assert_eq!(code, 0, "{o}");
+    assert!(fx.read("Design/CameraDriver.md").contains("traceBaselines"), "the link is baselined");
+    assert!(codes(&fx.findings(), "W090").is_empty(), "fresh baseline is current");
+    fx
+}
+
+#[test]
+fn tc_featlife_007_deprecating_a_feature_makes_no_link_suspect() {
+    let fx = suspect_fixture("susdep");
+    fx.add("Features/Camera.md", "status: deprecated");
+    assert!(codes(&fx.findings(), "W090").is_empty(), "deprecate: {:?}", codes(&fx.findings(), "W090"));
+    fx.add("Features/Camera.md", "replacedBy: [FEAT-LOGGER]");
+    assert!(codes(&fx.findings(), "W090").is_empty(), "replacedBy: {:?}", codes(&fx.findings(), "W090"));
+}
+
+#[test]
+fn tc_featlife_007_retiring_a_feature_makes_no_link_suspect() {
+    let fx = suspect_fixture("susret");
+    fx.add("Features/Camera.md", "status: proposed");
+    assert!(codes(&fx.findings(), "W090").is_empty());
+    let t = fx.read("Features/Camera.md").replace("status: proposed", "status: retired\nreplacedBy: FEAT-LOGGER");
+    fx.write("Features/Camera.md", &t);
+    assert!(codes(&fx.findings(), "W090").is_empty(), "retire: {:?}", codes(&fx.findings(), "W090"));
+}
+
+#[test]
+fn tc_featlife_007_a_normative_change_to_a_feature_still_makes_links_suspect() {
+    let fx = suspect_fixture("susnorm");
+    fx.add("Features/Camera.md", "status: deprecated");
+    let t = fx.read("Features/Camera.md").replace("groupKind: optional", "groupKind: optional\nrequires: [FEAT-LOGGER]");
+    fx.write("Features/Camera.md", &t);
+    let w = codes(&fx.findings(), "W090");
+    assert_eq!(w.len(), 1, "a changed requires: is normative: {w:?}");
+    assert_eq!(w[0].1, "CameraDriver.md");
+    // The body is normative too.
+    let fx = suspect_fixture("susbody");
+    let t = fx.read("Features/Camera.md").replace("The Camera feature.", "The Camera feature, now with night mode.");
+    fx.write("Features/Camera.md", &t);
+    assert_eq!(codes(&fx.findings(), "W090").len(), 1);
+}
+
+#[test]
+fn tc_featlife_007_other_types_keep_their_retiring_statuses() {
+    // Scoped to FeatureDef: deprecating a Requirement still makes a link to it suspect (GH #251 review).
+    let fx = suspect_fixture("susreq");
+    fx.write("Reqs/REQ-SHOP-001.md", "---\ntype: Requirement\nid: REQ-SHOP-001\nname: \"Shop req\"\nstatus: draft\nreqDomain: software\nreqClass: system\n---\n\nThe shop shall sell 5 items per day.\n");
+    fx.write("Design/Till.md", "---\ntype: PartDef\nname: Till\nlinks:\n  realizes: REQ-SHOP-001\n---\n\nA till.\n");
+    let (o, code) = fx.run(&["suspect", "accept", "--all-unbaselined"]);
+    assert_eq!(code, 0, "{o}");
+    assert!(codes(&fx.findings(), "W090").is_empty());
+    let t = fx.read("Reqs/REQ-SHOP-001.md").replace("status: draft", "status: deprecated");
+    fx.write("Reqs/REQ-SHOP-001.md", &t);
+    let w = codes(&fx.findings(), "W090");
+    assert_eq!(w.len(), 1, "{w:?}");
+    assert_eq!(w[0].1, "Till.md");
+}

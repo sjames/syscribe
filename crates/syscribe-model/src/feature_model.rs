@@ -1847,7 +1847,7 @@ fn parse_cardinality(card: &str, k: usize) -> Option<(usize, Option<usize>)> {
 }
 
 /// (min, max) selected children for a group; max == None means unbounded (`*`).
-fn group_card(gk: &str, card: Option<&str>, k: usize) -> (usize, Option<usize>) {
+pub(crate) fn group_card(gk: &str, card: Option<&str>, k: usize) -> (usize, Option<usize>) {
     if let Some(c) = card.and_then(|s| parse_cardinality(s, k)) {
         return c;
     }

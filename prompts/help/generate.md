@@ -43,6 +43,17 @@ entries `Elem.path` the feature gates), every `parameters[]` entry
 `consumedByEntries`: the entries bound to it; both omitted when empty) and every
 `constraints[]` entry (`expression`, `appliesWhen`, `applies`, `severity`, `state`). Nothing is
 filtered: compile-only items and the parameters of a feature that is off are sent too.
+`guards[]` (GH #620, schema 2.1; omitted when empty) lists the rules the open items can still
+break, which the running system has to check — the same set as `residual --json` `breakable[]`:
+`id` (the constraint id, or `rule:<kind>:<FEAT-id>[:<FEAT-id>]`), `kind`, `severity`, `status`
+(`breakable`/`unknown`), `items` (the open features and parameters it reads), `checkAt` (the
+stages at which one can still be bound), `expr`, `reason` and `example`. `expr` is the rule as a
+JSON tree over open items only (`feature`, `param`, `lit`, `not`, `and`, `or`, `implies`,
+`count`, `cmp`, `arith`, `neg`): closed items substituted and simplified, `appliesWhen:` as an
+`implies`, derived parameters inlined, literals in the declared unit; `null` with a `reason` for a
+function, calculation call or `if`. `params check --json` names the same `guard` id on each finding,
+so a generated check can be tested against it; `examples/generators/guards/guard_eval.py` is the
+reference evaluator.
 - `state` is `selected`, `deselected` or `undecided` — no Configuration of the chain decided the
   feature and a later stage still can (its window reaches a later stage, or `runtime` at runtime).
   A window that closes exactly at the stage is `deselected` and closed. A feature no Configuration

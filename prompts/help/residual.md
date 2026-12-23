@@ -39,7 +39,10 @@ safe ones, and the first corner of the ranges that breaks it is the example (wit
 open features that make its `appliesWhen:` hold). An entry neither proved safe nor
 broken at a corner — an unbounded or non-numeric parameter, a sibling-derived value, an
 expression the evaluator cannot read — is listed as `unknown`, never left out as safe.
-The output is deterministic, example included. `validate` warns about such a
+The output is deterministic, example included. Each is also a runtime guard of the
+generator contract (`syscribe help generate`, `guards[]`): `--json` gives its `guard` id,
+the stages it must be checked at (`checkAt`) and the rule as a tree over the open items
+(`expr`, `null` with a `reason` when it cannot be one). `validate` warns about such a
 Configuration (W756, non-draft only) when `.syscribe.toml` sets
 `[variability] residual_constraints = true`.
 
@@ -49,7 +52,8 @@ Configuration (W756, non-draft only) when `.syscribe.toml` sets
                                items[{kind, key, id, name, window{earliest,latest},
                                required, hasDefault}]}], constraints[{id, expression, state,
                                severity, open}], breakable[{kind, id, label, appliesWhen,
-                               items, severity, status, example[{item, value}]}]}
+                               items, severity, status, example[{item, value}], guard,
+                               checkAt, expr, reason?}]}
 
 ## EXAMPLES
     syscribe -m examples/staged-configuration/model/ residual --config CONF-UAV-BUILD-001

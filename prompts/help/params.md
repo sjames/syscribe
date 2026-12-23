@@ -67,6 +67,13 @@ only with an undecided feature. So a staged export of a valid Configuration pass
 plain `false`, a `true`, and every toggle of a JSON or flow-style file (which carry no
 comment) are decisions.
 
+With `--json`, each E763, E764 and W755 finding and each `undetermined[]` and
+`undeterminedRules[]` entry carries `guard`: the id of the runtime guard the generator
+contract lists for that rule (`syscribe help generate`, `guards[]`) — the constraint id, or
+`rule:<kind>:<FEAT-id>[:<FEAT-id>]` for a feature rule. A guard's `expr` is false exactly
+when `check` reports its `guard`, so `check` is the reference a generated guard is tested
+against (GH #620).
+
 ## OPTIONS
     --config <Configuration>   the Configuration, by CONF-* id or qualified name (required)
     --stage <stage>            the stage (default: the Configuration's bindingStage)

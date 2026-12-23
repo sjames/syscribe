@@ -52,6 +52,7 @@ const BACKFILL: &[(&str, &str)] = &[
     ("featureExports", "0.67.0"),
     ("realisationStage", "0.67.0"),
     ("featureLifecycle", "0.67.0"),
+    ("runtimeGuards", "0.67.0"),
     ("parameterDerivedFrom", "0.61.0"),
     ("calculationBuildVar", "0.61.0"),
     ("amendments", "0.59.0"),

@@ -115,6 +115,9 @@ fn check(elements: &[RawElement], rest: &[String]) -> i32 {
     let mut findings = check_file(&c, &text, file);
     // REQ-TRS-BT-040: the file, with what the Configuration has closed, must form a valid product.
     let validity = check_values(elements, idx, &c, &text, file);
+    // ADR-SYS-GEN-003 decision 5: each rule finding names its guard; a finding of the file itself none.
+    let mut guards: Vec<Option<String>> = vec![None; findings.len()];
+    guards.extend(validity.finding_guards);
     findings.extend(validity.findings);
     let undetermined = validity.undetermined;
     let undetermined_rules = validity.undetermined_rules;
@@ -130,12 +133,19 @@ fn check(elements: &[RawElement], rest: &[String]) -> i32 {
     if rest.iter().any(|a| a == "--json") {
         let items: Vec<_> = findings
             .iter()
-            .map(|f| serde_json::json!({"code": f.code, "severity": if f.severity == Severity::Error { "error" } else { "warning" }, "message": f.message}))
+            .zip(&guards)
+            .map(|(f, g)| {
+                let mut o = serde_json::json!({"code": f.code, "severity": if f.severity == Severity::Error { "error" } else { "warning" }, "message": f.message});
+                if let Some(g) = g {
+                    o["guard"] = g.clone().into();
+                }
+                o
+            })
             .collect();
-        let und: Vec<_> = undetermined.iter().map(|u| serde_json::json!({"id": u.id, "expression": u.expression, "open": u.open})).collect();
+        let und: Vec<_> = undetermined.iter().map(|u| serde_json::json!({"id": u.id, "guard": u.guard, "expression": u.expression, "open": u.open})).collect();
         let und_rules: Vec<_> = undetermined_rules
             .iter()
-            .map(|r| serde_json::json!({"kind": r.kind, "label": r.label, "features": r.features, "undecided": r.undecided}))
+            .map(|r| serde_json::json!({"kind": r.kind, "guard": r.guard, "label": r.label, "features": r.features, "undecided": r.undecided}))
             .collect();
         let doc = serde_json::json!({"schemaVersion": "1.0", "file": file, "configuration": c.configuration, "stage": c.stage.name(), "findings": items, "errors": errors, "warnings": findings.len() - errors, "undetermined": und, "undeterminedRules": und_rules, "ok": code == 0});
         println!("{}", serde_json::to_string_pretty(&doc).unwrap());

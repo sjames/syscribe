@@ -43,7 +43,11 @@ Mapping:
 
 aconfig cannot express a non-Boolean parameter, a ``requires:``/``excludes:``
 between flags or a parameter constraint. Each one that involves an emitted flag
-is named in ``diagnostics``: nothing is dropped silently.
+is named in ``diagnostics``: nothing is dropped silently. When the rule is one of
+the request's runtime guards (``variability.guards[]``, ADR-SYS-GEN-003) the
+diagnostic names the guard id and the stages it must be checked at, so the
+check can be written against ``params check``; a guard this script did not
+already name is listed on its own.
 
 Fails (non-zero exit) when the request has no ``variability`` (no ``--config``),
 when ``options`` lacks ``package`` or ``namespace``, when a name breaks the
@@ -143,11 +147,23 @@ def main():
         seen[fl[0]] = fl[1]
     flags.sort(key=lambda fl: fl[0])
 
+    guards = {g["id"]: g for g in var.get("guards") or []}
+    named = set()
+    ids = {f["qualifiedName"]: f["id"] or f["qualifiedName"] for f in var["features"]}
+
+    def guard_note(gid):
+        g = guards.get(gid)
+        if g is None:
+            return ""
+        named.add(gid)
+        return " (guard %s, %s, check at %s)" % (gid, g["status"], ", ".join(g["checkAt"]) or "no later stage")
+
     for f in var["features"]:
         for kind in ("requires", "excludes"):
             for other in f[kind]:
                 if f["qualifiedName"] in emitted or other in emitted:
-                    diagnostics.append("%s %s %s: aconfig cannot express it; a runtime change can break it" % (f["qualifiedName"], kind, other))
+                    gid = "rule:%s:%s:%s" % (kind, ids[f["qualifiedName"]], ids.get(other, other))
+                    diagnostics.append("%s %s %s: aconfig cannot express it; a runtime change can break it%s" % (f["qualifiedName"], kind, other, guard_note(gid)))
 
     def involves(text):
         return any(re.search(r"(?<![\w:.])" + re.escape(k) + r"(?![\w.])", text or "") for k in emitted)
@@ -155,7 +171,11 @@ def main():
     for c in var["constraints"]:
         if involves(c["expression"]) or involves(c["appliesWhen"]):
             when = " when %s" % c["appliesWhen"] if c["appliesWhen"] else ""
-            diagnostics.append("constraint %s (%s%s, %s) involves a flag: aconfig cannot express it" % (c["id"], c["expression"], when, c["state"]))
+            diagnostics.append("constraint %s (%s%s, %s) involves a flag: aconfig cannot express it%s" % (c["id"], c["expression"], when, c["state"], guard_note(c["id"])))
+
+    for gid, g in guards.items():
+        if gid not in named:
+            diagnostics.append("guard %s (%s, %s): aconfig cannot express it; check it at %s" % (gid, g["kind"], g["status"], ", ".join(g["checkAt"]) or "no later stage"))
 
     chain = [var["configuration"]] + var["derivedFrom"]
     used = sorted({fl[5] for fl in flags})

@@ -68,6 +68,7 @@ table or key, `type:` an element type, `value:` a value form of an existing fiel
 | `recurrence` | 0.67.0 | `TestCase.recurs`<br>`PlanningItem.recurs`<br>`PlanningItem.completions`<br>`ReviewRecord.recurs`<br>`ReviewRecord.repeats`<br>`config:[due]`<br>`config:[types.<Name>] recurs\|doneField`<br>`config:[types.<Name>.fields.<f>] expires\|lead`<br>`value:<declared type>.recurs\|completions` | GH #638, ADR-SYS-RECUR-001 |
 | `requirementLint` | 0.67.0 | `Requirement.earsPattern`<br>`Requirement.lintWaivers`<br>`type:Term`<br>`type:Glossary`<br>`Term.synonyms`<br>`Term.acronym`<br>`Term.avoid`<br>`Term.replacedBy`<br>`Glossary.terms`<br>`config:[reqLint]` | GH #586 |
 | `residualConstraints` | 0.67.0 | `config:[variability] residual_constraints` | GH #632 |
+| `runtimeGuards` | 0.67.0 | `value:generator request variability.guards[]`<br>`value:params check --json findings[].guard` | GH #620, ADR-SYS-GEN-003 |
 | `unconditionalLoop` | 0.67.0 | `value:subActions[].loopKind=loop` | GH #580 |
 | `unitTable` | 0.67.0 | `config:[units]` | GH #559, #562 |
 | `usageCompleteness` | 0.67.0 | `*.isComplete` | GH #599, #614 |

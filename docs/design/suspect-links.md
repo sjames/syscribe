@@ -336,7 +336,8 @@ no matcher, symbol gone — is not `W090`: `W023`/`W089` report it. The code liv
 2. **Projection** — **default projection** (REQ-TRS-SUS-LINKS-002): body +
    normative frontmatter, excluding `name`/`displayOrder`/`extRef`/`title`/
    `traceBaselines`, the workflow-state fields `status` (except retiring statuses such as
-   `deprecated`/`superseded`)/`claimedBy`/`claimedAt`/`assignedTo` (GH #251), and diagram `layout`/`shapes`/`edges`/`svgFile`/`pumlFile`.
+   `deprecated`/`superseded`; on a `FeatureDef` `status` and `replacedBy` are always excluded —
+   a feature's lifecycle is not a change to it, `ADR-SYS-FEATLIFE-001`, `REQ-TRS-FEATLIFE-001`)/`claimedBy`/`claimedAt`/`assignedTo` (GH #251), and diagram `layout`/`shapes`/`edges`/`svgFile`/`pumlFile`.
    Per-type surfaces deferred to a later phase.
 3. **Hash** — **BLAKE3**, stored `blake3:<hex>`.
 4. **Missing-baseline** — **not treated as suspect and silent during

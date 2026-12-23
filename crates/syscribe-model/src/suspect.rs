@@ -129,6 +129,15 @@ impl SuspectLink {
 /// canonicalization hash identically; a change confined to an excluded field
 /// does not change the hash.
 pub fn projection_hash(elem: &RawElement) -> String {
+    if elem.frontmatter.element_type == Some(crate::element::ElementType::FeatureDef) {
+        // ADR-SYS-FEATLIFE-001, REQ-TRS-FEATLIFE-001 #suspect: a feature's `status:` is its catalogue lifecycle
+        // (proposed/active/deprecated/retired), not workflow progress, and `replacedBy:` only points at its
+        // successor. Neither changes what the feature is, so neither — retiring statuses included — makes a link
+        // to it suspect. `Term.replacedBy` and every other type keep the rules above.
+        let mut keys: Vec<&str> = EXCLUDED_KEYS.to_vec();
+        keys.push("replacedBy");
+        return element_hash(elem, &keys);
+    }
     match elem.frontmatter.status.as_deref() {
         Some(st) if RETIRING_STATUSES.contains(&st) => {
             let keys: Vec<&str> = EXCLUDED_KEYS.iter().copied().filter(|k| *k != "status").collect();

@@ -215,6 +215,28 @@
                 }
               }
             }
+          },
+          "guard": {
+            "description": "GH #620 (ADR-SYS-GEN-003), optional: the id of the guard the generator contract carries for this rule (`variability.guards[].id`).",
+            "type": "string"
+          },
+          "checkAt": {
+            "description": "GH #620, optional: the stages after the Configuration's stage (and `runtime` itself at `runtime`) at which an item the rule reads can still be bound.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "expr": {
+            "description": "GH #620, optional: the rule as the normalised guard tree of `syscribe schema generator-request` (`GuardExpr`); null when it cannot be expressed (`reason`).",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "reason": {
+            "description": "GH #620, optional: why `expr` is null.",
+            "type": "string"
           }
         }
       }

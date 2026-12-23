@@ -128,14 +128,15 @@ quicktype -s schema generator-request.schema.json -o Request.ts                 
 The schemas follow the published compatibility rule (`docs/releases/json-contract.md`): a new
 optional property is compatible and keeps `protocolVersion: 1`; removing or retyping one bumps the
 schema version. Ignore request properties you do not read. CI validates real requests and the
-responses of both reference generators against the schemas. The request schema is at 2.0: an
-override is reported as `source: override` with `overrides: {from, was}`, where 1.0 reported it as
-`own` (GH #626; see *Overrides* below).
+responses of both reference generators against the schemas. The request schema is at 2.1: since
+2.0 an override is reported as `source: override` with `overrides: {from, was}`, where 1.0 reported
+it as `own` (GH #626; see *Overrides* below), and 2.1 adds the optional `variability.guards[]`
+(GH #620; see *Runtime guards* below).
 
 **Telling 1.0 and 2.0 apart.** The request does not carry its schema version: `protocolVersion` is
 the version of the stdio envelope and stays `1` across both schema versions. A generator learns the
 schema version from the installed tool before running — `syscribe capabilities --json` gives it as
-`jsonSchemas.generator-request.version` (`"2.0"`), and `syscribe schema generator-request` as
+`jsonSchemas.generator-request.version` (`"2.1"`), and `syscribe schema generator-request` as
 `x-syscribe-schemaVersion`. Within a request, the only 2.0 difference is the value `source: override`
 (with its `overrides` object), which a 1.0 tool never writes; a generator that treats `override`
 like `own` reads requests from both versions correctly.
@@ -311,6 +312,7 @@ syscribe -m model/ generate aconfig --config CONF-UAV-DEPLOY-001 --stage runtime
 | `features[]` | Every `FeatureDef`, sorted by id: `id`, `qualifiedName`, `name`, `description` (the body), `extRef`, `parent`, `groupKind`, `mandatory`, `isAbstract`, `requires`, `excludes` (qualified names), `window` (`{earliest, latest}` or `null`), `state`, `open`, `source`, `decidedBy`, `stage`, `overrides` (only for `source: override`: `{from, was}`), and `gates` — the inline entries (`Elem.path`) whose `appliesWhen:` names the feature, so the feature decides whether they exist; omitted when there are none (GH #612); and `latestAccepted`, as for a parameter (GH #616) |
 | `parameters[]` | Every declared parameter, sorted by feature then name: `feature` (its id), `featureQualifiedName`, `name`, `type`, `unit`, `range` (`{min, max}`), `enumValues`, `isArray`, `default`, `fallback`, `required`, `fixed`, `derivedFrom` (the expression), `window`, `value`, `open`, `source`, `decidedBy`, `stage`, `overrides` (only for `source: override`: `{from, was}`), `consumedBy` (elements), and `consumedByEntries` — the entries bound to it (`Elem.path`; an `Attribute`/`AttributeDef` bound by its own value by its qualified name), omitted when there are none (GH #612); and `latestAccepted` — the earliest stage among the realisations that consume it and are present in the Configuration (`realisedAt:`, or the build stage for a `buildVar:`), omitted when none states one (GH #616) |
 | `constraints[]` | Every well-formed `parameterConstraints:` entry, sorted by id: `id`, `expression`, `appliesWhen`, `applies` (`null` while it reads an undecided feature), `severity`, `state` (`satisfied`, `violated`, `undetermined`, as `residual` reports it), `open` |
+| `guards[]` | The rules the open items can break, which the running system has to check (GH #620): `id`, `kind`, `severity`, `status`, `items`, `checkAt`, `expr`, `reason`, `example` — see [Runtime guards](#runtime-guards). Omitted when empty |
 
 **Nothing is filtered.** Compile-only features and parameters, items with no window and the
 parameters of a feature that is off are all sent; the generator selects what its format can hold.
@@ -373,6 +375,56 @@ runtime change can produce an invalid product. The contract carries them, which 
 emit a guard or a warning; Syscribe does not enforce them on the running system. A generator should
 name in `diagnostics` every item it cannot express rather than drop it silently.
 
+### Runtime guards
+
+`guards[]` (GH #620, `ADR-SYS-GEN-003`) lists exactly the rules a generator has to guard: each
+feature rule (`parent`, `group`, `requires`, `excludes`) and `parameterConstraints:` entry that the
+items still open at the contract's stage can break — the same computation as `residual --json`
+`breakable[]` (`syscribe help residual`). A rule the closed choices already guarantee is not listed.
+For the aconfig example at `CONF-UAV-BUILD-001` (`compile`) that is three guards; at
+`CONF-UAV-DEPLOY-001` (`load`, Telemetry decided on) only the rate constraint is left:
+
+```json
+{"id": "PC-UAV-GEOFENCE-RATE", "kind": "parameterConstraint", "severity": "error", "status": "breakable",
+ "items": ["Features::Geofence", "Features::Telemetry.rateHz"], "checkAt": ["runtime"],
+ "expr": {"implies": [{"feature": "FEAT-UAV-GEOFENCE"},
+                      {"cmp": ">=", "args": [{"param": {"feature": "FEAT-UAV-TELEM", "name": "rateHz"}}, {"lit": 5}]}]},
+ "example": [{"item": "Features::Geofence", "value": true}, {"item": "Features::Telemetry.rateHz", "value": 1}]}
+```
+
+| Key | Meaning |
+|---|---|
+| `id` | The constraint's id, or `rule:<kind>:<FEAT-id>[:<FEAT-id>]` for a feature rule (`rule:requires:FEAT-UAV-GEOFENCE:FEAT-UAV-TELEM`); stable across runs |
+| `kind` | `parent`, `group`, `requires`, `excludes`, `parameterConstraint` |
+| `severity` | `error` for a feature rule; the constraint's `severity` |
+| `status` | `breakable` (`example` breaks it) or `unknown` (neither proved safe nor broken) |
+| `items` | Every open feature (qualified name) and parameter (`<qname>.<param>`) the rule reads, its `appliesWhen:` features included |
+| `checkAt` | The stages after the contract's stage (and `runtime` itself at `runtime`) at which an item can still be bound: `load` → the loader, `runtime` → every runtime change |
+| `expr` | The rule as a tree over the open items; true when it holds. `null` when it cannot be one (`reason` says why) |
+
+The tree has a closed node set (`syscribe schema generator-request`, `GuardExpr`): `feature`,
+`param`, `lit`, `not`, `and`, `or`, `implies`, `count` (`min`/`max`, `max` null for unbounded),
+`cmp` and `arith` (each with two `args`) and `neg`. It names **open items only**: every closed
+feature and parameter is replaced by its decided value and the tree simplified (`A.x + B.y <= 100`
+with `A.x` bound to 40 becomes `B.y <= 60`); an `appliesWhen:` that reads an open feature becomes the
+antecedent of an `implies`; a derived parameter computed from an open one is replaced by its
+`derivedFrom:` expression; a literal written with a unit is converted to the declared unit of the
+parameter it is compared with (`d <= 2 km` with `d` in `m` becomes `d <= 2000`), so the guard
+compares the raw numbers the values file holds. A mandatory member reads as its parent and an
+abstract feature as the `or` of its children. A function or calculation call, `if … then … else`,
+`%` or a unit that cannot be converted gives `expr: null` and a `reason`: report it in `diagnostics`.
+
+**Test a generated guard against `params check`.** Its `--json` findings (`E763`, `E764`, `W755`) and
+its `undetermined[]`/`undeterminedRules[]` entries carry `guard`, the guard's `id`: for a values file
+of a stage in `checkAt` (exported by `params export`, with only open items changed), a guard's `expr`
+is false exactly when `params check` reports that `guard`. The reference evaluator
+[`examples/generators/guards/guard_eval.py`](https://github.com/sjames/syscribe/tree/main/examples/generators/guards)
+(standard-library Python, about a hundred lines) is the meaning of the tree; the repository's tests
+check it, and a Rust evaluator, against `params check` on the aconfig example. `guards` is omitted
+when empty, so a Configuration with nothing open keeps its `contractHash`; a staged example gets a new
+hash once, and `generate --check` reports that drift once. A model whose generator relies on guards
+can require the model-format capability `runtimeGuards` (`[syscribe] requires`).
+
 ### The aconfig reference generator
 
 [`examples/generators/aconfig/`](https://github.com/sjames/syscribe/tree/main/examples/generators/aconfig)
@@ -386,5 +438,5 @@ reads `variability` and `options` only and writes `flags.aconfig` (the declarati
 | `state: selected`, or a `true` parameter | `state: ENABLED` (else `DISABLED`, also for `undecided`) |
 | `open: true` / `false` | `permission: READ_WRITE` / `READ_ONLY` |
 | the feature's `name`, its first `extRef` | `description`, `bug` (`<none>` without one) |
-| a non-Boolean parameter, `requires`/`excludes`, a constraint involving a flag | a diagnostic |
+| a non-Boolean parameter, `requires`/`excludes`, a constraint involving a flag | a diagnostic (naming the guard `id` and `checkAt` when the rule is in `guards[]`; any other guard gets its own) |
 

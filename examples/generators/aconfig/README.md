@@ -58,7 +58,12 @@ aconfig flags are Boolean and independent, so the generator names in its
 diagnostics what it cannot express: `Telemetry.rateHz` (a `Real`), `Geofence
 requires Telemetry`, `LegacyLink excludes Telemetry` and the constraint
 `PC-UAV-GEOFENCE-RATE`. A runtime change through aconfig can break any of
-them; Syscribe does not enforce them on the running system.
+them; Syscribe does not enforce them on the running system. The request's
+`variability.guards[]` (GH #620) lists the ones the open flags can actually
+break — at `CONF-UAV-FLIGHT-001` only `PC-UAV-GEOFENCE-RATE` — each as a small
+expression tree, and the diagnostic names the guard id and the stages to check it
+at, so a hand-written runtime check can be tested against `params check --json`.
+`../guards/guard_eval.py` is the reference evaluator of that tree.
 
 ## Options
 

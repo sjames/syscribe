@@ -45,6 +45,10 @@
           },
           "message": {
             "type": "string"
+          },
+          "guard": {
+            "description": "GH #620 (ADR-SYS-GEN-003 decision 5), optional: the id of the generator-contract guard (`variability.guards[].id`) for the rule this entry names: the `parameterConstraints:` id, or `rule:<kind>:<FEAT-id>[:<FEAT-id>]` for a feature rule. Absent on a finding about the file itself.",
+            "type": "string"
           }
         }
       }
@@ -77,6 +81,10 @@
             "items": {
               "type": "string"
             }
+          },
+          "guard": {
+            "description": "GH #620 (ADR-SYS-GEN-003 decision 5), optional: the id of the generator-contract guard (`variability.guards[].id`) for the rule this entry names: the `parameterConstraints:` id, or `rule:<kind>:<FEAT-id>[:<FEAT-id>]` for a feature rule. Absent on a finding about the file itself.",
+            "type": "string"
           }
         }
       }
@@ -115,6 +123,10 @@
             "items": {
               "type": "string"
             }
+          },
+          "guard": {
+            "description": "GH #620 (ADR-SYS-GEN-003 decision 5), optional: the id of the generator-contract guard (`variability.guards[].id`) for the rule this entry names: the `parameterConstraints:` id, or `rule:<kind>:<FEAT-id>[:<FEAT-id>]` for a feature rule. Absent on a finding about the file itself.",
+            "type": "string"
           }
         }
       }
