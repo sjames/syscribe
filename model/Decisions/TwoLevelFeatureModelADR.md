@@ -2,7 +2,7 @@
 type: ADR
 id: ADR-SYS-HPLE-002
 name: "Two-level feature models (spec §9.9) are retired: every variability link points from the user to the used — one catalogue with downward requires/excludes/drives in a model, subConfigurations with cross-tier constraints and opt-in exports across product lines"
-status: proposed
+status: accepted
 tags:
   - variability
   - product-line
@@ -497,3 +497,13 @@ consolidated `Configuration` selects.
   10(2), 2005, 143–169 — https://gsd.uwaterloo.ca/publications/view/65.html
 - Linux kernel, *Kconfig Language* (`source`, `depends on`, `select`) —
   https://docs.kernel.org/kbuild/kconfig-language.html
+
+## Addendum (2026-12-23): names and scope confirmed
+
+The owner accepted the names and placements as written (`drives:` on a parameter entry with
+`E256`/`E257`/`W256`; `exports:` on the catalogue's `Package` `_index.md` with `E524`/`E525`) and the
+recommended scope: `exports:` does not govern `drives:` within one model; `drives:` stays within one
+model (cross-tier values use `parameterBindings:`); only the owning tier's `exports:` governs a
+feature reached through a middle tier; `exports:` does not govern which lower-tier Configurations
+may be consolidated; the removal of `bindTo:` is a later decision. The qual requirement texts
+(REQ-TRS-FM-002, FM-005 and the `bindTo:` requirements) are updated with the implementation.
