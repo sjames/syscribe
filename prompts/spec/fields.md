@@ -92,7 +92,7 @@ computed by the tool and never authored.
 | `multiplicity` | Usage | string | Quoted: `"1"`, `"0..*"`, `"0..1"`, `"1..*"` |
 | `direction` | Port, Parameter | string | `in` · `out` · `inout` |
 | `features` | Def/Usage | list | Inline attribute/port/sub-element declarations |
-| `connections` | PartDef/Part | list | `{from: a.p, to: b.q}` port bindings |
+| `connections` | PartDef/Part | list | `{from: a.p, to: b.q}` port bindings; an entry read from an anonymous SysML v2 `interface` usage may hold that usage's flows as `flowConnections:` (GH #569) |
 | `flowConnections` | PartDef/Part | list | Flow connection bindings |
 | `successionConnections` | ActionDef/Action, case types | list | Temporal ordering bindings; an endpoint is a step, control node, `start`, `done` or a child (`E116`) |
 | `bindingConnections` | Def/Usage | list | Equality bindings |

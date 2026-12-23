@@ -6139,14 +6139,37 @@ fn collect_wiring<'a, 'b>(
             }
             Wire::Interface(i) => {
                 use sysml_v2_parser::ast::InterfaceUsage as I;
-                let (name, ty, part) = match i {
-                    I::TypedConnect { name, interface_type, part, .. } => (odn(*name), oqr(*interface_type), part),
-                    I::Connection { part, .. } => (None, None, part),
+                let (name, ty, part, body) = match i {
+                    I::TypedConnect { name, interface_type, part, body, .. } => (odn(*name), oqr(*interface_type), part, body),
+                    I::Connection { part, body, .. } => (None, None, part, body),
                     I::Declaration { .. } => continue,
                 };
-                match interface_connection_entry(owner, name.filter(|n| !n.is_empty()), ty, &part.value, find_sibling, &mut w.truncations) {
-                    Some(v) => w.connections.push(v),
-                    None => note_unmapped(file, "interface connect"),
+                let name = name.filter(|n| !n.is_empty());
+                let anonymous = name.is_none();
+                match interface_connection_entry(owner, name, ty, &part.value, find_sibling, &mut w.truncations) {
+                    Some(mut v) => {
+                        // GH #569 (`REQ-TRS-SYSMLV2-105`): an anonymous usage is this entry, so the entry
+                        // holds its flows, as a named usage's `Interface` element does (endpoints as
+                        // written, relative to the interface's ends). A named usage's flows are read by
+                        // `convert_interface_usage`.
+                        if anonymous {
+                            let flows = interface_usage_flow_entries(body.braced_elements().unwrap_or(&[]), file);
+                            if let (false, serde_yaml::Value::Mapping(m)) = (flows.is_empty(), &mut v) {
+                                m.insert(ykey("flowConnections"), serde_yaml::Value::Sequence(flows));
+                            }
+                        }
+                        w.connections.push(v)
+                    }
+                    None => {
+                        note_unmapped(file, "interface connect");
+                        if anonymous {
+                            for n in body.braced_elements().unwrap_or(&[]) {
+                                if matches!(n.value, sysml_v2_parser::InterfaceUsageBodyElement::FlowUsage(_)) {
+                                    note_unmapped(file, "flow (anonymous interface)");
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -6463,7 +6486,7 @@ fn convert_part_def_body_element(
         E::ConnectionDef(node) => convert_connection_def(&node.value, part_qname, file_path, out),
         E::Connection(node) => convert_connection_usage(&node.value, part_qname, file_path, out),
         E::InterfaceDef(node) => convert_interface_def(&node.value, part_qname, file_path, out),
-        E::InterfaceUsage(node) => convert_interface_usage(&node.value, part_qname, file_path, out),
+        E::InterfaceUsage(node) => convert_interface_usage_in(&node.value, true, part_qname, file_path, out),
         E::ItemDef(node) => convert_item_def(&node.value, part_qname, file_path, out),
         E::ItemUsage(node) => convert_item_usage(&node.value, part_qname, file_path, out),
         E::RequirementDef(node) => convert_requirement_def(&node.value, part_qname, file_path, out),
@@ -6546,7 +6569,7 @@ fn convert_part_usage_body_element(
         E::PortUsage(node) => convert_port_usage(&node.value, part_qname, file_path, out),
         E::ConnectionDef(node) => convert_connection_def(&node.value, part_qname, file_path, out),
         E::Connection(node) => convert_connection_usage(&node.value, part_qname, file_path, out),
-        E::InterfaceUsage(node) => convert_interface_usage(&node.value, part_qname, file_path, out),
+        E::InterfaceUsage(node) => convert_interface_usage_in(&node.value, true, part_qname, file_path, out),
         E::ItemDef(node) => convert_item_def(&node.value, part_qname, file_path, out),
         E::ItemUsage(node) => convert_item_usage(&node.value, part_qname, file_path, out),
         E::RequirementDef(node) => convert_requirement_def(&node.value, part_qname, file_path, out),
@@ -7777,11 +7800,44 @@ fn end_decl_entries(
     nonempty_vec(ends)
 }
 
-/// Only the `Declaration` variant carries a name — `TypedConnect`/`Connection`
-/// are anonymous binary connectors between two endpoints (no identity to
-/// qname against), so they contribute nothing here.
+/// GH #568 (`REQ-TRS-SYSMLV2-105`): `flow of T from p.x to q.x;` in an interface usage body as
+/// `flowConnections:` entries, as for an `interface def`; a flow with no endpoints is counted.
+fn interface_usage_flow_entries(
+    elements: &[sysml_v2_parser::Node<sysml_v2_parser::InterfaceUsageBodyElement>],
+    file_path: &str,
+) -> Vec<serde_yaml::Value> {
+    elements
+        .iter()
+        .filter_map(|n| match &n.value {
+            sysml_v2_parser::InterfaceUsageBodyElement::FlowUsage(f) => match plain_flow_entry(&f.value) {
+                Some(v) => Some(v),
+                None => {
+                    note_unmapped(file_path, "flow");
+                    None
+                }
+            },
+            _ => None,
+        })
+        .collect()
+}
+
+/// An interface usage outside a part body: nothing reads an anonymous usage's `connect` there.
 fn convert_interface_usage(
     i: &sysml_v2_parser::InterfaceUsage,
+    qname: &str,
+    file_path: &str,
+    out: &mut Vec<RawElement>,
+) {
+    convert_interface_usage_in(i, false, qname, file_path, out)
+}
+
+/// A named usage (`Declaration`/`TypedConnect` with a name) is an `Interface` element. An anonymous
+/// one has no identity to qname against: in a part body (`wired`) its `connect` is the owner's
+/// `connections:` entry, which also holds its flows ([`collect_wiring`], GH #569); its other body
+/// members, and every member elsewhere, are counted.
+fn convert_interface_usage_in(
+    i: &sysml_v2_parser::InterfaceUsage,
+    wired: bool,
     qname: &str,
     file_path: &str,
     out: &mut Vec<RawElement>,
@@ -7795,23 +7851,7 @@ fn convert_interface_usage(
             return;
         }
         let elem_qname = format!("{qname}::{name}");
-        // GH #568 (`REQ-TRS-SYSMLV2-105`): `flow of T from p.x to q.x;` in an interface usage
-        // body, as for an `interface def`; a flow with no endpoints is counted.
-        let flows: Vec<serde_yaml::Value> = body
-            .braced_elements()
-            .unwrap_or(&[])
-            .iter()
-            .filter_map(|n| match &n.value {
-                sysml_v2_parser::InterfaceUsageBodyElement::FlowUsage(f) => match plain_flow_entry(&f.value) {
-                    Some(v) => Some(v),
-                    None => {
-                        note_unmapped(file_path, "flow");
-                        None
-                    }
-                },
-                _ => None,
-            })
-            .collect();
+        let flows = interface_usage_flow_entries(body.braced_elements().unwrap_or(&[]), file_path);
         let spec = Spec {
             typed_by: oqr(*interface_type),
             ..Default::default()
@@ -7845,11 +7885,13 @@ fn convert_interface_usage(
         return;
     }
     // GH #569 (`REQ-TRS-SYSMLV2-105`): an anonymous usage is read only as its owner's
-    // `connections:` entry, so nothing holds its body. A flow there is a feature of the interface
-    // usage with endpoints relative to the interface's ends: lifting it onto the owner would change
-    // both its owner and its endpoints, so it is counted instead, like the other body members.
-    let body = match i {
-        I::Declaration { body, .. } | I::TypedConnect { body, .. } | I::Connection { body, .. } => body,
+    // `connections:` entry. A flow there is a feature of the interface usage with endpoints relative
+    // to the interface's ends, so it is not lifted onto the owner (which would change both its owner
+    // and its endpoints): in a part body the entry holds it (`collect_wiring`, which also counts what
+    // it cannot read); with no entry to hold it, it is counted, like the other body members.
+    let (body, entry) = match i {
+        I::Declaration { body, .. } => (body, false),
+        I::TypedConnect { body, .. } | I::Connection { body, .. } => (body, wired),
     };
     for n in body.braced_elements().unwrap_or(&[]) {
         use sysml_v2_parser::InterfaceUsageBodyElement as B;
@@ -7857,6 +7899,7 @@ fn convert_interface_usage(
             B::RefRedef { .. } => note_unmapped(file_path, "reference usage"),
             B::EndDecl(_) => note_unmapped(file_path, "end feature"),
             B::PortUsage(_) => note_unmapped(file_path, "port"),
+            B::FlowUsage(_) if entry => {} // the owner's `connections:` entry holds it (or counts it)
             B::FlowUsage(_) => note_unmapped(file_path, "flow (anonymous interface)"),
             B::Perform(_) => note_unmapped(file_path, "perform"),
             // 0.62-new members of an interface usage body; an anonymous usage holds no body.

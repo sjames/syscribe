@@ -1940,6 +1940,7 @@ The `connections:` field on `PartDef`, `Part`, `ActionDef`, and `Action` element
 | `to` | string | **Required*** | — | Target feature chain; *required unless `ends:` is used* |
 | `multiplicity` | string | optional | `"1"` | Cardinality |
 | `metadata` | list | optional | absent | Metadata applications |
+| `flowConnections` | list | optional | absent | Flows owned by an *anonymous* interface usage this entry stands for (`interface : I connect a.p to b.q { flow ...; }`), same entry schema as §8.6.2, endpoints as written (relative to the interface's ends). Written by SysML v2 ingestion and exported back as that usage's body (`REQ-TRS-SYSMLV2-105`, GH #569). Allowed in the n-ary form too |
 
 **N-ary form** — use `ends:` for connections with three or more ends, or when end names matter:
 
@@ -2321,7 +2322,7 @@ A flow connection carrying fuel between a fuel source and consumer.
 
 #### 8.6.2 `flowConnections:` Schema
 
-The `flowConnections:` field on `PartDef` or `Part` elements, on an `ActionDef` or `Action` (item flows between its steps, `from: a.x` naming pin `x` of step `a`; §8.7) and on an `InterfaceDef` or `Interface` (flows between its ends, written by SysML v2 ingestion and exported back into the interface's body; `REQ-TRS-SYSMLV2-105`). A flow inside an *anonymous* SysML v2 `interface` usage has no `Interface` element to hold it (the usage becomes a `connections:` entry of its owner); ingestion does not move it onto the owner, whose features its endpoints do not name, and counts it in `W543` as `flow (anonymous interface)`:
+The `flowConnections:` field on `PartDef` or `Part` elements, on an `ActionDef` or `Action` (item flows between its steps, `from: a.x` naming pin `x` of step `a`; §8.7) and on an `InterfaceDef` or `Interface` (flows between its ends, written by SysML v2 ingestion and exported back into the interface's body; `REQ-TRS-SYSMLV2-105`). A flow inside an *anonymous* SysML v2 `interface` usage in a part body has no `Interface` element to hold it: the usage becomes a `connections:` entry of its owner, and that entry holds the flow as its own `flowConnections:` (§8.4.1). Ingestion does not move it onto the owner's `flowConnections:`, whose features its endpoints do not name. An anonymous usage with no owning part (package level) has no entry, and its flows are counted in `W543` as `flow (anonymous interface)`:
 
 | Sub-field | YAML type | Required | Default | Description |
 |---|---|---|---|---|

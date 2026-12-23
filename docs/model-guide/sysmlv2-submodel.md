@@ -359,7 +359,7 @@ since.
 | a `textual representation` (`rep`) (`textual representation`) | No native field for an opaque representation in another language. |
 | an unresolved package-level `satisfy`/`include` (`satisfy`, `include`) | No resolvable subject/target (§24, §25). |
 | a `#T` prefix on a member that itself maps to nothing (`#T actor A;`) — *not counted* | The prefix is consumed by the member it precedes; the member is counted (as `actor`), the tag is not. A prefix on a usage that *does* map lifts onto it wherever it is declared (§32). |
-| members inside a part/port/interface/action body outside the mapped set (GH #203, #555..#557) | Counted per kind in the file's `W543`: an `alias`, a `ref` usage, a keyword-less usage with neither a name nor a redefinition (`reference usage`), `allocate`, `constraint def`/`calc def`/`metadata def`/`use case def`, an anonymous `assert constraint` or one naming an existing constraint, a `require` constraint, a directed `action` parameter (`in action b { }`, `directed parameter`), a KerML declaration, an `exhibit state` body, an interface-usage `end`/`perform` member, a flow with no endpoints in an action, an `interface def` or a named `interface` usage (`flow`, once per flow; GH #568), a `connect`/`bind`/`perform` whose shape cannot be mapped, and a lone `end` of an `interface def` (a connection needs two, `E125`; the other may be inherited). A nested `package` is the element's child package since GH #577. The members of state, case, constraint, occurrence, flow, allocation, connection and view bodies are mapped or counted (§37). Since GH #581 the members of requirement, calc and action bodies are mapped or counted too (§39); none is skipped without a count. |
+| members inside a part/port/interface/action body outside the mapped set (GH #203, #555..#557) | Counted per kind in the file's `W543`: an `alias`, a `ref` usage, a keyword-less usage with neither a name nor a redefinition (`reference usage`), `allocate`, `constraint def`/`calc def`/`metadata def`/`use case def`, an anonymous `assert constraint` or one naming an existing constraint, a `require` constraint, a directed `action` parameter (`in action b { }`, `directed parameter`), a KerML declaration, an `exhibit state` body, an interface-usage `end`/`perform` member, a flow with no endpoints in an action, an `interface def` or an `interface` usage, named or anonymous (`flow`, once per flow; GH #568, #569), a `connect`/`bind`/`perform` whose shape cannot be mapped, and a lone `end` of an `interface def` (a connection needs two, `E125`; the other may be inherited). A nested `package` is the element's child package since GH #577. The members of state, case, constraint, occurrence, flow, allocation, connection and view bodies are mapped or counted (§37). Since GH #581 the members of requirement, calc and action bodies are mapped or counted too (§39); none is skipped without a count. |
 | reference/cross subsetting on a step, loop-node, `perform`, guarded-succession, anonymous usage, subject, `end` or literal declaration (`reference subsetting`, `cross subsetting`) | The declaration becomes an entry (`subActions:`, `ends:`, `values:`, …) or nothing, and an entry has no `references:`/`crosses:` slot. On a usage that becomes an element the clause maps (§38). |
 | the end-feature names of `allocate logical ::> a to physical ::> b` (`allocation end name`), the ends of an n-ary `allocate (a, b, c)` (`n-ary allocation end`) | `allocatedFrom:`/`allocatedTo:` hold the allocated elements only, one source and one target; there is no field for an end's own name or a third end. Needs a format decision (§37). |
 | **Full SysML v2 static semantic validation** | Type-checking, multiplicity legality and standard-library-aware inheritance are a standards-compliant tool's job (e.g. `spec42`), not this AST-only ingestion; cross-boundary references resolve through Syscribe's own resolver. |
@@ -1466,14 +1466,32 @@ its body. None of these is reported as a dropped field any more.
 `multiplicity:` as `action drive : T [2] :> S;`; ingest → export → ingest gives back the same
 entries.
 
+**Anonymous interface usages** (GH #569, `REQ-TRS-SYSMLV2-105`). An anonymous `interface` usage
+in a part body (`interface : CmdIf connect a.p to b.q { flow of Cmd from p.cmd to q.cmd; }`,
+`interface connect a.p to b.q { ... }`) is read as its owner's `connections:` entry, and that entry
+holds the usage's flows as its own `flowConnections:`, shaped as an `Interface`'s and with the
+endpoints as written:
+
+```yaml
+connections:
+  - typedBy: CmdIf
+    from: P::Sys::a::p
+    to: P::Sys::b::q
+    flowConnections:
+      - {from: p.cmd, to: q.cmd, kind: streaming, item: Cmd}
+```
+
+The flows are not lifted onto the owner's `flowConnections:`: they are features of the interface
+usage, and their endpoints name the interface's ends, not the owner's features. `export-sysml`
+writes such an entry back as `interface : CmdIf connect a.p to b.q { flow of Cmd from p.cmd to q.cmd; }`,
+and ingest → export → ingest gives back the same entry. No name is invented for the usage.
+
 **Still not read.** A flow with no endpoints (`flow f : FlowDef;`) in an action, an `interface def`
-or an `interface` usage is counted as `flow` in `W543`, once per flow. A flow inside an anonymous
-`interface` usage (`interface : I connect a.p to b.q { flow ...; }`) is counted as
-`flow (anonymous interface)` in `W543`, once per flow, and not read: the usage is read only as its
-owner's `connections:` entry, so nothing holds it, and lifting it onto the owner's
-`flowConnections:` would change both its owner and its endpoints (which name the interface's ends,
-not the owner's features). Name the interface usage to have its flows read. The other members of
-such a body (`ref` redefinitions, `end` features, ports, `perform`) are counted as for a named one.
+or an `interface` usage (named or anonymous) is counted as `flow` in `W543`, once per flow. An
+anonymous `interface` usage outside a part body (at package level) has no owner to hold its
+`connect`, so its flows are counted as `flow (anonymous interface)`. The other members of an
+anonymous usage's body (`ref` redefinitions, `end` features, ports, `perform`, attributes, parts)
+are counted as before; name the interface usage to have them read.
 
 ## 35. `sysml-v2-parser` 0.62
 

@@ -17,14 +17,18 @@ tags:
    from p.cmd to q.cmd; }`) shall be a `flowConnections:` entry of that `Interface`, shaped as for
    an `interface def` (`REQ-TRS-SYSMLV2-103`). One with no endpoints is counted in the file's
    `W543` as `flow`, once per flow.
-4. **Anonymous interface usage flows.** A flow inside the body of an anonymous `interface` usage
+4. **Anonymous interface usage flows.** An anonymous `interface` usage in a part body
    (`interface : CmdIf connect a.p to b.q { flow ...; }`, `interface connect a.p to b.q { ... }`)
-   has no element to hold it: the usage itself is read only as a `connections:` entry of its owner.
-   It shall not be lifted onto the owner's `flowConnections:` (its endpoints are relative to the
-   interface's ends, and the flow is a feature of the interface usage, not of the owner); it shall
-   be counted in the file's `W543` as `flow (anonymous interface)`, once per flow, as shall the
-   other members of that body a named usage counts (`reference usage`, `end feature`, `port`,
-   `perform`) (GitHub #569).
+   is read as a `connections:` entry of its owner. Every `flow`, `message` and `succession flow`
+   with endpoints in its body shall be a `flowConnections:` entry of that `connections:` entry,
+   shaped as for a named usage (point 1) with the endpoints as written; it shall not be lifted onto
+   the owner's `flowConnections:` (its endpoints are relative to the interface's ends) and no name
+   shall be invented for the usage. One with no endpoints is counted in the file's `W543` as
+   `flow`. With no owning part to hold the entry (a package-level usage) the flows are counted as
+   `flow (anonymous interface)`, once per flow. The other members of that body a named usage
+   counts (`reference usage`, `end feature`, `port`, `perform`) are counted as before. The SysML v2
+   export shall write such an entry back as `interface [: T] connect ... { <flows> }`, so ingest →
+   export → ingest gives back the same entry (GitHub #569).
 2. **Succession flows export.** The SysML v2 export shall write a `flowConnections:` entry with
    `kind: succession` as `succession flow [<name>] from <a.x> to <b.y>;`. In an action body, the
    `successionConnections:` entry `{after: a, before: b}` such a flow implies is written once, by

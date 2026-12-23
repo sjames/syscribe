@@ -6,7 +6,8 @@
 //!
 //! GH #569 (the remainders after #568): a directed `item`/`part` parameter keeps its kind
 //! (`type: Item`/`type: Part`) and round-trips through export, a flow in an anonymous interface
-//! usage is counted in `W543`, and a sub-action keeps its multiplicity.
+//! usage is read onto the `connections:` entry that stands for the usage (and exported back into an
+//! anonymous `interface` body), and a sub-action keeps its multiplicity.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -438,32 +439,104 @@ fn a_native_item_parameter_exports_with_its_kind() {
     assert_eq!(fill.frontmatter.sub_actions, find(&els, "Sys::Fill").frontmatter.sub_actions, "{}", exp.text);
 }
 
-/// REQ-TRS-SYSMLV2-105 point 4: flows in an anonymous interface usage are counted, not dropped
-/// silently, and the usage is still its owner's `connections:` entry.
+/// REQ-TRS-SYSMLV2-105 point 4: an anonymous interface usage is its owner's `connections:` entry,
+/// and that entry holds the usage's flows (`flowConnections:`, endpoints as written, relative to the
+/// interface's ends) the way a named usage's `Interface` element does.
+const ANONYMOUS_INTERFACE: &str = "package P {\n\
+    attribute def Cmd;\n\
+    port def CmdPort { out attribute cmd : Cmd; }\n\
+    interface def CmdIf { end p : CmdPort; end q : ~CmdPort; }\n\
+    part def A { port p : CmdPort; }\n\
+    part def B { port q : ~CmdPort; }\n\
+    part def Sys {\n\
+        part a : A;\n\
+        part b : B;\n\
+        interface : CmdIf connect a.p to b.q {\n\
+            flow of Cmd from p.cmd to q.cmd;\n\
+            message ping from p.cmd to q.cmd;\n\
+        }\n\
+        interface connect b.q to a.p { flow of Cmd from q.cmd to p.cmd; }\n\
+    }\n\
+    part sys2 : Sys {\n\
+        part c : A;\n\
+        part d : B;\n\
+        interface : CmdIf connect c.p to d.q { succession flow from p.cmd to q.cmd; }\n\
+    }\n\
+}\n";
+
 #[test]
-fn flows_in_an_anonymous_interface_usage_are_counted() {
-    let els = load(
-        "package P {\n\
-         attribute def Cmd;\n\
-         port def CmdPort { out attribute cmd : Cmd; }\n\
-         interface def CmdIf { end p : CmdPort; end q : ~CmdPort; }\n\
-         part def A { port p : CmdPort; }\n\
-         part def B { port q : ~CmdPort; }\n\
-         part def Sys {\n\
-             part a : A;\n\
-             part b : B;\n\
-             interface : CmdIf connect a.p to b.q {\n\
-                 flow of Cmd from p.cmd to q.cmd;\n\
-                 message ping from p.cmd to q.cmd;\n\
-             }\n\
-             interface connect b.q to a.p { flow of Cmd from q.cmd to p.cmd; }\n\
-         }\n}\n",
-    );
+fn flows_in_an_anonymous_interface_usage_are_read_onto_its_connections_entry() {
+    let els = load(ANONYMOUS_INTERFACE);
     let sys = find(&els, "S::P::Sys");
-    assert_eq!(sys.frontmatter.connections.as_ref().map(Vec::len), Some(2), "{:?}", sys.frontmatter.connections);
-    assert!(sys.frontmatter.flow_connections.is_none());
+    assert!(sys.frontmatter.flow_connections.is_none(), "not lifted onto the owner");
+    let conns = sys.frontmatter.connections.clone().expect("connections");
+    assert_eq!(conns.len(), 2, "{conns:?}");
+    assert_eq!(
+        conns[0]["flowConnections"],
+        yaml("[{from: p.cmd, to: q.cmd, kind: streaming, item: Cmd}, {name: ping, from: p.cmd, to: q.cmd, kind: message}]"),
+        "{conns:?}"
+    );
+    assert_eq!(conns[1]["flowConnections"], yaml("[{from: q.cmd, to: p.cmd, kind: streaming, item: Cmd}]"), "{conns:?}");
+    let sys2 = find(&els, "S::P::sys2").frontmatter.connections.clone().expect("connections");
+    assert_eq!(sys2[0]["flowConnections"], yaml("[{from: p.cmd, to: q.cmd, kind: succession}]"), "{sys2:?}");
     let w = codes(&els, "W543");
-    assert!(w.iter().any(|m| m.contains("flow (anonymous interface) x3")), "{w:?}");
+    assert!(w.iter().all(|m| !m.contains("flow")), "{w:?}");
+}
+
+#[test]
+fn anonymous_interface_usage_flows_round_trip_through_export() {
+    let els = load(ANONYMOUS_INTERFACE);
+    let (exp, back) = export_and_read(&els);
+    no_drops(&exp);
+    assert!(exp.text.contains("interface : CmdIf connect a.p to b.q {") || exp.text.contains("interface : P::CmdIf connect a.p to b.q {"), "{}", exp.text);
+    // Connection ends are qualified, so they carry the read-back package prefix.
+    let conns = |e: &RawElement| serde_yaml::to_string(&e.frontmatter.connections).unwrap().replace("Imp::S::", "S::");
+    for q in ["P::Sys", "P::sys2"] {
+        assert_eq!(conns(find(&back, &format!("Imp::S::{q}"))), conns(find(&els, &format!("S::{q}"))), "{q}:\n{}", exp.text);
+    }
+    let w = codes(&back, "W543");
+    assert!(w.iter().all(|m| !m.contains("flow")), "{w:?}\n{}", exp.text);
+}
+
+/// A native `connections:` entry carrying `flowConnections:` exports as an anonymous `interface`.
+#[test]
+fn a_native_connection_entry_with_flows_exports_as_an_anonymous_interface() {
+    let els = native(&[
+        ("Sys/_index.md", "---\ntype: Package\nname: Sys\n---\n"),
+        ("Sys/Cmd.md", "---\ntype: AttributeDef\nname: Cmd\n---\n"),
+        ("Sys/CmdPort.md", "---\ntype: PortDef\nname: CmdPort\nfeatures:\n  - {name: cmd, type: Attribute, typedBy: Sys::Cmd, direction: out}\n---\n"),
+        ("Sys/CmdIf.md", "---\ntype: InterfaceDef\nname: CmdIf\nends:\n  - {name: p, typedBy: Sys::CmdPort}\n  - {name: q, typedBy: Sys::CmdPort}\n---\n"),
+        ("Sys/A.md", "---\ntype: PartDef\nname: A\nfeatures:\n  - {name: p, type: Port, typedBy: Sys::CmdPort}\n---\n"),
+        (
+            "Sys/Top.md",
+            "---\ntype: PartDef\nname: Top\nfeatures:\n  - {name: a, type: Part, typedBy: Sys::A}\n  - {name: b, type: Part, typedBy: Sys::A}\n\
+             connections:\n  - {typedBy: Sys::CmdIf, from: a.p, to: b.p, flowConnections: [{from: p.cmd, to: q.cmd, kind: streaming, item: Sys::Cmd}]}\n---\n",
+        ),
+    ]);
+    let (exp, back) = export_and_read(&els);
+    no_drops(&exp);
+    assert!(exp.text.contains("interface : Sys::CmdIf connect a.p to b.p {"), "{}", exp.text);
+    assert!(exp.text.contains("flow of Sys::Cmd from p.cmd to q.cmd;"), "{}", exp.text);
+    let top = find(&back, "Imp::Sys::Top").frontmatter.connections.clone().expect("connections");
+    assert_eq!(top[0]["flowConnections"], yaml("[{from: p.cmd, to: q.cmd, kind: streaming, item: Sys::Cmd}]"), "{}", exp.text);
+}
+
+/// A flow with no endpoints in an anonymous usage is counted as `flow`, as in a named one; one in an
+/// anonymous usage with no owning part (package level) has nothing to hold it and is still counted.
+#[test]
+fn anonymous_interface_flows_that_cannot_be_held_are_still_counted() {
+    let els = load(
+        "package P {\n flow def FD;\n attribute def Cmd;\n port def PP { out attribute cmd : Cmd; }\n\
+         interface def I { end p : PP; end q : PP; }\n part def A { port p : PP; }\n\
+         part def Sys { part a : A; part b : A; interface : I connect a.p to b.p { flow f : FD; } }\n\
+         part x : A; part y : A;\n\
+         interface : I connect x.p to y.p { flow of Cmd from p.cmd to q.cmd; }\n}\n",
+    );
+    let conns = find(&els, "S::P::Sys").frontmatter.connections.clone().expect("connections");
+    assert!(conns[0].get("flowConnections").is_none(), "{conns:?}");
+    let w = codes(&els, "W543");
+    assert!(w.iter().any(|m| m.contains("flow x1")), "{w:?}");
+    assert!(w.iter().any(|m| m.contains("flow (anonymous interface) x1")), "{w:?}");
 }
 
 /// REQ-TRS-SYSMLV2-107 point 4: a sub-action keeps its multiplicity.

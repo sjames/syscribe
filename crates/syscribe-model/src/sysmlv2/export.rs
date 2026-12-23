@@ -1419,9 +1419,36 @@ impl Writer {
                     continue;
                 };
                 for k in m.keys().filter_map(Y::as_str) {
-                    if !["name", "typedBy", "from", "to", "ends", "multiplicity"].contains(&k) {
+                    if !["name", "typedBy", "from", "to", "ends", "multiplicity", "flowConnections"].contains(&k) {
                         self.drop_field(qname, &format!("connections[{i}].{k}"), pad, body);
                     }
+                }
+                // GH #569 (`REQ-TRS-SYSMLV2-105`): the flows of an anonymous interface usage are held
+                // by the entry that stands for it, and written back into that usage's body.
+                let flows: &[Y] = match m.get(ykey("flowConnections")) {
+                    Some(Y::Sequence(fl)) => fl.as_slice(),
+                    Some(Y::Null) | None => &[],
+                    Some(_) => {
+                        self.drop_field(qname, &format!("connections[{i}].flowConnections (not a list)"), pad, body);
+                        &[]
+                    }
+                };
+                if !flows.is_empty() {
+                    let mut s = String::from("interface");
+                    if let Some(n) = name {
+                        s.push_str(&format!(" {}", sysml_ident(n)));
+                    }
+                    if let Some(t) = typed {
+                        s.push_str(&format!(" : {}", self.reference(t)));
+                    }
+                    if let Some(mu) = mscalar(m, "multiplicity").filter(|x| x != "1") {
+                        s.push_str(&format!(" [{mu}]"));
+                    }
+                    let inner = format!("{pad}    ");
+                    let mut fbody = String::new();
+                    self.push_flow_entries(qname, &format!("connections[{i}].flowConnections"), flows, &inner, &mut fbody);
+                    body.push_str(&format!("{pad}{s} {clause} {{\n{fbody}{pad}}}\n"));
+                    continue;
                 }
                 // The same connection may also exist as a child element (ingestion makes both): merge.
                 let twin = node.children.iter().find(|(cn, cnode)| {
@@ -1525,13 +1552,21 @@ impl Writer {
 
     /// `flowConnections:` as `flow`/`message`/`succession flow` statements.
     fn push_flow_connections(&mut self, qname: &str, fm: &RawFrontmatter, f: &mut Fields, pad: &str, body: &mut String) {
-        for (i, fl) in fm.flow_connections.iter().flatten().enumerate() {
+        self.push_flow_entries(qname, "flowConnections", fm.flow_connections.as_deref().unwrap_or(&[]), pad, body);
+        f.take("flowConnections");
+    }
+
+    /// Write `flowConnections:`-shaped entries as `flow`/`message`/`succession flow` statements;
+    /// `field` names the list in a dropped-field report (`flowConnections`, or
+    /// `connections[i].flowConnections` for an anonymous interface usage's flows, GH #569).
+    fn push_flow_entries(&mut self, qname: &str, field: &str, entries: &[Y], pad: &str, body: &mut String) {
+        for (i, fl) in entries.iter().enumerate() {
             let Some(m) = fl.as_mapping() else {
-                self.drop_field(qname, &format!("flowConnections[{i}] (not a mapping)"), pad, body);
+                self.drop_field(qname, &format!("{field}[{i}] (not a mapping)"), pad, body);
                 continue;
             };
             let (Some(from), Some(to)) = (mstr(m, "from"), mstr(m, "to")) else {
-                self.drop_field(qname, &format!("flowConnections[{i}] (needs from and to)"), pad, body);
+                self.drop_field(qname, &format!("{field}[{i}] (needs from and to)"), pad, body);
                 continue;
             };
             // GH #568 (`REQ-TRS-SYSMLV2-105`): `succession flow`, which ingestion reads back as
@@ -1556,7 +1591,6 @@ impl Writer {
             }
             body.push_str(&format!("{pad}{s} from {} to {};\n", self.chain_in(qname, from), self.chain_in(qname, to)));
         }
-        f.take("flowConnections");
     }
 
     /// `subject`, `actors`, `stakeholders`, `concerns`, `framedConcerns`, `objectives`, `includes`,
