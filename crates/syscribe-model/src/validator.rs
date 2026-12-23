@@ -1821,6 +1821,13 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
             ));
         }
 
+        // W047 (GH #616, REQ-TRS-BT-045 #types): `realisedAt:` belongs on a design element (a SysML definition or
+        // usage of architecture or behaviour), never on a process type, a requirement, a feature or a package.
+        if fm.realised_at.is_some() && !crate::realisation::hosts(fm.element_type.as_ref()) && !user_typed {
+            let label = fm.element_type.as_ref().map(|t| t.name().to_string()).unwrap_or_else(|| "element".to_string());
+            findings.push(warning("W047", &file, &crate::realisation::misplaced_message(&label, &elem.qualified_name)));
+        }
+
         // W047 (REQ-TRS-BT-042 #nofield): an Attribute/AttributeDef has no binding time of its own; only a
         // FeatureDef and its parameters declare one (ADR-SYS-BT-001 rule 3, ADR-SYS-BT-002 decision 1).
         if matches!(fm.element_type, Some(ElementType::Attribute | ElementType::AttributeDef)) {
@@ -7727,6 +7734,12 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
     // E751–E755 — staged Configurations (REQ-TRS-BT-011..014); E752/E756/E757 for parameters
     // are raised in `parameter_binding_findings` above.
     findings.extend(crate::staging::staged_configuration_findings(elements));
+    // E230 (realisedAt:), E765, W758, E766 — the realisation stage of a design element or build variable against
+    // the windows of what it consumes (GH #616, REQ-TRS-BT-045..048). Not in the `--config` lens, whose projected
+    // model lacks the Configuration's ancestors and has its placeholders substituted.
+    if !config.projected {
+        findings.extend(crate::realisation::findings(elements));
+    }
 
     // W028: duplicate external references (§3, REQ-TRS-EXTREF-001).
     findings.extend(ext_ref_duplicate_findings(elements));

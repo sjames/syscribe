@@ -53,6 +53,17 @@ at the Configuration's stage is marked: a value with its source and what is left
 `(undecided)`, and a decided gate an open feature can still change `(open)`. A model with no
 windows and no staged Configuration shows exactly as before.
 
+Realisation stage (GH #616, `ADR-SYS-BT-003`). A design element with an effective `realisedAt:`
+(its own, its `typedBy:` definition's, or its `supertype:` chain's) has a `## Realisation` section:
+the stage, then each feature or parameter it consumes — through its gate, an entry's gate, a
+`{{…}}` placeholder or a `consumedBy:` — with its window (`parameter
+Features::Propulsion.motorKV [compile..load] through a placeholder`). A `FeatureDef` with a build
+variable on a windowed item shows the derived build stage (`realisedAt: compile (derived …)`).
+With `--config`, an item the Configuration decides later than the stage, or leaves open there, is
+marked `late` (the finding `validate` raises is `E766`). `--json` adds `realisation`:
+`{stage, derived, consumes: [{item, kind, window, via, decidedAt?, late?}]}` (`late`/`decidedAt`
+only with `--config`); absent for an element that consumes nothing.
+
 `--json` prints the element as MCP `get_element` with `detail` returns it (`qname`, `id`, `type`,
 `name`, `status`, `file`, `doc`, `frontmatter`, `contentHash`), plus `schemaVersion`; the JSON is the
 published contract `show` (see `syscribe schema show`). With `--config` it adds `config` and

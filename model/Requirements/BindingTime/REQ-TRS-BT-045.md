@@ -16,8 +16,8 @@ tags:
 Syscribe shall accept an optional `realisedAt:` field, one stage name of the effective binding-time vocabulary, on a SysML definition or usage element, stating the latest stage at which the element and the artefacts its `implementedBy:` names can accept a variability decision they consume (`ADR-SYS-BT-003` decisions 1 and 2).
 
 1. {#vocab} **Vocabulary.** A value that is not a stage of the effective vocabulary (`compile`, `load`, `runtime` and the stages declared in `[bindingTimes]`) is `E230`, and the element is then treated as stating no stage.
-2. {#absent} **Absent.** An element without `realisedAt:` is exempt from `E765`, `E766` and `W758`.
-3. {#types} **Types.** `realisedAt:` on a `Requirement`, `TestCase`, `TestPlan`, `ADR`, `PlanningItem`, `Configuration` or `FeatureDef`, or inside a `features:` entry, is `W047`, and the message names the design element as the place for it.
+2. {#absent} **Absent.** An element with no effective stage (item 4) is exempt from `E765`, `E766` and `W758`. `realisedAt: runtime` raises none of them either.
+3. {#types} **Types.** `realisedAt:` on a native process type (`Requirement`, `TestCase`, `TestPlan`, `ADR`, `PlanningItem` and the others), on a requirement, concern, viewpoint, view, metadata or rendering definition or usage, on a `Configuration`, a `FeatureDef` or a package, or inside a `features:` entry, is `W047`, and the message names the design element as the place for it.
 4. {#effective} **Effective stage.** The stage of an element is its own `realisedAt:`, else that of the definition it is `typedBy:`, else that of the nearest element of its `supertype:` chain that states one (`ADR-SYS-BT-003` question 3, recommended option).
 5. {#nowindow} **No window.** `realisedAt:` decides no feature and no parameter: projection, `params export` and the resolved contract's `open` flags are the same with and without it.
 

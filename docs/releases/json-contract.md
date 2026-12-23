@@ -50,6 +50,14 @@ parse the response (`ADR-SYS-GEN-002`, GH #592), so they cannot drift from the c
 
 ## Additive changes within 1.0
 
+- GH #616 (`ADR-SYS-BT-003`, `REQ-TRS-BT-049`): `show --json` gained an optional `realisation` — `{stage, derived,
+  consumes: [{item, kind: "feature"|"parameter", window: string|null, via, late?, decidedAt?}]}` (`late`/`decidedAt`
+  only with `--config`), present for a design element with an effective `realisedAt:` and for a `FeatureDef` whose
+  build variable reads a windowed item. `feature --json` gained an optional `realisations` (`{"" | <param>: [string]}`).
+  In `generator-request`, a feature and a parameter gained an optional `latestAccepted` — the earliest realisation stage
+  among its consumers present in the Configuration — omitted when none states one, so a model without `realisedAt:`
+  keeps its `contractHash`. `build-config --format json` (not a published contract) gained an optional `"open"` list.
+  Validation gained `E765`, `E766` and `W758`; `E230` also covers `realisedAt:` and `W757` a bad `build_stage`.
 - GH #638 (`ADR-SYS-RECUR-001`): new `due --json` (also the MCP `due` tool) — `{schemaVersion: "1.0", asOf,
   within, items: [{id, qualifiedName, name, type, file, status, kind: "recurring"|"expiry", field, recurs, every,
   anchor: "floating"|"fixed"|null, on, grace, lead, until, lastDone, doneSource, nextDue, graceUntil, state,

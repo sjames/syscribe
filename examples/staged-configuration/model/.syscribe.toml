@@ -1,0 +1,4 @@
+# The firmware's configuration header is generated when the image is assembled for an airframe, at deployment
+# (`load`), so the build consumes `buildVar:`/`buildExports:` at that stage (ADR-SYS-BT-003 decision 4).
+[variability]
+build_stage = "load"

@@ -63,6 +63,7 @@ table or key, `type:` an element type, `value:` a value form of an existing fiel
 | `parameterDrives` | 0.67.0 | `FeatureDef.parameters[].drives` | GH #618, ADR-SYS-HPLE-002 |
 | `planningAcceptance` | 0.67.0 | `PlanningItem.acceptance`<br>`PlanningItem.evidence[].criterion` | GH #624 |
 | `planningPriority` | 0.67.0 | `PlanningItem.priority` | GH #622 |
+| `realisationStage` | 0.67.0 | `*.realisedAt`<br>`config:[variability] build_stage` | GH #616, ADR-SYS-BT-003 |
 | `recurrence` | 0.67.0 | `TestCase.recurs`<br>`PlanningItem.recurs`<br>`PlanningItem.completions`<br>`ReviewRecord.recurs`<br>`ReviewRecord.repeats`<br>`config:[due]`<br>`config:[types.<Name>] recurs\|doneField`<br>`config:[types.<Name>.fields.<f>] expires\|lead`<br>`value:<declared type>.recurs\|completions` | GH #638, ADR-SYS-RECUR-001 |
 | `requirementLint` | 0.67.0 | `Requirement.earsPattern`<br>`Requirement.lintWaivers`<br>`type:Term`<br>`type:Glossary`<br>`Term.synonyms`<br>`Term.acronym`<br>`Term.avoid`<br>`Term.replacedBy`<br>`Glossary.terms`<br>`config:[reqLint]` | GH #586 |
 | `residualConstraints` | 0.67.0 | `config:[variability] residual_constraints` | GH #632 |

@@ -535,6 +535,28 @@ fn of_text(e: &RawElement) -> Vec<Placeholder> {
     v
 }
 
+/// The placeholders in the state-machine parts of `e` (its guards, effects, variables, entry action and injection),
+/// where [`substitute_machine`] replaces them (GH #616: a realisation consumes what its machine reads).
+pub fn of_machine(e: &RawElement) -> Vec<Placeholder> {
+    fn walk(v: &serde_yaml::Value, out: &mut Vec<Placeholder>) {
+        match v {
+            serde_yaml::Value::String(s) if s.contains("{{") => out.extend(find(s)),
+            serde_yaml::Value::Sequence(xs) => xs.iter().for_each(|x| walk(x, out)),
+            serde_yaml::Value::Mapping(m) => m.iter().for_each(|(_, x)| walk(x, out)),
+            _ => {}
+        }
+    }
+    let fm = &e.frontmatter;
+    let mut out = Vec::new();
+    for list in [fm.sub_states.as_ref(), fm.transitions.as_ref(), fm.variables.as_ref()].into_iter().flatten() {
+        list.iter().for_each(|v| walk(v, &mut out));
+    }
+    for v in [fm.initial_effect.as_ref(), fm.entry_action.as_ref(), fm.injection.as_ref()].into_iter().flatten() {
+        walk(v, &mut out);
+    }
+    out
+}
+
 /// Every placeholder an element uses: [`of_text`] and the values bound to a parameter ([`value_uses`], GH #601).
 pub fn of_element(e: &RawElement) -> Vec<Placeholder> {
     let mut v = of_text(e);

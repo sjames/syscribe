@@ -29,6 +29,7 @@ computed by the tool and never authored.
 | `isVariation` | Def/Usage | bool | `false` |
 | `isVariant` | Usage | bool | `false` |
 | `isComplete` | Usage, Package `_index.md` | bool | absent — opt-in: the usage (every usage beneath the package or the usage) gives every mandatory inherited attribute a value, every mandatory reference a target and every mandatory part/item/port enough usages, else W685 |
+| `realisedAt` | Def/Usage | string | absent — on a SysML definition or usage (not a requirement, concern, view or metadata kind: `W047`); the latest stage of `binding-times` at which the element's realisation accepts a variability decision (`compile` #ifdef, `load` read at boot, `runtime`); inherited via `typedBy:` then `supertype:`; unknown stage `E230`, elsewhere `W047`; checked against what it consumes: `E765`/`W758`/`E766` (§9.10a) |
 | `isIndividual` | Occurrence | bool | `false` |
 | `isReadonly` | Usage | bool | `false` |
 | `isDerived` | Usage | bool | `false` |

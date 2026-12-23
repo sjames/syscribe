@@ -2697,15 +2697,16 @@ fn main() {
                     .map(|w| w[1].as_str())
                     .unwrap_or("");
                 let no_validate = subcommand_args.iter().any(|a| a == "--no-validate");
+                let allow_open = subcommand_args.iter().any(|a| a == "--allow-open");
                 if all {
                     build_config::cmd_build_config_all(&elems, &vcfg, format, prefix, no_validate);
                 } else {
                     if conf.is_empty() || conf.starts_with("--") {
-                        eprintln!("Usage: syscribe -m <root> build-config --config <id> --format <fmt> [--prefix <p>] [--no-validate]");
+                        eprintln!("Usage: syscribe -m <root> build-config --config <id> --format <fmt> [--prefix <p>] [--no-validate] [--allow-open]");
                         eprintln!("       syscribe -m <root> build-config --all-configs [--format json] [--prefix <p>] [--no-validate]");
                         std::process::exit(1);
                     }
-                    build_config::cmd_build_config(&elems, &vcfg, conf, format, prefix, no_validate);
+                    build_config::cmd_build_config(&elems, &vcfg, conf, format, prefix, no_validate, allow_open);
                 }
             }
             "path-for" => {

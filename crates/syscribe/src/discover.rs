@@ -288,6 +288,8 @@ pub fn cmd_feature(elements: &[RawElement], arg: &str, json: bool) {
     let consumers = syscribe_model::placeholders::consumers(elements, &resolver, q);
     // GH #612 (REQ-TRS-BT-044 #feature): per entry, as the Gates section lists entries.
     let consumer_entries = syscribe_model::placeholders::consumer_entries(elements, &resolver, q);
+    // GH #616 (REQ-TRS-BT-049 #feature): the realisations that consume the feature or a parameter, with their stage.
+    let realisations = syscribe_model::realisation::feature_consumers(elements, q);
     let selecting_cfgs: Vec<&RawElement> = elements
         .iter()
         .filter(|e| is_type(e, ElementType::Configuration))
@@ -338,6 +340,10 @@ pub fn cmd_feature(elements: &[RawElement], arg: &str, json: bool) {
         if consumer_entries != consumers {
             doc["parameterConsumerEntries"] = json!(consumer_entries);
         }
+        // additive (GH #616): `""` is the feature's own selection
+        if !realisations.is_empty() {
+            doc["realisations"] = json!(realisations);
+        }
         println!("{}", serde_json::to_string_pretty(&doc).unwrap());
         return;
     }
@@ -385,6 +391,14 @@ pub fn cmd_feature(elements: &[RawElement], arg: &str, json: bool) {
             let cells: Vec<String> =
                 per.iter().map(|(c, v)| format!("{c} = {}", v.as_deref().unwrap_or("(unbound)"))).collect();
             println!("- {p}: {}", if cells.is_empty() { "(no configuration selects this feature)".to_string() } else { cells.join("; ") });
+        }
+    }
+    if !realisations.is_empty() {
+        println!();
+        println!("## Realisations");
+        for (k, cs) in &realisations {
+            let what = if k.is_empty() { "(selection)" } else { k.as_str() };
+            println!("- {what}: {}", cs.join(", "));
         }
     }
     println!();

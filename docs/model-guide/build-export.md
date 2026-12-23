@@ -240,7 +240,27 @@ Output:
 #define MY_APP_RADAR_MAX_RANGE 150
 ```
 
-## 7. Validation: E050 and W050
+## 7. A staged Configuration and the build stage
+
+A `Configuration` with `bindingStage:` decides only what its stage can (see [Variability — Binding time](variability.md)). `build-config` writes what it has decided:
+
+- a feature that no Configuration of the chain has decided yet is **undecided**, not deselected: its `whenDeselected` value is not written;
+- a parameter still open at the stage has no value: its `default:` is not written as one;
+- a calculation reading such a parameter is open too.
+
+These variables are listed on standard error and left out (exit 0). `--allow-open` writes each one after a comment marked `open`, followed by the default as a provisional value when there is one; `--format json` lists them under `"open"`, never in `"vars"`.
+
+```bash
+syscribe -m examples/staged-configuration/model build-config --config CONF-UAV-BUILD-001 --format env
+# stderr: build-config: 'CONF-UAV-BUILD-001' (bindingStage compile) leaves 1 build variable(s) open — not written (--allow-open writes them marked):
+#           MOTOR_KV — 'Features::Propulsion.motorKV', binding window compile..load, open at compile
+syscribe -m examples/staged-configuration/model build-config --config CONF-UAV-DEPLOY-001 --format env
+# export MOTOR_KV=1000
+```
+
+The build consumes its variables at the **build stage**: `[variability] build_stage = "<stage>"` in `.syscribe.toml`, default `compile` (a name that is not a stage is `W757`). A build variable on a feature or parameter whose window opens after the build stage is `E765` — nothing the build reads can carry the decision — and one a staged Configuration leaves undecided at the build stage is `E766`; `build-config` refuses a Configuration with either (spec §9.10a *Realisation stage*, `ADR-SYS-BT-003`).
+
+## 8. Validation: E050 and W050
 
 ### E050 — conflicting variable from two selected features
 

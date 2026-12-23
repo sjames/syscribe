@@ -277,6 +277,71 @@
           }
         }
       }
+    },
+    "realisation": {
+      "type": "object",
+      "description": "GH #616 (ADR-SYS-BT-003): the element's realisation stage and what it consumes. Present for a design element with an effective realisedAt:, and for a FeatureDef whose build variable reads an item with a binding window; absent otherwise.",
+      "required": [
+        "stage",
+        "derived",
+        "consumes"
+      ],
+      "properties": {
+        "stage": {
+          "type": "string",
+          "description": "The effective realisedAt: (own, typedBy:, supertype:), or the build stage for a build variable."
+        },
+        "derived": {
+          "type": "boolean",
+          "description": "True when the stage is the build stage ([variability] build_stage), not a stated realisedAt:."
+        },
+        "consumes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "item",
+              "kind",
+              "window",
+              "via"
+            ],
+            "properties": {
+              "item": {
+                "type": "string",
+                "description": "A feature's qualified name, or <FeatureDef qname>.<param>."
+              },
+              "kind": {
+                "enum": [
+                  "feature",
+                  "parameter"
+                ]
+              },
+              "window": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The item's binding window; null when none is declared."
+              },
+              "via": {
+                "type": "string",
+                "description": "How it is consumed (through its appliesWhen:, through a placeholder, through consumedBy:, …)."
+              },
+              "late": {
+                "type": "boolean",
+                "description": "With --config only: the Configuration leaves it undecided at the stage (validate: E766)."
+              },
+              "decidedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "With --config only: the stage of the Configuration of the chain that decided it; null when open or decided by an unstaged one."
+              }
+            }
+          }
+        }
+      }
     }
   }
 }

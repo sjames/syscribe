@@ -368,6 +368,7 @@ On a `TestCase`, an `extRef` is also the key a test tool can put in a result: `i
 | `isVariation` | bool | optional | `false` | `variation` keyword; element is a variation point (§9.1). Also a `features:` entry key: an inline variation whose nested entries are its variants (§9.2a) |
 | `isVariant` | bool | optional | `false` | `variant` keyword; element is one variant within a variation |
 | `isComplete` | bool | optional | absent | On a usage or a package `_index.md`: the usage (or every usage beneath the package or the usage, GH #627) gives a value for every mandatory attribute, a target for every mandatory reference and enough usages for every mandatory part, item and port it inherits, else `W685` (§8.5.4); the nearest explicit value wins. Not SysML v2 syntax (a Syscribe check). `W047` on any other type |
+| `realisedAt` | string | optional | absent | On a SysML definition or usage that realises architecture or behaviour: the latest stage of the binding-time vocabulary (§9.7) at which its realisation can still accept a variability decision (`#ifdef` → `compile`, a parameter file read at boot → `load`). Inherited through `typedBy:` and `supertype:`; checked against the windows of what the element consumes (`E765`/`W758`/`E766`, §9.10a *Realisation stage*). Not a stage: `E230`. `W047` on a native process type, a requirement/concern/view/metadata kind, a `FeatureDef`, a `Configuration` or a package |
 | `isIndividual` | bool | optional | `false` | `individual` keyword on occurrence *usages*; declares that this usage represents a specific unique individual, not an abstract role. Applies to usages only (for definitions use `type: IndividualDef`). Implies multiplicity `"0..1"` at most (an upper bound above 1 is not currently diagnosed). |
 | `isReadonly` | bool | optional | `false` | `readonly` keyword; usage value cannot be changed after initialization |
 | `isDerived` | bool | optional | `false` | `derived` keyword; value is fully determined by an expression |
@@ -6939,6 +6940,36 @@ For one Configuration the variables are resolved in a fixed order, last writer w
 - `E050` — one variable receives **different** values from two or more selected features' `buildExports:`, parameters or calculations, and the Configuration's `buildOverrides:` does not name it. Equal values are no conflict. Reported by `validate` (per Configuration) and by `build-config`, which then refuses to emit that Configuration (`--all-configs` gives its entry an `"error"` field).
 - `E248` / `E251` — a derived parameter / a calculation exported with `buildVar:` cannot be evaluated.
 - `W050` — a selected feature contributes no build variable. Catalogued, computed by the resolver, but **not currently emitted** by any command.
+- `E765` / `E766` — a build variable whose feature or parameter the build cannot have decided (see *Realisation stage* below). `build-config --config` refuses to emit a Configuration with either.
+
+**A staged Configuration.** For a Configuration with `bindingStage:` (§9.8) the selection is the effective selection *at its stage*: a feature whose window has not opened by then and that no Configuration of the chain decided is **undecided**, not deselected, and a parameter still open at the stage has no decided value — its `default:` is not one. The build variables of an undecided feature (its `buildExports:`, and the `buildVar:` of its parameters), of an open parameter and of a calculation that reads one are **open**: `build-config` does not write them and names them on standard error (exit 0). `--allow-open` writes each one after a comment line marked `open` (the variable, its item and its window), followed by the provisional value — a parameter's default — when there is one; `--format json` lists them in an `"open"` array instead and never in `"vars"`, and `--all-configs` gives an entry an `"open"` field. A variable the Configuration's `buildOverrides:` names is decided by it. An unstaged Configuration decides everything and reads as before.
+
+### Realisation stage (`realisedAt:`, `ADR-SYS-BT-003`)
+
+A binding window (§9.7) says when the product line *allows* a decision; the mechanism that *uses* it fixes the latest stage at which its asset can still accept it. A `#ifdef` accepts a decision only by `compile`; a value read from a parameter file at boot accepts it until `load`.
+
+**The field.** `realisedAt: <stage>` (a stage of the effective binding-time vocabulary, else `E230`) may be stated on any SysML definition or usage that realises architecture or behaviour — `PartDef`/`Part`, `StateDef`/`State`, `ActionDef`/`Action`, `PortDef`, `InterfaceDef`, `CalculationDef`, `ConstraintDef`, `AttributeDef` and the other definition and usage kinds. On a native process type (`Requirement`, `TestCase`, `ADR`, `PlanningItem`, …), on `RequirementDef`/`ConcernDef`/`ViewDef`/`MetadataDef`/`RenderingDef` and their usages, on a `FeatureDef`, a `Configuration` or a package, and as a key of a `features:` entry, it is `W047`. It is not part of the feature model's contract: it changes no `params export` output and no `contractHash`.
+
+**Effective stage.** An element's own `realisedAt:`, else that of the definition it is `typedBy:`, else that of the nearest element of its `supertype:` chain that states one. A **build variable** has a derived stage, the **build stage**: `[variability] build_stage = "<stage>"` in `.syscribe.toml` (default `compile`; a name that is not a stage is `W757` and the default stays).
+
+**What a consumer consumes.**
+
+| Consumer | Items |
+|---|---|
+| A design element with an effective stage | the features of its effective `appliesWhen:` (§9.10) and of each entry's gate (§9.6, `features[].appliesWhen`); the parameters its `{{Feature.param}}` placeholders read (body, `features:` values, state-machine fields); the parameters whose `consumedBy:` names it, or names a path equal to or under a path its `implementedBy:` names |
+| `buildExports:` on a `FeatureDef` | the feature's own selection |
+| `buildVar:` on a parameter | the parameter's value |
+| `buildVar:` on a `CalculationDef` | every parameter its body reads, through the calculations it calls |
+
+A parameter is followed to where its value comes from: a driven parameter (`drives:`, `bindTo:`) to its driver, a derived parameter (`derivedFrom:`) to its inputs. An item without a window, and a consumer without a stage, take part in none of the checks below. `realisedAt: runtime` never conflicts.
+
+**Checks.**
+
+- `E765` — the consumer's stage is **earlier** than the opening of the window of an item it needs **in every product**: a gate's feature counts only as a top-level conjunct (`A and not B` needs both `A` and `B` decided; `A or B` needs neither alone). No product can decide the item while the realisation can still accept it. A declaration check, like `E229`.
+- `W758` — the window contains the consumer's stage but **reaches past** it: a product that decides the item later cannot reach the realisation. Dormant unless both ends state a stage; not raised for a `draft` consumer; gate with `--deny W758`.
+- `E766` — a staged `Configuration` (§9.8) at or past the consumer's stage, in which the consumer is present (its gate is not false at the Configuration's stage), leaves an item undecided at the consumer's stage: an open feature that leaves the consumer's gate undecided, or a parameter (not fixed, of a feature not deselected) whose window reaches past the stage and that no Configuration of the chain at that stage or earlier binds. Reported once, on the earliest Configuration of the `derivedFrom:` chain that leaves it so; a pair already `E765` is not repeated. A Configuration cannot waive it.
+
+**Readers.** `show <elem>` reports the effective stage (`derived` for a build variable) and each consumed item with its window and how it is consumed; under `--config <CONF>`, the stage that decided each item and whether it is late there (`show --json`: `realisation: {stage, derived, consumes: [{item, kind, window, via, decidedAt?, late?}]}`). `feature <F>` lists the consumers of the feature and of each parameter with their stage. The generator request (§9.8, `generator_api`) gives a feature or parameter `latestAccepted`, the earliest stage among its consumers present in the Configuration; it is omitted when none states one, so a model without `realisedAt:` keeps its `contractHash`.
 
 ## 9.11 PLE Validation Rules
 
@@ -7038,7 +7069,7 @@ For one Configuration the variables are resolved in a fixed order, last writer w
 | `W048` | (§9.6a) `featureTree:`/`crossTreeConstraints:` is declared on an element whose `type:` is not `FeatureModel`, or `parameterConstraints:` on anything other than `Package`/`LibraryPackage`/`Namespace`/`FeatureModel`, or `exports:` on anything other than `Package`/`LibraryPackage` (§14.7) — inert, ignored. |
 
 > **Implementation note.** Rules split across commands/modes:
-> - **`validate`** (per-element, always on) enforces the single-level parameter binding rules `E203`–`E206`, the unresolved-path error `E222`, `W017`, the binding-time rules `E230` (invalid stage), `E750` (inverted window), `E229` (a dependent's window closes before its dependency's opens) and `W027` (Configuration binds a `runtime` parameter; `W017` is suppressed for `runtime`), the Configuration-inheritance rules `E215`/`E234`–`E237` (§9.8), and configuration validity `E216`–`E220`/`E244` (§9.8 *Validity against the feature model*; shared with `feature-check`). Every per-Configuration rule reads the **effective** (inherited + own) selection and bindings.
+> - **`validate`** (per-element, always on) enforces the single-level parameter binding rules `E203`–`E206`, the unresolved-path error `E222`, `W017`, the binding-time rules `E230` (invalid stage), `E750` (inverted window), `E229` (a dependent's window closes before its dependency's opens), the realisation-stage rules `E765`/`W758`/`E766` (§9.10a) and `W027` (Configuration binds a `runtime` parameter; `W017` is suppressed for `runtime`), the Configuration-inheritance rules `E215`/`E234`–`E237` (§9.8), and configuration validity `E216`–`E220`/`E244` (§9.8 *Validity against the feature model*; shared with `feature-check`). Every per-Configuration rule reads the **effective** (inherited + own) selection and bindings.
 > - **`feature-check`** (explicit, holistic) enforces the feature-model-wide rules: `E212` (requires/excludes resolution), `E216`–`E220`/`E244` (configuration validity, shared with `validate`), `E207` (circular `derivedFrom:`), `E202` (driven-parameter range, `drives:`/`bindTo:` range), `E229` (shared with `validate`, which reports it too), `E213` (unresolved **or `::`-member** `parameterConstraints` path), `E221`/`W025` (`parameterConstraints` expression evaluation — shared with `validate`, which reports it too), `W011`/`W012`/`W014`, and `W024` (orphan feature). It **also** re-runs the parameter-binding rules (`E203`–`E206`/`E222`/`W017`) so a product line checked holistically gets the same range/binding enforcement as `validate`.
 > - **`feature-check --deep`** (SAT-backed, over a propositional encoding of the Boolean layer; deterministic; engine is batsat (pure-Rust CDCL) — see `ADR-FM-002`, in the tool-qualification model under `qual/ADRs/`) adds whole-configuration-space analysis: `E223` void model, `E224` dead feature, `E225` invalid configuration (full group/cardinality semantics, for what the direct checks do not report), `W018` false-optional, plus a reported set of *core* features and a conflict-set explanation for each unsatisfiability.
 >
@@ -8008,7 +8039,7 @@ Active only when `.syscribe.toml` declares `[types]`.
 
 Widened: `E005` (lists the declared types), `E004`, `E006`, `E101`, `E007`, `W046`, `E318` and `[linkTypes]` `sourceTypes`/`targetTypes` apply to declared types (§12.10a.4).
 
-#### Binding times (E750–E764, W750–W757, I750, §9.7)
+#### Binding times (E750–E766, W750–W758, I750, §9.7)
 
 Active only when `.syscribe.toml` declares `[bindingTimes]`; the built-in vocabulary is `compile < load < runtime`.
 
@@ -8029,12 +8060,15 @@ Active only when `.syscribe.toml` declares `[bindingTimes]`; the built-in vocabu
 | `E762` | `params check`: a required parameter of the contract is missing from the values file or is still an open `null` placeholder (§9.8) |
 | `E763` | `params check`: the values file's feature toggles, with what the Configuration has closed, break a feature rule (mandatory member, parent, group cardinality, `requires:`, `excludes:`); the message names the features and the code `validate` gives the rule (§9.8) |
 | `E764` | `params check`: the values file's parameter values, with what the Configuration has closed, break a `parameterConstraints:` entry; an entry reading a value the file does not set is undetermined instead (§9.8) |
+| `E765` | A consumer's realisation stage (a design element's effective `realisedAt:`, or the build stage of a build variable) is earlier than the opening of the binding window of an item it needs in every product (§9.10a *Realisation stage*) |
+| `E766` | A staged `Configuration` leaves an item a present consumer reads undecided at the consumer's stage; reported on the earliest Configuration of the chain, not waivable (§9.10a *Realisation stage*) |
 | `W752` | `validate --config` / `residual`: an element references a variant-retained one yet applies only where it does not (their `appliesWhen:` conditions can never hold together), so it relies on the absence of an element the staged projection keeps because its condition is still open (§9.8) |
 | `W753` | A non-draft requirement with a SIL/ASIL/CAL level is influenced — through its `appliesWhen:` or a `{{Feature.param}}` placeholder — by a feature or parameter bound at `load` or later, and no non-draft verifying `TestCase` lists it in `coversVariability:`. Opt-in (draft-suppressed, silent without binding windows); gate with `--deny W753` (§9.8) |
 | `W754` | A `TestCase`'s `coversVariability:` entry names no feature or parameter of the feature model (§9.8) |
 | `W755` | `params check`: as `E764`, for a `parameterConstraints:` entry with `severity: warning`; gate with `--deny W755` (§9.8) |
 | `W756` | Opt-in (`[variability] residual_constraints = true`): a staged, non-draft `Configuration` leaves a constraint its open choices can break or that cannot be decided (`unknown`) — see item 12 of §9.8 *Staged configuration*; gate with `--deny W756` |
-| `W757` | A malformed `[variability]` entry in `.syscribe.toml` (unknown key, non-boolean `residual_constraints`, not a table); ignored (§9.8) |
+| `W757` | A malformed `[variability]` entry in `.syscribe.toml` (unknown key, non-boolean `residual_constraints`, a `build_stage` naming no stage, not a table); ignored (§9.8, §9.10a) |
+| `W758` | As `E765`, where the item's window contains the consumer's stage but reaches past it; dormant unless both state a stage, draft-suppressed (§9.10a *Realisation stage*) |
 | `W750` | A `[bindingTimes.<name>]` entry is malformed — a name that is not a basic name or that redeclares a built-in stage, an unknown key, a non-string value, neither `after:` nor `before:`, a neighbour that is not a declared stage (or is itself ignored), a cyclic order, `after:` not earlier than `before:`, or the same position as another stage (see below); the entry is ignored whole and the rest of the vocabulary stays in force |
 | `W751` | `params check`: the values file was generated from a different model state (its `projection-hash` header differs from the contract's), or carries none — regenerate it with `params export`; gate with `--deny W751` (§9.8) |
 

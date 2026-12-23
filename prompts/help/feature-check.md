@@ -18,6 +18,8 @@ With --deep, runs SAT-backed analysis over the whole configuration space; its
 E225 is raised only for what the direct checks do not already report, and also
 covers a cross-tier constraint (the consolidated selections are fixed facts; the
 lower feature trees are not explored).
+The realisation-stage checks (`realisedAt:` and the build stage against the windows of what
+they consume: E765, W758, E766; GH #616) belong to `validate`, not to feature-check.
 
 ## OPTIONS
     --deny <CODES>         Treat the listed warning codes as gate failures (exit 2);

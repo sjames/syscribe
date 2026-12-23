@@ -50,6 +50,7 @@ const BACKFILL: &[(&str, &str)] = &[
     ("parameterDrives", "0.67.0"),
     ("crossTierConstraints", "0.67.0"),
     ("featureExports", "0.67.0"),
+    ("realisationStage", "0.67.0"),
     ("parameterDerivedFrom", "0.61.0"),
     ("calculationBuildVar", "0.61.0"),
     ("amendments", "0.59.0"),

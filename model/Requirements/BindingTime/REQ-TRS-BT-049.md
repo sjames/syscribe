@@ -15,9 +15,9 @@ tags:
 
 Syscribe shall report each consumer's mechanism stage and the items it consumes in `show`, `feature` and the generator request, with additive output only (`ADR-SYS-BT-003` decision 8 and question 4).
 
-1. {#show} **`show`.** `show <Elem>` prints the effective `realisedAt:` (marked `derived` for a build variable's `FeatureDef`) and each consumed item with its window; with `--config`, an item that is `E766` in that Configuration is marked `late`. `--json` carries an optional `realisation` object `{stage, derived, consumes: [{item, kind, window, decidedAt, late}]}`.
+1. {#show} **`show`.** `show <Elem>` prints the effective `realisedAt:` (marked `derived` for a build variable's `FeatureDef`) and each consumed item with its window; with `--config`, an item that is `E766` in that Configuration is marked `late`. `--json` carries an optional `realisation` object `{stage, derived, consumes: [{item, kind, window, via, decidedAt, late}]}`, with `decidedAt` and `late` only under `--config`.
 2. {#feature} **`feature <F>`.** Each consumer of the feature or of one of its parameters is listed with its stage in brackets.
-3. {#contract} **Contract.** Each `parameters[]` and `features[]` item of the generator request carries an optional `latestAccepted`: the earliest mechanism stage among the consumers present in the Configuration, omitted when no consumer states one.
+3. {#contract} **Contract.** Each `parameters[]` and `features[]` item of the generator request that has a window carries an optional `latestAccepted`: the earliest mechanism stage among the consumers present in the Configuration at its stage, omitted when no consumer states one.
 4. {#unchanged} **Unchanged output.** For a model with no `realisedAt:` and no windowed build variable, `show`, `feature` and the generator request's `contractHash` are identical to the output before this change.
 
 **Acceptance criteria:**

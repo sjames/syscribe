@@ -230,6 +230,7 @@ fn spec_for(cmd: &str) -> Option<Spec> {
             ("--format", Value),
             ("--prefix", Value),
             ("--no-validate", Switch),
+            ("--allow-open", Switch),
         ],
         "stats" => &[
             ("--json", Switch),

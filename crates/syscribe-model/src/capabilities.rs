@@ -227,6 +227,13 @@ pub const REGISTRY: &[Capability] = &[
         uses_element: Some(|e| matches!(e.frontmatter.element_type, Some(ElementType::Package | ElementType::LibraryPackage)) && e.frontmatter.exports.is_some()),
         ..cap("featureExports", "0.67.0", &["Package.exports", "LibraryPackage.exports"], "GH #618, ADR-SYS-HPLE-002")
     },
+    // An older release reports W047 on every `realisedAt:` and W757 on `[variability] build_stage`, and checks no
+    // build variable against the binding windows (ADR-SYS-BT-003).
+    Capability {
+        uses_element: Some(|e| e.frontmatter.realised_at.is_some()),
+        uses_config: Some(|t| has_key(t, "variability", &["build_stage", "buildStage"])),
+        ..cap("realisationStage", "0.67.0", &["*.realisedAt", "config:[variability] build_stage"], "GH #616, ADR-SYS-BT-003")
+    },
     // A model that declares element types needs a release that reads `[types]`; an older one reports E005 on
     // every element of them (ADR-SYS-USERTYPE-001 D6).
     Capability {

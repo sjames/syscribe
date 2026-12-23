@@ -43,8 +43,8 @@ featureTree:
         range: "10..=5000"
         default: 1000
         isRequired: true
-        bindingTime: load
-        buildVar: WDT_TIMEOUT_MS
+        bindingTime: compile     # a build variable: the build consumes it, so it is decided by compile
+        buildVar: WDT_TIMEOUT_MS  # (a load-time window here is E765, ADR-SYS-BT-003)
       - name: mode
         type: ScalarValues::String
         enumValues: ["window", "simple"]

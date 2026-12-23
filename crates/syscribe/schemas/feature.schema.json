@@ -61,6 +61,16 @@
         }
       }
     },
+    "realisations": {
+      "type": "object",
+      "description": "GH #616 (ADR-SYS-BT-003): the realisations that consume the feature (key \"\") or a parameter (key: its name), each `Elem [stage]` or `buildVar VAR [stage, derived]`. Present only when there is one.",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
     "parameterValues": {},
     "schemaVersion": {
       "const": "1.0"

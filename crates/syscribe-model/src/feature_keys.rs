@@ -151,6 +151,9 @@ pub fn message(u: &Unknown) -> String {
             u.entry
         );
     }
+    if u.key == crate::realisation::FIELD {
+        return crate::realisation::entry_message(&u.entry);
+    }
     if is_binding_time_key(&u.key) {
         // GH #612 (ADR-SYS-BT-002 decision 1): an entry has no binding time of its own.
         return format!(

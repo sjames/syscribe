@@ -23,8 +23,26 @@ pub type BuildVars = BTreeMap<String, serde_yaml::Value>;
 pub struct BuildConfigResult {
     /// The resolved variable set (alphabetical).
     pub vars: BuildVars,
-    /// E050 (conflict) and W050 (no build mapping) findings from this resolution.
+    /// E050 (conflict), W050 (no build mapping) and, for a build variable, E765/E766 (GH #616) findings from this
+    /// resolution.
     pub findings: Vec<Finding>,
+    /// The build variables a staged Configuration leaves open at its own stage (GH #616, `REQ-TRS-BT-048
+    /// #buildconfig`): not in `vars`; `build-config --allow-open` writes them marked. Alphabetical by variable.
+    pub open: Vec<OpenVar>,
+    /// The Configuration's `bindingStage:`, when it is staged.
+    pub stage: Option<String>,
+}
+
+/// A build variable whose item is still open at the Configuration's stage.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OpenVar {
+    pub var: String,
+    /// The feature (`buildExports:`), the parameter key (`buildVar:`) or the calculation it comes from.
+    pub item: String,
+    /// The item's binding window (`compile..load`), when it declares one.
+    pub window: Option<String>,
+    /// The provisional value (a parameter's default); `None` when there is none.
+    pub value: Option<serde_yaml::Value>,
 }
 
 // ── Internal helper types ─────────────────────────────────────────────────────
@@ -161,13 +179,33 @@ pub fn resolve(elements: &[RawElement], conf_id: &str) -> Result<BuildConfigResu
         .ok_or_else(|| format!("Configuration '{}' not found", conf_id))?;
 
     let cfg_file = cfg.file_path.clone();
+    let cfg_idx = elements.iter().position(|e| std::ptr::eq(e, cfg)).unwrap_or_default();
 
     // ── Canonicalize feature selections (id → qname) ─────────────────────────
     let feat_alias = crate::variability::feature_id_to_qname(elements);
-    let selections = crate::variability::canon_selection(
+    let mut selections = crate::variability::canon_selection(
         &cfg.frontmatter.feature_selections(),
         &feat_alias,
     );
+
+    // ── A staged Configuration (GH #616, REQ-TRS-BT-048 #buildconfig): the selection and the values it has decided at
+    // its own stage. An undecided feature is not deselected, and an open parameter's default is not its value: their
+    // build variables are left out and reported as open.
+    let stage = crate::staging::stage_of(cfg).ok().flatten();
+    let mut undecided: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut open_params: BTreeMap<String, Option<String>> = BTreeMap::new();
+    if let Some(st) = stage {
+        let r = crate::resolved_variability::resolve(elements, cfg_idx, Some(st));
+        selections = r
+            .features
+            .iter()
+            .map(|f| (f.qname.clone(), f.state == crate::resolved_variability::FeatureState::Selected))
+            .collect();
+        undecided = r.features.iter().filter(|f| f.state == crate::resolved_variability::FeatureState::Undecided).map(|f| f.qname.clone()).collect();
+        open_params = r.params.iter().filter(|p| p.open).map(|p| (format!("{}.{}", p.feature_qname, p.name), p.window.map(|w| w.describe()))).collect();
+    }
+    let feature_window = |q: &str| crate::staging::feature_windows(elements).get(q).map(|w| w.describe());
+    let mut open: Vec<OpenVar> = Vec::new();
 
     // ── Collect FeatureDefs ───────────────────────────────────────────────────
     let feat_defs: Vec<&RawElement> = elements
@@ -199,6 +237,10 @@ pub fn resolve(elements: &[RawElement], conf_id: &str) -> Result<BuildConfigResu
         }
 
         for export in &exports {
+            if undecided.contains(qname.as_str()) {
+                open.push(OpenVar { var: export.var.clone(), item: qname.clone(), window: feature_window(qname), value: None });
+                continue;
+            }
             if selected {
                 conflict_tracker
                     .entry(export.var.clone())
@@ -255,6 +297,16 @@ pub fn resolve(elements: &[RawElement], conf_id: &str) -> Result<BuildConfigResu
     for fd in &feat_defs {
         let qname = &fd.qualified_name;
         let selected = selections.get(qname.as_str()).copied().unwrap_or(false);
+        if undecided.contains(qname.as_str()) {
+            // whether the variable exists at all is still open
+            for (encoded, _) in param_build_vars(fd) {
+                let (build_var, param_name) = encoded.split_once('\0').unwrap_or((&encoded, ""));
+                let key = format!("{qname}.{param_name}");
+                let window = open_params.get(&key).cloned().flatten().or_else(|| feature_window(qname));
+                open.push(OpenVar { var: build_var.to_string(), item: key, window, value: None });
+            }
+            continue;
+        }
         if !selected {
             continue;
         }
@@ -282,8 +334,13 @@ pub fn resolve(elements: &[RawElement], conf_id: &str) -> Result<BuildConfigResu
                     }
                 }
             }
+            let key = format!("{qname}.{param_name}");
+            if let Some(window) = open_params.get(&key) {
+                open.push(OpenVar { var: build_var.to_string(), item: key, window: window.clone(), value: val });
+                continue;
+            }
             if let Some(v) = val {
-                later_exports.entry(build_var.to_string()).or_default().push((v.clone(), format!("{qname}.{param_name}")));
+                later_exports.entry(build_var.to_string()).or_default().push((v.clone(), key));
                 vars.insert(build_var.to_string(), v);
             }
         }
@@ -297,8 +354,23 @@ pub fn resolve(elements: &[RawElement], conf_id: &str) -> Result<BuildConfigResu
     if !calcs.is_empty() {
         let mut env = crate::constraints::attribute_env(elements);
         env.extend(crate::constraints::config_env(elements, &resolver, cfg));
+        // A calculation that reads a parameter still open at the Configuration's stage is open too (GH #616).
+        let calc_reads: std::collections::HashMap<String, Vec<String>> = if open_params.is_empty() {
+            Default::default()
+        } else {
+            crate::realisation::Index::new(elements)
+                .consumers()
+                .into_iter()
+                .filter(|c| c.mechanism == crate::realisation::Mechanism::CalculationBuildVar)
+                .map(|c| (c.qname, c.edges.into_iter().map(|e| e.item).collect()))
+                .collect()
+        };
         for def in calcs {
             let build_var = def.frontmatter.build_var.clone().unwrap_or_default();
+            if let Some(k) = calc_reads.get(&def.qualified_name).and_then(|ks| ks.iter().find(|k| open_params.contains_key(*k))) {
+                open.push(OpenVar { var: build_var, item: def.qualified_name.clone(), window: open_params.get(k).cloned().flatten(), value: None });
+                continue;
+            }
             let unit = def.frontmatter.unit.as_deref().map(|u| u.strip_prefix("SI::").unwrap_or(u));
             let outcome = crate::constraints::eval_calculation(elements, def, &[], &env).and_then(|v| match &v {
                 crate::expr::Value::Num(q) => {
@@ -350,6 +422,13 @@ pub fn resolve(elements: &[RawElement], conf_id: &str) -> Result<BuildConfigResu
             }
         }
     }
+    // A variable the Configuration overrides is decided by it, open or not.
+    open.retain(|o| !vars.contains_key(&o.var));
+    open.sort_by(|a, b| a.var.cmp(&b.var));
+    open.dedup_by(|a, b| a.var == b.var);
+
+    // ── E765/E766: a build variable whose item the build cannot have (GH #616, REQ-TRS-BT-048 #buildconfig) ──
+    findings.extend(crate::realisation::build_findings(elements, cfg_idx));
 
     // ── W050: selected features with no build mapping (opt-in) ───────────────
     for fd in &feat_defs {
@@ -368,7 +447,7 @@ pub fn resolve(elements: &[RawElement], conf_id: &str) -> Result<BuildConfigResu
         }
     }
 
-    Ok(BuildConfigResult { vars, findings })
+    Ok(BuildConfigResult { vars, findings, open, stage: stage.map(|s| s.name()) })
 }
 
 /// Validate `buildExports` across all `Configuration` elements and emit `E050`

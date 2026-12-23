@@ -925,6 +925,9 @@ impl ValidateConfig {
         let Traceability { breakdown_adr_optional, require_amendments, require_reviewed_links, uncount_unattributed_links, problems: traceability_problems } = load_traceability(&root);
         let planning = PlanningPolicy::load(&root);
         let variability = VariabilityPolicy::load(&root);
+        // GH #616 — the build stage of build variables, for consumers that carry no config (an absent key installs
+        // the default, clearing any prior).
+        crate::realisation::install_build_stage(variability.build_stage.as_deref());
         let references = crate::req_items::ReferencesConfig::load(&root);
         let req_lint = crate::req_lint::ReqLintConfig::load(&root);
         let transfer = crate::evidence_transfer::TransferSettings::load(&root);
@@ -1445,9 +1448,15 @@ fn load_traceability(model_root: &Path) -> Traceability {
 /// feature rule or a `parameterConstraints:` entry (what `residual` lists under "constraints the open
 /// choices can break"). Keys are accepted in snake_case or camelCase. A malformed value or unknown key
 /// is ignored and reported as `W757`.
+///
+/// `build_stage` (GH #616, `ADR-SYS-BT-003` decision 4, `REQ-TRS-BT-046 #build`) names the stage at which the build
+/// consumes `buildExports:`/`buildVar:` — the derived mechanism stage of a build variable. A name the binding-time
+/// vocabulary lacks, or a value that is not a string, is `W757` and the default (`compile`) applies.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct VariabilityPolicy {
     pub residual_constraints: bool,
+    /// The declared `build_stage`, when it names a stage of the vocabulary; `None` means `compile`.
+    pub build_stage: Option<String>,
     pub problems: Vec<String>,
 }
 
@@ -1469,7 +1478,18 @@ impl VariabilityPolicy {
                     Some(b) => p.residual_constraints = b,
                     None => p.problems.push(format!("[variability] {k} must be true or false, got {v}")),
                 },
-                other => p.problems.push(format!("[variability] unknown key '{other}' (known: residual_constraints)")),
+                "build_stage" | "buildStage" => {
+                    let vocab = crate::binding_time::BindingTimeVocab::load(model_root);
+                    match v.as_str() {
+                        Some(name) if vocab.rank_of(name).is_some() => p.build_stage = Some(name.to_string()),
+                        Some(name) => p.problems.push(format!(
+                            "[variability] {k} '{name}' is not a stage of the binding-time vocabulary ({}) — the build stage stays compile",
+                            vocab.names_hint()
+                        )),
+                        None => p.problems.push(format!("[variability] {k} must be a string naming a stage, got {v} — the build stage stays compile")),
+                    }
+                }
+                other => p.problems.push(format!("[variability] unknown key '{other}' (known: residual_constraints, build_stage)")),
             }
         }
         p

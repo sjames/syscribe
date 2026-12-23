@@ -14,6 +14,10 @@ the elements whose `features:` usage entry or Attribute value is bound to a para
 (`value: "{{Features::F.p}}"`), listed per entry (`rateHz: Design::Drone.telemRate`, GH #612);
 an element that reads the parameter in text is listed by its qualified name. `--json` keeps
 `parameterConsumers` (elements) and adds `parameterConsumerEntries` (per entry) when they differ. The argument may be the qualified name, the bare name or the stable `FEAT-*` id.
+A `## Realisations` section lists the realisations that consume the feature's selection
+`(selection)` or a parameter, each with its stage (`motorKV: Design::Esc [compile], buildVar MOTOR_KV
+[compile, derived]`; GH #616, ADR-SYS-BT-003); `--json` adds `realisations` (`""` keys the
+selection) when there is one.
 Errors (exit 1) on a non-FeatureDef arg.
 
 ## EXAMPLES

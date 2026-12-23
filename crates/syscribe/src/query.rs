@@ -733,6 +733,12 @@ pub fn show_json(elements: &[RawElement], resolver: &Resolver, full: &[RawElemen
             v["entryBindings"] = serde_json::json!(bs.iter().map(|b| b.to_json()).collect::<Vec<_>>());
         }
     }
+    // GH #616 (REQ-TRS-BT-049 #show): the realisation stage and what it consumes, read on the base model; under
+    // `--config`, what that Configuration leaves late. Omitted for an element that is not a consumer.
+    let cfg_idx = config.and_then(|c| syscribe_model::entry_binding::config_index(full, c));
+    if let Some(r) = syscribe_model::realisation::realisation_of(full, &elem.qualified_name, cfg_idx) {
+        v["realisation"] = r.to_json();
+    }
     println!("{}", serde_json::to_string_pretty(&v).unwrap_or_default());
 }
 
@@ -1305,6 +1311,35 @@ pub fn cmd_show(
             }
         }
     }
+    }
+
+    // Realisation (GH #616, REQ-TRS-BT-049 #show): the latest stage the element's realisation accepts a decision, and
+    // each item it consumes with its window; under `--config`, the items that Configuration leaves late.
+    {
+        let full = lens.map(|(_, f)| f).unwrap_or(elements);
+        let cfg_idx = lens.and_then(|(c, f)| syscribe_model::entry_binding::config_index(f, c));
+        if let Some(r) = syscribe_model::realisation::realisation_of(full, &elem.qualified_name, cfg_idx) {
+            println!();
+            println!("## Realisation");
+            println!();
+            let how = if r.derived { " (derived: the build stage, `[variability] build_stage`)" } else { "" };
+            println!("- realisedAt: {}{how}", r.stage.name());
+            if r.consumes.is_empty() {
+                println!("- consumes: (nothing with a binding window)");
+            } else {
+                println!("- consumes:");
+                for c in &r.consumes {
+                    let window = c.window.map(|w| format!(" [{}]", w.describe())).unwrap_or_default();
+                    let mark = match (c.late, &c.decided_at) {
+                        (Some(true), Some(at)) => format!(" — late: decided at {at}, after {}", r.stage.name()),
+                        (Some(true), None) => format!(" — late: open at {}", r.stage.name()),
+                        (Some(false), Some(at)) => format!(" — decided at {at}"),
+                        _ => String::new(),
+                    };
+                    println!("  - {} {}{window} {}{mark}", c.kind.name(), c.item, c.via);
+                }
+            }
+        }
     }
 
     // Refined by (MagicGrid «refine», REQ-TRS-MG-001) — the use cases that
@@ -5062,6 +5097,7 @@ name: MyPartDef
 # linkProvenance:   # how a link was asserted, keyed by its target (link-review record; needed for links an agent adds
 #   REQ-PREFIX-001: {method: agent, by: agent-7, date: 2026-01-31}   # under [traceability] require_reviewed_links)
 # isAbstract: false
+# realisedAt: compile    # the latest stage its code accepts a variability decision: compile (#ifdef) | load (read at boot) | runtime; E765/W758/E766 against what it consumes
 # features:
 #   - name: myPort
 #     type: Port
@@ -5084,6 +5120,7 @@ typedBy: SomePackage::SomePartDef
 # multiplicity: "1"
 # subsets: [someFeature]   # as a child of a usage: counts for its owner's part feature someFeature (W685/W686)
 # isComplete: true         # every mandatory attribute, reference and part it inherits is given (W685)
+# realisedAt: load         # overrides the stage of its typedBy: definition (GH #616)
 # domain: system
 # satisfies:
 #   - REQ-PREFIX-001
@@ -5150,6 +5187,7 @@ name: MyInterfaceDef
 #     typedBy: Interfaces::MyPortDef
 #     direction: in
 # implementedBy: include/my_interface.h   # path to header/IDL/source that defines this contract
+# realisedAt: compile    # the latest stage its code accepts a variability decision: compile (#ifdef) | load (read at boot) | runtime; E765/W758/E766 against what it consumes
 ---
 
 Description of this interface definition.
@@ -5181,6 +5219,7 @@ Description of this constraint definition.
         "calculationdef" => r#"---
 type: CalculationDef
 name: MyCalculationDef
+# buildVar: MY_RESULT      # export the result to build-config; read at the build stage ([variability] build_stage, default compile)
 # returnType: ScalarValues::Real
 # parameters:
 #   - name: input

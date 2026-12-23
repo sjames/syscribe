@@ -233,6 +233,12 @@ pub struct VariabilityFeature {
     /// keeps its `contractHash`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub gates: Vec<String>,
+    /// The earliest realisation stage (`realisedAt:`, or the build stage of a build variable) among the consumers of
+    /// this feature present in the Configuration: the latest stage at which every one of them can still accept the
+    /// decision (GH #616, `ADR-SYS-BT-003`). Omitted when no consumer states one, so a model without realisations
+    /// keeps its `contractHash`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub latest_accepted: Option<String>,
 }
 
 /// One declared parameter of a `FeatureDef`.
@@ -288,6 +294,11 @@ pub struct VariabilityParameter {
     /// none, so a model without bound entries keeps its `contractHash`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub consumed_by_entries: Vec<String>,
+    /// The earliest realisation stage (`realisedAt:`, or the build stage of a `buildVar:`) among the consumers of this
+    /// parameter present in the Configuration (GH #616, `ADR-SYS-BT-003`). Omitted when no consumer states one, so a
+    /// model without realisations keeps its `contractHash`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub latest_accepted: Option<String>,
 }
 
 /// A constraint's state for this Configuration.
@@ -422,7 +433,21 @@ fn json(v: &serde_yaml::Value) -> serde_json::Value {
 /// `bindingStage:`).
 pub fn variability(elements: &[RawElement], cfg_idx: usize, stage: Option<BindingTime>) -> Variability {
     let stage = stage.or_else(|| crate::staging::stage_of(&elements[cfg_idx]).ok().flatten());
-    from_resolved(&resolve(elements, cfg_idx, stage))
+    let mut v = from_resolved(&resolve(elements, cfg_idx, stage));
+    // GH #616 (REQ-TRS-BT-049 #contract): what the realisations present in the Configuration still accept.
+    let la = crate::realisation::latest_accepted(elements, cfg_idx, stage);
+    if !la.is_empty() {
+        for f in v.features.iter_mut() {
+            f.latest_accepted = la.get(&f.qualified_name).map(|s| s.name());
+        }
+        for p in v.parameters.iter_mut() {
+            p.latest_accepted = la.get(&format!("{}.{}", p.feature_qualified_name, p.name)).map(|s| s.name());
+        }
+        v.contract_hash = String::new();
+        let text = serde_json::to_string(&v).unwrap_or_default();
+        v.contract_hash = format!("blake3:{}", blake3::hash(text.as_bytes()).to_hex());
+    }
+    v
 }
 
 /// The wire form of a resolved contract.
@@ -460,6 +485,7 @@ pub fn from_resolved(r: &Resolved) -> Variability {
             stage: f.decision.as_ref().and_then(|d| d.stage.clone()),
             overrides: f.decision.as_ref().and_then(overridden),
             gates: f.gates.clone(),
+            latest_accepted: None,
         })
         .collect();
     let parameters = r
@@ -488,6 +514,7 @@ pub fn from_resolved(r: &Resolved) -> Variability {
             overrides: p.decision.as_ref().and_then(overridden),
             consumed_by: p.consumed_by.clone(),
             consumed_by_entries: p.consumed_by_entries.clone(),
+            latest_accepted: None,
         })
         .collect();
     let constraints = r

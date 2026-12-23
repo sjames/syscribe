@@ -1149,6 +1149,10 @@ pub struct ColdFrontmatter {
     /// `bindingStage:` (REQ-TRS-BT-011) — on a `Configuration`: the stage at which it
     /// binds. Absent = unstaged, checked exactly as before.
     pub binding_stage: Option<String>,
+    /// `realisedAt:` (GH #616, `ADR-SYS-BT-003`, `REQ-TRS-BT-045`) — on a SysML definition or usage: the latest stage at
+    /// which the element's realisation (the element and the artefacts its `implementedBy:` names) can accept a
+    /// variability decision it consumes. Not a window: it decides nothing. Read by `crate::realisation`.
+    pub realised_at: Option<String>,
     /// `parameterNarrowing:` (REQ-TRS-BT-014) — on a `Configuration`: `<feature>.<param>`
     /// → a narrower `range:` string or `enumValues` list than the parameter declares
     /// (or than an ancestor Configuration already narrowed it to).
@@ -2076,6 +2080,10 @@ struct ColdWire {
     /// `bindingStage:` (REQ-TRS-BT-011) — on a `Configuration`: the stage at which it
     /// binds. Absent = unstaged, checked exactly as before.
     pub binding_stage: Option<String>,
+    /// `realisedAt:` (GH #616, `ADR-SYS-BT-003`, `REQ-TRS-BT-045`) — on a SysML definition or usage: the latest stage at
+    /// which the element's realisation (the element and the artefacts its `implementedBy:` names) can accept a
+    /// variability decision it consumes. Not a window: it decides nothing. Read by `crate::realisation`.
+    pub realised_at: Option<String>,
     /// `parameterNarrowing:` (REQ-TRS-BT-014) — on a `Configuration`: `<feature>.<param>`
     /// → a narrower `range:` string or `enumValues` list than the parameter declares
     /// (or than an ancestor Configuration already narrowed it to).
@@ -2725,6 +2733,7 @@ impl ColdWire {
             binding_time: w.binding_time,
             latest_binding_time: w.latest_binding_time,
             binding_stage: w.binding_stage,
+            realised_at: w.realised_at,
             parameter_narrowing: w.parameter_narrowing,
             overrides: w.overrides,
             feature_tree: w.feature_tree,

@@ -12,6 +12,7 @@ parameters:
     isRequired: true
     bindingTime: compile
     latestBindingTime: load
+    buildVar: MOTOR_KV
   - name: maxCurrentA
     type: ScalarValues::Real
     unit: A
