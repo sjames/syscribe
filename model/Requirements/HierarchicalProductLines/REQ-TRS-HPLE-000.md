@@ -32,11 +32,14 @@ resolves to."
 - In scope: the schema and validation for consolidating already-resolved lower-tier
   `Configuration`s, including transitive parameter-binding deferral across an arbitrarily deep
   chain of tiers.
-- Out of scope (this requirement and its children): cross-tier `appliesWhen:`/feature-model
-  constraint expressions referencing an individual descendant `FeatureDef` directly (a consolidated
-  `Configuration` is treated as a fixed, already-resolved unit, not a set of individually-gateable
-  features); any dedicated multi-tier browsing/reporting UI beyond what already falls out of
-  existing `show`/`export` once elements are mounted.
+- Also in scope (`ADR-SYS-HPLE-002`): upper-tier `requires:`/`excludes:`/`crossTreeConstraints:`
+  naming an individual descendant `FeatureDef`, judged against the fixed selections of the
+  consolidated `Configuration`s, and an opt-in lower-tier `exports:` interface.
+- Out of scope (this requirement and its children): cross-tier `appliesWhen:` expressions
+  referencing an individual descendant `FeatureDef` (a consolidated `Configuration` stays a fixed,
+  already-resolved unit, not a set of individually-gateable features); any dedicated multi-tier
+  browsing/reporting UI beyond what already falls out of existing `show`/`export` once elements
+  are mounted.
 - Which specific field names and mechanisms implement this (`subConfigurations:`, the extension of
-  `parameterBindings:`) are architectural decisions captured in `ADR-SYS-HPLE-001`, not part of this
-  requirement.
+  `parameterBindings:`) are architectural decisions captured in `ADR-SYS-HPLE-001` and `ADR-SYS-HPLE-002`, not part of
+  this requirement.

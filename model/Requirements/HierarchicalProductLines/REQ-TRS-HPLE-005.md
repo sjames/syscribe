@@ -35,6 +35,8 @@ it at any given time.
   `bindTo:` target continues to resolve purely within its own model, never across a
   `subConfigurations:` boundary, and this requirement does not change `bindTo:`'s existing behavior
   in any way.
+  `ADR-SYS-HPLE-002` deprecates `bindTo:` in favour of `drives:` on the driving parameter, which
+  has the same one-model scope and also never crosses a `subConfigurations:` boundary.
 - This requirement is architectural/structural rather than independently unit-testable in
   isolation — its observable consequence is that `REQ-TRS-HPLE-001`–`004`'s mechanisms never
   require, accept, or resolve an upward-pointing reference from a descendant, which their own tests
