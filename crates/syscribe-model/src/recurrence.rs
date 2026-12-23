@@ -139,6 +139,9 @@ pub fn local_today() -> Date {
 /// The local calendar date of a Unix timestamp (UTC where the platform has no local-time API).
 pub fn local_date_of(unix_secs: i64) -> Date {
     #[cfg(unix)]
+    // `libc::time_t` is deprecated on musl targets (its width changes with musl 1.2); it is still the type
+    // `localtime_r` takes there, so the deprecation is allowed rather than worked around.
+    #[allow(deprecated)]
     {
         let t: libc::time_t = unix_secs as libc::time_t;
         let mut tm: libc::tm = unsafe { std::mem::zeroed() };

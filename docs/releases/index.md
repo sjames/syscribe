@@ -2,6 +2,15 @@
 
 `RELEASES`
 
+## 0.67.1 — 2026-12-24
+
+**Every release binary builds again**
+
+0.67.0 is 0.67.1 without this fix: its musl Linux builds failed, so it shipped only the glibc Linux and Windows binaries. Use 0.67.1 on every target.
+
+- **Fix:** `crates/syscribe-model/src/recurrence.rs` used `libc::time_t`, which libc marks deprecated on musl targets; under `#![deny(warnings)]` the `x86_64-unknown-linux-musl` and `aarch64-unknown-linux-musl` builds failed, and the macOS builds were cancelled with them.
+- **Capabilities:** none.
+
 ## 0.67.0 — 2026-12-24
 
 **Product lines decide once, agents' work is checked against what was asked, and a model can say which release it needs**
