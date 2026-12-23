@@ -2,7 +2,7 @@
 type: ADR
 id: ADR-SYS-RECUR-001
 name: "Recurring checks and expiry dates: recurs: on TestCase, PlanningItem, ReviewRecord and opted-in user types, an as-of agenda (syscribe due, validate --as-of), plain validate stays clock-free"
-status: proposed
+status: accepted
 tags:
   - recurrence
   - agenda
@@ -403,53 +403,22 @@ from ingested result records' `finishedAt`.
 - **Computing `calibrationStatus` from `calibrationDue`**: would make which results count depend on
   the clock. Rejected; `W783` reports the stale status instead.
 
-## Open questions
+## Owner decisions (2026-12-23)
 
-1. **Period grammar.**
-   - (a) ISO 8601 single-unit durations canonical, the listed words accepted as input. **Recommended.**
-   - (b) ISO 8601 only (`P6M`).
-   - (c) Words only (`every 6 months`).
-   - (d) An RRULE string.
-2. **Anchor for a TestCase.**
-   - (a) Latest **pass**; a later failure shows `failing` but does not reset the clock; the sidecar
-     keeps `lastPass` per key. **Recommended** (IEC 61508 successful proof test).
-   - (b) Latest attempt of any verdict (no sidecar change, but a failed proof test would count as
-     done).
-   - (c) Latest pass, without keeping history: a fail after a pass makes the test "never done".
-3. **Recurring PlanningItem shape.**
-   - (a) One item with a `completions:` log; `status: done` means the recurrence ended.
-     **Recommended.**
-   - (b) A template item plus one child `PlanningItem` per occurrence, created by `due --spawn`
-     (`parent:` the template); done = latest done child.
-   - (c) Reopen the item (`done` → `todo`) with the date from git.
-4. **Which types take `recurs:`.**
-   - (a) TestCase, PlanningItem, ReviewRecord (chain via `repeats:`), user types with
-     `recurs = true`. **Recommended.**
-   - (b) (a) plus `TestPlan` (done = the plan's latest passing roll-up), for periodic regression
-     campaigns.
-   - (c) (a) plus a "review every" on any reviewed element (`reviewEvery: P1Y` on a Requirement or
-     ADR, done = latest closed ReviewRecord that `reviews:` it), instead of the ReviewRecord chain.
-5. **Expiry dates.**
-   - (a) `expires = true` on a declared user-type `date` field, plus the existing built-in dates
-     (`calibrationDue`, `ResidualRisk.expires`); no new common field. **Recommended.**
-   - (b) A generic `validUntil:` common field on every element.
-   - (c) Both.
-6. **The existing clock reads in plain `validate`.**
-   - (a) Move `W943` (ResidualRisk `expires`) under `--as-of` for consistency (plain validate stops
-     reporting it; `due` lists it), and keep the claim TTL on the wall clock as coordination, not
-     an obligation. **Recommended.**
-   - (b) Leave `W943` as it is.
-   - (c) Move both, giving `next`/`W311` an `--as-of` too.
-7. **Single-sourcing an interval from a design value.**
-   - (a) Not in the first release; `recurs:` is a literal. **Recommended**, revisit once proof-test
-     intervals appear in models.
-   - (b) `every:` may be a value reference `{{Elem.attr}}` to a time-valued attribute (the SIF's
-     proof-test interval), converted to whole days/months.
-8. **Where the result date comes from when a record has no timestamp.**
-   - (a) The `ingestedOn` date stamped by the tool at ingest, marked `ingested` in `due`.
-     **Recommended.**
-   - (b) Undated passes do not count (`W782`).
-9. **Should overdue raise `next` ordering above priority?**
-   - (a) Tie-break within the same effective priority only. **Recommended.**
-   - (b) An overdue item counts as `urgent`.
-   - (c) No effect on `next`.
+The owner chose the recommended option on every question on 2026-12-23 (questions 1, 2, 3 and 6
+asked explicitly; 4, 5, 7, 8 and 9 taken with the recommended set).
+
+1. **Period grammar:** ISO 8601 canonical (`P6M`); words (`yearly`, `every 6 months`) accepted and
+   mapped one-to-one; map form `{every, on, since, grace, lead, until}`; RRULE only for `.ics` export.
+2. **TestCase anchor:** the latest pass; the results sidecar keeps a tool-written `lastPass` date per
+   key, and a later failure shows as `failing`.
+3. **Recurring PlanningItem:** one item with a `completions:` log; `status: done` ends the recurrence.
+4. **Types:** TestCase, PlanningItem, the ReviewRecord `repeats:` chain, and user types with
+   `recurs = true`.
+5. **Expiry:** `expires = true` on user-type date fields, plus `calibrationDue` and
+   `ResidualRisk.expires`; no generic `validUntil:`.
+6. **Existing clock reads:** `W943` moves under `--as-of`; the claim TTL stays on the wall clock
+   (coordination, not model validity).
+7. **Interval from a design value:** not in the first release.
+8. **Undated results:** the `ingestedOn` date stamped at ingest counts.
+9. **`next`:** overdue is a tie-break within the same priority.
