@@ -189,7 +189,7 @@ repoImports:
     as: Brakes
 ```
 
-Validation rules `E510`–`E515`/`W510`–`W512` are active only when `[repos]` is configured — see the [Rule Reference](../validation/rules.md#multi-repository-composition-e510e515-w510w512-14) and the [Multi-Repository Composition guide](../model-guide/multi-repo.md). A pinned repo (`ref:`) whose `HEAD` has drifted raises `W511`; a submodule peer whose `ref:` disagrees with the parent's gitlink raises `W512`. Gate CI on a reproducible composition with `validate --deny W511 --deny W512`. CLI: `repos list|status|sync`.
+Validation rules `E510`–`E515`/`W510`–`W512` are active only when `[repos]` is configured — see the [Rule Reference](../validation/rules.md#multi-repository-composition-e510e515-w510w512-w514-14) and the [Multi-Repository Composition guide](../model-guide/multi-repo.md). A pinned repo (`ref:`) whose `HEAD` has drifted raises `W511`; a submodule peer whose `ref:` disagrees with the parent's gitlink raises `W512`. Gate CI on a reproducible composition with `validate --deny W511 --deny W512`. CLI: `repos list|status|sync`.
 
 ## Implementation trace (`implementedBy:`)
 
@@ -258,15 +258,42 @@ Opt-in: ignored when the model declares no `FeatureDef`. See the [Variability gu
 | `parentFeature` | `FeatureDef` | Explicit parent (else inferred from directory nesting) |
 | `requires` | `FeatureDef` | Qualified names of features that must also be selected |
 | `excludes` | `FeatureDef` | Qualified names of features that must not be co-selected |
-| `parameters` | `FeatureDef` | Typed parameters: each `{name, type, range:"min..max", enumValues, default, isFixed, isRequired, value}` (§9.7) |
+| `parameters` | `FeatureDef` | Typed parameters: each `{name, type, unit, range:"min..max", enumValues, default, isFixed, isRequired, value, derivedFrom, drives, bindingTime, latestBindingTime, fallback, consumedBy, buildVar}` (§9.7). A `range` may be one-sided (`"lo.."`, `"..hi"`). `drives:` pushes this parameter's value into the dotted parameters it names (§9.7 *Parameter propagation*); `derivedFrom:` computes it from an expression; `bindingTime`/`latestBindingTime` give the window in which it is bound (§9.7 *Binding time*) |
+| `featureTree` / `crossTreeConstraints` | `FeatureModel` | The whole feature tree on one sheet as a flat, dot-named list, and its `requires:`/`excludes:` edges in one section (§9.6a) |
+| `buildExports` | `FeatureDef`, `featureTree:` entry | Build variables the feature sets: each `{var, whenSelected (default 1), whenDeselected}` (§9.10a; [Build System Integration](../model-guide/build-export.md)) |
+| `exports` | catalogue `Package`/`LibraryPackage` `_index.md` | The features and dotted `<feature>.<param>` parameters an upper tier may name (`E524`/`E525`, §14.7) |
 | `featureModel` | `Configuration`, `FeatureDef` | Qualified name of the feature-model package |
-| `features` | `Configuration` | **Map** of `<FeatureDef qname>: true/false` (the selection; absent = deselected) |
+| `features` | `Configuration` | **Map** of `<FeatureDef qname>: true/false` (the selection; a feature not named takes its value from the **effective selection** — implied by a selected child, a mandatory member of a selected parent, or inherited through `derivedFrom:` — otherwise it is deselected; `ADR-SYS-CFGVAL-002`) |
 | `parameterBindings` | `Configuration` | Map of `<FeatureDef qname>.<param>: <value>` (dotted member, e.g. `Payload::Camera.resolution: 4K`; a `::<param>` key is E222). Resolves transitively through `subConfigurations:` at any depth (§14.7). |
+| `derivedFrom` | `Configuration` | One base `Configuration` this one extends: its effective `features:` and `parameterBindings:` are inherited, own entries win (§9.8 *Configuration inheritance*) |
+| `overrides` | `Configuration` | The inherited decisions changed on purpose, each a feature or `<feature>.<param>` key; an unlisted override is `W234`, a stale entry `W235` (§9.8) |
+| `bindingStage` / `parameterNarrowing` | `Configuration` | The binding-time stage this Configuration binds at, and the narrower `range:`/`enumValues` it leaves for later stages (§9.8 *Staged configuration*) |
+| `buildOverrides` | `Configuration` | Map `<build variable>: <value>`, applied last by `build-config`; not inherited (§9.10a) |
 | `subConfigurations` | `Configuration` | String or list of `Configuration` id/qnames this one consolidates — local or via `[repos]` (§14.7, `ADR-SYS-HPLE-001`); see the [Multi-Repository guide](../model-guide/multi-repo.md) |
 | `parameterConstraints` | package `_index.md` | List of cross-feature constraints `{id, expression, severity, appliesWhen}` |
 | `tags` | any element | Free-text labels; filter with `--tag` (orthogonal to the feature model) |
 
 A `Configuration` requires `id` (`CONF-*`), `name`, `status`, and `featureModel`. Validation codes for these fields are in the [Rule Reference](../validation/rules.md) (PLE errors `E2xx`, projection `E226`/`E227`, warnings `W01x`–`W022`).
+
+## Project element types (`[types.<Name>]`, §12.10a)
+
+A `type:` may name a type the project declares in `[types.<Name>]` of `.syscribe.toml` — an id prefix, a
+status lifecycle, typed fields with units, ranges and expiry, and the links it may hold. Its declared fields are
+written under `custom_fields:` and checked against their declared type (`E770`); an undeclared key is `W771`.
+`syscribe types` lists the declared vocabulary, `syscribe help <Type>` and `syscribe template <Type>` show one. See
+[User-Defined Element Types](../model-guide/user-types.md).
+
+## Recurrence (`recurs:`, `completions:`, `repeats:`, §12.15)
+
+| Field | Applies to | Description |
+|---|---|---|
+| `recurs` | `TestCase`, `PlanningItem`, `ReviewRecord`, a declared type with `recurs = true` | The period (`P1Y`, `monthly`, `every 6 weeks`) or a map `{every, on, since, grace, lead, until}` (`E780`) |
+| `completions` | a recurring `PlanningItem` or declared-type element | The occurrence log: `{date, outcome?: done\|skipped\|failed, by?, evidence?, note?}` (`E781`) |
+| `repeats` | `ReviewRecord` | The first record (carrying `recurs:`) of the review this one repeats (`E782`) |
+
+An expiry date is a declared `date` field with `expires = true`, `TestEnvironment.calibrationDue` or
+`ResidualRisk.expires`. `syscribe due` lists the agenda; plain `validate` checks only the shape, `validate --as-of
+<date>` adds the dated findings. See [Recurring Checks and Expiry Dates](../model-guide/recurrence.md).
 
 ## Custom fields (`custom_fields:`)
 

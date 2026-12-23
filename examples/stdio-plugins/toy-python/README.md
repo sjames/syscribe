@@ -29,11 +29,13 @@ cargo build --workspace   # once, if you haven't already
 ./target/debug/syscribe -m examples/stdio-plugins/toy-python/model show Legacy::SamplingRate
 ```
 
-Current output: **0 errors, 5 warnings** — `W002`/`W005` on `REQ-TOY-100`
+Current output: **0 errors, 7 warnings** — `W002`/`W005` on `REQ-TOY-100`
 (no active TestCase directly verifies *it*, and it has no `derivedFrom:`;
 both expected for a minimal top-level demo requirement) and three `W007`s
 ("defined but never used as a supertype or type", expected since this demo
-doesn't wire the synthesized `PartDef`s into any `Part`).
+doesn't wire the synthesized `PartDef`s into any `Part`), and two `W104`s on
+`Legacy::PressureSensor` and `Legacy::FlowController` (no active TestCase
+reaches them).
 
 ## What each piece does
 

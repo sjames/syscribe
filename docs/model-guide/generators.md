@@ -132,6 +132,14 @@ responses of both reference generators against the schemas. The request schema i
 override is reported as `source: override` with `overrides: {from, was}`, where 1.0 reported it as
 `own` (GH #626; see *Overrides* below).
 
+**Telling 1.0 and 2.0 apart.** The request does not carry its schema version: `protocolVersion` is
+the version of the stdio envelope and stays `1` across both schema versions. A generator learns the
+schema version from the installed tool before running — `syscribe capabilities --json` gives it as
+`jsonSchemas.generator-request.version` (`"2.0"`), and `syscribe schema generator-request` as
+`x-syscribe-schemaVersion`. Within a request, the only 2.0 difference is the value `source: override`
+(with its `overrides` object), which a 1.0 tool never writes; a generator that treats `override`
+like `own` reads requests from both versions correctly.
+
 ### `--print-request`
 
 `generate <alias> --print-request [--config C] [--stage S]` writes to stdout exactly the request the

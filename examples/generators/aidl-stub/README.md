@@ -38,7 +38,7 @@ $S -m $M generate aidl-stub --check     # exit 0: up to date; 2: stale or edited
 $S -m $M validate                       # W554 for drift (validate = true in .syscribe.toml)
 ```
 
-`validate` reports 0 errors and 5 `W007` warnings ("defined but never used as
+`validate` reports 0 errors and 2 `W007` warnings (IMediaService, INavigationService) ("defined but never used as
 a supertype or type"): nothing in this small model types a part or port by
 the interfaces.
 

@@ -89,5 +89,5 @@ elements toward the verdict.
 selection levels/domains, bad status) and `W610`–`W616` (non-recommended scope, escaping
 member, empty plan, pinned draft member, demonstration gap, results-gated failing member,
 duplicate `(configurations, scope)`) — full list in the
-[Rule Reference](../validation/rules.md#testplan-e600e606-w610w616). A duplicate `id` is the
+[Rule Reference](../validation/rules.md#testplan-e600e608-w610w617). A duplicate `id` is the
 generic `E101`.

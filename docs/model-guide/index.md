@@ -130,3 +130,15 @@ Its shape:
 - [Build System Integration](build-export.md) — `build-config`, `buildExports`, per-configuration build variables
 - [Safety Analysis](safety-analysis.md) — HARA/TARA, fault trees, FMEA, attack trees, the safety case
 - [LLM Workflow](llm-workflow.md) — authoring models with an LLM and the validator in the loop
+- [Agent Harnesses](agent-harnesses.md) — wiring syscribe into Claude Code, `AGENTS.md` and Cursor
+- [Definitions & Usages](definitions-and-usages.md) — a usage gives a definition's feature a value by redefining it, checked against the definition
+- [Behavioural Models](behaviour-models.md) — `models:` from an architecture element to the state machines and actions that describe it
+- [Executable Evidence](executable-evidence.md) — TestCases that run in-process (`simulate`) as verification evidence: `requirement-coverage`, `exec-coverage`
+- [Evidence Transfer Across Variants](evidence-transfer.md) — `[results] transfer`, crediting one variant's test results to another
+- [Knockout Screens](knockout.md) — which tests notice when a design value is changed (`knockout`, `W333`)
+- [Documents](documents.md) — `type: Document` templates rendered from the model (`doc build`, `doc build --check`)
+- [Imported Requirements & Overlays](imported-requirements.md) — `importedFrom:` packages, `type: Overlay`, `sourceStatus:`
+- [Code in Other Git Repositories](code-in-other-repositories.md) — `implementedBy:`/`sourceFile:` and commit evidence that live in another checkout
+- [User-Defined Element Types](user-types.md) — project types in `[types.<Name>]` (id prefix, statuses, typed fields), `syscribe types`, `E770`/`E771`/`W770`–`W772`
+- [Recurring Checks and Expiry Dates](recurrence.md) — `recurs:`, `completions:`, expiring date fields and the `due` agenda (`E780`–`E782`, `W780`–`W783`)
+- [Model-Format Capabilities](../reference/capabilities.md) — every capability name with its `since`, for `[syscribe] requires`

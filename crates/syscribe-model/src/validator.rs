@@ -10837,7 +10837,7 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
 
     annotate_root_name_hints(&mut findings, elements, &resolver);
 
-    // §9.9 — Build-system integration: E050 (conflicting buildExports var names
+    // §9.10a — Build-system integration: E050 (conflicting buildExports var names
     // across selected features, not resolved by buildOverrides).
     // Gate: only run when at least one element opts in to the build-config feature
     // so the pass is zero-cost for models that do not use it.

@@ -31,8 +31,8 @@ cargo build --workspace   # once
 ./target/debug/syscribe -m examples/life/model next-id HAB-RUN
 
 ./target/debug/syscribe -m examples/life/model show HAB-002      # target 0.5 h shown as 30 min
-./target/debug/syscribe -m examples/life/model list Habit --where custom.target>=40
-./target/debug/syscribe -m examples/life/model list Paperwork --where custom.expiresOn<2027-01-01
+./target/debug/syscribe -m examples/life/model list Habit --where 'custom.target>=40'
+./target/debug/syscribe -m examples/life/model list Paperwork --where 'custom.expiresOn<2027-01-01'
 ./target/debug/syscribe -m examples/life/model follow People::Ana owns
 
 ./target/debug/syscribe -m examples/life/model set HAB-001 custom.cadence=hourly --dry-run   # refused: E770
@@ -58,12 +58,14 @@ names as `doneField`, and paperwork and warranties expire (`expires = true` on `
 #   expiring  2026-12-31  DOC-001 Home contents insurance
 #   soon      2027-01-01  PI-LIFE-004 Test the smoke alarms
 #   expiring  2027-03-14  DOC-002 Ana's passport
-#   ok        2027-04-11  POS-001 Cargo bike (service)
-#   expiring  2027-04-12  DOC-003 / POS-001 warranty
+#   ok        2027-04-11  POS-001 Cargo bike (P1Y service)
+#   expiring  2027-04-12  DOC-003 Cargo bike warranty
+#   ok        2027-04-12  POS-001 Cargo bike (warrantyUntil expires)
+#   7 item(s): 0 overdue, 0 due, 2 soon, 0 never done, 0 failing, 0 expired, 3 expiring.
 ./target/debug/syscribe -m examples/life/model set PI-LIFE-004 completion.add note="All chirp" --by ana --dry-run
 ./target/debug/syscribe -m examples/life/model due --format ics > household.ics   # subscribe from a calendar app
 ./target/debug/syscribe -m examples/life/model validate --as-of 2026-12-23     # adds I780/I781
 ./target/debug/syscribe -m examples/life/model due --as-of 2027-06-01 --overdue   # exit 2: overdue
 ```
 
-Plain `validate` reads no clock: the same model gives the same findings on any day.
+Plain `validate` reads no clock for these checks: the same model gives the same findings on any day.

@@ -5338,6 +5338,7 @@ Description of this metadata definition.
         "package" => r#"---
 type: Package
 name: MyPackage
+# exports: [FEAT-X, Features::X.param]   # on a feature catalogue: what an upper tier may name (E524/E525, §14.7)
 ---
 
 Description of this package.

@@ -83,6 +83,19 @@ syscribe -m model set REQ-X-001 status=approved       # schema-checked field mut
 syscribe -m model set PI-X-001 achieves.add REQ-X-002 # append, target validated first
 syscribe -m model ingest-results --format cargo-json test-output.json   # or junit | session-log
 
+# Recurring checks, expiry dates and project types
+syscribe -m model due --as-of 2026-12-23                      # the agenda: due, overdue, soon, expiring (recurs:, expiring dates)
+syscribe -m model due --overdue                              # exit 2 when anything is overdue (CI)
+syscribe -m model validate --as-of "$(date +%F)" --deny W780 --deny W781   # dated findings; plain validate reads no clock
+syscribe -m model types                                      # the project's own element types ([types] in .syscribe.toml)
+syscribe capabilities --json | jq '.modelFormat'             # capability names for [syscribe] requires
+
+# Product lines: inheritance, propagation, tiers
+syscribe -m model show CONF-X                                # effective selection: own, inherited, implied, mandatory
+syscribe -m model bind CONF-CHILD Features::F.p 42 --override  # change an inherited value; records it in overrides:
+syscribe -m model configure CONF-X                           # what the choices force (incl. drives: propagation)
+syscribe -m model validate --all-configs                     # every Configuration, subConfigurations: included
+
 # PlanningItem (multi-agent coordination)
 syscribe -m model claim PI-X-001 --by agent-session-01VRUS  # refuses if claimed by someone else
 syscribe -m model release PI-X-001                           # on completion or handoff

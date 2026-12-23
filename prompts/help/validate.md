@@ -52,8 +52,11 @@ may still decide, is reported only for what is already wrong. --config C reports
                             W664 an expired ArchitectureRule waiver (without --as-of every waiver applies); and
                             W324 dates an uncommitted edit that day (without --as-of it needs an amendment added
                             with the edit).
-                            Without it validate reads no clock: the same content gives the same findings on any
-                            day. `syscribe help due` lists the agenda itself.
+                            Without it none of these read the clock. Two findings stay on the wall clock by
+                            design, with or without --as-of: W311 (an overlapping PlanningItem claim, until its
+                            [agents] claim_ttl lease expires) and I012 (an expired next-id reservation). Apart
+                            from those, the same content gives the same findings on any day.
+                            `syscribe help due` lists the agenda itself.
     --hints                 Also report informational workflow hints (I910–I913): a hand-edited claim, a duplicate
                             evidence entry, a status outside the type's vocabulary — each names the command
                             that does it properly. Info only; never changes the exit status unless --deny'd.

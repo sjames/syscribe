@@ -671,6 +671,14 @@ Czarnecki, Helsen and Eisenecker (2005) name two ways to configure in stages:
 
 **Sources.** ISO/IEC 26580:2021, clause 3 and 8.4.5.2 (terms from the published preview, <https://www.iso.org/standard/43139.html>); the FeatureIDE, pure::variants and Kconfig sources and the Batory, Benavides and Czarnecki papers listed in `ADR-SYS-CFGVAL-001`; Gears terms from BigLever's published material (e.g. the *3-Tiered Methodology* whitepaper, <https://biglever.com/wp-content/uploads/2018/11/3_Tiered_Methodology_Adoption_whitepaper.pdf>); K. Czarnecki, M. Antkiewicz, "Mapping features to models: a template approach based on superimposed variants", GPCE 2005 (presence conditions).
 
+## Model-format capabilities
+
+A model that uses these needs a syscribe that reads them; list the names in `[syscribe] requires`
+([Model-Format Capabilities](../reference/capabilities.md)): `effectiveSelection` (implied ancestors and
+mandatory members), `configurationOverrides` (`overrides:`), `parameterDrives` (`drives:`), `featureExports`
+(package `exports:`), `crossTierConstraints` (`requires:`/`excludes:` naming a lower-tier feature),
+`parameterDerivedFrom`, `residualConstraints` and `entryValuePlaceholders`.
+
 ## Qualification angle
 
 Safety standards certify a **product**, not a superset. The 150% model is the reusable asset; `validate --config <C>` is the per-variant evidence — *this product's* requirements are covered by *this product's* tests and satisfied by *this product's* architecture. `validate --all-configs` makes that a CI gate across the family.

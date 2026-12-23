@@ -92,6 +92,8 @@ nav:
       - Agent Harnesses: model-guide/agent-harnesses.md
   - CLI:
       - cli/index.md
+  - Reference:
+      - Model-Format Capabilities: reference/capabilities.md
   - Validation:
       - validation/index.md
       - Rule Reference: validation/rules.md

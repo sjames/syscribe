@@ -76,7 +76,7 @@ ones — the first, plus the second when the first is `draft`, or `[due] active_
 
 ## Validation reads no clock
 
-Plain `validate` gives the same findings for the same content on any day: it checks only the
+Plain `validate` checks only the
 shape (`E780` recurs, `E781` completions, `E782` repeats). Pass a date to get the agenda codes:
 
 ```bash
@@ -86,6 +86,10 @@ syscribe -m model/ validate --as-of "$(date +%F)" --deny W780 --deny W781
 `W780` overdue or never done, `W781` expired, `W782` done date undeterminable, `W783` a
 calibration due date passed while `calibrationStatus: valid`, `I780` due or soon, `I781`
 expiring, and `W943` for an expired residual-risk decision. Draft elements raise none.
+
+Two findings outside recurrence stay on the wall clock by design, with or without `--as-of`: `W311`
+(overlapping PlanningItem claims, which stop counting when the `[agents] claim_ttl` lease expires) and `I012`
+(an expired `next-id` reservation). Apart from those, the same content gives the same findings on any day.
 
 ## Elsewhere
 
@@ -99,3 +103,5 @@ expiring, and `W943` for an expired residual-risk decision. Draft elements raise
 - `completions:` changes never make a trace link suspect or a baseline drift.
 
 Worked example: `examples/life/` (bike service, smoke alarms, passport, weekly plan).
+
+Model-format capability: `recurrence` (since 0.67.0) — list it in `[syscribe] requires` ([Model-Format Capabilities](../reference/capabilities.md)).

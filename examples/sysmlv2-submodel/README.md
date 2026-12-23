@@ -16,7 +16,7 @@ cargo build --workspace   # once, if you haven't already
 ./target/debug/syscribe -m examples/sysmlv2-submodel/model why-active PropulsionSubsystem::Propulsion::RotorConfigChoice::quadConfig --config CONF-HEX-DRONE-001
 ```
 
-Current output: **0 errors, 12 warnings** on the base `validate` report (all
+Current output: **0 errors, 15 warnings** on the base `validate` report (all
 expected/documented below); `feature-check --deep` is **0 errors, 1 warning**
 (also documented below), reports both `Configuration`s as valid models of the
 feature model, and `void model: false`.
@@ -335,6 +335,11 @@ exactly the kind of model it was motivated by — see the `W600` entry below.)
   bare behavior declarations in `Behavior.sysml` (`RotorHealthState`,
   `MonitorRotorHealth`) are not referenced by anything; an ordinary
   small-demo artifact.
+- **`W104` × 4 ("has no active TestCase, directly (verifiesElement) or through a
+  satisfied requirement")** — `RotorHealthState`, `MonitorRotorHealth`,
+  `PowerInterface` and `RotorConfigChoice` are definitions no TestCase reaches;
+  this demo verifies only the `thrustCheck` requirement. An ordinary
+  small-demo artifact, like `W007`.
 - **`W601` × 1 ("ActionDef/Action has an empty documentation body")** —
   `MonitorRotorHealth` carries no `doc /* ... */` member, the behavior
   counterpart of the `W600` entry above.

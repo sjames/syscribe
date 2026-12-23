@@ -187,7 +187,9 @@ The **2oo2D architecture** (two-out-of-two with diagnostics) means both processo
 syscribe -m model_sil/ validate
 ```
 
-The model produces 0 errors and 8 warnings, all advisory:
+The model produces 0 errors and 18 warnings, all advisory:
+
+- `W104` (x10) on architecture elements (`PartDef`s and behaviour definitions such as `RouteSettingSequence`) that no active TestCase reaches, directly (`verifiesElement:`) or through a satisfied requirement;
 
 - `W030` (x2) on damage scenarios with safety impact but no `hazardRef`, and `W032` on a cybersecurity goal whose CAL is below what its critical-risk threats require (security co-analysis findings);
 - `W962` (x3) on damage scenarios that name no `assets` (ISO/SAE 21434 §15.3);

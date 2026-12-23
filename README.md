@@ -388,7 +388,7 @@ syscribe spec evidence      # executable evidence and coverage
 ### Version
 
 ```bash
-syscribe --version          # also -V, or `syscribe version` → "syscribe <semver>"
+syscribe --version          # also -V, or `syscribe version` → "syscribe <semver>[+<commit>[.dirty]]" (the build identity)
 ```
 
 ## Demo Models
@@ -427,11 +427,16 @@ The prompt and the validator are always in sync — `--agent-instructions` is em
 - **Multi-repository composition** (§14): import namespaces from peer repos via `[repos]` + `repoImports:`, resolve cross-repo references by global stable ID, and gate reproducibility on git ref drift / submodule gitlink (`W510`–`W512`)
 - **Hierarchical product lines** (§14.7): a `Configuration` consolidates already-configured lower-tier `Configuration`s — local or in a `[repos]`-mounted product-line repo, at any depth — via `subConfigurations:`, with parameter bindings resolved across tiers (`examples/hple-multitier/`)
 - **Work tracking** — native `PlanningItem` (`PI-*`) epics/stories/tasks tied to the `Requirement`s they achieve, with evidence-backed `done`, `blockedBy:`, `assignedTo:`, `syscribe set` for status/evidence edits, and `claim` / `release` advisory ownership for concurrent multi-agent work
+- **Configuration inheritance and staged binding** — a `Configuration` extends one base with `derivedFrom:`, lists the inherited decisions it changes on purpose in `overrides:` (`W234`/`W235`), and every command reads one *effective selection* (implied ancestors, mandatory members, inherited decisions)
+- **Parameter propagation and lower-tier interfaces** — `drives:` pushes one parameter's value into others, a lower-tier catalogue package declares what an upper tier may name with `exports:` (`E524`/`E525`), and `requires:`/`excludes:` may cross tiers (cross-tier constraints)
+- **User-defined element types** — declare project types (`[types.<Name>]` in `.syscribe.toml`: id prefix, statuses, typed fields with units/ranges/expiry, links) and list them with `syscribe types`; they get templates, help, validation and SysML export like built-in types
+- **Recurring checks and expiry dates** — `recurs:` with a `completions:` log, expiring date fields and the `syscribe due` agenda (`--overdue`, `--as-of`) for periodic inspections, reviews and certificates
+- **Model-format capabilities** — `syscribe capabilities` names every format feature with the version that introduced it; a model states what it needs in `[syscribe] requires` (and `minVersion`), so an older tool refuses it clearly instead of misreading it
 - **User-defined link types** — declare project relationships (`mitigates`, `conflictsWith`, …) as `[linkTypes.*]` in `.syscribe.toml` with source/target types, cardinality and acyclicity; author them under `links:`, list the vocabulary with `link-types`, and walk them with `follow`
 - **Foreign sources in one graph** — native SysMLv2 textual submodels (`sysmlSubmodel:`), any custom notation through stdio-subprocess plugins (`foreignFormat:`), and elements declared in ordinary source-code comments (`annotationFormat:`), all validated and traced like hand-written elements
 - **IEC 62443 zones & conduits**, **review records**, **trade studies**, and **state-machine / sequence completeness** checks
 - **Seven §12 traceability rules** enforced by the validator: OSLC link direction, breakdown ADR, leaf assignment, domain classification, HW/SW independence, deployment allocation, implementation trace (`implementedBy:`)
-- **200+ validation rules** across parse-time, cross-reference, safety/security, behavior, and composition: cross-reference resolution, integrity level consistency, diagram annotation, documentation completeness
+- **800+ validation codes** across parse-time, cross-reference, safety/security, behavior, and composition: cross-reference resolution, integrity level consistency, diagram annotation, documentation completeness
 - **Suspect links** — content-baseline (`traceBaselines:`, BLAKE3) detection of *stale* trace links: when a reviewed relationship's target changes, it surfaces as `W090` and is cleared by re-review (`suspect accept`)
 - **Release baselines** — first-class, git-anchored, content-hashed frozen release snapshots (`Baseline`, `BL-*`) with drift detection, scoped to the whole model, a package, a product-line variant, or a safety goal's trace closure
 - **MCP server** — `syscribe mcp` exposes structured tools to LLM agents: read/query/trace/validate plus *guarded* writes (dry-run → validation delta → referential-integrity commit gate)

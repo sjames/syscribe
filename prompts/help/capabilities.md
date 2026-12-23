@@ -23,7 +23,8 @@ list it in the model's `.syscribe.toml`:
 
 A syscribe without a listed capability refuses the model (exit 1, before reading it, with a did-you-mean for a
 misspelt name), and `validate` warns `W329` when the model uses a capability it does not list. The text form
-prints the list under `## Model format`.
+prints the list under `## Model format`; the documentation lists them all with `since` in
+`docs/reference/capabilities.md`.
 
 `build` names the build: `commit` (40 hex digits, or `null` when unknown), `dirty`, `release` (no pre-release
 and a clean tree) and `source` (`git`, `env`, `cargo-vcs-info`, `archive`, `unknown`). `version` stays the

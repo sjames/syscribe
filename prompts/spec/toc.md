@@ -66,6 +66,8 @@ the element's documentation. Directory path encodes namespace ownership.
 | `Configuration` (PLE) | `CONF(-[A-Z0-9]{2,12})+` (no numeric suffix required) | `CONF-HEX-001`, `CONF-GTI-US-M3` |
 | `PlanningItem` | `PI(-[A-Z0-9]{2,12})*-[0-9]{3,8}` | `PI-HPLE-001` |
 | `Baseline` | `BL(-[A-Z0-9]{2,12})+` (no numeric suffix required) | `BL-2026-07` |
+| `ResidualRisk` | `RISK(-[A-Z0-9]{2,12})+-[0-9]{3,8}` (a category segment required) | `RISK-GTI-004` |
+| a project type (`[types.<Name>]` in `.syscribe.toml`) | its declared `idPrefix` (`<PREFIX>(-[A-Z0-9]{2,12})*-[0-9]{3,8}`); no `idPrefix` = name-identified | `HAB-001` — `syscribe types` lists them |
 
 ## Status values
 
@@ -82,4 +84,6 @@ the element's documentation. Directory path encodes namespace ownership.
 | Safety/security (HE, SG, Asset, DS, TS, CSG, SC, VR, FT, FMEA, TARA, AT, ARG, AOU) | `status:` required but not enum-checked (use `draft`/`review`/`approved`) |
 | `ConfirmationMeasure` | `planned` · `in_progress` · `completed` (else `E924`) |
 | `Zone` / `Conduit` | `draft` · `review` · `approved` · `deprecated` (else `E926`; `targetSL`/`achievedSL` must be 1–4, else `E925`) |
+| `ResidualRisk` | `proposed` · `accepted` · `mitigated` · `rejected` |
+| a project type (`[types.<Name>]`) | its declared `statuses` (default `draft` · `active` · `retired`; `[]` = no status); `syscribe types` / `help <Type>` |
 | Other elements | no mandated status field |

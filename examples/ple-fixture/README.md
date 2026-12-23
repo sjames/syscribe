@@ -14,7 +14,9 @@ client, can run against the real `syscribe` binary and assert exact data on. See
 | requirements gated by features, tests on two rigs, a requirement with no test | `Requirements/`, `Verification/` |
 | a `PlanningItem` tree with an open question | `Planning/` |
 
-`validate` reports **no errors** (a few warnings by design: orphan requirements, one untested requirement).
+`validate` reports **0 errors and 12 warnings**, all by design: `W005` × 5 (orphan requirements), `W300` × 5
+(approved leaf requirements with no satisfying element), `W002` and `W015` (the one untested requirement,
+`REQ-PLF-005`, overall and in each Configuration it is active in).
 `EXPECTED.json` lists exactly what is in it.
 
 ```bash

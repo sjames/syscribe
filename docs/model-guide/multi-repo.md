@@ -165,7 +165,7 @@ syscribe -m model/ repos sync [--all | <alias>]   # git fetch + checkout <ref> (
 | `W512` | A submodule peer's `ref:` disagrees with the parent's `.gitmodules` gitlink. |
 | `W514` | A cross-repo reference given by trailing `::` segments ends the qualified name of more than one peer element (lists the candidates); it still resolves but is checked against none — write a mount path, the peer qname or a stable id (GH #541) |
 
-See the [Rule Reference](../validation/rules.md#multi-repository-composition-e510e515-w510w512-14) for the canonical table, and §14 of the [Full Specification](../format/spec.md) for the normative definition.
+See the [Rule Reference](../validation/rules.md#multi-repository-composition-e510e515-w510w512-w514-14) for the canonical table, and §14 of the [Full Specification](../format/spec.md) for the normative definition.
 
 ---
 

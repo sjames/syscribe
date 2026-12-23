@@ -17,7 +17,7 @@ gets a different grade:
 ```bash
 syscribe -m examples/knockout/model knockout --config CONF-KO-US
 syscribe -m examples/knockout/model knockout --all-configs
-syscribe -m examples/knockout/model knockout Heatsink.maxTempC --slack
+syscribe -m examples/knockout/model knockout Heatsink.maxTempC --slack --config CONF-KO-US   # without --config, TC-KO-001 is listed under "Scenarios failing before any probe" (W933: it reads a feature parameter)
 syscribe -m examples/knockout/model validate          # W333, since .syscribe.toml sets [references] knockout = true
 ```
 

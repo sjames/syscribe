@@ -1,4 +1,4 @@
-//! Build-system artifact generation from a `Configuration` (§9.9).
+//! Build-system artifact generation from a `Configuration` (§9.10a).
 //!
 //! Resolves build variables from a named `Configuration` by consulting:
 //!   1. `buildExports:` on each selected/deselected `FeatureDef`

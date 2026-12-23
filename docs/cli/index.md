@@ -61,7 +61,7 @@ minVersion = ">=0.67.0"                                  # or "0.67.0"
 
 A model that uses newer features loads without complaint in an older syscribe, which ignores the fields it does not know: `validate` passes and `build-config` silently exports fewer variables. Two keys close that, and every command that reads the model, `syscribe-server`, `syscribe mcp` and `syscribe lsp` check both before reading anything (exit `1`):
 
-- **`requires`** names the *model-format capabilities* the model needs (GH #629, `ADR-SYS-CAPS-001`). `syscribe capabilities` lists them under `## Model format` (`modelFormat` in `--json`): each is a name for something a model can write — a field (`planningPriority` = `PlanningItem.priority`), an element type (`requirementLint` = `type: Term`/`Glossary`, `earsPattern:`, `[reqLint]`), a `.syscribe.toml` table (`unitTable` = `[units]`) or a value form (`entryValuePlaceholders` = `{{…}}` in a `features:` `value:`) — with `since`, the release that first reads it. A syscribe that does not know a listed name refuses the model, naming each missing capability, its own version and build, and a did-you-mean for a misspelt name. A `requires` that is not a list of strings is an error naming the file. This is the precise check: a `-dev` build of `main` that predates a capability refuses the model even though its version satisfies `minVersion`.
+- **`requires`** names the *model-format capabilities* the model needs (GH #629, `ADR-SYS-CAPS-001`). `syscribe capabilities` lists them under `## Model format` (`modelFormat` in `--json`): each is a name for something a model can write — a field (`planningPriority` = `PlanningItem.priority`), an element type (`requirementLint` = `type: Term`/`Glossary`, `earsPattern:`, `[reqLint]`), a `.syscribe.toml` table (`unitTable` = `[units]`) or a value form (`entryValuePlaceholders` = `{{…}}` in a `features:` `value:`) — with `since`, the release that first reads it (the full list: [Model-Format Capabilities](../reference/capabilities.md)). A syscribe that does not know a listed name refuses the model, naming each missing capability, its own version and build, and a did-you-mean for a misspelt name. A `requires` that is not a list of strings is an error naming the file. This is the precise check: a `-dev` build of `main` that predates a capability refuses the model even though its version satisfies `minVersion`.
 - **`minVersion`** is the version floor (GH #496): a syscribe whose core version (pre-release and build metadata ignored, so `0.67.0-dev+9cf454ce` counts as `0.67.0`) is older refuses the model and names both versions; a value that is neither a version nor `>=<version>` is an error. It is the only key a syscribe older than `requires` (0.67.0) reads, so pair the two when the model must also keep older releases out.
 
 Commands that need no model (`--version`, `help`, `spec`, `capabilities`) still run. `syscribe policy` reports both (`minVersion`, `requires` in `--json`), and `capabilities -m <root>` reports them as `modelMinVersion` and `modelRequires`.
@@ -112,7 +112,7 @@ Warnings (5):
 ...
 ```
 
-### Findings only
+### Findings only (`validate`)
 
 `validate` prints just a leading pass/fail summary line followed by the errors and warnings table — useful for quick iteration. The summary line is always present in text mode (even on a clean run — see below), so "did this pass" is answerable from the first line without inferring it from the absence of an `Errors (N):` section.
 
@@ -342,7 +342,7 @@ Once the sidecar exists, the coverage views fold it in automatically; pass `--li
 
 ## Browsing the model
 
-### List root packages
+### List root packages (`ls`)
 
 ```
 $ syscribe -m model_auto/ ls
@@ -385,7 +385,7 @@ $ syscribe -m model_auto/ ls System::Software
 8 element(s)
 ```
 
-### Recursive tree
+### Recursive tree (`tree`)
 
 ```
 $ syscribe -m model_auto/ tree System::Software
@@ -402,7 +402,7 @@ System::Software
     └── canOut [Port]
 ```
 
-### Show an element
+### Show an element (`show`)
 
 `show` prints an element's fields, features, and documentation body.
 
@@ -646,7 +646,7 @@ syscribe -m model/ repos status [--json]      # whether each pinned repo is at i
 syscribe -m model/ repos sync [--all | <alias>]   # git fetch + checkout <ref> for pinned repos
 ```
 
-Inspects and synchronises the peer repositories declared in the model-root `.syscribe.toml` `[repos]` table (§14). Each entry has a `path` (required, relative to `.syscribe.toml`), `root` (default `model/`) and optional `ref`. A package `_index.md` mounts a peer sub-tree with `repoImports: [{repo, qname, as}]`. Cross-repo `verifies:`/`derivedFrom:`/`satisfies:`/`allocatedTo:` references resolve against the local model first, then each loaded repo in declaration order — by global stable ID or qualified name. Validation rules `E510`–`E515`/`W510`–`W512` ([rules](../validation/rules.md#multi-repository-composition-e510e515-w510w512-14), [guide](../model-guide/multi-repo.md)) are active only when `[repos]` is configured.
+Inspects and synchronises the peer repositories declared in the model-root `.syscribe.toml` `[repos]` table (§14). Each entry has a `path` (required, relative to `.syscribe.toml`), `root` (default `model/`) and optional `ref`. A package `_index.md` mounts a peer sub-tree with `repoImports: [{repo, qname, as}]`. Cross-repo `verifies:`/`derivedFrom:`/`satisfies:`/`allocatedTo:` references resolve against the local model first, then each loaded repo in declaration order — by global stable ID or qualified name. Validation rules `E510`–`E515`/`W510`–`W512` ([rules](../validation/rules.md#multi-repository-composition-e510e515-w510w512-w514-14), [guide](../model-guide/multi-repo.md)) are active only when `[repos]` is configured.
 
 **Reproducibility gate.** When a repo has a `ref:`, validation compares the peer work tree's `HEAD` against it and emits `W511` on drift — gate CI on a pinned composition with `validate --deny W511`. `repos status` reports the same drift and exits `2`; `repos sync` brings the checkout back to the `ref:`. When `path` is a **git submodule**, `W512` additionally flags a `ref:` that disagrees with the parent's `.gitmodules` gitlink pin (`--deny W512`) — so `[repos]` and submodules stay consistent.
 
@@ -914,7 +914,7 @@ syscribe -m model/ plantuml render [--jar <path>] [--dry-run]    # render .puml 
 
 ## Searching
 
-### Fuzzy search
+### Fuzzy search (`find`)
 
 `find` searches element names, IDs, and documentation bodies. Results are ranked by relevance.
 
@@ -951,7 +951,7 @@ $ syscribe -m model/ extref "DNG:4521"
 $ syscribe -m model/ extref "DNG:4521" --json   # machine-readable array
 ```
 
-### List elements by type
+### List elements by type (`list`)
 
 The type argument is any element type's canonical name — exactly the `type:` value an author writes (`Requirement`, `PartDef`, `Zone`, `Conduit`, `TestPlan`, …), matched case-insensitively. Every type in the inventory is accepted, and `show`/`list` label each element with the same name.
 

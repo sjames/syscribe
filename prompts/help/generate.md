@@ -53,6 +53,9 @@ filtered: compile-only items and the parameters of a feature that is off are sen
   `override` is the Configuration's own entry that replaced a different decision of a
   `derivedFrom:` ancestor; it carries `overrides: {from, was}` (the ancestor and its value), which
   every other entry omits (GH #626; schema 2.0 — 1.0 reported an override as `own`).
+  The request does not carry the schema version (`protocolVersion` is the envelope's and stays 1): read it
+  from `capabilities --json` (`jsonSchemas.generator-request.version`), or treat `override` like `own`
+  and accept both.
 - `open` is true when the item's window reaches a later stage or contains `runtime` and no
   Configuration of a stage before `runtime` decided it. A value set by a `runtime`-stage
   Configuration is an initial value and stays open; a fixed or derived parameter, an item with no

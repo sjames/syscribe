@@ -166,6 +166,36 @@ checks:
 - W019: a traceability link that escapes the configuration boundary
 - W015: a requirement active in this config with no test case running in it
 
+#### Deriving one configuration from another
+
+Product variants usually share most decisions. A `Configuration` may extend **one** base with
+`derivedFrom:` and write only what it adds or changes; every changed inherited decision is
+listed in `overrides:` so the difference is deliberate and reviewable (`W234` when one is not
+listed, `W235` for a stale entry):
+
+```yaml
+---
+type: Configuration
+id: CONF-RP-PICO2-SMP-001
+name: "Raspberry Pi Pico 2 SMP — HIL"
+status: draft
+featureModel: Features::Sabaton
+derivedFrom: CONF-RP-PICO2-AMP-001
+overrides: [Features::Amp]
+features:
+  Features::Amp: false
+  Features::Smp: true
+---
+```
+
+A feature no Configuration in the chain names takes its value from the **effective
+selection**: it is selected when a selected child implies it or when it is a mandatory member
+of a selected parent; `show <CONF>` names the source of each selection. A parameter can feed
+others with `drives:` (one value set once, propagated down the catalogue), and a system-level
+Configuration can consolidate already-configured lower-tier products with
+`subConfigurations:`. See the [Variability guide](../model-guide/variability.md) (sections 1,
+4 and 5) for these, cross-tier `requires:`/`excludes:` and a lower tier's `exports:`.
+
 ### 10.4 Gating elements with `appliesWhen:`
 
 Any element — requirements, architecture parts, test cases, safety artefacts — can carry

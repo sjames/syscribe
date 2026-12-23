@@ -33,7 +33,7 @@ cargo build --workspace   # once, if you haven't already
 
 M=examples/single-file-feature-model/model
 
-./target/debug/syscribe -m $M validate                 # 0 errors, 3 warnings (see below)
+./target/debug/syscribe -m $M validate                 # 0 errors, 4 warnings (see below)
 ./target/debug/syscribe -m $M feature-check --deep      # 0 findings; void model: false
 ./target/debug/syscribe -m $M matrix                    # Requirement x Configuration coverage
 ./target/debug/syscribe -m $M matrix --features          # Feature x Configuration product map
@@ -47,11 +47,12 @@ M=examples/single-file-feature-model/model
 ./target/debug/syscribe -m $M validate --all-configs
 ```
 
-Current output: **0 errors, 3 warnings** on `validate` — all three are deliberate and
+Current output: **0 errors, 4 warnings** on `validate` — all four are deliberate and
 expected, since this example's sole purpose is exercising the PLE/feature-model
 mechanics, not a full V-model traceability chain: `W005`/`W300` (the one demo
 `Requirement` has no parent and no satisfying architecture element) and `W007`
-(the one demo `PartDef` is never instantiated as a `Part`). `feature-check --deep`
+(the one demo `PartDef` is never instantiated as a `Part`) and `W104` (the same
+`PartDef`, `Architecture::LidarDriver`, has no active TestCase). `feature-check --deep`
 reports the model sound: not void, no dead or false-optional features, no invalid
 configurations.
 

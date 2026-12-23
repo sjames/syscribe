@@ -261,3 +261,5 @@ inside the build-variable resolver but its findings are not surfaced, so `valida
 has no effect. To find features that contribute nothing to the build, inspect the
 `build-config` output for missing variables, or add `buildExports:` to every feature that
 should drive the build.
+
+Model-format capability: `calculationBuildVar` (since 0.61.0) for `buildVar:` on a `CalculationDef`. The format itself is specified in spec §9.10a.

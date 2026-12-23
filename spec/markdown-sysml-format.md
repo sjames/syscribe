@@ -55,8 +55,9 @@
    - 9.6a [Single-file authoring: `type: FeatureModel` (REQ-TRS-FM-005)](#96a-single-file-authoring-type-featuremodel-req-trs-fm-005)
    - 9.7 [Feature Parametrization](#97-feature-parametrization)
    - 9.8 [`Configuration`: Feature Selection](#98-configuration-feature-selection)
-   - 9.9 [Two-Level Feature Models](#99-two-level-feature-models)
+   - 9.9 [Two-Level Feature Models (retired)](#99-two-level-feature-models-retired)
    - 9.10 [`appliesWhen:` Conditional Model Elements](#910-applieswhen-conditional-model-elements)
+   - 9.10a [Build-System Integration](#910a-build-system-integration-buildexports-buildvar-buildoverrides-build-config)
    - 9.11 [PLE Validation Rules](#911-ple-validation-rules)
    - 9.12 [PLE Graph Edges](#912-ple-graph-edges)
 10. [Worked Examples](#10-worked-examples)
@@ -75,6 +76,12 @@
    - 12.8 [Implementation Trace](#128-implementation-trace)
    - 12.9 [Allocation: Two Forms over One Edge Model](#129-allocation-two-forms-over-one-edge-model)
    - 12.10 [User-Defined Link Types (`[linkTypes]`, `links:`)](#1210-user-defined-link-types-linktypes-links)
+   - 12.10a [User-Defined Element Types (`[types]`)](#1210a-user-defined-element-types-types)
+   - 12.11 [Behavioural Model Trace (`models:`)](#1211-behavioural-model-trace-models)
+   - 12.12 [Executable Evidence (`@verifies`, `requirement-coverage`, `exec-coverage`)](#1212-executable-evidence-verifies-requirement-coverage-exec-coverage)
+   - 12.13 [System Context (`role: external`)](#1213-system-context-role-external)
+   - 12.14 [Fault-Injection Campaign Evidence and Residual Risk (`inject --record`, `ResidualRisk`)](#1214-fault-injection-campaign-evidence-and-residual-risk-inject-record-residualrisk)
+   - 12.15 [Recurring Checks and Expiry Dates (`recurs:`, `completions:`, `due`)](#1215-recurring-checks-and-expiry-dates-recurs-completions-due)
 13. [IEC 62443 Industrial Cybersecurity (Zone/Conduit Model)](#13-iec-62443-industrial-cybersecurity-zoneconduit-model)
 14. [Multi-Repository Model Composition](#14-multi-repository-model-composition)
 15. [General-Purpose Trade Study](#15-general-purpose-trade-study)
@@ -6150,7 +6157,10 @@ A `FeatureDef` represents one node in a feature model tree. It may be a leaf fea
 | `requires` | list of strings | optional | absent | Qualified names (or `FEAT-*` ids) of other `FeatureDef` elements that must also be selected when this feature is selected (cross-tree implication). May name a `FeatureDef` of a lower tier consolidated through `subConfigurations:` (a cross-tier constraint, §14.7). |
 | `excludes` | list of strings | optional | absent | Qualified names (or `FEAT-*` ids) of `FeatureDef` elements that must NOT be selected when this feature is selected (mutual exclusion). May name a lower-tier `FeatureDef` like `requires`. |
 | `parameters` | list of parameter maps | optional | absent | Typed parameters carried by this feature (see §9.7). |
+| `buildExports` | list of maps | optional | absent | Build variables this feature sets: each `{var, whenSelected (default 1), whenDeselected}` (§9.10a). |
 | `tags` | list of strings | optional | absent | Free labels. |
+
+`exports:` (the features and parameters an upper tier may name) is declared on the catalogue `Package`, not on a `FeatureDef` (§14.7).
 
 `contributesTo:` is retired (`ADR-SYS-HPLE-002`): it pointed from a component feature up to a system feature. It raises `W047`, whose message says to state the dependency on the upper feature with `requires:` instead.
 
@@ -6309,6 +6319,7 @@ Each entry in a `FeatureDef`'s `parameters:` list is a map with the following fi
 | `latestBindingTime` | enum | optional | absent | The **latest** stage at which the value may still be bound; with `bindingTime:` (the earliest) it forms the parameter's *binding window*. Earlier than `bindingTime:` is `E750`; an unrecognised value is `E230`. A `FeatureDef` carries both keys at the top level of its frontmatter for the binding window of its *selection*. |
 | `fallback` | scalar | optional | absent | The safe value to use when a late binding is missing or invalid. Must satisfy the parameter's own `range:`/`enumValues:` (`E759`). Used as the value in `params export` when nothing else supplies one, and shown in its schema. |
 | `consumedBy` | string or list | optional | absent | The element(s) or source file(s) that read this parameter, resolved like `implementedBy:` (§12.8): a local path that does not exist is `W023`; a remote URI or package-registry reference is accepted as external. Shown by `trace` and `params export`. |
+| `buildVar` | string | optional | absent | The build variable that takes this parameter's value when its feature is selected (`build-config`, §9.10a). |
 
 ### Parameter kinds summary
 
@@ -6334,7 +6345,7 @@ parameterBindings:
 ```
 
 Rules:
-- A `Configuration` must not bind a parameter of a feature that is not selected (`features: <feature>: false` or omitted when default is `false`). Validation error `E203`. Exception (`REQ-TRS-GENVAR-005`, `ADR-SYS-GEN-002`): a staged Configuration (§9.8) may bind a parameter — inside the parameter's own window — of a feature that is still `undecided` (no Configuration of its `derivedFrom:` chain names it, it is a real choice, and its window reaches a later stage, or `runtime` at `runtime`), so the binding time of a parameter is independent of its feature's. The binding is checked as usual (`E205`/`E206`/`E752`/`E756`), inherited by later stages, closed by `E754`, and dropped without an error when a later Configuration deselects the feature. `E203` stays for a deselected feature (including one with no window) and for every unstaged Configuration; a binding through `subConfigurations:` follows the same rule (`E519`).
+- A `Configuration` must not bind a parameter of a feature that is not selected (`features: <feature>: false`, or not selected in the Configuration's **effective** selection — *Effective selection*, §9.8). Validation error `E203`. Exception (`REQ-TRS-GENVAR-005`, `ADR-SYS-GEN-002`): a staged Configuration (§9.8) may bind a parameter — inside the parameter's own window — of a feature that is still `undecided` (no Configuration of its `derivedFrom:` chain names it, it is a real choice, and its window reaches a later stage, or `runtime` at `runtime`), so the binding time of a parameter is independent of its feature's. The binding is checked as usual (`E205`/`E206`/`E752`/`E756`), inherited by later stages, closed by `E754`, and dropped without an error when a later Configuration deselects the feature. `E203` stays for a deselected feature (including one with no window) and for every unstaged Configuration; a binding through `subConfigurations:` follows the same rule (`E519`).
 - A `Configuration` must not bind a parameter whose `isFixed: true`. Validation error `E204`.
 - A bound value must satisfy the parameter's `range:` constraint. Validation error `E205`.
 - A bound value must be a member of `enumValues:` (if declared). Validation error `E206`.
@@ -6491,6 +6502,7 @@ Configuration IDs follow the pattern `^CONF(-[A-Z0-9]{2,12})+$`. Like `FEAT-*` a
 | `derivedFrom` | string | optional | absent | Qualified name or `CONF-*` id of **one** base `Configuration` in the same model that this one extends. Inherits the base's effective `features:` and `parameterBindings:`; entries in this file win over the inherited ones (see *Configuration inheritance* below). |
 | `overrides` | list of strings | optional | absent | The inherited decisions this Configuration changes on purpose: each entry a feature reference or a `<feature>.<param>` key, in a form `features:`/`parameterBindings:` accepts. An override not listed is `W234`; a stale entry `W235`; a malformed list or an entry naming no feature or parameter `E245`. Not inherited. A staged ancestor's decision cannot be overridden (`E754`). See *Configuration inheritance* below (GH #626, `ADR-SYS-CFGVAL-003`). |
 | `baselineRef` | string | optional | absent | Opaque external baseline reference (e.g., a Git tag, CM baseline ID). |
+| `buildOverrides` | map | optional | absent | `<build variable>: <scalar>` set last by `build-config`, replacing any feature-derived value and resolving an `E050` conflict; not inherited (§9.10a). |
 | `tags` | list of strings | optional | absent | Free labels. |
 
 `satisfies:` on a `Configuration` is retired (`ADR-SYS-HPLE-002`, §9.9): it raises `W047`, whose message says to consolidate another Configuration with `subConfigurations:` and state feature dependencies with `requires:`. (`satisfies:` on architecture elements, §12, is unaffected.)
@@ -6896,6 +6908,38 @@ sourceFile: "src/flight/mixing_hex.rs"
 
 ---
 
+## 9.10a Build-System Integration (`buildExports:`, `buildVar:`, `buildOverrides:`, `build-config`)
+
+The feature model drives the build through named **build variables** (`ADR-SYS-BUILD-001`, `REQ-TRS-BUILD-000`..`030`). The mapping from a feature to the variables it sets lives on the `FeatureDef`; a `Configuration` carries only the variables that are product-specific rather than feature-derived. All the fields are optional and the dimension is opt-in: a model that declares none of them is unaffected, and the `E050` pass runs only when some element declares `buildExports:` or `buildOverrides:`. `syscribe build-config --config <CONF> --format env|makefile|cmake|c-header|kconfig|json` (or `--all-configs`, a JSON array, and `--prefix <P>`) emits the resolved set; `docs/model-guide/build-export.md` is the user guide.
+
+### `buildExports:` on a `FeatureDef`
+
+A list of maps; a `featureTree:` entry (§9.6a) accepts the same list.
+
+| Key | YAML type | Required | Default | Description |
+|---|---|---|---|---|
+| `var` | string | **Required** | — | The build variable name. An entry without `var:` is ignored. |
+| `whenSelected` | scalar | optional | `1` | The value when the feature is selected in the Configuration's effective selection (§9.8). |
+| `whenDeselected` | scalar | optional | absent | The value when the feature is not selected. Absent: the variable is **omitted** for such a product. |
+
+One feature may declare several entries with different `var:` names.
+
+### `buildVar:` on a parameter and on a `CalculationDef`
+
+A `parameters:` entry (§9.7) may name a `buildVar:` (string). When the feature is selected, the variable takes the parameter's bound value (`parameterBindings:`, inherited bindings included), else its `default:`; a derived parameter (`derivedFrom:`) exports its computed value, and one that cannot be computed is `E248`, never an omission. A parameter with no value is omitted. A `CalculationDef` with `buildVar:` (§22.2) exports its result, evaluated against the Configuration's effective parameters (`unit:` names the printed unit, `integral: true` requires a whole number); one that cannot be evaluated is `E251`.
+
+### `buildOverrides:` on a `Configuration`
+
+A map `<var>: <scalar>`, applied **last**: it replaces any value contributed by a feature, parameter or calculation and may set a variable no feature declares (version strings, SKU names). It is **not** inherited through `derivedFrom:` (§9.8, *Configuration inheritance*).
+
+### Resolution and validation
+
+For one Configuration the variables are resolved in a fixed order, last writer wins: (1) `buildExports:` of every `FeatureDef` (selected → `whenSelected`, not selected → `whenDeselected` if declared); (2) `buildVar:` of the parameters of selected features; (3) `buildVar:` of `CalculationDef`s; (4) `buildOverrides:`. Selection is the effective selection (§9.8). Output is sorted by variable name in every format.
+
+- `E050` — one variable receives **different** values from two or more selected features' `buildExports:`, parameters or calculations, and the Configuration's `buildOverrides:` does not name it. Equal values are no conflict. Reported by `validate` (per Configuration) and by `build-config`, which then refuses to emit that Configuration (`--all-configs` gives its entry an `"error"` field).
+- `E248` / `E251` — a derived parameter / a calculation exported with `buildVar:` cannot be evaluated.
+- `W050` — a selected feature contributes no build variable. Catalogued, computed by the resolver, but **not currently emitted** by any command.
+
 ## 9.11 PLE Validation Rules
 
 ### Parse-time errors (per-element)
@@ -6951,7 +6995,7 @@ sourceFile: "src/flight/mixing_hex.rs"
 | `E248` | A `derivedFrom: <expression>` parameter whose expression does not parse, or fails for a `Configuration` that selects its feature and gives every input a value (§9.7) |
 | `E249` | A derived parameter value outside its `range:`, or not a whole number for an `Integer` parameter (§9.7) |
 | `E250` | A `parameterConstraints` expression has no truth value although every parameter it reads has one (§9.7) |
-| `E251` | A `CalculationDef` with `buildVar:` that `build-config` cannot evaluate for the requested Configuration (§9.9) |
+| `E251` | A `CalculationDef` with `buildVar:` that `build-config` cannot evaluate for the requested Configuration (§9.10a) |
 | `E222` | A `parameterBindings` key does not resolve to a declared `FeatureDef` parameter (bad path — including the legacy all-`::` member form, which must be the dotted `Features::Feature.param` — unknown feature, or undeclared parameter). Emitted by `validate` and `feature-check`. |
 | `E223` | (`feature-check --deep`) The feature model is **void** — no valid configuration exists (reported once, with a conflict-set explanation). |
 | `E224` | (`feature-check --deep`) A **dead feature** — selectable in no valid configuration. |
@@ -7571,7 +7615,7 @@ A finding code's first letter is its severity: `E` = error, `W` = warning, `I` =
 
 | Codes | Family | Specified in |
 |---|---|---|
-| `E050`, `W050` | Build-system integration (`buildExports:`) | §9.6–§9.9 fields; catalogue |
+| `E050`, `W050` | Build-system integration (`buildExports:`, `buildVar:`, `buildOverrides:`) | §9.10a |
 | `E200`–`E252`, `E254`, `E256`–`E257`, `W011`–`W027`, `W048`, `W234`–`W235`, `W239`–`W240`, `W245`–`W246`, `W248`, `W252`–`W253`, `W256` | Product-line engineering, `feature-check`, the `--config` lens, single-file feature models, Configuration inheritance, gated alternative entries and bound values | §9.6a.3, §9.8, §9.10, §9.11 |
 | `W090`, `W097` | Suspect links (trace links and `implementedBy:` code symbols); `elementBaselines:`/`elementLinkProvenance:` entries of an anchor package (`W097`) | §3.19, §12.8, §12.10.6; `ADR-SYS-SUSLINK-001` |
 | `W092`–`W094` | Item and question references in prose (`REQ-X#slug`, `PI-Y#Qn`) | §5.7, §8.11.6 |
@@ -9511,8 +9555,10 @@ agenda.
 **Validation reads no clock.** Plain `validate` raises only the shape codes (`E780`–`E782`). `validate --as-of
 YYYY-MM-DD` adds `W780` overdue or never done, `W781` expired, `W782` undeterminable done date, `W783` a
 calibration due date passed while `calibrationStatus: valid`, `I780` due or soon, `I781` expiring — none on a
-`draft` element — `W943` for an expired ResidualRisk (§12.14), `W664` for an expired architecture-rule waiver (§8.20) and, for `W324`, the date of an uncommitted edit (§8.17.5). The claim TTL (`[agents] claim_ttl`) remains
-on the wall clock.
+`draft` element — `W943` for an expired ResidualRisk (§12.14), `W664` for an expired architecture-rule waiver (§8.20) and, for `W324`, the date of an uncommitted edit (§8.17.5). Two findings stay on the wall clock by
+design, with or without `--as-of`: `W311` (overlapping PlanningItem claims — a claim stops counting once its
+`[agents] claim_ttl` lease has expired) and `I012` (a `next-id --reserve` reservation older than `[ids]
+reservation_ttl`). Apart from those two, the same content gives the same findings on any day.
 
 **Commands.** `due [--as-of D] [--within P] [--type T] [--config C] [--overdue] [--json|--format ics]` (the
 `--overdue` gate exits 2; `ics` writes VTODOs with an `RRULE`); `set <id> completion.add` and `set <id>
@@ -11065,6 +11111,12 @@ A criterion is a deliverable of the work ("each service has an L1 TestCase"), no
 | Executable models and plants | `plant`, `fmu`, `plants`, `plantStep`, `plantConnections` (parts and TestCases); on a `PlantDef`: `parameters`, `inputs`, `outputs`, `states`, `equations`, `method`, `maxStep` | 8.8.6; `docs/model-guide/plant-models.md`, `fmi-plants.md` |
 | `Baseline` | `date`, `approver`, `gitTag`, `gitCommit`, `frozenScope`, `seal`, `supersedes` | 8.19 |
 | Product-line engineering | `groupKind`, `mandatory`, `cardinality`, `parentFeature`, `requires`, `excludes`, `featureModel`, `parameterBindings`, `parameterConstraints`, `subConfigurations`, `baselineRef`, `buildExports`, `buildOverrides`, `featureTree`, `crossTreeConstraints`, `exports`, `drives` (parameter entry) | 9.6–9.10, 14.7 |
+| Build-system integration | `buildExports` (FeatureDef, `featureTree:` entry), `buildVar` (parameter entry, `CalculationDef`), `buildOverrides` (Configuration) | 9.10a, 22.2 |
+| Configuration inheritance and staging | `derivedFrom` and `overrides` (Configuration), `bindingStage`, `parameterNarrowing` (Configuration); `bindingTime`, `latestBindingTime`, `fallback`, `consumedBy` (parameter entry) | 9.7, 9.8 |
+| Amendment records | `amendments` (native `Requirement`, `ADR`) | 8.11.6, 8.17.1 |
+| Project element types | the `[types.<Name>]`-declared fields of an element of a declared type (stored under `custom_fields:`) | 12.10a |
+| `ResidualRisk` | `faultSet`, `goal`, `mitigatedBy`, `approvedBy`, `reviewDate`, `expires`, `campaignHash` (plus `status`, `rationale`) | 12.14 |
+| Recurring checks | `recurs` (TestCase, PlanningItem, ReviewRecord, a type declared `recurs = true`), `completions`, `repeats` (ReviewRecord) | 12.15 |
 | IEC 62443 | `targetSL`, `achievedSL`, `members`, `inZone`, `fromZone`, `toZone`, `protocols` | 13 |
 | Imported packages and overlays | `importedFrom` (package), `sourceStatus`, `origin` (base files), `overlays`, `baseHash` (`type: Overlay` files) | 8.24 |
 | Multi-repo, plugins, annotated source, SysMLv2 ingestion | `repoImports`, `foreignFormat`, `annotationFormat`, `marker`, `include`, `exclude`, `sysmlSubmodel` | 14.3; `docs/model-guide/stdio-plugins.md`, `annotated-source.md`, `sysmlv2-submodel.md` |

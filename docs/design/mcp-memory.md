@@ -28,8 +28,8 @@ territory for a memory-limited host.
 ## Ideas, in the order worth trying
 
 1. **Measure first.** Log resident memory at startup, after each load, reload and guarded write,
-   and expose it in a `server_stats` MCP tool and on exit. Add a 12,000-element benchmark to CI
-   with a memory ceiling. Without this every later idea is a guess.
+   and expose it in a `server_stats` MCP tool and on exit. Run a large (12,000-element) model in
+   CI and fail when its resident memory passes a set limit. Without this every later idea is a guess.
 2. **Never hold two stores.** Build the replacement store, but drop the old one's large parts
    first, or serialise reloads so a second reload never starts while one is running. Saves up to
    one full copy at reload.

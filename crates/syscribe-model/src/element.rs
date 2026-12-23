@@ -1688,7 +1688,7 @@ pub struct ColdFrontmatter3 {
     pub variant_of: Option<String>,
     pub cardinality: Option<String>,
 
-    // §9.9 — Build-system integration (build-config command)
+    // §9.10a — Build-system integration (build-config command)
     /// `buildExports:` — on a `FeatureDef`: a list of `{var, whenSelected, whenDeselected}`
     /// entries. Each entry declares a build variable emitted based on whether the feature
     /// is selected or deselected in a `Configuration`. `whenSelected` defaults to 1;
@@ -2534,7 +2534,7 @@ struct ColdWire {
     pub variant_of: Option<String>,
     pub cardinality: Option<String>,
 
-    // §9.9 — Build-system integration (build-config command)
+    // §9.10a — Build-system integration (build-config command)
     /// `buildExports:` — on a `FeatureDef`: a list of `{var, whenSelected, whenDeselected}`
     /// entries. Each entry declares a build variable emitted based on whether the feature
     /// is selected or deselected in a `Configuration`. `whenSelected` defaults to 1;

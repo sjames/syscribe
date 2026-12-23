@@ -125,7 +125,7 @@ syscribe -m model/ set HAB-001 status=paused
 
 - `list Habit`, `find`, `ls`, `show HAB-001` (a "Habit fields" table with units and defaults),
   `show --json` (`declaredFields`), `export-html` and the web UI detail panel.
-- `list Habit --where custom.target>=20` and `--where custom.startedOn<2026-01-01` compare numbers
+- `list Habit --where 'custom.target>=20'` and `--where 'custom.startedOn<2026-01-01'` (quoted, so the shell does not read `>`/`<` as a redirection) compare numbers
   (in the field's unit) and dates by value.
 - `{{HAB-001.target}}` in a body renders `30 min`; `refs HAB-001.target` lists its uses.
 - MCP: `element_types`, `describe_type`, `get_element`; `create_element` (no location → the
@@ -188,3 +188,5 @@ syscribe -m model/ template PartDef --stereotype DALAnnotation  # a skeleton app
 `examples/life/` is a household kept as a model: `Person`, `Habit`, `Possession`, `Paperwork` and
 `JournalEntry`, the link types `keptBy` and `ownedBy`, and goals as native requirements with
 planning items.
+
+Model-format capability: `userTypes` (since 0.67.0) — list it in `[syscribe] requires` ([Model-Format Capabilities](../reference/capabilities.md)).

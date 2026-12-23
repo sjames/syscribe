@@ -702,6 +702,9 @@ file at all) is always legal.
 | `[ids]` | `max_digits` (alias `maxDigits`) | No | int | `8` | Max digits in a stable-ID numeric suffix (min `3`), §11, REQ-TRS-ID-005. |
 | `[ids]` | `check_file_names` (alias `checkFileNames`) | No | bool | `false` | Enable `W065`: an id-identified element whose file stem differs from its `id`, GH #185. |
 | `[ids.prefixes]` | `<TypeName> = [<prefix>, ...]` | No | map → list of strings | `{}` | Extra stable-ID prefixes per element type, additive to the built-in (`REQ`/`TC`/`ADR`/…). Each prefix must match `^[A-Z][A-Z0-9]{1,11}$`; a malformed prefix or unknown type key is `W046` and ignored. REQ-TRS-ID-007. |
+| `[syscribe]` | `minVersion` (alias `min_version`) | No | string | unset | The oldest syscribe that may read the model: a version (`"0.61.0"`) or `">=0.61.0"`. An older tool refuses the model, naming both versions; a malformed value is an error naming the file. |
+| `[syscribe]` | `requires` | No | list of strings | unset | Model-format capabilities the model needs (`syscribe capabilities` lists them with the version that introduced each; `docs/reference/capabilities.md`). A tool that lacks one refuses the model with a did-you-mean; a capability the model uses but does not list is `W329`. GH #629. |
+| `[ids]` | `reservation_ttl` (alias `reservationTtl`) | No | duration string | `"24h"` | How long a `next-id --reserve` reservation holds (`"30m"`, `"7d"`, `"90s"`). An expired reservation is `I012`. |
 | `[repos.<alias>]` | `path` | **Yes**, once the alias is declared | string | — | Peer repo root, relative to `.syscribe.toml`. §14. |
 | `[repos.<alias>]` | `root` | No | string | `"model/"` | Path within the peer repo where its Syscribe model root lives. |
 | `[repos.<alias>]` | `ref` | No | string | unset — pins nothing (`W510`) | Git tag/branch/SHA to pin via `repos sync`. Drives `repoImports:`, `subConfigurations:` (§14.7), and cross-repo `verifies:`/`derivedFrom:`/etc. resolution. |
@@ -754,6 +757,36 @@ file at all) is always legal.
 | `[linkTypes.<name>]` | `extends` | No | string | unset | `satisfies`·`verifies`·`derivedFrom`·`refines` — instances also count as the base link for its rules and reverse index. |
 | `[linkTypes.<name>]` | `relax` | No (needs `extends`) | list of strings | `[]` | Base codes not raised for this type's instances: satisfies→`E312`,`E313`; verifies→`E104`; derivedFrom→`E105`,`E310`,`W303`; refines→`E316`. |
 | `[linkTypes.<name>]` | `coverage` | No (needs `extends`) | bool | `true` | `false` keeps the base checks but withholds instances from the reverse index (no coverage credit, target not a parent). |
+| `[units]` | `<symbol> = "<description>"` | No | map | `{}` | Project unit symbols known to `W057` beside the built-in table (`kWhr = "kilowatt-hour"`). REQ-TRS-FMT-002. |
+| `[types.<Name>]` | `description`, `idPrefix`, `statuses`, `openFields`, `recurs`, `doneField`, `links`, `traceLinks`, `sysmlKind`, `home`, `renamedFrom`, `renamed` | No | see notes | no type | A project-declared element type (`ADR-SYS-USERTYPE-001`, spec §12.10a). `idPrefix` makes it id-identified; `statuses` (default `draft`, `active`, `retired`; `[]` = no status); `openFields` (bool, default `false`) accepts undeclared `custom_fields:` keys; `recurs` (bool) admits `recurs:`/`completions:`; `doneField` names a `date` field holding the done date; `links` the declared link types and `traceLinks` the built-in fields (`satisfies`, `refines`, `allocatedTo`, `dependsOn`) an element may hold; `sysmlKind` (default `item`) the SysML v2 export kind; `home` the package `new` writes to; `renamedFrom`/`renamed` former names (`W772`). A malformed declaration is `W770` (ignored whole); an unknown key is `W770` (key ignored). `syscribe types` lists them; `docs/model-guide/user-types.md`. |
+| `[types.<Name>.fields.<f>]` | `type`, `values`, `unit`, `range`, `pattern`, `list`, `required`, `default`, `description`, `expires`, `lead` | `type` | see notes | — | A typed field, stored under `custom_fields:`. `type`: `string`·`integer`·`number`·`boolean`·`date`·`datetime`·`enum` (with `values`)·`user`; `unit` converts a `"<n> <unit>"` value; `range` `"lo..hi"`, `"lo.."` or `"..hi"`; `expires = true` (on a `date`) puts it on the `due` agenda, `lead` (a period, e.g. `"P6M"`) its soon window. A bad value is `E770`. |
+| `[due]` | `within` | No | ISO 8601 period string | `"P30D"` | The default "soon" window of the `due` agenda (`I780`/`I781`) when an element sets no `lead:`. Spec §12.15, `docs/model-guide/recurrence.md`. |
+| `[due.active_statuses]` | `<Type> = [<status>, ...]` (alias `activeStatuses`) | No | map → list of strings | every status but a terminal one (a retired TestCase/TestEnvironment, a waived ReviewRecord, a rejected or mitigated ResidualRisk); a declared type: its first status, plus the second when the first is `draft` | Replaces, for `<Type>` (built-in or declared), the statuses in which an element is on the agenda (an expiry in another status raises nothing). An unknown key or a malformed entry is reported and ignored. |
+| `[agents]` | `protected_paths` | No | list of globs | `[]` | Files tools may not write (CLI, MCP, web); an agent's commit touching one is refused by the `check-staged` hook and reported by the audit. `ADR-SYS-AGENTPOLICY-001`; `syscribe guard <path>`. |
+| `[agents]` | `human_only_status` | No | map `<Type> = [<status>, ...]` | `{}` | Statuses only a person may set (e.g. `Requirement = ["approved"]`). |
+| `[agents]` | `human_only_answers` | No | bool | `false` | PlanningItem questions without `answerBy:` are answered by a person (`W323`). |
+| `[agents]` | `require_before_done` | No | list of `"validate"`·`"evidence"` | `[]` | Checks an agent's `set <PI> status=done` must pass. |
+| `[agents]` | `require_by` | No | bool | `false` | Every model-writing command must name its actor (`--by`). |
+| `[agents]` | `actors` | No | list of globs | `[]` | Git authors that count as agents in the history audit and for `W325` (`"agent-*"`, `"*[bot]"`). |
+| `[agents]` | `audit_limit` | No | positive int | `200` | How many recent commits `validate` inspects (agent audit, `W324`, `W096`). |
+| `[agents]` | `sidecar_writers` / `sidecar_audit` | No | list of command names / `"exempt"`·`"command"` | `[]` / `"exempt"` | Commands that may still write `.syscribe/**` when it is protected, and how the audit treats those commits. |
+| `[agents]` | `claim_ttl` | No | duration string | `"24h"` | A PlanningItem claim expires this long after `claimedAt` (GH #485); `next` offers and `claim` takes over an expired one. Malformed → `W762`, the default applies. Any malformed `[agents]` entry is `W762`. |
+| `[plugins.<alias>]` | `command` | **Yes**, once the alias is declared | string | — | Executable of a stdio plugin: a bare name on `PATH`, or a path relative to the model root. `ADR-SYS-PLUGIN-002`, `docs/model-guide/stdio-plugins.md`. |
+| `[plugins.<alias>]` | `args` | No | list of strings | `[]` | Arguments passed to `command`. |
+| `[plugins.<alias>]` | `timeout_ms` | No | int | `10000` | Wall-clock budget before the process is killed (`W550`). |
+| `[plugins.<alias>]` | `kind` | No | `"foreign"`·`"results"`·`"generator"` | `"foreign"` | What the plugin does: ingest a `foreignFormat:` package, convert a test report (`ingest-results --format plugin:<alias>`), or write files (`generate <alias>`). A use that does not match is `E552`. |
+| `[plugins.<alias>]` | `out` / `validate` | No (generators) | string / bool | `generated/<alias>` / `false` | A generator's output directory, and whether `validate` reports its drift (`W554`). |
+| `[plugins.<alias>.options]` | any keys | No (generators) | table | unset | Passed unread to a generator as the request's `options`. Stored in the repository — never a place for secrets. |
+| `[coverage]` | `default` | No | `"direct"`·`"rollup"`·`"both"` | `"both"` | How a parent requirement is judged verified (`coverage`, `W305`). An invalid table is `E898`. |
+| `[[coverage.rule]]` | selectors `asil`, `cal`, `sil`, `reqClass`, `requirementKind`, `status`, `tag`, `stereotype`; `parent_rule` | `parent_rule` | string or list per selector | — | First matching rule wins; selectors are ANDed, values within one are any-of. A rule looser than `both` for an integrity-rated requirement is `E898`. `syscribe help coverage`. |
+| `[documents]` | `paths` | No | list of strings | `[]` | Files or directories outside the model that `refs <Elem>.<attr>` scans for value references. |
+| `[documents]` | `extensions` | No | list of strings | `tex typ adoc html txt` | Text file types `lint-docs` and `refs` read besides `.md`/`.svg`. |
+| `[documents.delimiters]` | `<extension> = ["<open>", "<close>"]` | No | map | `{{ }}` | Value-reference delimiters per file type (punctuation only). |
+| `[documents.templateSyntax.<ext>]` | `variable`, `block`, `comment` (each `["<open>", "<close>"]`) | No | table | Jinja's own; `<< >>`/`<% %>`/`<# #>` for LaTeX | Template delimiters `doc build` uses for a result of that type. `syscribe help doc`. |
+| `[reliability]` | `plausibleProbability` (alias `plausible_probability`) | No | number in (0, 1] | `0.1` | Above this failure probability over the mission an FTA figure is not credible (`metrics`, `W988`). |
+| `[reliability.targets.asil.<A-D>]` / `[reliability.targets.sil.<1-4>]` | `spfm`, `lfm`, `pmhf` (alias `pfh`), `pfd` | No | positive numbers (`spfm`/`lfm`/`pfd` ≤ 1) | ISO 26262 / IEC 61508 tables | Replace one level's quantitative targets. A malformed entry is `W989` and ignored whole. |
+| `[audit]` | `fail_on` (alias `failOn`) | No | list of codes | `["W306", "W312"]` | Warning codes that fail the `audit` verdict at any integrity level. A present key replaces the default. |
+| `[audit.fail_on_asil]` (alias `failOnAsil`) | `<code> = [<ASIL>, ...]` | No | map | `W033`/`W805` at C and D | Codes that fail the audit only at the listed ASILs; an empty table opts out. A malformed `[audit]` entry is `W934`. |
 | `[cyber]` | `method` | No | string | `"simple"` | ISO/SAE 21434 risk/CAL method: `simple` (today's rank-sum, `score = impact + feasibility`, risk→CAL 1:1) or `annex` (built-in EXAMPLE tables modelled on the standard's informative annexes — not normative, verify against your copy). GH #222. |
 | `[cyber.risk_matrix.<impact>]` | `<feasibility> = <level or int>` | No | map | base method's cell | Override a risk-matrix cell. `<impact>` ∈ `negligible·moderate·major·severe`; `<feasibility>` ∈ `very_low·low·medium·high`; value is `low·medium·high·critical` or an integer risk value resolved through `[cyber.risk_levels]`. Merges over the base method; bad entry `W640`. |
 | `[cyber.risk_levels]` | `"<n>" = <level>` | No | map | `1,2→low 3→medium 4→high 5→critical` | Map an integer risk value to a level (drives W031). |
@@ -769,8 +802,12 @@ file at all) is always legal.
 | `[remote]` | `cache_dir` (alias `cacheDir`) | No | string | `.syscribe/cache` | Where fetched remote sources are cached, relative to the model root. |
 
 ```toml
-# .syscribe.toml — everything is optional; this shows every table at once
+# .syscribe.toml — everything is optional; this shows the common tables at once
 repo_root = "."
+
+[syscribe]
+minVersion = "0.61.0"
+requires = ["userTypes", "recurrence"]
 
 [ids]
 max_digits = 6
@@ -827,4 +864,25 @@ rs = ["fn\\s+(\\w+)\\s*\\("]
 [remote]
 download = "curl -sSfL {url} -o {dest}"
 cache_dir = ".syscribe/cache"
+
+[units]
+kWhr = "kilowatt-hour"
+
+[agents]
+protected_paths = ["model/Safety/**"]
+actors = ["agent-*"]
+claim_ttl = "24h"
+
+[types.Habit]
+idPrefix = "HAB"
+statuses = ["active", "paused", "retired"]
+recurs = true
+
+[types.Habit.fields.target]
+type = "number"
+unit = "min"
+range = "1.."
+
+[due]
+within = "P30D"
 ```

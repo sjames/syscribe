@@ -525,6 +525,18 @@ pub fn search(keyword: &str) -> Vec<Hit> {
             });
         }
     }
+    // The task rows of `help tasks`: a job phrased the way a user asks for it. Ranked below a command
+    // page whose text matches, above spec sections; at most five, the rows whose title matches first.
+    let mut tasks: Vec<Hit> = TASKS
+        .lines()
+        .filter(|l| l.starts_with("    ") && all(l))
+        .map(|l| {
+            let title = l.trim().split("  ").next().unwrap_or("");
+            Hit { kind: "task", name: "tasks".to_string(), line: l.trim().to_string(), score: if all(title) { 9 } else { 6 } }
+        })
+        .collect();
+    tasks.sort_by(|a, b| b.score.cmp(&a.score));
+    hits.extend(tasks.into_iter().take(5));
     for (sec, text) in crate::spec::SECTIONS {
         if let Some(line) = text.lines().find(|l| !l.trim().is_empty() && all(l)) {
             hits.push(Hit { kind: "spec", name: format!("spec {sec}"), line: truncate(line.trim(), 110), score: 5 });
@@ -556,6 +568,16 @@ pub fn search_page(keyword: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn search_reaches_the_task_rows() {
+        // `help --search` indexes `help tasks`: a job phrased only there is found.
+        for kw in ["one-sided", "open end", "Publish a lower-tier"] {
+            let hits = search(kw);
+            assert!(hits.iter().any(|h| h.kind == "task" && h.name == "tasks"), "{kw}: no task hit");
+        }
+        assert!(search_page("one-sided").contains("range:"), "{}", search_page("one-sided"));
+    }
 
     #[test]
     fn type_names_resolve_case_insensitively() {
