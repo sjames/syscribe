@@ -8,6 +8,11 @@ tags:
   - agenda
   - verification
   - user-types
+amendments:
+  - date: 2026-12-23
+    by: sjames
+    reason: Fixed-grid coverage, soon window, user-type agenda statuses, ended/never states settled in implementation; W664 and W324 move under --as-of; MCP budget kept.
+    kind: clarification
 ---
 
 ## Context
@@ -422,3 +427,22 @@ asked explicitly; 4, 5, 7, 8 and 9 taken with the recommended set).
 7. **Interval from a design value:** not in the first release.
 8. **Undated results:** the `ingestedOn` date stamped at ingest counts.
 9. **`next`:** overdue is a tie-break within the same priority.
+
+## Addendum (2026-12-23): rules settled during implementation
+
+The owner accepted these on 2026-12-23:
+
+1. **Fixed-grid coverage.** A completion counts for the latest grid point on or before the
+   completion date plus the lead. The lead defaults to `[due] within`, capped at the period minus one
+   day. (The rule in D3, "the first grid point on or after the completion minus the lead", skipped an
+   occurrence when a completion was late.)
+2. **"Soon" window.** An item is `soon` when it falls due within the longer of its own `lead` and the
+   run's `--within` window.
+3. **Agenda statuses of a user type.** By default the first declared status, plus the second when the
+   first is `draft`; `[due] active_statuses` overrides it.
+4. **Ended and never.** A recurring PlanningItem with `status: done` shows as `ended`; a fixed schedule
+   never done and with no `since:` shows as `never`.
+5. **Other clock reads.** `W664` (architecture-rule waiver expiry) and `W324` (amendment check) move
+   under `validate --as-of` like `W943`, so plain `validate` reads no clock.
+6. **MCP budget.** The `tools/list` cap (REQ-TRS-MCP-055) stays; the MCP `due` tool takes only `asOf`
+   and `next_item` gains no `asOf`.
