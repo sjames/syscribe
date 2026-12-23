@@ -1150,12 +1150,29 @@ pub fn cmd_show(
                 println!("_Entries marked (implied by …) or (mandatory) are not named: the feature tree selects them._");
                 println!();
             }
+            // ADR-SYS-CFGVAL-003 decision 7: an own entry that changes an ancestor's value is marked.
+            let overridden: std::collections::HashMap<String, String> = match elements.iter().position(|e| std::ptr::eq(e, elem)) {
+                Some(idx) if fm.inherited.is_some() => {
+                    let ctx = syscribe_model::staging::StageContext::new(elements);
+                    ctx.overrides(idx)
+                        .into_iter()
+                        .filter(|o| !o.param)
+                        .map(|o| (o.key, format!(" (overrides {}: {})", syscribe_model::staging::label(&elements[o.from]), o.was.as_bool().unwrap_or_default())))
+                        .collect()
+                }
+                _ => Default::default(),
+            };
+            if !overridden.is_empty() {
+                println!("_Entries marked (overrides …) change the value of the derivedFrom ancestor named, shown after it._");
+                println!();
+            }
             println!("| Feature | Selected |");
             println!("|---|---|");
             for (feat, on) in &sel {
                 let derived = fm.inherited.as_ref().is_some_and(|i| i.derived.contains(feat));
                 let mark = match (&own, implied.get(feat)) {
                     _ if derived => " (derived: an abstract feature follows from the concrete ones)".to_string(),
+                    _ if overridden.contains_key(feat) => overridden[feat].clone(),
                     (_, Some(Some(child))) => format!(" (implied by {child})"),
                     (_, Some(None)) => " (mandatory)".to_string(),
                     (Some(o), None) if !o.contains_key(feat) => " (inherited)".to_string(),
@@ -5376,6 +5393,9 @@ features:
   Features::FeatureB: false
 # parameterBindings:          # bind FeatureDef parameter values for this variant
 #   Features::MyFeature.myParam: 42
+# derivedFrom: CONF-BASE-001  # inherit an approved base's features and parameterBindings (§9.8)
+# overrides:                  # with derivedFrom: the inherited decisions this one changes on
+#   - Features::FeatureB      # purpose (W234 if undeclared; a staged base's decision is E754)
 # buildOverrides:             # optional: config-level build variable overrides
 #   PRODUCT_VARIANT: "premium"  # applied last by build-config; wins on collision
 #   VERSION_STRING: "2.0.0"

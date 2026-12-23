@@ -767,6 +767,7 @@ The `lint-docs` command scans external `.md`/`.svg` docs, and the other text fil
 | `E235` | (§9.8) a `Configuration`'s `derivedFrom:` base resolves to an element that is not a `Configuration`; the configuration inherits nothing |
 | `E236` | (§9.8) a `Configuration` is on a `derivedFrom:` inheritance cycle — reported on every member; none of them inherits (`E017` is not raised for Configuration cycles) |
 | `E237` | (§9.8) a `Configuration`'s `derivedFrom:` names more than one base — a Configuration inherits from at most one; it inherits nothing |
+| `E245` | (§9.8) a `Configuration`'s `overrides:` is not a list of strings, or, in a model with a feature model, an entry names no `FeatureDef` or declared parameter (a key reached only through `subConfigurations:` is not part of the `derivedFrom:` chain and cannot be overridden) (GH #626) |
 | `E238` | (`validate`) a `Configuration` names an abstract feature (`isAbstract: true`) in `features:`, selected or not: an abstract feature is not a choice, it follows from the concrete features |
 | `E239` | (`validate`) a `Configuration`'s `features:` key does not resolve to a `FeatureDef`, so it selects nothing; the message names the accepted forms and the closest feature |
 
@@ -788,6 +789,8 @@ The `lint-docs` command scans external `.md`/`.svg` docs, and the other text fil
 | `W022` | (`feature-check --deep`) a requirement active in some configuration but covered in none |
 | `W238` | **Retired** (0.50.0) — no longer emitted: an abstract feature's value in a configuration is derived from the concrete selection, so an `appliesWhen:` that names one is meaningful |
 | `W239` | (`feature-check`) an abstract feature with no children: it groups nothing |
+| `W234` | (§9.8) a `Configuration` overrides an inherited decision it does not declare: an own `features:` entry, or a `parameterBindings:` entry (numbers compared by value), gives a key a different value than the nearest `derivedFrom:` ancestor that authors it, and the Configuration's own `overrides:` does not list the key; the message names the ancestor, its value and the entry to add. Restating the value, or setting a key no ancestor authors (one the base only implied or left undecided), is not an override. Raised for every status; gate with `--deny W234`. An override of a staged ancestor's decision is `E754` instead (GH #626) |
+| `W235` | (§9.8) an `overrides:` entry overrides nothing: the Configuration does not set the key, sets it to the value the nearest ancestor authoring it gave, no `derivedFrom:` ancestor authors it, or the Configuration has no `derivedFrom:` (GH #626) |
 | `W240` | (`feature-check`) the model has more features than the deep-analysis limit (5000), so abstract features' derived values are not computed and an `appliesWhen:` on one reads false |
 | `W024` | (`feature-check`) an orphan `FeatureDef` — referenced by no `appliesWhen:` and selected by no `Configuration` (gates nothing, ships in nothing); gate with `--deny W024` |
 | `W025` | (`validate`, `feature-check`) a `parameterConstraints` violation (as `E221`) where the constraint declares `severity: warning`; gate with `--deny W025` |
@@ -987,7 +990,7 @@ Dormant unless `.syscribe.toml` declares `[bindingTimes]`; the built-in vocabula
 | `E751` | A `Configuration`'s `bindingStage:` is not a stage of the effective binding-time vocabulary — `compile`/`load`/`runtime` plus any declared in `[bindingTimes]`; the Configuration is then checked as unstaged (§9.8) |
 | `E752` | A staged `Configuration` selects a feature (a `features:` entry of its own) or binds a parameter (a `parameterBindings:` entry) whose binding window does not contain its `bindingStage:` (§9.8) |
 | `E753` | A staged `Configuration` is `derivedFrom:` a staged base whose `bindingStage:` is **later** than its own (§9.8) |
-| `E754` | A staged `Configuration` sets a `<feature>.<param>` binding to a different value, or flips a feature selection, that a staged `derivedFrom:` ancestor already decided — a value bound at an earlier stage is closed (§9.8) |
+| `E754` | A `Configuration`, staged or not, sets a `<feature>.<param>` binding to a different value, or flips a feature selection, that the nearest `derivedFrom:` ancestor authoring it decided when that ancestor is staged — a staged decision is closed for every descendant, and listing the key in `overrides:` does not reopen it (§9.8, GH #626) |
 | `E755` | A `parameterNarrowing:` entry is malformed, names no declared `FeatureDef` parameter, mismatches the parameter's kind (range vs `enumValues`), or **widens** the parameter's declared `range:`/`enumValues:` or an ancestor Configuration's narrowing (§9.8) |
 | `E756` | A `parameterBindings:` value lies outside what the parameter was narrowed to along the `derivedFrom:` chain (§9.8); `E205`/`E206` judge a value against the declaration, this against the narrowing |
 | `E757` | A required parameter (no default, not fixed) of a selected feature is unbound in a staged `Configuration`'s chain and its binding window closed **before** that Configuration's `bindingStage:` — no later stage can bind it; reported in place of `W017` (§9.8) |

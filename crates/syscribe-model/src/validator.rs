@@ -1569,6 +1569,10 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
         if fm.deciders.is_some() && !matches!(fm.element_type, Some(ElementType::ADR)) {
             unknown_keys.push("deciders");
         }
+        // `overrides:` is a schema field only on a Configuration (GH #626, REQ-TRS-CFGVAL-014).
+        if fm.overrides.is_some() && !matches!(fm.element_type, Some(ElementType::Configuration)) {
+            unknown_keys.push("overrides");
+        }
         // `target:` is a schema field only on a SafetyGoal, `rateSource:`/`rateStatus:` only on a FaultTreeEvent or an
         // FMEA row (GH #343).
         if fm.target.is_some() && !matches!(fm.element_type, Some(ElementType::SafetyGoal)) {
@@ -10808,6 +10812,8 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
     // Before the HPLE pass so a local sub-configuration target with a broken
     // inheritance chain counts as not internally valid (E518).
     findings.extend(configuration_inheritance_findings(elements));
+    // Declared overrides (GH #626, ADR-SYS-CFGVAL-003): W234 / W235 / E245.
+    findings.extend(crate::config_inherit::override_findings(elements));
 
     // ── HPLE `subConfigurations:` (REQ-TRS-HPLE-001, ADR-SYS-HPLE-001) ───────
     // Active whenever any Configuration declares `subConfigurations:`, whether

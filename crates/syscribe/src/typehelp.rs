@@ -213,7 +213,15 @@ fn type_notes(ty: &str) -> Option<&'static str> {
              whose parent is set to false. `show <CONF>` marks implied entries, `matrix --features` shows them as\n\
              (✓), `configure <CONF>` reports validity as validate reads it (`--open`: every unnamed feature open).\n\
              A feature has no default (`defaultValue:` is W047): use `mandatory: true`, an entry per\n\
-             Configuration, or a shared `derivedFrom:` base.",
+             Configuration, or a shared `derivedFrom:` base.\n\
+             Configuration inheritance (spec §9.8, ADR-SYS-CFGVAL-003): `derivedFrom:` one approved base inherits\n\
+             its features: and parameterBindings: (own entries win; implied entries are re-derived, not\n\
+             inherited; an inherited binding of a feature the effective selection deselects is dropped). A\n\
+             staged chain is specialization: a staged ancestor's decision is closed for every descendant (E754).\n\
+             Otherwise a child may override, i.e. give a key a different value than the nearest ancestor that\n\
+             names it: list the key in `overrides:` (not inherited), else W234 (gate with --deny W234); W235 a\n\
+             stale entry, E245 a malformed one. Restating a value is silent. `show`/`configure --json` mark an\n\
+             override with the ancestor and the value it replaced (source kind `override`).",
         ),
         "Glossary" => Some(
             "A Glossary sheet carries many Terms in one file: a flat `terms:` list of `{name, definition, id?,\n\

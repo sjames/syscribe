@@ -40,8 +40,8 @@ tc_TRS_VAR_007() {
     [ "$rc" -eq 0 ] && grep -qF -- "- free: none" <<<"$out" \
         && pass "configure completes the bare child from its inherited selection" || fail "configure on the bare child (exit $rc) left features free"
     out=$("$SYSCRIBE" -m "$OK" show CONF-V7-CHILD-001 2>/dev/null || true)
-    grep -qF "| Features::Wdt | true (inherited) |" <<<"$out" && grep -qF "| Features::Log | true |" <<<"$out" \
-        && pass "show marks inherited entries and keeps own entries unmarked" || fail "show does not mark inherited entries"
+    grep -qF "| Features::Wdt | true (inherited) |" <<<"$out" && grep -qF "| Features::Log | true (overrides CONF-V7-BASE-001: false) |" <<<"$out" \
+        && pass "show marks inherited entries and marks the override of the base" || fail "show does not mark inherited entries"
     "$SYSCRIBE" -m "$OK" validate --all-configs >/dev/null 2>&1 && pass "validate --all-configs exits 0" || fail "validate --all-configs failed"
     "$SYSCRIBE" -m "$OK" validate --config CONF-V7-GRAND-001 >/dev/null 2>&1 && pass "validate --config <grandchild> exits 0" || fail "validate --config <grandchild> failed"
 

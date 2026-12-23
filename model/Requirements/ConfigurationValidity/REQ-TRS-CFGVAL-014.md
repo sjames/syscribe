@@ -21,11 +21,15 @@ reference or a `<feature>.<param>` key in a form that `features:` or `parameterB
 `validate` shall raise:
 
 - error `E245` when `overrides:` is not a list of strings, or when an entry resolves to no
-  `FeatureDef` or declared parameter of the Configuration's own `derivedFrom:` chain (a key reached
-  only through `subConfigurations:` is `E245`);
+  `FeatureDef` or declared parameter of the model (a key reached only through
+  `subConfigurations:` is `E245`);
 - warning `W235` when an entry overrides nothing: the Configuration has no own entry for the key,
   its own entry has the same value as the nearest ancestor that authors the key, no ancestor
-  authors the key, or the Configuration has no `derivedFrom:`.
+  authors the key, or the Configuration has no `derivedFrom:`. A Configuration whose
+  `derivedFrom:` raises `E234`, `E235`, `E236` or `E237` shall raise no `W235`.
+
+`set <Configuration> overrides.add <key>` and `overrides.remove <key>` shall edit the list. The
+field shall be registered as the model-format capability `configurationOverrides`.
 
 ## Rationale
 
@@ -39,3 +43,5 @@ a list so that adding it changes no type of a `features:` value.
   parameter is `E245`; `overrides: Features::X` (a string, not a list) is `E245`.
 - A grandchild of a child with `overrides:` that sets nothing raises no finding for the parent's
   list.
+- `set <child> overrides.add <key>` on a child with one undeclared override exits 0 and leaves
+  the child with no finding.

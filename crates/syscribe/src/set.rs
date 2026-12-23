@@ -960,6 +960,8 @@ const LIST_FIELDS: &[&str] = &[
     "configurations",
     "testCases",
     "runsOn",
+    // A Configuration's declared overrides (GH #626, REQ-TRS-CFGVAL-014): an undeclared one is W234.
+    "overrides",
 ];
 
 /// The element types a list field belongs to and the type its entries must name (GH #537):

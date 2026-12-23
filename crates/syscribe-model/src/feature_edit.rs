@@ -557,6 +557,16 @@ fn remove(cx: &Ctx, feature: &str, subtree: bool) -> Result<EditOutcome, String>
                             map.remove(key("parameterBindings"));
                         }
                     }
+                    // An `overrides:` entry of a removed feature or of its parameter (GH #626) would be E245.
+                    let mut emptied = false;
+                    if let Some(serde_yaml::Value::Sequence(ov)) = map.get_mut(key("overrides")) {
+                        let before = ov.len();
+                        ov.retain(|v| v.as_str().is_none_or(|s| !names_gone(s) && !binding_gone(s)));
+                        emptied = ov.len() != before && ov.is_empty();
+                    }
+                    if emptied {
+                        map.remove(key("overrides"));
+                    }
                     Ok(())
                 })?;
             }

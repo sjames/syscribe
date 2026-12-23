@@ -13,8 +13,8 @@
 //! * `E752` a staged Configuration selects a feature (here) or binds a parameter (in
 //!   `validator::parameter_binding_findings`) whose binding window excludes its stage;
 //! * `E753` a derived Configuration's stage is earlier than its base's;
-//! * `E754` a staged Configuration rebinds, to a different value, something a staged
-//!   ancestor already bound;
+//! * `E754` a Configuration, staged or not, rebinds to a different value something a staged
+//!   ancestor already bound (`ADR-SYS-CFGVAL-003` decision 4: `overrides:` cannot reopen it);
 //! * `E755` a `parameterNarrowing:` entry is malformed, names no parameter, or widens
 //!   what the parameter (or an ancestor) allows;
 //! * `E756` (in `parameter_binding_findings`) a binding lies outside what an ancestor
@@ -153,12 +153,30 @@ fn declared_params(elements: &[RawElement]) -> HashMap<String, ParamDecl> {
     out
 }
 
-fn same_value(a: &Value, b: &Value) -> bool {
+pub(crate) fn same_value(a: &Value, b: &Value) -> bool {
     let num = |v: &Value| v.as_f64().or_else(|| v.as_i64().map(|i| i as f64));
     match (num(a), num(b)) {
         (Some(x), Some(y)) => x == y,
         _ => a == b,
     }
+}
+
+/// One own entry of a derived Configuration that gives a key a different value than the nearest
+/// ancestor on its `derivedFrom:` chain that *authors* the same key (`ADR-SYS-CFGVAL-003` decision 2,
+/// `REQ-TRS-CFGVAL-013`). Restating the value, or setting a key no ancestor authors (one the base
+/// only implied or left undecided), is not an override.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Override {
+    /// Canonical key: a FeatureDef qualified name, or `<FeatureDef qname>.<param>`.
+    pub key: String,
+    /// `true` for a `parameterBindings:` entry, `false` for a `features:` entry.
+    pub param: bool,
+    /// The nearest ancestor that authors the key.
+    pub from: usize,
+    /// That ancestor's value.
+    pub was: Value,
+    /// The Configuration's own value.
+    pub now: Value,
 }
 
 /// The `derivedFrom:` structure of the model's Configurations, with the per-Configuration
@@ -233,6 +251,39 @@ impl<'a> StageContext<'a> {
     /// The `features:` selection Configuration `i` declares itself (no inheritance), canonical keys.
     pub fn own_selection(&self, i: usize) -> BTreeMap<String, bool> {
         variability::canon_selection(&self.elements[i].frontmatter.declared_feature_selections(), &self.alias)
+    }
+
+    /// The nearest ancestor of Configuration `i` that authors `key` (a feature when `param` is
+    /// `false`, a `<feature>.<param>` binding otherwise), with the value it gave it.
+    pub fn nearest_author(&self, i: usize, key: &str, param: bool) -> Option<(usize, Value)> {
+        self.ancestors(i).into_iter().find_map(|a| {
+            let v = if param { self.own_bindings(a).remove(key) } else { self.own_selection(a).get(key).map(|b| Value::Bool(*b)) };
+            v.map(|v| (a, v))
+        })
+    }
+
+    /// The own entries of Configuration `i` that override an inherited decision ([`Override`]),
+    /// features first, each list in key order. Empty for a Configuration with no valid base.
+    pub fn overrides(&self, i: usize) -> Vec<Override> {
+        let mut out = Vec::new();
+        if self.base(i).is_none() {
+            return out;
+        }
+        for (key, mine) in self.own_selection(i) {
+            if let Some((from, was)) = self.nearest_author(i, &key, false) {
+                if was != Value::Bool(mine) {
+                    out.push(Override { key, param: false, from, was, now: Value::Bool(mine) });
+                }
+            }
+        }
+        for (key, mine) in self.own_bindings(i) {
+            if let Some((from, was)) = self.nearest_author(i, &key, true) {
+                if !same_value(&was, &mine) {
+                    out.push(Override { key, param: true, from, was, now: mine });
+                }
+            }
+        }
+        out
     }
 
     /// Configuration `i`'s own `parameterNarrowing:` entries, canonical keys; each entry is
@@ -372,7 +423,8 @@ pub fn partial_config_names(elements: &[RawElement]) -> std::collections::HashSe
 }
 
 /// The chain-level staged-configuration rules (`E751`, `E752` for features, `E753`,
-/// `E754`, `E755`). Run by `validate`. Unstaged Configurations take part only in `E755`.
+/// `E754`, `E755`). Run by `validate`. Unstaged Configurations take part only in `E754` (as
+/// descendants of a staged ancestor) and `E755`.
 pub fn staged_configuration_findings(elements: &[RawElement]) -> Vec<Finding> {
     let mut f = Vec::new();
     let confs: Vec<usize> = elements.iter().enumerate().filter(|(_, e)| is_configuration(e)).map(|(i, _)| i).collect();
@@ -417,32 +469,25 @@ pub fn staged_configuration_findings(elements: &[RawElement]) -> Vec<Finding> {
                     }
                 }
             }
+        }
 
-            // E754: do not rebind, to a different value, what a staged ancestor already closed.
-            // The nearest ancestor that declares the key decides; if it is unstaged it closes nothing.
-            let ancestors = ctx.ancestors(i);
-            let nearest = |declared: &dyn Fn(usize) -> Option<Value>| -> Option<(usize, BindingTime, Value)> {
-                let (a, v) = ancestors.iter().find_map(|&a| declared(a).map(|v| (a, v)))?;
-                ctx.stage(a).map(|at| (a, at, v))
+        // E754 (`ADR-SYS-CFGVAL-003` decision 4): do not change, to a different value, what a staged
+        // ancestor already closed — whether this Configuration is staged or not, and whether or not
+        // `overrides:` lists the key. The nearest ancestor that authors the key decides; if it is
+        // unstaged it closes nothing (the change is then an override, `W234`/`overrides:`).
+        for o in ctx.overrides(i) {
+            let Some(at) = ctx.stage(o.from) else { continue };
+            let a = label(&elements[o.from]);
+            let msg = if o.param {
+                format!(
+                    "Configuration '{me}' rebinds '{}' — already bound by '{a}' (bindingStage {}); a value bound by a staged ancestor is closed for every descendant, and overrides: cannot reopen it",
+                    o.key, at.name())
+            } else {
+                format!(
+                    "Configuration '{me}' sets feature '{}' to {} — already decided otherwise by '{a}' (bindingStage {}); a selection made by a staged ancestor is closed for every descendant, and overrides: cannot reopen it",
+                    o.key, o.now.as_bool().unwrap_or_default(), at.name())
             };
-            for (key, mine) in ctx.own_bindings(i) {
-                if let Some((a, at, theirs)) = nearest(&|a| ctx.own_bindings(a).remove(&key)) {
-                    if !same_value(&theirs, &mine) {
-                        f.push(err("E754", file, format!(
-                            "Configuration '{me}' rebinds '{key}' — already bound by '{}' (bindingStage {}); a value bound at an earlier stage is closed",
-                            label(&elements[a]), at.name())));
-                    }
-                }
-            }
-            for (feat, mine) in ctx.own_selection(i) {
-                if let Some((a, at, theirs)) = nearest(&|a| ctx.own_selection(a).get(&feat).map(|b| Value::Bool(*b))) {
-                    if theirs != Value::Bool(mine) {
-                        f.push(err("E754", file, format!(
-                            "Configuration '{me}' sets feature '{feat}' to {mine} — already decided otherwise by '{}' (bindingStage {}); a selection made at an earlier stage is closed",
-                            label(&elements[a]), at.name())));
-                    }
-                }
-            }
+            f.push(err("E754", file, msg));
         }
 
         // E755: a narrowing must be well-formed, name a parameter, and stay inside what

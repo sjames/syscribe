@@ -11,8 +11,15 @@
 //!   same feature). The result is keyed by qualified name.
 //! - **parameterBindings** — every child entry is kept; an inherited entry is
 //!   kept unless the child binds the same `<feature>.<param>` itself, or the
-//!   child's own `features:` map explicitly deselects (`false`) that feature
-//!   (a binding for a feature the child switched off is not carried over).
+//!   child's **effective** (tree-closed) selection deselects that feature
+//!   (`ADR-SYS-CFGVAL-003` decision 5, `REQ-TRS-CFGVAL-016`): a binding for a
+//!   feature the child switched off, directly or through the feature tree, is
+//!   not carried over.
+//! - **overrides** — a child entry that gives a key a different value than the
+//!   nearest ancestor authoring it is an *override*; it must be listed in the
+//!   child's own `overrides:` (`W234` otherwise, `W235` for a stale entry,
+//!   `E245` for a malformed one — [`override_findings`]). A staged ancestor's
+//!   decision cannot be overridden at all (`E754`, `crate::staging`).
 //! - Nothing else is inherited (`subConfigurations:`, `featureModel:`,
 //!   `buildOverrides:`, `status:` … stay per-file).
 //!
@@ -280,6 +287,178 @@ pub fn apply_configuration_inheritance(elements: &mut [RawElement]) {
     // Again, from the authored and derived values: a derived abstract value is an entry the
     // closure never changes, and a mandatory member of an abstract feature follows it.
     close_selections(elements);
+    // Inherited bindings follow the closed selection (`ADR-SYS-CFGVAL-003` decision 5).
+    drop_deselected_inherited_bindings(elements);
+}
+
+/// Drop every **inherited** `parameterBindings:` entry whose feature the Configuration's effective
+/// (tree-closed) selection deselects (`ADR-SYS-CFGVAL-003` decision 5, `REQ-TRS-CFGVAL-016`): an
+/// override that switches a feature off through the feature tree (the only selected child of a
+/// parent, whose mandatory member then follows the parent) takes the base's bindings of it along.
+/// An own binding is never dropped (it stays `E203`), and neither is the binding of a feature a later
+/// stage can still select (`REQ-TRS-GENVAR-005`) or of a feature outside the local tree.
+fn drop_deselected_inherited_bindings(elements: &mut [RawElement]) {
+    if !elements.iter().any(|e| matches!(e.frontmatter.element_type, Some(ElementType::FeatureDef))) {
+        return;
+    }
+    let mut updates: Vec<(usize, serde_yaml::Mapping)> = Vec::new();
+    {
+        let ctx = crate::staging::StageContext::new(elements);
+        let alias = variability::feature_id_to_qname(elements);
+        for (i, e) in elements.iter().enumerate() {
+            if !is_configuration(e) || ctx.base(i).is_none() {
+                continue;
+            }
+            let Some(inh) = e.frontmatter.inherited.as_deref() else { continue };
+            let Some(serde_yaml::Value::Mapping(bm)) = &inh.parameter_bindings else { continue };
+            let own: std::collections::HashSet<String> = ctx.own_bindings(i).into_keys().collect();
+            let states = crate::resolved_variability::feature_states(&ctx, elements, i, ctx.stage(i));
+            let deselected = |k: &str| {
+                states.state.get(&binding_feature(k, &alias)) == Some(&crate::resolved_variability::FeatureState::Deselected)
+            };
+            let kept: serde_yaml::Mapping = bm
+                .iter()
+                .filter(|(k, _)| k.as_str().is_none_or(|k| own.contains(&canon_binding_key(k, &alias)) || !deselected(k)))
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect();
+            if kept.len() != bm.len() {
+                updates.push((i, kept));
+            }
+        }
+    }
+    for (i, kept) in updates {
+        if let Some(inh) = elements[i].frontmatter.inherited.as_deref_mut() {
+            inh.parameter_bindings = Some(serde_yaml::Value::Mapping(kept));
+        }
+    }
+}
+
+/// A value as a finding message shows it: a scalar as written, anything else as one line of YAML.
+fn show_value(v: &serde_yaml::Value) -> String {
+    match v {
+        serde_yaml::Value::String(s) => s.clone(),
+        serde_yaml::Value::Bool(b) => b.to_string(),
+        serde_yaml::Value::Number(n) => n.to_string(),
+        other => serde_json::to_string(other).unwrap_or_default(),
+    }
+}
+
+/// One `overrides:` entry resolved against the model: the canonical key and whether it names a
+/// parameter, or why it names nothing.
+fn resolve_override_entry(
+    entry: &str,
+    alias: &HashMap<String, String>,
+    features: &HashMap<String, std::collections::HashSet<String>>,
+) -> Option<(String, bool)> {
+    let e = entry.trim();
+    let f = variability::canon_feature_ref(e, alias);
+    if features.contains_key(&f) {
+        return Some((f, false));
+    }
+    let (feat, param) = e.rsplit_once('.')?;
+    let feat = variability::canon_feature_ref(feat.trim(), alias);
+    features.get(&feat).filter(|ps| ps.contains(param.trim())).map(|_| (format!("{feat}.{}", param.trim()), true))
+}
+
+/// `W234`, `W235` and `E245` (`ADR-SYS-CFGVAL-003` decision 3, `REQ-TRS-CFGVAL-013`/`-014`): an
+/// override of an unstaged ancestor's decision that the Configuration's own `overrides:` does not
+/// list; an `overrides:` entry that overrides nothing; a malformed `overrides:` or an entry naming no
+/// local `FeatureDef` or declared parameter. An override of a staged ancestor's decision is `E754`
+/// (`crate::staging`), never `W234`, and listing it is not stale. `overrides:` is not inherited.
+pub fn override_findings(elements: &[RawElement]) -> Vec<crate::validator::Finding> {
+    use crate::validator::{Finding, Severity};
+    let mut out = Vec::new();
+    if !elements.iter().any(is_configuration) {
+        return out;
+    }
+    let ctx = crate::staging::StageContext::new(elements);
+    let alias = variability::feature_id_to_qname(elements);
+    let mut features: HashMap<String, std::collections::HashSet<String>> = HashMap::new();
+    for fd in elements.iter().filter(|e| matches!(e.frontmatter.element_type, Some(ElementType::FeatureDef))) {
+        let params = fd
+            .frontmatter
+            .parameters
+            .iter()
+            .flatten()
+            .filter_map(|p| p.get("name").and_then(|n| n.as_str()).map(str::to_string))
+            .collect();
+        features.insert(fd.qualified_name.clone(), params);
+    }
+    let push = |out: &mut Vec<Finding>, code: &'static str, file: &str, message: String| {
+        let severity = if code.starts_with('E') { Severity::Error } else { Severity::Warning };
+        out.push(Finding { code, file: file.to_string(), message, severity });
+    };
+    for (i, e) in elements.iter().enumerate() {
+        if !is_configuration(e) {
+            continue;
+        }
+        let (file, me) = (e.file_path.as_str(), display_id(e));
+        // The declared keys, canonical.
+        let mut declared: Vec<(String, String, bool)> = Vec::new();
+        match &e.frontmatter.overrides {
+            None => {}
+            Some(serde_yaml::Value::Sequence(items)) => {
+                for item in items {
+                    let Some(entry) = item.as_str() else {
+                        push(&mut out, "E245", file, format!(
+                            "Configuration '{me}' overrides: entry {} is not a string — write each entry as a feature reference or a `<feature>.<param>` key",
+                            show_value(item)));
+                        continue;
+                    };
+                    match resolve_override_entry(entry, &alias, &features) {
+                        Some((key, param)) => declared.push((entry.to_string(), key, param)),
+                        // With no feature model in the model nothing resolves (as `features:` keys are not
+                        // checked then, E239): only the shape of the list is judged.
+                        None if features.is_empty() => {}
+                        None => push(&mut out, "E245", file, format!(
+                            "Configuration '{me}' overrides: entry '{entry}' names no FeatureDef or declared parameter of this model ({}); a key of a subConfigurations: tier is not part of the derivedFrom: chain and cannot be overridden",
+                            variability::FORMS_PARAM_REF)),
+                    }
+                }
+            }
+            Some(other) => push(&mut out, "E245", file, format!(
+                "Configuration '{me}' overrides: must be a list of feature references or `<feature>.<param>` keys, not {} — write `overrides: [{}]`",
+                show_value(other), show_value(other))),
+        }
+        let has_derived_from = e.frontmatter.derived_from.iter().flatten().any(|s| !s.trim().is_empty());
+        // W235: an entry that overrides nothing. A Configuration whose base is broken (E234–E237)
+        // inherits nothing; that finding is the one to fix, so its entries are not judged.
+        if ctx.base(i).is_some() || !has_derived_from {
+            let own_sel = ctx.own_selection(i);
+            let own_bind = ctx.own_bindings(i);
+            for (entry, key, param) in &declared {
+                let own = if *param { own_bind.get(key).cloned() } else { own_sel.get(key).map(|b| serde_yaml::Value::Bool(*b)) };
+                let why = if !has_derived_from {
+                    Some("it has no derivedFrom:, so it inherits nothing to override".to_string())
+                } else if own.is_none() {
+                    Some(format!("it does not set '{key}' itself"))
+                } else {
+                    match ctx.nearest_author(i, key, *param) {
+                        None => Some(format!("no derivedFrom: ancestor sets '{key}', so its entry is not an override")),
+                        Some((a, was)) if own.as_ref().is_some_and(|v| crate::staging::same_value(v, &was)) => Some(format!(
+                            "its value equals the one '{}' set ({}) — a restatement is not an override",
+                            display_id(&elements[a]), show_value(&was))),
+                        Some(_) => None,
+                    }
+                };
+                if let Some(why) = why {
+                    push(&mut out, "W235", file, format!(
+                        "Configuration '{me}' lists '{entry}' in overrides: but {why}; remove the entry"));
+                }
+            }
+        }
+        // W234: an override of an unstaged ancestor's decision that overrides: does not list.
+        for o in ctx.overrides(i) {
+            if ctx.stage(o.from).is_some() || declared.iter().any(|(_, k, _)| *k == o.key) {
+                continue;
+            }
+            let (what, verb) = if o.param { ("parameter", "bound it to") } else { ("feature", "set it to") };
+            push(&mut out, "W234", file, format!(
+                "Configuration '{me}' overrides {what} '{}' ({}) — '{}' {verb} {}; declare the change with `overrides: [{}]`, or restate the inherited value",
+                o.key, show_value(&o.now), display_id(&elements[o.from]), show_value(&o.was), o.key));
+        }
+    }
+    out
 }
 
 /// Close each `Configuration`'s selection under the feature tree (`ADR-SYS-CFGVAL-002`,

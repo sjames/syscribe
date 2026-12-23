@@ -203,6 +203,10 @@ pub const REGISTRY: &[Capability] = &[
             "GH #635",
         )
     },
+    Capability {
+        uses_element: Some(|e| e.frontmatter.element_type == Some(ElementType::Configuration) && e.frontmatter.overrides.is_some()),
+        ..cap("configurationOverrides", "0.67.0", &["Configuration.overrides"], "GH #626")
+    },
     // A change of meaning, not a key: nothing in a model shows it, so it is only ever named in `requires`.
     cap("effectiveSelection", "0.67.0", &["value:Configuration.features implied ancestors and mandatory members"], "GH #623"),
 ];

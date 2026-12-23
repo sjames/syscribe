@@ -9,6 +9,8 @@ features:
   Features: true
 parameterBindings:
   Features::Opt.gain: 4
+overrides:
+  - Features::Opt.gain
 ---
 Selects `Opt` only through inheritance, so its own `gain` binding is legal (no E203) only while the
 inherited selection is in effect.

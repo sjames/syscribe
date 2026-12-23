@@ -2,8 +2,9 @@
 //! `REQ-TRS-BT-021..022`): where each effective feature selection and parameter value
 //! came from, and the stage at which it was bound.
 //!
-//! The *source* of a value is one of: the Configuration's own binding; a `derivedFrom:`
-//! ancestor's (naming it); a `subConfigurations:` tier (a binding that reaches a
+//! The *source* of a value is one of: the Configuration's own binding; an own binding that
+//! overrides a `derivedFrom:` ancestor's different value (naming it and the value it replaced,
+//! `ADR-SYS-CFGVAL-003` decision 7); a `derivedFrom:` ancestor's (naming it); a `subConfigurations:` tier (a binding that reaches a
 //! parameter of a consolidated lower tier); `bindTo:` propagation from a system
 //! parameter; a `derivedFrom:` expression on the parameter; its fixed `value:`; or its
 //! `default:`. The *stage* is the `bindingStage:` of the Configuration that bound it,
@@ -22,6 +23,9 @@ use crate::staging::{label, StageContext};
 pub enum Source {
     /// Bound by the Configuration itself.
     Own,
+    /// Bound by the Configuration itself, overriding the different value `was` that the nearest
+    /// `derivedFrom:` ancestor authoring the key, `from`, gave it (`REQ-TRS-CFGVAL-017`).
+    Override { from: String, was: Value },
     /// Bound by a `derivedFrom:` ancestor.
     Inherited { from: String },
     /// Reaches a parameter of a `subConfigurations:` tier.
@@ -46,6 +50,7 @@ impl Source {
     pub fn kind(&self) -> &'static str {
         match self {
             Source::Own => "own",
+            Source::Override { .. } => "override",
             Source::Inherited { .. } => "inherited",
             Source::SubConfiguration { .. } => "subConfiguration",
             Source::BindTo { .. } => "bindTo",
@@ -62,6 +67,7 @@ impl Source {
     pub fn describe(&self) -> String {
         match self {
             Source::Own => "own".into(),
+            Source::Override { from, was } => format!("overrides {from}: {}", show(was)),
             Source::Inherited { from } => format!("inherited from {from}"),
             Source::SubConfiguration { tiers } => format!("subConfiguration {}", tiers.join(", ")),
             Source::BindTo { from } => format!("bindTo {from}"),
@@ -81,6 +87,10 @@ impl Source {
             Source::Inherited { from } | Source::BindTo { from } => {
                 m.insert("from".into(), from.clone().into());
             }
+            Source::Override { from, was } => {
+                m.insert("from".into(), from.clone().into());
+                m.insert("was".into(), serde_json::to_value(was).unwrap_or_default());
+            }
             Source::Implied { by } => {
                 m.insert("by".into(), by.clone().into());
             }
@@ -93,6 +103,16 @@ impl Source {
             _ => {}
         }
         serde_json::Value::Object(m)
+    }
+}
+
+/// A value as `describe` shows it: a scalar as written, anything else as one line of JSON.
+fn show(v: &Value) -> String {
+    match v {
+        Value::String(s) => s.clone(),
+        Value::Bool(b) => b.to_string(),
+        Value::Number(n) => n.to_string(),
+        other => serde_json::to_string(other).unwrap_or_default(),
     }
 }
 
@@ -177,6 +197,18 @@ pub fn provenance_including(elements: &[RawElement], cfg_idx: usize, also: &std:
     };
 
     let mut out = ConfigProvenance { stage: stage_name(cfg_idx), ..Default::default() };
+    // An own entry that changes an ancestor's value is an override (`ADR-SYS-CFGVAL-003` decision 7).
+    let overrides: HashMap<(bool, String), (String, Value)> = ctx
+        .overrides(cfg_idx)
+        .into_iter()
+        .map(|o| ((o.param, o.key), (label(&elements[o.from]), o.was)))
+        .collect();
+    let mark = |param: bool, key: &str, found: (Source, Option<String>)| -> (Source, Option<String>) {
+        match (&found.0, overrides.get(&(param, key.to_string()))) {
+            (Source::Own, Some((from, was))) => (Source::Override { from: from.clone(), was: was.clone() }, found.1),
+            _ => found,
+        }
+    };
 
     // Selections: the effective ones, then the features no Configuration names that are selected
     // anyway — a mandatory feature and a parent of a selected child (`REQ-TRS-GENVAR-003`).
@@ -185,7 +217,7 @@ pub fn provenance_including(elements: &[RawElement], cfg_idx: usize, also: &std:
         let (source, stage) = if derived.contains(&feature) {
             (Source::AbstractFollows, None)
         } else {
-            origin(&|i| ctx.own_selection(i).contains_key(&feature)).unwrap_or((Source::Own, None))
+            mark(false, &feature, origin(&|i| ctx.own_selection(i).contains_key(&feature)).unwrap_or((Source::Own, None)))
         };
         out.selections.push(SelectionProvenance { feature, selected, source, stage });
     }
@@ -218,7 +250,7 @@ pub fn provenance_including(elements: &[RawElement], cfg_idx: usize, also: &std:
         let (source, stage) = if !params.contains_key(key) && !tiers.is_empty() {
             (Source::SubConfiguration { tiers: tiers.clone() }, None)
         } else {
-            origin(&|i| ctx.own_bindings(i).contains_key(key)).unwrap_or((Source::Own, None))
+            mark(true, key, origin(&|i| ctx.own_bindings(i).contains_key(key)).unwrap_or((Source::Own, None)))
         };
         out.parameters.push(ParameterProvenance { key: key.clone(), value: value.clone(), source, stage });
     }
@@ -288,5 +320,8 @@ mod tests {
         assert_eq!(Source::Default.describe(), "default");
         assert_eq!(Source::BindTo { from: "S::P.x".into() }.kind(), "bindTo");
         assert_eq!(Source::Derived { expr: "a > 1".into() }.describe(), "derived: a > 1");
+        let o = Source::Override { from: "CONF-A".into(), was: Value::from(100) };
+        assert_eq!((o.kind(), o.describe().as_str()), ("override", "overrides CONF-A: 100"));
+        assert_eq!(o.json()["was"], 100);
     }
 }

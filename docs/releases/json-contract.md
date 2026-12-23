@@ -37,6 +37,14 @@ parse the response (`ADR-SYS-GEN-002`, GH #592), so they cannot drift from the c
 
 ## Additive changes within 1.0
 
+- GH #626 (`ADR-SYS-CFGVAL-003`, `REQ-TRS-CFGVAL-017`): a provenance `source` may have `kind: "override"` — an own
+  entry of a `derivedFrom:` Configuration that changes the value the nearest ancestor naming the key gave it — with
+  `from` (that ancestor's id) and `was` (its value: a boolean for a selection, the bound value for a parameter). It
+  appears in `configure --json` (`provenance.selections[]`/`parameters[]`), `show --json` (`featureSelections[]`,
+  whose `kind` enum gained `override`), `timeline` and `export`. `own` keeps its meaning for an entry that overrides
+  nothing. The `generator-request` resolved contract is unchanged: an override is `own` there. `capabilities` gained
+  the `modelFormat` entry `configurationOverrides` (`Configuration.overrides`). Validation gained `W234`, `W235` and
+  `E245`, and `E754` is now raised on an unstaged descendant of a staged ancestor too.
 - GH #632 (`REQ-TRS-BT-040`, `REQ-TRS-BT-041`): `residual` gained an optional `breakable[]` — the constraints a staged
   Configuration's open choices can break, each `{kind: "parent"|"mandatory"|"group"|"requires"|"excludes"|
   "parameterConstraint", id: string|null, label, appliesWhen: string|null, items[], severity: "error"|"warning"|null,

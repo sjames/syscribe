@@ -14,9 +14,11 @@ tags:
 ---
 
 For an override (`REQ-TRS-CFGVAL-013`), declared or not, `show <Configuration>` shall print the
-entry with `(overrides <ancestor>: <value>)`, and `configure --json` shall report it with
-`source.kind` equal to `"override"`, `source.from` the ancestor's id and `source.was` the
-ancestor's value. An own entry that overrides nothing shall keep `source.kind` equal to `"own"`.
+entry with `(overrides <ancestor>: <value>)`, and `configure --json` and `show --json` shall
+report it with `source.kind` equal to `"override"`, `source.from` the ancestor's id and
+`source.was` the ancestor's value. An own entry that overrides nothing shall keep `source.kind`
+equal to `"own"`. The resolved contract of `generator-request` shall report an override as
+`own`.
 
 ## Rationale
 

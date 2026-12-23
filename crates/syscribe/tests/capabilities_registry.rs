@@ -44,6 +44,7 @@ const BACKFILL: &[(&str, &str)] = &[
     ("oneSidedRange", "0.67.0"),
     ("residualConstraints", "0.67.0"),
     ("actionRanSteps", "0.67.0"),
+    ("configurationOverrides", "0.67.0"),
     ("parameterDerivedFrom", "0.61.0"),
     ("calculationBuildVar", "0.61.0"),
     ("amendments", "0.59.0"),

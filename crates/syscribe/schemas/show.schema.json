@@ -64,7 +64,7 @@
     },
     "featureSelections": {
       "type": "array",
-      "description": "A Configuration only: its effective selection (ADR-SYS-CFGVAL-002), one item per feature it selects or deselects, with where the value comes from. A feature the feature tree implies (an unnamed ancestor of a selected feature, an unnamed mandatory member of a selected parent, a mandatory top-level feature) has source kind implied (with by, the selected child) or mandatory.",
+      "description": "A Configuration only: its effective selection (ADR-SYS-CFGVAL-002), one item per feature it selects or deselects, with where the value comes from. A feature the feature tree implies (an unnamed ancestor of a selected feature, an unnamed mandatory member of a selected parent, a mandatory top-level feature) has source kind implied (with by, the selected child) or mandatory. An own entry that changes the value of the nearest derivedFrom ancestor naming the feature has source kind override (with from and was, GH #626).",
       "items": {
         "type": "object",
         "required": [
@@ -90,6 +90,7 @@
                 "type": "string",
                 "enum": [
                   "own",
+                  "override",
                   "inherited",
                   "abstract",
                   "implied",
@@ -98,7 +99,10 @@
               },
               "from": {
                 "type": "string",
-                "description": "inherited: the derivedFrom ancestor that names it."
+                "description": "inherited: the derivedFrom ancestor that names it; override: the nearest derivedFrom ancestor that names it with a different value."
+              },
+              "was": {
+                "description": "override: the value that ancestor gave it (GH #626)."
               },
               "by": {
                 "type": "string",

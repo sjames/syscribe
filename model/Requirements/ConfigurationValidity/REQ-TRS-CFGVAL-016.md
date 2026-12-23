@@ -17,7 +17,9 @@ tags:
 A `parameterBindings:` entry that a `Configuration` inherits through `derivedFrom:` shall be left
 out of its effective bindings when the Configuration's effective selection (`REQ-TRS-CFGVAL-007`)
 deselects the entry's feature, and shall then raise no `E203` on the Configuration. A binding the
-Configuration writes itself for a deselected feature shall still raise `E203`.
+Configuration writes itself for a deselected feature shall still raise `E203`. A feature that a
+later stage can still select (`REQ-TRS-GENVAR-005`) is not deselected and keeps its inherited
+bindings.
 
 ## Rationale
 

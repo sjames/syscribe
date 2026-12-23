@@ -7,5 +7,7 @@ featureModel: Features
 derivedFrom: CONF-V7-BASE-001
 parameterBindings:
   Features::Wdt.timeoutMs: 5000
+overrides:
+  - Features::Wdt.timeoutMs
 ---
 CONF-V7-OVR-001.

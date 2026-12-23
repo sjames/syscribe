@@ -346,6 +346,11 @@ fn source_label(s: &Source, stage: Option<&str>) -> String {
 }
 
 fn decision(s: &Source, stage: Option<&str>, own: &str) -> Decision {
+    // The resolved contract (`generator-request`) keeps its own source vocabulary: an override is the
+    // Configuration's own decision there (`ADR-SYS-CFGVAL-003` decision 7 is a provenance mark).
+    if matches!(s, Source::Override { .. }) {
+        return decision(&Source::Own, stage, own);
+    }
     let by = match s {
         Source::Own => Some(own.to_string()),
         Source::Inherited { from } => Some(from.clone()),
@@ -577,4 +582,17 @@ pub fn resolve(elements: &[RawElement], cfg_idx: usize, stage: Option<BindingTim
 
     let derived_from = ctx.ancestors(cfg_idx).into_iter().map(|a| label(&elements[a])).collect();
     Resolved { configuration: me, derived_from, stage, features, params, constraints }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// GH #626 (`REQ-TRS-CFGVAL-017`): the resolved contract keeps its source vocabulary — an
+    /// override is the Configuration's own decision there.
+    #[test]
+    fn an_override_is_an_own_decision_in_the_resolved_contract() {
+        let d = decision(&Source::Override { from: "CONF-A".into(), was: Value::from(1) }, Some("load"), "CONF-B");
+        assert_eq!((d.source.as_str(), d.by.as_deref(), d.stage.as_deref()), ("own", Some("CONF-B"), Some("load")));
+    }
 }

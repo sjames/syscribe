@@ -110,7 +110,9 @@ verificationMethod, testLevel, itemType, priority (replaced in place, or appende
 absent). On a PlanningItem `priority` is `urgent`, `high`, `medium` or `low` (GH #622; another
 value is refused with `E729`); on a software part it is the integer scheduling priority. `<list>.add <value>` appends to one of: tags, blockedBy, derivedFrom,
 verifies, satisfies, confirms, hazardousEvents, and on a TestPlan configurations,
-testCases and runsOn (runsOn also on a TestCase) (an existing item is a no-op).
+testCases and runsOn (runsOn also on a TestCase), and on a Configuration overrides (the
+inherited decisions it changes, GH #626: `set CONF-X overrides.add Features::F.param`) (an
+existing item is a no-op).
 `<list>.remove <value>` takes the entry out of any of these lists (an emptied list
 becomes `[]`; an entry that is not there is a no-op). For `configurations`,
 `testCases` and `runsOn`, `.add` first checks the value names a Configuration, a

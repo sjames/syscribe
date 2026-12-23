@@ -11,11 +11,14 @@ name (Pkg::Sub::Name) or a stable id (REQ-*, TC-*, SG-*, …). User-defined link
 (`links:`) appear as one `links.<type>` row per link type.
 
 A `Configuration` gets a `## Feature selections` table of its effective selection (spec §9.8,
-ADR-SYS-CFGVAL-002): an entry it inherits is marked `(inherited)`, a derived abstract value
-`(derived …)`, and a feature it does not name but the feature tree selects `(implied by <child>)`
-(an ancestor of a selected feature) or `(mandatory)` (a mandatory member of a selected parent, or
-a mandatory top-level feature). `--json` adds `featureSelections`: one item per selection with
-`feature`, `selected`, `source` (`kind`: own, inherited, abstract, implied, mandatory) and `stage`.
+ADR-SYS-CFGVAL-002): an entry it inherits is marked `(inherited)`, an own entry that changes the
+value of the nearest `derivedFrom:` ancestor naming it `(overrides <CONF>: <value>)` with that
+ancestor's value (ADR-SYS-CFGVAL-003), a derived abstract value `(derived …)`, and a feature it does
+not name but the feature tree selects `(implied by <child>)` (an ancestor of a selected feature) or
+`(mandatory)` (a mandatory member of a selected parent, or a mandatory top-level feature). The
+`## Parameter values` table gives the same source for each value (`overrides <CONF>: <value>`).
+`--json` adds `featureSelections`: one item per selection with `feature`, `selected`, `source`
+(`kind`: own, override with `from` and `was`, inherited, abstract, implied, mandatory) and `stage`.
 
 An `ADR` or `Requirement` with `amendments:` (GH #454) gets an `## Amendments` table before
 the documentation body — one row per well-formed entry in authored order: Date, Kind

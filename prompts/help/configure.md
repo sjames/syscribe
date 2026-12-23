@@ -23,9 +23,11 @@ only — none for an `approved` unstaged Configuration.
 show what its choices imply and what remains free. `--json` carries `reading` (`closed`
 or `open`).
 
-The selections are listed with their source — own, inherited from a named ancestor,
-abstract (follows the concrete features), implied by a selected child, or mandatory — and
-every effective parameter value with its provenance — own, inherited from a named
+The selections are listed with their source — own, an override of a named ancestor's value,
+inherited from a named ancestor, abstract (follows the concrete features), implied by a
+selected child, or mandatory — and every effective parameter value with its provenance — own,
+an override (`kind: "override"`, with `from`, the nearest `derivedFrom:` ancestor that names the
+key, and `was`, the value it gave; ADR-SYS-CFGVAL-003), inherited from a named
 `derivedFrom:` ancestor, a `subConfigurations:` tier, `bindTo:`, a derived expression,
 fixed, or default — and the stage it was bound at (`bindingStage:`, ADR-SYS-BT-001).
 `--json` carries them as a `provenance` object (`bindingStage`, `selections`,

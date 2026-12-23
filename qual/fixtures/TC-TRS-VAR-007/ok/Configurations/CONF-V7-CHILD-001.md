@@ -7,5 +7,7 @@ featureModel: Features
 derivedFrom: CONF-V7-BASE-001
 features:
   Features::Log: true
+overrides:
+  - Features::Log
 ---
 CONF-V7-CHILD-001.

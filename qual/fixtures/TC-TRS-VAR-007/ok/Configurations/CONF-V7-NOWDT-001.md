@@ -7,5 +7,7 @@ featureModel: Features
 derivedFrom: Configurations::CONF-V7-BASE-001
 features:
   FEAT-V7-WDT: false
+overrides:
+  - FEAT-V7-WDT
 ---
 CONF-V7-NOWDT-001.

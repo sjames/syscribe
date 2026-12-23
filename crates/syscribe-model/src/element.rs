@@ -1129,6 +1129,12 @@ pub struct ColdFrontmatter {
     /// → a narrower `range:` string or `enumValues` list than the parameter declares
     /// (or than an ancestor Configuration already narrowed it to).
     pub parameter_narrowing: Option<serde_yaml::Value>,
+    /// `overrides:` (GH #626, `ADR-SYS-CFGVAL-003`, `REQ-TRS-CFGVAL-014`) — on a `Configuration`: the
+    /// inherited decisions it changes on purpose, each a feature reference or a `<feature>.<param>`
+    /// key. Not inherited. Read by `crate::config_inherit::overrides`; kept as a raw value so a
+    /// malformed list is reported (`E245`) rather than dropped.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub overrides: Option<serde_yaml::Value>,
 
     /// `featureTree:` (REQ-TRS-FM-005) — on a `type: FeatureModel` sheet: the
     /// whole feature model as one **flat** list. Each entry is shaped like a
@@ -2026,6 +2032,11 @@ struct ColdWire {
     /// → a narrower `range:` string or `enumValues` list than the parameter declares
     /// (or than an ancestor Configuration already narrowed it to).
     pub parameter_narrowing: Option<serde_yaml::Value>,
+    /// `overrides:` (GH #626, `ADR-SYS-CFGVAL-003`, `REQ-TRS-CFGVAL-014`) — on a `Configuration`: the
+    /// inherited decisions it changes on purpose, each a feature reference or a `<feature>.<param>`
+    /// key. Not inherited. Read by `crate::config_inherit::overrides`; kept as a raw value so a
+    /// malformed list is reported (`E245`) rather than dropped.
+    pub overrides: Option<serde_yaml::Value>,
 
     /// `featureTree:` (REQ-TRS-FM-005) — on a `type: FeatureModel` sheet: the
     /// whole feature model as one **flat** list. Each entry is shaped like a
@@ -2656,6 +2667,7 @@ impl ColdWire {
             latest_binding_time: w.latest_binding_time,
             binding_stage: w.binding_stage,
             parameter_narrowing: w.parameter_narrowing,
+            overrides: w.overrides,
             feature_tree: w.feature_tree,
             cross_tree_constraints: w.cross_tree_constraints,
             parameter_constraints: w.parameter_constraints,
