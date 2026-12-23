@@ -3325,10 +3325,12 @@ pub fn impact_json(elements: &[RawElement], feature: &str) -> serde_json::Value 
 /// form, for the configurator's "load" list.
 pub fn configurations_json(elements: &[RawElement]) -> serde_json::Value {
     let alias = crate::variability::feature_id_to_qname(elements);
+    let ctx = crate::staging::StageContext::new(elements);
     let mut out: Vec<serde_json::Value> = elements
         .iter()
-        .filter(|e| is(e, ElementType::Configuration))
-        .map(|c| {
+        .enumerate()
+        .filter(|(_, e)| is(e, ElementType::Configuration))
+        .map(|(i, c)| {
             // The explicit entries: what the feature tree implies (ADR-SYS-CFGVAL-002) is not a choice
             // either, and the configurator shows it as forced.
             let mut sel = crate::variability::canon_selection(&c.frontmatter.explicit_feature_selections(), &alias);
@@ -3344,6 +3346,10 @@ pub fn configurations_json(elements: &[RawElement]) -> serde_json::Value {
                 "name": c.frontmatter.name.clone().unwrap_or_else(|| c.qualified_name.clone()),
                 "status": c.frontmatter.status,
                 "selection": sel,
+                // Where each entry comes from — own, inherited from an ancestor, or an override of an
+                // ancestor's value (GH #626, `REQ-TRS-CFGVAL-017`) — as `configure --json` reports it.
+                "derivedFrom": ctx.base(i).map(|b| crate::staging::label(&elements[b])),
+                "provenance": crate::provenance::to_json(&crate::provenance::provenance(elements, i)),
             })
         })
         .collect();

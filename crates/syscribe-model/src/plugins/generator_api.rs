@@ -4,7 +4,8 @@
 //! reads back. They are the single definition of the protocol: the JSON Schemas `syscribe schema
 //! generator-request` / `generator-response` print are derived from them ([`request_schema`],
 //! [`response_schema`]), so the published contract cannot drift from the code. A compatible change adds
-//! an optional property; removing or retyping one bumps [`SCHEMA_VERSION`].
+//! an optional property; removing or retyping one, or changing what a value means, bumps
+//! [`REQUEST_SCHEMA_VERSION`] / [`RESPONSE_SCHEMA_VERSION`].
 //!
 //! With a Configuration the request carries [`Variability`]: every feature, parameter and constraint with
 //! its resolved state ([`crate::resolved_variability`]), so a generator formats values and never resolves
@@ -18,8 +19,13 @@ use crate::element::RawElement;
 use crate::feature_model::Tri;
 use crate::resolved_variability::{resolve, FeatureState, Resolved};
 
-/// The published schemas' version (`syscribe schema`).
-pub const SCHEMA_VERSION: &str = "1.0";
+/// The published `generator-request` schema's version (`syscribe schema`). 2.0 (GH #626): an own entry
+/// that overrides an ancestor's decision is reported with `source: "override"` and an `overrides`
+/// object, where 1.0 reported it as `own`.
+pub const REQUEST_SCHEMA_VERSION: &str = "2.0";
+
+/// The published `generator-response` schema's version (`syscribe schema`).
+pub const RESPONSE_SCHEMA_VERSION: &str = "1.0";
 
 /// The request written to a generator's stdin.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -124,6 +130,8 @@ pub enum State {
 pub enum SourceKind {
     /// The Configuration itself.
     Own,
+    /// The Configuration itself (named in `decidedBy`), replacing the different value that the nearest `derivedFrom:` ancestor authoring the key gave it; `overrides` names that ancestor and its value (GH #626, ADR-SYS-CFGVAL-003).
+    Override,
     /// A `derivedFrom:` ancestor (named in `decidedBy`).
     Inherited,
     /// A `subConfigurations:` tier.
@@ -150,6 +158,7 @@ impl SourceKind {
     fn parse(s: &str) -> Option<Self> {
         Some(match s {
             "own" => Self::Own,
+            "override" => Self::Override,
             "inherited" => Self::Inherited,
             "subConfiguration" => Self::SubConfiguration,
             "bindTo" => Self::BindTo,
@@ -163,6 +172,16 @@ impl SourceKind {
             _ => return None,
         })
     }
+}
+
+/// The decision an `override` replaced.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Overridden {
+    /// The nearest `derivedFrom:` ancestor that authors the key (its id, else its qualified name).
+    pub from: String,
+    /// That ancestor's value: a boolean for a feature selection, the bound value for a parameter.
+    pub was: serde_json::Value,
 }
 
 /// One `FeatureDef`.
@@ -199,10 +218,13 @@ pub struct VariabilityFeature {
     pub open: bool,
     /// Where the selection came from; null when nothing decided it.
     pub source: Option<SourceKind>,
-    /// The Configuration that decided it (`own` and `inherited`; for `implied`, the one that decided the child).
+    /// The Configuration that decided it (`own`, `override` and `inherited`; for `implied`, the one that decided the child).
     pub decided_by: Option<String>,
     /// The `bindingStage:` of that Configuration.
     pub stage: Option<String>,
+    /// For `source: override`, the ancestor's decision it replaced; omitted otherwise, so a model with no override keeps its `contractHash`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overrides: Option<Overridden>,
     /// The inline entries (`Elem.path`) whose `appliesWhen:`, or an enclosing entry's, names this feature: the
     /// feature decides whether they exist (GH #612). Omitted when there are none, so a model without gated entries
     /// keeps its `contractHash`.
@@ -249,10 +271,13 @@ pub struct VariabilityParameter {
     pub open: bool,
     /// Where the value came from; null when there is none.
     pub source: Option<SourceKind>,
-    /// The Configuration that bound it (`own` and `inherited`; for `bindTo`, the one that bound the source parameter).
+    /// The Configuration that bound it (`own`, `override` and `inherited`; for `bindTo`, the one that bound the source parameter).
     pub decided_by: Option<String>,
     /// The `bindingStage:` of that Configuration.
     pub stage: Option<String>,
+    /// For `source: override`, the ancestor's binding it replaced; omitted otherwise, so a model with no override keeps its `contractHash`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overrides: Option<Overridden>,
     /// Elements or source files that read the parameter (`consumedBy:`).
     pub consumed_by: Vec<String>,
     /// The entries bound to the parameter: `Elem.path` for a `features:` entry, the qualified name for an `Attribute`
@@ -356,10 +381,10 @@ impl Diagnostic {
     }
 }
 
-fn schema_text(mut schema: schemars::Schema, id: &str) -> String {
+fn schema_text(mut schema: schemars::Schema, id: &str, version: &str) -> String {
     if let Some(o) = schema.as_object_mut() {
         o.insert("$id".into(), format!("https://syscribe.dev/schemas/{id}.schema.json").into());
-        o.insert("x-syscribe-schemaVersion".into(), SCHEMA_VERSION.into());
+        o.insert("x-syscribe-schemaVersion".into(), version.into());
     }
     let mut t = serde_json::to_string_pretty(&schema).unwrap_or_default();
     t.push('\n');
@@ -370,16 +395,20 @@ fn schema_text(mut schema: schemars::Schema, id: &str) -> String {
 /// serialises it: a property that is always written is `required` (a nullable one stays nullable).
 pub fn request_schema() -> String {
     let generator = schemars::generate::SchemaSettings::draft2020_12().for_serialize().into_generator();
-    schema_text(generator.into_root_schema_for::<GenerateRequest>(), "generator-request")
+    schema_text(generator.into_root_schema_for::<GenerateRequest>(), "generator-request", REQUEST_SCHEMA_VERSION)
 }
 
 /// `syscribe schema generator-response`: JSON Schema (draft 2020-12) of [`GeneratorResponse`].
 pub fn response_schema() -> String {
-    schema_text(schemars::schema_for!(GeneratorResponse), "generator-response")
+    schema_text(schemars::schema_for!(GeneratorResponse), "generator-response", RESPONSE_SCHEMA_VERSION)
 }
 
 fn window(w: &Option<BindingWindow>) -> Option<Window> {
     w.map(|w| Window { earliest: w.earliest.name(), latest: w.latest.name() })
+}
+
+fn overridden(d: &crate::resolved_variability::Decision) -> Option<Overridden> {
+    d.overrides.as_ref().map(|(from, was)| Overridden { from: from.clone(), was: json(was) })
 }
 
 fn json(v: &serde_yaml::Value) -> serde_json::Value {
@@ -426,6 +455,7 @@ pub fn from_resolved(r: &Resolved) -> Variability {
             source: f.decision.as_ref().and_then(|d| SourceKind::parse(&d.source)),
             decided_by: f.decision.as_ref().and_then(|d| d.by.clone()),
             stage: f.decision.as_ref().and_then(|d| d.stage.clone()),
+            overrides: f.decision.as_ref().and_then(overridden),
             gates: f.gates.clone(),
         })
         .collect();
@@ -452,6 +482,7 @@ pub fn from_resolved(r: &Resolved) -> Variability {
             source: p.decision.as_ref().and_then(|d| SourceKind::parse(&d.source)),
             decided_by: p.decision.as_ref().and_then(|d| d.by.clone()),
             stage: p.decision.as_ref().and_then(|d| d.stage.clone()),
+            overrides: p.decision.as_ref().and_then(overridden),
             consumed_by: p.consumed_by.clone(),
             consumed_by_entries: p.consumed_by_entries.clone(),
         })

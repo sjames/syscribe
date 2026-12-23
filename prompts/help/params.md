@@ -23,7 +23,8 @@ The file is YAML with two sections, keyed by stable `FEAT-*` id:
 
 Each value is the effective value for the Configuration: its own or inherited binding,
 the fixed `value:`, a `bindTo:` propagation, the `default:`, then the `fallback:`. A
-trailing comment carries unit, range, source and fallback. A parameter that is
+trailing comment carries unit, range, source (an override of an ancestor's value reads
+`overrides <CONF>: <value>`, GH #626) and fallback. A parameter that is
 `derivedFrom:` an expression is the system's to compute and is not in the file. The
 header names the Configuration, the stage and a `projection-hash` (blake3) of the
 whole contract — each item's value, state and openness, so an undecided and a

@@ -66,6 +66,31 @@
         "null"
       ]
     },
+    "override": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "GH #626: the inherited decision the value overrides (the nearest derivedFrom: ancestor naming the key, its value, whether the key is in overrides: after the write, and whether the ancestor is staged, so the change is E754 and refused); null when it overrides none.",
+      "required": [
+        "from",
+        "was",
+        "declared",
+        "closed"
+      ],
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "was": {},
+        "declared": {
+          "type": "boolean"
+        },
+        "closed": {
+          "type": "boolean"
+        }
+      }
+    },
     "written": {
       "type": "boolean"
     },

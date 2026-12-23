@@ -64,11 +64,14 @@ impl FeatureState {
 /// Where a feature's state or a parameter's value comes from.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Decision {
-    /// `own`, `inherited`, `subConfiguration`, `bindTo`, `derived`, `fixed`, `default`,
+    /// `own`, `override`, `inherited`, `subConfiguration`, `bindTo`, `derived`, `fixed`, `default`,
     /// `fallback` or `abstract`.
     pub source: String,
-    /// The Configuration that decided it, for `own` and `inherited`.
+    /// The Configuration that decided it, for `own`, `override` and `inherited`.
     pub by: Option<String>,
+    /// For `override`: the nearest `derivedFrom:` ancestor that authors the key and the different
+    /// value it gave it (`ADR-SYS-CFGVAL-003` decision 7, `REQ-TRS-CFGVAL-017`).
+    pub overrides: Option<(String, Value)>,
     /// The `bindingStage:` of that Configuration, when it is staged.
     pub stage: Option<String>,
     /// The short human rendering `params export` writes (`inherited from CONF-X (load)`).
@@ -346,17 +349,17 @@ fn source_label(s: &Source, stage: Option<&str>) -> String {
 }
 
 fn decision(s: &Source, stage: Option<&str>, own: &str) -> Decision {
-    // The resolved contract (`generator-request`) keeps its own source vocabulary: an override is the
-    // Configuration's own decision there (`ADR-SYS-CFGVAL-003` decision 7 is a provenance mark).
-    if matches!(s, Source::Override { .. }) {
-        return decision(&Source::Own, stage, own);
-    }
     let by = match s {
-        Source::Own => Some(own.to_string()),
+        // An override is the Configuration's own decision, which replaced an ancestor's (GH #626).
+        Source::Own | Source::Override { .. } => Some(own.to_string()),
         Source::Inherited { from } => Some(from.clone()),
         _ => None,
     };
-    Decision { source: s.kind().to_string(), by, stage: stage.map(str::to_string), label: source_label(s, stage) }
+    let overrides = match s {
+        Source::Override { from, was } => Some((from.clone(), was.clone())),
+        _ => None,
+    };
+    Decision { source: s.kind().to_string(), by, stage: stage.map(str::to_string), label: source_label(s, stage), overrides }
 }
 
 /// Resolve Configuration `elements[cfg_idx]` at `stage` (callers pass the Configuration's own
@@ -369,6 +372,9 @@ pub fn resolve(elements: &[RawElement], cfg_idx: usize, stage: Option<BindingTim
     let sel = ctx.effective_selection(cfg_idx);
     let states = feature_states(&ctx, elements, cfg_idx, stage);
     let feature_decider = |q: &str| chain.iter().copied().find(|&c| ctx.own_selection(c).contains_key(q));
+    // The own selections that override an ancestor's (`ADR-SYS-CFGVAL-003` decision 7).
+    let overridden: HashMap<String, (String, Value)> =
+        ctx.overrides(cfg_idx).into_iter().filter(|o| !o.param).map(|o| (o.key, (label(&elements[o.from]), o.was))).collect();
     let tree_list = crate::feature_tree::feature_tree(elements);
     let tree_order: Vec<String> = tree_list.iter().map(|n| n.qname.clone()).collect();
     let tree: HashMap<String, crate::feature_tree::FeatureNode> = tree_list.into_iter().map(|n| (n.qname.clone(), n)).collect();
@@ -390,7 +396,11 @@ pub fn resolve(elements: &[RawElement], cfg_idx: usize, stage: Option<BindingTim
             Some(decision(&why.source(), None, &me))
         } else {
             by.map(|b| {
-                let src = if b == cfg_idx { Source::Own } else { Source::Inherited { from: label(&elements[b]) } };
+                let src = match overridden.get(&q) {
+                    Some((from, was)) if b == cfg_idx => Source::Override { from: from.clone(), was: was.clone() },
+                    _ if b == cfg_idx => Source::Own,
+                    _ => Source::Inherited { from: label(&elements[b]) },
+                };
                 decision(&src, ctx.stage(b).map(|s| s.name()).as_deref(), &me)
             })
         };
@@ -444,6 +454,7 @@ pub fn resolve(elements: &[RawElement], cfg_idx: usize, stage: Option<BindingTim
                     by: d.as_ref().and_then(|d| d.by.clone()),
                     label: source_label(&src, st.as_deref()),
                     stage: st,
+                    overrides: None,
                 });
             }
         }
@@ -477,7 +488,7 @@ pub fn resolve(elements: &[RawElement], cfg_idx: usize, stage: Option<BindingTim
                 match prov.parameters.iter().find(|x| x.key == key) {
                     Some(x) => (Some(x.value.clone()), Some(decision(&x.source, x.stage.as_deref(), &me))),
                     None => match &fallback {
-                        Some(fb) => (Some(fb.clone()), Some(Decision { source: "fallback".into(), by: None, stage: None, label: "fallback".into() })),
+                        Some(fb) => (Some(fb.clone()), Some(Decision { source: "fallback".into(), by: None, stage: None, label: "fallback".into(), overrides: None })),
                         None => (None, None),
                     },
                 }
@@ -588,11 +599,15 @@ pub fn resolve(elements: &[RawElement], cfg_idx: usize, stage: Option<BindingTim
 mod tests {
     use super::*;
 
-    /// GH #626 (`REQ-TRS-CFGVAL-017`): the resolved contract keeps its source vocabulary — an
-    /// override is the Configuration's own decision there.
+    /// GH #626 (`REQ-TRS-CFGVAL-017`): the resolved contract reports an override as its own source
+    /// kind, decided by the Configuration itself, with the ancestor and the value it replaced.
     #[test]
-    fn an_override_is_an_own_decision_in_the_resolved_contract() {
+    fn an_override_is_its_own_source_kind_in_the_resolved_contract() {
         let d = decision(&Source::Override { from: "CONF-A".into(), was: Value::from(1) }, Some("load"), "CONF-B");
-        assert_eq!((d.source.as_str(), d.by.as_deref(), d.stage.as_deref()), ("own", Some("CONF-B"), Some("load")));
+        assert_eq!((d.source.as_str(), d.by.as_deref(), d.stage.as_deref()), ("override", Some("CONF-B"), Some("load")));
+        assert_eq!(d.overrides, Some(("CONF-A".to_string(), Value::from(1))));
+        assert_eq!(d.label, "overrides CONF-A: 1 (load)");
+        let own = decision(&Source::Own, None, "CONF-B");
+        assert_eq!((own.source.as_str(), own.overrides), ("own", None));
     }
 }

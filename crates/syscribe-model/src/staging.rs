@@ -153,7 +153,8 @@ fn declared_params(elements: &[RawElement]) -> HashMap<String, ParamDecl> {
     out
 }
 
-pub(crate) fn same_value(a: &Value, b: &Value) -> bool {
+/// Two binding values are the same when equal, numbers compared by value (`1000` = `1000.0`).
+pub fn same_value(a: &Value, b: &Value) -> bool {
     let num = |v: &Value| v.as_f64().or_else(|| v.as_i64().map(|i| i as f64));
     match (num(a), num(b)) {
         (Some(x), Some(y)) => x == y,

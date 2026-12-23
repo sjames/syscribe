@@ -119,7 +119,7 @@ fn spec_for(cmd: &str) -> Option<Spec> {
         "new" => &[("--under", Value), ("--group", Value), ("--id", Value), ("--mandatory", Switch), ("--from", Value), ("--stage", Value), ("--feature-model", Value), ("--name", Value), ("--select", Value), ("--type", Value), ("--unit", Value), ("--range", Value), ("--enum", Value), ("--default", Value), ("--required", Switch), ("--latest", Value), ("--json", Switch)],
         "timing" => &[("--json", Switch)],
         "timeline" => &[("--json", Switch)],
-        "bind" => &[("--json", Switch)],
+        "bind" => &[("--override", Switch), ("--json", Switch)],
         "change-impact" => &[("--set", Value), ("--param", Value), ("--param-set", Value), ("--json", Switch)],
         "health" => &[("--json", Switch)],
         "children" => &[("--view", Value), ("--offset", Value), ("--limit", Value), ("--json", Switch)],

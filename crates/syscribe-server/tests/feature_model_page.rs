@@ -202,6 +202,30 @@ async fn stored_configurations_are_listed_for_loading() {
     assert_eq!(c["selection"]["F::Car::Engine::Electric"], true);
 }
 
+/// GH #626 (`REQ-TRS-CFGVAL-017`): a stored Configuration carries its provenance, so the configurator
+/// can show what it inherits and what it overrides (`overrides <ancestor>: <value>`, as `show` prints it).
+#[tokio::test]
+async fn stored_configurations_carry_inherited_and_overridden_entries() {
+    let root = configurable();
+    write(&root, "F/Car/Roof.md", "---\ntype: FeatureDef\nid: FEAT-ROOF\nname: Roof\nparameters:\n  - name: tint\n    type: Integer\n---\n");
+    write(&root, "C/CONF-FAST-001.md", "---\ntype: Configuration\nid: CONF-FAST-001\nname: Fast\nstatus: approved\nfeatureModel: F\nfeatures:\n  FEAT-ELECTRIC: true\n  FEAT-ROOF: true\n  FEAT-CHARGER: true\nparameterBindings:\n  FEAT-ROOF.tint: 3\n---\n");
+    write(&root, "C/CONF-FAST-002.md", "---\ntype: Configuration\nid: CONF-FAST-002\nname: Fast open\nstatus: draft\nfeatureModel: F\nderivedFrom: CONF-FAST-001\nfeatures:\n  FEAT-ROOF: true\n  FEAT-CHARGER: true\nparameterBindings:\n  FEAT-ROOF.tint: 5\noverrides:\n  - FEAT-ROOF.tint\n---\n");
+    let list = json(&root, "/api/feature-model/configurations").await;
+    let child = list.as_array().unwrap().iter().find(|c| c["id"] == "CONF-FAST-002").cloned().unwrap();
+    assert_eq!(child["derivedFrom"], "CONF-FAST-001", "{child}");
+    let sel = |f: &str| child["provenance"]["selections"].as_array().unwrap().iter().find(|s| s["feature"] == f).cloned().unwrap_or_else(|| panic!("{f}: {child}"));
+    assert_eq!(sel("F::Car::Engine::Electric")["source"]["kind"], "inherited", "{child}");
+    assert_eq!(sel("F::Car::Engine::Electric")["source"]["from"], "CONF-FAST-001", "{child}");
+    assert_eq!(sel("F::Car::Roof")["source"]["kind"], "own", "a restated entry is own: {child}");
+    let tint = child["provenance"]["parameters"].as_array().unwrap().iter().find(|p| p["key"] == "F::Car::Roof.tint").cloned().unwrap();
+    assert_eq!(tint["source"]["kind"], "override", "{tint}");
+    assert_eq!(tint["source"]["from"], "CONF-FAST-001", "{tint}");
+    assert_eq!(tint["source"]["was"], 3, "{tint}");
+    // A Configuration with no base has no derivedFrom and only own entries.
+    let base = list.as_array().unwrap().iter().find(|c| c["id"] == "CONF-FAST-001").cloned().unwrap();
+    assert!(base["derivedFrom"].is_null(), "{base}");
+}
+
 #[tokio::test]
 async fn a_saved_completion_is_a_valid_configuration_the_analysis_accepts() {
     // The configurator's save: the server's completed product, written through the

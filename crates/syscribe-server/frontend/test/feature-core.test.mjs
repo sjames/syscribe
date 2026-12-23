@@ -357,6 +357,34 @@ scenario('a saved configuration leaves abstract features out, since naming one i
     assert.deepEqual(Object.keys(f.features), ['F::Car', 'F::Petrol']);
 });
 
+scenario('a loaded configuration lists what it inherits and what it overrides, as show marks them (GH #626)', () => {
+    const stored = {
+        id: 'CONF-B', qname: 'C::CONF-B', name: 'B', status: 'draft', selection: {}, derivedFrom: 'CONF-A',
+        provenance: {
+            selections: [
+                { feature: 'F::Car', selected: true, source: { kind: 'mandatory' } },
+                { feature: 'F::Log', selected: false, source: { kind: 'override', from: 'CONF-A', was: true } },
+                { feature: 'F::Map', selected: true, source: { kind: 'inherited', from: 'CONF-A' } },
+                { feature: 'F::Wdt', selected: true, source: { kind: 'own' } },
+            ],
+            parameters: [
+                { key: 'F::Wdt.timeoutMs', value: 250, source: { kind: 'override', from: 'CONF-A', was: 100 } },
+                { key: 'F::Map.zoom', value: 3, source: { kind: 'inherited', from: 'CONF-A' } },
+                { key: 'F::Wdt.retries', value: 1, source: { kind: 'own' } },
+            ],
+        },
+    };
+    const lines = core.inheritanceLines(stored, q => q.split('::').pop());
+    assert.deepEqual(lines, [
+        { kind: 'override', item: 'Log', value: 'false', note: 'overrides CONF-A: true' },
+        { kind: 'inherited', item: 'Map', value: 'true', note: 'inherited from CONF-A' },
+        { kind: 'override', item: 'Wdt.timeoutMs', value: '250', note: 'overrides CONF-A: 100' },
+        { kind: 'inherited', item: 'Map.zoom', value: '3', note: 'inherited from CONF-A' },
+    ]);
+    // No base, or an older server without provenance: nothing to list.
+    assert.deepEqual(core.inheritanceLines({ ...stored, derivedFrom: null, provenance: undefined }, q => q), []);
+});
+
 {
     // Jobs run one at a time in order, even when an earlier one is slow or fails.
     const q = new core.SerialQueue();

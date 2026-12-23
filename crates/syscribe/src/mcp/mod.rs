@@ -312,6 +312,9 @@ struct BindArgs {
     target: String,
     /// true/false for a selection; a number or text for a parameter.
     value: serde_json::Value,
+    /// Overriding an inherited value on purpose: also add the key to overrides: (else W234).
+    #[serde(default, rename = "override")]
+    declare_override: bool,
     #[serde(default = "default_true")]
     #[schemars(description = toolset::D_DRY_RUN)]
     dry_run: bool,
@@ -2902,7 +2905,7 @@ impl SyscribeMcp {
     )]
     async fn bind(&self, Parameters(args): Parameters<BindArgs>, peer: Peer<RoleServer>) -> Result<CallToolResult, ErrorData> {
         let mut store = self.store.write().await;
-        let req = crate::bind::Request { configuration: args.configuration.clone(), target: args.target.clone(), value: args.value.clone() };
+        let req = crate::bind::Request { configuration: args.configuration.clone(), target: args.target.clone(), value: args.value.clone(), declare_override: args.declare_override };
         let plan = match crate::bind::plan(&store.elements, &req) {
             Ok(p) => p,
             Err((_, m)) => return tool_error(m),
@@ -2915,7 +2918,7 @@ impl SyscribeMcp {
             return tool_error(m);
         }
         let summary_line = format!("bind {} {} {}", plan.configuration, plan.key, args.value);
-        let extra = extra_map(json!({ "target": { "kind": plan.kind, "key": plan.key }, "previous": plan.previous, "stage": plan.stage, "configuration": plan.configuration }));
+        let extra = extra_map(json!({ "target": { "kind": plan.kind, "key": plan.key }, "previous": plan.previous, "stage": plan.stage, "configuration": plan.configuration, "override": plan.overrides.as_ref().map(|o| json!({ "from": o.from, "was": o.was, "declared": o.declared, "closed": o.closed })) }));
         let content = plan.new_content.clone();
         let apply = move |root: &Path| -> Result<(), String> { std::fs::write(root.join(&rel), &content).map_err(|e| e.to_string()) };
         let snapshot = prov_snapshot(&store.model_root, &args.prov);

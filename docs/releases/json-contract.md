@@ -28,21 +28,38 @@ or changing what it means, bumps `schemaVersion` and is listed here. Clients ign
 | `show` | `show <element> [--config <Configuration>] --json` | 1.0 |
 | `capabilities` | `capabilities [-m <root>] --json`, LSP `initialize` `capabilities.experimental.syscribe` | 1.0 |
 | `model-changed` | LSP notification `syscribe/modelChanged` | 1.0 |
-| `generator-request` | what `generate <alias>` writes to a generator plugin's stdin (`--print-request` prints it) | 1.0 |
+| `generator-request` | what `generate <alias>` writes to a generator plugin's stdin (`--print-request` prints it) | 2.0 |
 | `generator-response` | what a generator plugin writes to its stdout | 1.0 |
 
 The two generator schemas are not hand-written: they are derived from the Rust types that serialise the request and
 parse the response (`ADR-SYS-GEN-002`, GH #592), so they cannot drift from the code. The request keeps
 `protocolVersion: 1`; the same compatibility rule applies.
 
+## Breaking changes
+
+- **`generator-request` 2.0** (GH #626, `ADR-SYS-CFGVAL-003`, `REQ-TRS-CFGVAL-017`). In `variability.features[]` and
+  `variability.parameters[]`, an own entry of a `derivedFrom:` Configuration that gives a key a different value than
+  the nearest ancestor that authors it now has `source: "override"` (1.0 reported it as `own`), `decidedBy` the
+  Configuration itself, and a new optional `overrides: {from, was}` — the ancestor (id, else qualified name) and the
+  value it gave (a boolean for a feature, the bound value for a parameter). `overrides` is omitted on every other
+  entry, so the `contractHash` of a model with no override is unchanged; a model with one gets a new hash, and
+  `generate --check` reports that drift once. **Migration:** a generator that matches `source` exhaustively must
+  accept `override`; one that only tells "this Configuration" from "an ancestor" treats `override` as `own`.
+  `protocolVersion` stays 1 (the request's shape is unchanged) and `generator-response` stays 1.0. `params export`
+  writes the override's source as `overrides <ancestor>: <value>`, as `show` prints it.
+
 ## Additive changes within 1.0
 
+- GH #626 (`REQ-TRS-CFGVAL-014`): the `bind` report gained `override` — `{from, was, declared, closed}` when the
+  written value overrides an inherited one (`declared`: the key is in `overrides:` after the write; `closed`: the
+  ancestor is staged, so the change is `E754` and refused), else `null`. `bind --override` adds the key to
+  `overrides:` in the same write.
 - GH #626 (`ADR-SYS-CFGVAL-003`, `REQ-TRS-CFGVAL-017`): a provenance `source` may have `kind: "override"` — an own
   entry of a `derivedFrom:` Configuration that changes the value the nearest ancestor naming the key gave it — with
   `from` (that ancestor's id) and `was` (its value: a boolean for a selection, the bound value for a parameter). It
   appears in `configure --json` (`provenance.selections[]`/`parameters[]`), `show --json` (`featureSelections[]`,
   whose `kind` enum gained `override`), `timeline` and `export`. `own` keeps its meaning for an entry that overrides
-  nothing. The `generator-request` resolved contract is unchanged: an override is `own` there. `capabilities` gained
+  nothing. (The `generator-request` resolved contract reported an override as `own` until its 2.0, above.) `capabilities` gained
   the `modelFormat` entry `configurationOverrides` (`Configuration.overrides`). Validation gained `W234`, `W235` and
   `E245`, and `E754` is now raised on an unstaged descendant of a staged ancestor too.
 - GH #632 (`REQ-TRS-BT-040`, `REQ-TRS-BT-041`): `residual` gained an optional `breakable[]` — the constraints a staged

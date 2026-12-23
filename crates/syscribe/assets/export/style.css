@@ -8,6 +8,7 @@
  *   .badge              the element-type chip (also .badge-<type-lowercased>)
  *   .meta               the identity/status line under the title
  *   .fm-table           the frontmatter key/value table
+ *   .config-entries     a Configuration's entries (tr.inherited, tr.override: GH #626)
  *   .doc                the rendered Markdown documentation block
  *   .diagram            the inlined SVG / mermaid diagram container
  *   .refs               a resolved cross-reference list
@@ -147,3 +148,6 @@ a { color: var(--accent); }
 .severity-info { color: var(--muted); }
 
 footer { margin-top: 3rem; color: var(--muted); font-size: 0.8rem; border-top: 1px solid var(--border); padding-top: 1rem; }
+.config-entries tr.override td { background: #fff4e5; }
+.config-entries tr.override td:last-child { font-weight: 600; color: #8a4b00; }
+.config-entries tr.inherited td:last-child { color: #666; }

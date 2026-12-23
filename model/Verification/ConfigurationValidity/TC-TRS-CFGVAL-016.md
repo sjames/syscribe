@@ -11,6 +11,7 @@ testFunctions:
   - a_staged_child_of_an_unstaged_base_gets_w234
 verifies:
   - REQ-TRS-CFGVAL-015
+  - REQ-TRS-BT-014
 tags:
   - variability
   - configuration

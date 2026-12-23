@@ -49,6 +49,7 @@ import {
     SerialQueue,
     shapeId,
     StoredConfiguration,
+    inheritanceLines,
     summaryLines,
     viewMode,
     visibleModel,
@@ -379,7 +380,28 @@ class FeaturePage {
             <input id="fm-conf-name" type="text" placeholder="Name for a new Configuration" autocomplete="off">
             <button class="canvas-btn" id="fm-conf-save"${canSaveConfiguration(this.analysis, r) ? '' : ' disabled'}>Save</button>
           </div>
+          ${this.inheritancePanel()}
           <div class="fm-config-hint">Click a feature to select it, again to deselect it, again to leave it open. Features the model forces are shown as rings.</div>`;
+    }
+
+    /** What the loaded Configuration inherits through `derivedFrom:` and what it overrides, marked
+     * as `show` marks them (GH #626, `REQ-TRS-CFGVAL-017`). */
+    private inheritancePanel(): string {
+        const conf = this.stored.find(s => s.qname === this.loaded);
+        if (!conf) {
+            return '';
+        }
+        const lines = inheritanceLines(conf, q => this.nameOf(q));
+        if (lines.length === 0) {
+            return '';
+        }
+        const overrides = lines.filter(l => l.kind === 'override').length;
+        const rows = lines
+            .map(l => `<li class="fm-inh fm-inh-${l.kind}" title="${esc(l.note)}"><span class="fm-inh-item">${esc(l.item)}</span> = <code>${esc(l.value)}</code> <span class="fm-inh-note">(${esc(l.note)})</span></li>`)
+            .join('');
+        return `
+          <div class="fm-config-sub fm-inh-head">Derived from ${esc(conf.derivedFrom ?? '')}: ${lines.length - overrides} inherited, ${overrides} overridden</div>
+          <ul class="fm-inh-list">${rows}</ul>`;
     }
 
     private onConfigChange(ev: Event): void {

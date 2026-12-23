@@ -596,6 +596,12 @@ header .subtitle {
 .fm-config-msg { margin: 8px 0; padding: 6px 8px; background: #fdecea; color: #7a1d16; border: 1px solid #f3c1bd; border-radius: 4px; font-size: 12px; }
 .fm-config-msg[hidden] { display: none; }
 .fm-config-hint { color: #777; font-size: 11px; margin-top: 6px; }
+.fm-inh-head { margin-top: 8px; }
+.fm-inh-list { margin: 4px 0 0; padding: 0; list-style: none; font-size: 12px; max-height: 200px; overflow-y: auto; }
+.fm-inh { padding: 1px 0; color: #555; }
+.fm-inh-note { color: #888; }
+.fm-inh-override { color: #8a4b00; }
+.fm-inh-override .fm-inh-note { color: #8a4b00; font-weight: 600; }
 .fm-config-row button.canvas-btn { padding: 3px 10px; font-size: 12px; border: 1px solid var(--color-border); background: #fff; border-radius: 4px; cursor: pointer; }
 .fm-config-row button.canvas-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 #fm-edit-panel { padding-bottom: 10px; margin-bottom: 10px; border-bottom: 1px solid #eef0f5; }

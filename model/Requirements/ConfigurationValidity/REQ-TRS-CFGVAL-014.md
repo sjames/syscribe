@@ -28,8 +28,13 @@ reference or a `<feature>.<param>` key in a form that `features:` or `parameterB
   authors the key, or the Configuration has no `derivedFrom:`. A Configuration whose
   `derivedFrom:` raises `E234`, `E235`, `E236` or `E237` shall raise no `W235`.
 
-`set <Configuration> overrides.add <key>` and `overrides.remove <key>` shall edit the list. The
-field shall be registered as the model-format capability `configurationOverrides`.
+`set <Configuration> overrides.add <key>` and `overrides.remove <key>` shall edit the list.
+`bind <Configuration> <key> <value> --override` shall write the value and add the key to
+`overrides:` in the same write when the value overrides an inherited one, and shall write nothing
+and exit 1 when it overrides nothing or when the ancestor it overrides declares a `bindingStage:`
+(`E754`, `REQ-TRS-CFGVAL-015`). `bind` without `--override` shall list the `W234` the write
+introduces among its new warnings and name the `--override` flag that declares it. The field shall
+be registered as the model-format capability `configurationOverrides`.
 
 ## Rationale
 
@@ -45,3 +50,8 @@ a list so that adding it changes no type of a `features:` value.
   list.
 - `set <child> overrides.add <key>` on a child with one undeclared override exits 0 and leaves
   the child with no finding.
+- `bind <child> <key> <value> --override` for a value that differs from the base's exits 0 and
+  leaves the child with the value, the key in `overrides:` and no finding; the same command without
+  `--override` exits 0 and lists one new `W234`; `--override` for a value equal to the base's
+  exits 1 and leaves the file unchanged; `--override` for a value that changes a staged base's
+  binding exits 1 with `E754` and leaves the file unchanged.

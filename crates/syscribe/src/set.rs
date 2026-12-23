@@ -85,7 +85,7 @@ fn value_item_lines(v: &serde_yaml::Value) -> Option<Vec<String>> {
 /// flow list or a scalar), which is rewritten as a block list. Returns `None`
 /// for a layout it cannot edit line-wise (a flow list spanning several lines);
 /// the caller then falls back to a full re-serialisation.
-fn append_list_items(yaml: &str, key: &str, new_items: &[Vec<String>]) -> Option<String> {
+pub(crate) fn append_list_items(yaml: &str, key: &str, new_items: &[Vec<String>]) -> Option<String> {
     let lines: Vec<&str> = yaml.lines().collect();
     let key_prefix = format!("{key}:");
     let key_idx = lines.iter().position(|l| {

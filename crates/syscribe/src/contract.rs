@@ -74,14 +74,14 @@ pub const SCHEMAS: &[Contract] = &[
     Contract {
         name: "generator-request",
         command: "generate <alias> --print-request",
-        version: syscribe_model::plugins::generator_api::SCHEMA_VERSION,
+        version: syscribe_model::plugins::generator_api::REQUEST_SCHEMA_VERSION,
         schema: Schema::Generated(syscribe_model::plugins::generator_api::request_schema),
         transport: "plugin",
     },
     Contract {
         name: "generator-response",
         command: "generate <alias>",
-        version: syscribe_model::plugins::generator_api::SCHEMA_VERSION,
+        version: syscribe_model::plugins::generator_api::RESPONSE_SCHEMA_VERSION,
         schema: Schema::Generated(syscribe_model::plugins::generator_api::response_schema),
         transport: "plugin",
     },

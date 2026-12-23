@@ -208,6 +208,21 @@ export interface ConfigureResult {
     featureModel: string;
 }
 
+/** Where an entry of a stored Configuration comes from (`configure --json` provenance, GH #626). */
+export interface EntrySource {
+    kind: string;
+    /** The ancestor, for `inherited` and `override`. */
+    from?: string;
+    /** For `override`: the value the ancestor gave the key. */
+    was?: unknown;
+}
+
+/** A Configuration's provenance, as `GET /api/feature-model/configurations` sends it. */
+export interface StoredProvenance {
+    selections: { feature: string; selected: boolean; source: EntrySource }[];
+    parameters: { key: string; value: unknown; source: EntrySource }[];
+}
+
 /** A stored `Configuration` as `GET /api/feature-model/configurations` lists it. */
 export interface StoredConfiguration {
     id: string | null;
@@ -215,6 +230,57 @@ export interface StoredConfiguration {
     name: string;
     status: string | null;
     selection: Record<string, boolean>;
+    /** The `derivedFrom:` base (id, else qualified name); null without one. */
+    derivedFrom?: string | null;
+    provenance?: StoredProvenance;
+}
+
+/** One entry a derived Configuration inherits or overrides, as the configurator lists it. */
+export interface InheritanceLine {
+    kind: 'inherited' | 'override';
+    /** The feature's name, or `<feature name>.<parameter>`. */
+    item: string;
+    value: string;
+    /** `inherited from CONF-A` or `overrides CONF-A: <value>` — the marks `show` prints. */
+    note: string;
+}
+
+function valueText(v: unknown): string {
+    return typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' ? String(v) : JSON.stringify(v);
+}
+
+/** The entries of a loaded Configuration that come from its `derivedFrom:` chain: each inherited
+ * one with the ancestor it comes from and each override with the ancestor's value it replaced
+ * (`ADR-SYS-CFGVAL-003` decision 7), selections first. Empty for a Configuration without a base. */
+export function inheritanceLines(conf: StoredConfiguration, nameOf: (qname: string) => string): InheritanceLine[] {
+    if (!conf.derivedFrom || !conf.provenance) {
+        return [];
+    }
+    const line = (item: string, value: unknown, s: EntrySource): InheritanceLine | null => {
+        if (s.kind === 'override') {
+            return { kind: 'override', item, value: valueText(value), note: `overrides ${s.from ?? '?'}: ${valueText(s.was)}` };
+        }
+        if (s.kind === 'inherited') {
+            return { kind: 'inherited', item, value: valueText(value), note: `inherited from ${s.from ?? '?'}` };
+        }
+        return null;
+    };
+    const out: InheritanceLine[] = [];
+    for (const s of conf.provenance.selections) {
+        const l = line(nameOf(s.feature), s.selected, s.source);
+        if (l) {
+            out.push(l);
+        }
+    }
+    for (const p of conf.provenance.parameters) {
+        const dot = p.key.lastIndexOf('.');
+        const item = dot < 0 ? p.key : `${nameOf(p.key.slice(0, dot))}.${p.key.slice(dot + 1)}`;
+        const l = line(item, p.value, p.source);
+        if (l) {
+            out.push(l);
+        }
+    }
+    return out;
 }
 
 /** The choice a click on a feature leads to: undecided, then selected, then

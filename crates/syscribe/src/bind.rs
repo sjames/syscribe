@@ -5,6 +5,10 @@
 //! and produces the new file content. The CLI and the MCP `bind` tool both start from it; each then previews the
 //! change on a candidate copy through the guarded-write engine (range, unit, stage window and narrowing are the
 //! validator's own checks, so nothing is re-implemented here) and commits only when the preview is clean.
+//!
+//! A value that changes the decision of a `derivedFrom:` ancestor is an *override* (`ADR-SYS-CFGVAL-003`); with
+//! `--override` ([`Request::declare_override`]) the key is added to the Configuration's `overrides:` in the same
+//! write (`REQ-TRS-CFGVAL-014`), without it the preview's new `W234` is reported.
 
 use serde_json::{json, Value};
 use syscribe_model::element::{ElementType, RawElement};
@@ -18,6 +22,22 @@ pub struct Request {
     /// A feature (selection) or `<feature>.<parameter>` (binding), by qualified name or `FEAT-*` id.
     pub target: String,
     pub value: Value,
+    /// `--override`: declare the override in `overrides:` in the same write; refused when the value overrides
+    /// nothing (GH #626).
+    pub declare_override: bool,
+}
+
+/// The inherited decision a bind replaces.
+#[derive(Debug, Clone)]
+pub struct Overridden {
+    /// The nearest `derivedFrom:` ancestor that authors the key.
+    pub from: String,
+    /// Its value.
+    pub was: Value,
+    /// The key is in the Configuration's `overrides:` after the write.
+    pub declared: bool,
+    /// The ancestor is staged: its decision is closed and the change is `E754`, declared or not.
+    pub closed: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -32,6 +52,8 @@ pub struct Plan {
     /// The effective value before the change and where it came from.
     pub previous: Option<Value>,
     pub stage: Option<String>,
+    /// The inherited decision the value overrides, if it overrides one.
+    pub overrides: Option<Overridden>,
 }
 
 fn ident(e: &RawElement) -> String {
@@ -106,6 +128,24 @@ pub fn plan(elements: &[RawElement], req: &Request) -> Result<Plan, Fail> {
             _ => syscribe_model::variability::canon_feature_ref(k, &alias),
         }
     };
+    // Does the value override an ancestor's decision (`ADR-SYS-CFGVAL-003` decision 2)?
+    let ctx = syscribe_model::staging::StageContext::new(elements);
+    let param = kind == "parameter";
+    let new_yaml = serde_yaml::to_value(&req.value).map_err(|e| (2, e.to_string()))?;
+    let author = ctx.nearest_author(cfg_idx, &key, param);
+    let overridden = author.as_ref().filter(|(_, was)| !syscribe_model::staging::same_value(was, &new_yaml));
+    let listed = match &cfg.frontmatter.overrides {
+        Some(serde_yaml::Value::Sequence(items)) => items.iter().filter_map(|i| i.as_str()).any(|e| canon_key(e.trim()) == key),
+        _ => false,
+    };
+    if req.declare_override && overridden.is_none() {
+        let why = match &author {
+            Some((a, _)) => format!("{} already gives it this value", syscribe_model::staging::label(&elements[*a])),
+            None if ctx.base(cfg_idx).is_none() => format!("{} inherits nothing (no valid derivedFrom:)", ident(cfg)),
+            None => "no derivedFrom: ancestor sets it".to_string(),
+        };
+        return Err((1, format!("--override: {} = {} overrides nothing — {why}. Drop --override; nothing was written.", key, req.value)));
+    }
     let value_text = scalar_text(&req.value);
     // Edit only the lines that change, so the rest of the file (quoting, comments, order) is byte-identical. A file
     // whose section is not a plain block mapping is rewritten through the YAML model instead.
@@ -126,6 +166,14 @@ pub fn plan(elements: &[RawElement], req: &Request) -> Result<Plan, Fail> {
             .map_err(|e| (1, format!("{e:?}")))?
         }
     };
+    // `--override`: the declaration goes in the same write.
+    let new_content = if req.declare_override && !listed { declare(&new_content, &key)? } else { new_content };
+    let overrides = overridden.map(|(a, was)| Overridden {
+        from: syscribe_model::staging::label(&elements[*a]),
+        was: serde_json::to_value(was).unwrap_or(Value::Null),
+        declared: listed || req.declare_override,
+        closed: ctx.stage(*a).is_some(),
+    });
 
     Ok(Plan {
         configuration: ident(cfg),
@@ -135,7 +183,28 @@ pub fn plan(elements: &[RawElement], req: &Request) -> Result<Plan, Fail> {
         key,
         previous,
         stage: cfg.frontmatter.binding_stage.clone(),
+        overrides,
     })
+}
+
+/// Add `key` to the `overrides:` list of `content`, editing only the lines of that list when it can.
+fn declare(content: &str, key: &str) -> Result<String, Fail> {
+    let (yaml, _) = syscribe_model::frontmatter::split_frontmatter(content);
+    if let Some(yaml) = yaml {
+        if let Some(fm) = crate::set::append_list_items(yaml, "overrides", &[vec![syscribe_model::frontmatter::yaml_scalar(key)]]) {
+            return Ok(syscribe_model::frontmatter::splice_frontmatter(content, yaml, &fm));
+        }
+    }
+    syscribe_model::frontmatter::patch_frontmatter(content, None, |map| {
+        let k = serde_yaml::Value::String("overrides".into());
+        let mut list = match map.get(&k) {
+            Some(serde_yaml::Value::Sequence(s)) => s.clone(),
+            _ => Vec::new(),
+        };
+        list.push(serde_yaml::Value::String(key.to_string()));
+        map.insert(k, serde_yaml::Value::Sequence(list));
+    })
+    .map_err(|e| (1, format!("{e:?}")))
 }
 
 /// How a value is written in YAML: numbers and booleans plain, text quoted only when it must be.
@@ -231,6 +300,7 @@ pub fn report(plan: &Plan, value: &Value, outcome: &syscribe_model::mutate::guar
         "value": value,
         "previous": plan.previous,
         "stage": plan.stage,
+        "override": plan.overrides.as_ref().map(|o| json!({ "from": o.from, "was": o.was, "declared": o.declared, "closed": o.closed })),
         "written": written,
         "refused": refused,
         "diff": outcome.diff,
@@ -241,12 +311,13 @@ pub fn report(plan: &Plan, value: &Value, outcome: &syscribe_model::mutate::guar
     })
 }
 
-const USAGE: &str = "Usage: syscribe -m <root> bind <Configuration> <feature | feature.parameter> <value> [--dry-run] [--json]";
+const USAGE: &str = "Usage: syscribe -m <root> bind <Configuration> <feature | feature.parameter> <value> [--override] [--dry-run] [--json]";
 
 pub fn cmd_bind(model_root: &std::path::Path, elements: &[RawElement], config: &syscribe_model::config::ValidateConfig, args: &[String]) -> i32 {
     let json = args.iter().any(|a| a == "--json");
     let pos: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
-    if let Some(bad) = args.iter().find(|a| a.starts_with("--") && *a != "--json" && *a != "--dry-run") {
+    let declare_override = args.iter().any(|a| a == "--override");
+    if let Some(bad) = args.iter().find(|a| a.starts_with("--") && !matches!(a.as_str(), "--json" | "--dry-run" | "--override")) {
         eprintln!("bind: unknown option '{bad}'");
         return 2;
     }
@@ -254,7 +325,7 @@ pub fn cmd_bind(model_root: &std::path::Path, elements: &[RawElement], config: &
         eprintln!("{USAGE}");
         return 2;
     };
-    let req = Request { configuration: (*conf).clone(), target: (*target).clone(), value: parse_value(value) };
+    let req = Request { configuration: (*conf).clone(), target: (*target).clone(), value: parse_value(value), declare_override };
     let plan = match plan(elements, &req) {
         Ok(p) => p,
         Err((c, m)) => {
@@ -301,6 +372,15 @@ pub fn cmd_bind(model_root: &std::path::Path, elements: &[RawElement], config: &
         }
         for w in uniq(&outcome.new_warnings) {
             println!("- new warning {}: {}", w.0, w.2);
+        }
+        match &plan.overrides {
+            Some(o) if o.closed => println!("Overrides {}: {} — a staged ancestor's decision is closed (E754); --override does not reopen it.", o.from, o.was),
+            Some(o) if o.declared => println!("Overrides {}: {} (declared in overrides:).", o.from, o.was),
+            Some(o) => println!(
+                "Overrides {}: {} — undeclared (W234). Re-run with --override to add {} to overrides: in the same write.",
+                o.from, o.was, plan.key
+            ),
+            None => {}
         }
         for e in uniq(&outcome.resolved_errors) {
             println!("- resolves {}: {}", e.0, e.2);

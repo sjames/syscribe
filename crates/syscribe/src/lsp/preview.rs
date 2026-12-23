@@ -66,6 +66,7 @@ pub(super) fn plan(store: &LspStore, params: &Value) -> Result<Planned, String> 
                 configuration: str_of(params, "configuration").ok_or("bind needs `configuration`")?,
                 target: str_of(params, "target").ok_or("bind needs `target`")?,
                 value: params.get("value").cloned().ok_or("bind needs `value`")?,
+                declare_override: params.get("override").and_then(Value::as_bool).unwrap_or(false),
             };
             let plan = crate::bind::plan(&store.elements, &req).map_err(|(_, m)| m)?;
             let path = PathBuf::from(&plan.file);

@@ -115896,6 +115896,39 @@ Trying to resolve bindings for "${k2(e3.serviceIdentifier)}"`), new Error(s4);
     }
     return out;
   }
+  function valueText(v3) {
+    return typeof v3 === "string" || typeof v3 === "number" || typeof v3 === "boolean" ? String(v3) : JSON.stringify(v3);
+  }
+  function inheritanceLines(conf, nameOf) {
+    if (!conf.derivedFrom || !conf.provenance) {
+      return [];
+    }
+    const line = (item, value, s3) => {
+      if (s3.kind === "override") {
+        return { kind: "override", item, value: valueText(value), note: `overrides ${s3.from ?? "?"}: ${valueText(s3.was)}` };
+      }
+      if (s3.kind === "inherited") {
+        return { kind: "inherited", item, value: valueText(value), note: `inherited from ${s3.from ?? "?"}` };
+      }
+      return null;
+    };
+    const out = [];
+    for (const s3 of conf.provenance.selections) {
+      const l3 = line(nameOf(s3.feature), s3.selected, s3.source);
+      if (l3) {
+        out.push(l3);
+      }
+    }
+    for (const p3 of conf.provenance.parameters) {
+      const dot = p3.key.lastIndexOf(".");
+      const item = dot < 0 ? p3.key : `${nameOf(p3.key.slice(0, dot))}.${p3.key.slice(dot + 1)}`;
+      const l3 = line(item, p3.value, p3.source);
+      if (l3) {
+        out.push(l3);
+      }
+    }
+    return out;
+  }
   function nextChoice(current) {
     if (current === void 0) {
       return true;
@@ -116649,7 +116682,25 @@ Trying to resolve bindings for "${k2(e3.serviceIdentifier)}"`), new Error(s4);
             <input id="fm-conf-name" type="text" placeholder="Name for a new Configuration" autocomplete="off">
             <button class="canvas-btn" id="fm-conf-save"${canSaveConfiguration(this.analysis, r3) ? "" : " disabled"}>Save</button>
           </div>
+          ${this.inheritancePanel()}
           <div class="fm-config-hint">Click a feature to select it, again to deselect it, again to leave it open. Features the model forces are shown as rings.</div>`;
+    }
+    /** What the loaded Configuration inherits through `derivedFrom:` and what it overrides, marked
+     * as `show` marks them (GH #626, `REQ-TRS-CFGVAL-017`). */
+    inheritancePanel() {
+      const conf = this.stored.find((s3) => s3.qname === this.loaded);
+      if (!conf) {
+        return "";
+      }
+      const lines = inheritanceLines(conf, (q2) => this.nameOf(q2));
+      if (lines.length === 0) {
+        return "";
+      }
+      const overrides = lines.filter((l3) => l3.kind === "override").length;
+      const rows = lines.map((l3) => `<li class="fm-inh fm-inh-${l3.kind}" title="${esc(l3.note)}"><span class="fm-inh-item">${esc(l3.item)}</span> = <code>${esc(l3.value)}</code> <span class="fm-inh-note">(${esc(l3.note)})</span></li>`).join("");
+      return `
+          <div class="fm-config-sub fm-inh-head">Derived from ${esc(conf.derivedFrom ?? "")}: ${lines.length - overrides} inherited, ${overrides} overridden</div>
+          <ul class="fm-inh-list">${rows}</ul>`;
     }
     onConfigChange(ev) {
       const t3 = ev.target;

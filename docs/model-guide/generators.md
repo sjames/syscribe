@@ -128,7 +128,9 @@ quicktype -s schema generator-request.schema.json -o Request.ts                 
 The schemas follow the published compatibility rule (`docs/releases/json-contract.md`): a new
 optional property is compatible and keeps `protocolVersion: 1`; removing or retyping one bumps the
 schema version. Ignore request properties you do not read. CI validates real requests and the
-responses of both reference generators against the schemas.
+responses of both reference generators against the schemas. The request schema is at 2.0: an
+override is reported as `source: override` with `overrides: {from, was}`, where 1.0 reported it as
+`own` (GH #626; see *Overrides* below).
 
 ### `--print-request`
 
@@ -298,8 +300,8 @@ syscribe -m model/ generate aconfig --config CONF-UAV-DEPLOY-001 --stage runtime
 | `stage` | `--stage`, else the Configuration's `bindingStage:`; `null` when neither names one |
 | `stages[]` | The effective stage vocabulary in order: `name`, `description`, `binder` |
 | `contractHash` | `blake3:` of the object without itself: it changes exactly when the contract does |
-| `features[]` | Every `FeatureDef`, sorted by id: `id`, `qualifiedName`, `name`, `description` (the body), `extRef`, `parent`, `groupKind`, `mandatory`, `isAbstract`, `requires`, `excludes` (qualified names), `window` (`{earliest, latest}` or `null`), `state`, `open`, `source`, `decidedBy`, `stage`, and `gates` — the inline entries (`Elem.path`) whose `appliesWhen:` names the feature, so the feature decides whether they exist; omitted when there are none (GH #612) |
-| `parameters[]` | Every declared parameter, sorted by feature then name: `feature` (its id), `featureQualifiedName`, `name`, `type`, `unit`, `range` (`{min, max}`), `enumValues`, `isArray`, `default`, `fallback`, `required`, `fixed`, `derivedFrom` (the expression), `window`, `value`, `open`, `source`, `decidedBy`, `stage`, `consumedBy` (elements), and `consumedByEntries` — the entries bound to it (`Elem.path`; an `Attribute`/`AttributeDef` bound by its own value by its qualified name), omitted when there are none (GH #612) |
+| `features[]` | Every `FeatureDef`, sorted by id: `id`, `qualifiedName`, `name`, `description` (the body), `extRef`, `parent`, `groupKind`, `mandatory`, `isAbstract`, `requires`, `excludes` (qualified names), `window` (`{earliest, latest}` or `null`), `state`, `open`, `source`, `decidedBy`, `stage`, `overrides` (only for `source: override`: `{from, was}`), and `gates` — the inline entries (`Elem.path`) whose `appliesWhen:` names the feature, so the feature decides whether they exist; omitted when there are none (GH #612) |
+| `parameters[]` | Every declared parameter, sorted by feature then name: `feature` (its id), `featureQualifiedName`, `name`, `type`, `unit`, `range` (`{min, max}`), `enumValues`, `isArray`, `default`, `fallback`, `required`, `fixed`, `derivedFrom` (the expression), `window`, `value`, `open`, `source`, `decidedBy`, `stage`, `overrides` (only for `source: override`: `{from, was}`), `consumedBy` (elements), and `consumedByEntries` — the entries bound to it (`Elem.path`; an `Attribute`/`AttributeDef` bound by its own value by its qualified name), omitted when there are none (GH #612) |
 | `constraints[]` | Every well-formed `parameterConstraints:` entry, sorted by id: `id`, `expression`, `appliesWhen`, `applies` (`null` while it reads an undecided feature), `severity`, `state` (`satisfied`, `violated`, `undetermined`, as `residual` reports it), `open` |
 
 **Nothing is filtered.** Compile-only features and parameters, items with no window and the
@@ -309,13 +311,23 @@ a model with no gated or bound entry has the `contractHash` it had before they w
 that has such entries gets a new hash once, and `generate --check` reports that drift once.
 
 `value` is the effective value — the chain's binding, the fixed value, the derived value, `bindTo:`,
-the `default:`, then the `fallback:` — with its `source` (`own`, `inherited`, `subConfiguration`,
-`bindTo`, `derived`, `fixed`, `default`, `fallback`), the Configuration that bound it
-(`decidedBy`) and that Configuration's `stage`; for `bindTo`, the Configuration and stage that bound
-the source parameter. It is `null` when nothing supplies one, and for a parameter of a deselected
-feature that is closed. A feature's `source` is `own`, `inherited`, `abstract`, `mandatory` (named
-by no Configuration, it takes its parent's state) or `implied` (selected because a selected child is
-below it; `decidedBy` and `stage` are the child's).
+the `default:`, then the `fallback:` — with its `source` (`own`, `override`, `inherited`,
+`subConfiguration`, `bindTo`, `derived`, `fixed`, `default`, `fallback`), the Configuration that
+bound it (`decidedBy`) and that Configuration's `stage`; for `bindTo`, the Configuration and stage
+that bound the source parameter. It is `null` when nothing supplies one, and for a parameter of a
+deselected feature that is closed. A feature's `source` is `own`, `override`, `inherited`,
+`abstract`, `mandatory` (named by no Configuration, it takes its parent's state) or `implied`
+(selected because a selected child is below it; `decidedBy` and `stage` are the child's).
+
+**Overrides** (GH #626, `ADR-SYS-CFGVAL-003`). An `override` is an own entry of a `derivedFrom:`
+Configuration that gives a key a different value than the nearest ancestor that authors it — an
+inheritance with override, not a specialization. `decidedBy` is the Configuration itself and
+`overrides` is `{from, was}`: the ancestor and the value it gave (a boolean for a feature, the bound
+value for a parameter). Every other entry omits `overrides`, so a model with no override keeps its
+`contractHash`. Restating the inherited value is not an override (`own`). Until schema 2.0 an
+override was reported as `own`; a generator that matches `source` exhaustively must accept
+`override`, and one that only distinguishes "this Configuration" from "an ancestor" treats it as
+`own`.
 
 ### State and openness — one rule
 

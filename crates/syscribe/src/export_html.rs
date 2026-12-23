@@ -445,6 +445,14 @@ fn element_page(
         }
     }
 
+    // A Configuration's effective entries and where each comes from: own, inherited from an ancestor, or an override
+    // of an ancestor's value, marked as `show` marks it (GH #626, `REQ-TRS-CFGVAL-017`).
+    if fm.element_type == Some(syscribe_model::element::ElementType::Configuration) {
+        if let Some(idx) = elements.iter().position(|e| std::ptr::eq(e, elem)) {
+            body.push_str(&configuration_entries(&syscribe_model::provenance::provenance(elements, idx)));
+        }
+    }
+
     // Computed reverse indices, keyed by stable id else qname.
     let key = fm.id.as_deref().unwrap_or(elem.qualified_name.as_str());
     let mut computed = String::new();
@@ -588,6 +596,41 @@ fn element_page(
 ///    (`pumlFile:`, default `<stem>.puml`, same stem with `.svg`) is embedded;
 /// 4. else a placeholder names the diagram, its kind and subject and points
 ///    the reader at the syscribe-server browser.
+/// The "Configuration entries" table: each effective selection and parameter value with its source.
+fn configuration_entries(p: &syscribe_model::provenance::ConfigProvenance) -> String {
+    use syscribe_model::provenance::Source;
+    let row = |item: &str, value: String, source: &Source, stage: Option<&str>| {
+        let class = match source {
+            Source::Override { .. } => " class=\"override\"",
+            Source::Inherited { .. } => " class=\"inherited\"",
+            _ => "",
+        };
+        let stage = stage.map(|s| format!(" ({})", esc(s))).unwrap_or_default();
+        format!("<tr{class}><td><code>{}</code></td><td>{}</td><td>{}{stage}</td></tr>\n", esc(item), esc(&value), esc(&source.describe()))
+    };
+    let mut rows = String::new();
+    for s in &p.selections {
+        rows.push_str(&row(&s.feature, s.selected.to_string(), &s.source, s.stage.as_deref()));
+    }
+    for q in &p.parameters {
+        let v = match &q.value {
+            serde_yaml::Value::String(t) => t.clone(),
+            serde_yaml::Value::Bool(b) => b.to_string(),
+            serde_yaml::Value::Number(n) => n.to_string(),
+            other => serde_json::to_string(other).unwrap_or_default(),
+        };
+        rows.push_str(&row(&q.key, v, &q.source, q.stage.as_deref()));
+    }
+    if rows.is_empty() {
+        return String::new();
+    }
+    format!(
+        "<h2>Configuration entries</h2>\n<p class=\"meta\">Each effective feature selection and parameter value, and where it comes from; \
+         an entry marked <em>overrides</em> changes the value of the <code>derivedFrom:</code> ancestor named.</p>\n\
+         <table class=\"fm-table config-entries\">\n<tr><th>Feature / parameter</th><th>Value</th><th>Source</th></tr>\n{rows}</table>\n"
+    )
+}
+
 fn diagram_embed(elem: &RawElement, elements: &[RawElement], resolver: &Resolver, config: &ValidateConfig) -> String {
     let fm = &elem.frontmatter;
     let md_path = Path::new(&elem.file_path);

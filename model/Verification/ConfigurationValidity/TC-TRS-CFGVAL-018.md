@@ -8,6 +8,7 @@ sourceFile: repo:crates/syscribe/tests/config_overrides.rs
 testFunctions:
   - provenance_marks_an_override_with_the_ancestor_and_its_value
   - an_own_entry_that_overrides_nothing_stays_own
+  - export_html_marks_an_override_and_an_inherited_entry
 verifies:
   - REQ-TRS-CFGVAL-017
 tags:
@@ -32,4 +33,10 @@ Feature: Override provenance (TC-TRS-CFGVAL-018)
     When configure CONF-OV-NEW --json runs
     Then Features::Nav has source kind own
     And the restated timeoutMs of CONF-OV-SAME has source kind own
+
+  Scenario: the HTML export
+    When export-html runs on the fixture
+    Then the page of CONF-OV-FEAT shows "overrides CONF-OV-BASE: true" and "inherited from CONF-OV-BASE"
+    And the page of CONF-OV-PARAM shows "overrides CONF-OV-BASE: 100"
+    And the page of CONF-OV-NEW shows no override
 ```

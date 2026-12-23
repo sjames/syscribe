@@ -288,3 +288,162 @@ fn an_own_entry_that_overrides_nothing_stays_own() {
     // A restatement is not an override.
     assert_eq!(source(&m, "CONF-OV-SAME", "parameters", "Features::Wdt.timeoutMs")["kind"], "own");
 }
+
+// ── REQ-TRS-CFGVAL-014: `bind --override` declares the override in the same write ──
+
+/// A private copy of the unstaged fixture model.
+fn scratch(tag: &str) -> PathBuf {
+    let tmp = std::env::temp_dir().join(format!("syscribe-cfg-ovr-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    copy_dir(&fixture("model"), &tmp);
+    tmp
+}
+
+#[test]
+fn bind_override_writes_the_value_and_declares_it() {
+    let tmp = scratch("bind-ovr");
+    let o = run(&tmp, &["bind", "CONF-OV-SAME", "Features::Wdt.timeoutMs", "300", "--override"]);
+    assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
+    let out = text(&o.stdout);
+    assert!(!out.contains("W234"), "a declared override raises no W234: {out}");
+    let file = std::fs::read_to_string(tmp.join("Configurations/CONF-OV-SAME.md")).unwrap();
+    assert!(file.contains("Features::Wdt.timeoutMs: 300"), "{file}");
+    assert!(file.contains("overrides:\n  - Features::Wdt.timeoutMs"), "{file}");
+    assert!(codes_of(&validate(&tmp), "CONF-OV-SAME").is_empty());
+    // A feature selection, in the --json report: the override and its declaration.
+    let v = json(&tmp, &["bind", "CONF-OV-NEW", "FEAT-OV-LOG", "false", "--override", "--json"]);
+    assert_eq!(v["written"], true, "{v}");
+    assert_eq!(v["override"]["from"], "CONF-OV-BASE", "{v}");
+    assert_eq!(v["override"]["was"], true, "{v}");
+    assert_eq!(v["override"]["declared"], true, "{v}");
+    assert!(v["newWarnings"].as_array().unwrap().is_empty(), "{v}");
+    let file = std::fs::read_to_string(tmp.join("Configurations/CONF-OV-NEW.md")).unwrap();
+    assert!(file.contains("overrides:\n  - Features::Log"), "{file}");
+    assert!(codes_of(&validate(&tmp), "CONF-OV-NEW").is_empty());
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn bind_without_override_lists_the_new_w234_and_names_the_flag() {
+    let tmp = scratch("bind-noovr");
+    let o = run(&tmp, &["bind", "CONF-OV-SAME", "Features::Wdt.timeoutMs", "300"]);
+    assert_eq!(o.status.code(), Some(0), "W234 does not block the write: {}{}", text(&o.stdout), text(&o.stderr));
+    let out = text(&o.stdout);
+    assert!(out.contains("new warning W234"), "{out}");
+    assert!(out.contains("--override"), "the report names the flag that declares it: {out}");
+    let file = std::fs::read_to_string(tmp.join("Configurations/CONF-OV-SAME.md")).unwrap();
+    assert!(!file.contains("overrides:"), "{file}");
+    assert_eq!(codes_of(&validate(&tmp), "CONF-OV-SAME"), ["W234"]);
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn bind_override_of_a_value_that_overrides_nothing_is_refused() {
+    let tmp = scratch("bind-ovr-none");
+    let before = std::fs::read_to_string(tmp.join("Configurations/CONF-OV-NEW.md")).unwrap();
+    // The base's own value, and a key no ancestor authors: neither is an override.
+    for (key, value) in [("Features::Wdt.timeoutMs", "100"), ("Features::Nav", "true")] {
+        let o = run(&tmp, &["bind", "CONF-OV-NEW", key, value, "--override"]);
+        assert_eq!(o.status.code(), Some(1), "{key}: {}{}", text(&o.stdout), text(&o.stderr));
+        assert!(text(&o.stderr).contains("overrides nothing"), "{}", text(&o.stderr));
+    }
+    assert_eq!(std::fs::read_to_string(tmp.join("Configurations/CONF-OV-NEW.md")).unwrap(), before);
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn bind_override_keeps_an_existing_declaration_single() {
+    let tmp = scratch("bind-ovr-again");
+    let o = run(&tmp, &["bind", "CONF-OV-DECL", "Features::Wdt.timeoutMs", "300", "--override"]);
+    assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
+    let file = std::fs::read_to_string(tmp.join("Configurations/CONF-OV-DECL.md")).unwrap();
+    assert!(file.contains("Features::Wdt.timeoutMs: 300"), "{file}");
+    assert_eq!(file.matches("timeoutMs").count(), 2, "the binding and the one existing overrides: entry: {file}");
+    assert!(codes_of(&validate(&tmp), "CONF-OV-DECL").is_empty());
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+// ── REQ-TRS-CFGVAL-017: the generator contract reports an override ───────────
+
+/// The `variability` object of `generate --print-request --config <cfg>` on a copy of the fixture.
+fn contract(cfg: &str) -> Value {
+    let tmp = scratch(&format!("gen-{cfg}"));
+    std::fs::write(tmp.join(".syscribe.toml"), "[plugins.probe]\nkind = \"generator\"\ncommand = \"./does-not-exist\"\n").unwrap();
+    let v = json(&tmp, &["generate", "probe", "--print-request", "--config", cfg]);
+    let _ = std::fs::remove_dir_all(&tmp);
+    v["variability"].clone()
+}
+
+fn entry<'a>(v: &'a Value, list: &str, qname: &str, name: Option<&str>) -> &'a Value {
+    let field = if list == "features" { "qualifiedName" } else { "featureQualifiedName" };
+    v[list].as_array().unwrap().iter().find(|e| e[field] == qname && name.is_none_or(|n| e["name"] == n)).unwrap_or_else(|| panic!("no {list} {qname}: {v}"))
+}
+
+#[test]
+fn the_generator_contract_reports_an_override_with_the_ancestor_and_its_value() {
+    let v = contract("CONF-OV-PARAM");
+    let p = entry(&v, "parameters", "Features::Wdt", Some("timeoutMs"));
+    assert_eq!(p["source"], "override", "{p}");
+    assert_eq!(p["decidedBy"], "CONF-OV-PARAM", "{p}");
+    assert_eq!(p["overrides"]["from"], "CONF-OV-BASE", "{p}");
+    assert_eq!(p["overrides"]["was"], 100, "{p}");
+    // A restated selection stays own; an inherited one stays inherited, with no overrides object.
+    let wdt = entry(&v, "features", "Features::Wdt", None);
+    assert_eq!(wdt["source"], "own", "{wdt}");
+    assert!(wdt.get("overrides").is_none(), "{wdt}");
+    let log = entry(&v, "parameters", "Features::Log", Some("level"));
+    assert_eq!((log["source"].as_str(), log.get("overrides")), (Some("inherited"), None), "{log}");
+
+    let v = contract("CONF-OV-FEAT");
+    let f = entry(&v, "features", "Features::Log", None);
+    assert_eq!(f["source"], "override", "{f}");
+    assert_eq!(f["decidedBy"], "CONF-OV-FEAT", "{f}");
+    assert_eq!(f["overrides"]["from"], "CONF-OV-BASE", "{f}");
+    assert_eq!(f["overrides"]["was"], true, "{f}");
+}
+
+#[test]
+fn the_generator_request_schema_lists_the_override_source() {
+    let o = run(&fixture("model"), &["schema", "generator-request"]);
+    let s = text(&o.stdout);
+    assert!(s.contains("\"override\""), "{s}");
+    assert!(s.contains("\"overrides\""), "{s}");
+}
+
+// ── REQ-TRS-CFGVAL-017: the HTML export marks an override ────────────────────
+
+#[test]
+fn export_html_marks_an_override_and_an_inherited_entry() {
+    let m = fixture("model");
+    let out = std::env::temp_dir().join(format!("syscribe-cfg-ovr-html-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&out);
+    let o = run(&m, &["export-html", "--out", out.to_str().unwrap()]);
+    assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
+    let page = std::fs::read_to_string(out.join("elements/Configurations__CONF-OV-FEAT.html")).unwrap();
+    assert!(page.contains("overrides CONF-OV-BASE: true"), "{page}");
+    assert!(page.contains("inherited from CONF-OV-BASE"), "{page}");
+    let page = std::fs::read_to_string(out.join("elements/Configurations__CONF-OV-PARAM.html")).unwrap();
+    assert!(page.contains("overrides CONF-OV-BASE: 100"), "{page}");
+    // A Configuration with no override shows no override mark.
+    let page = std::fs::read_to_string(out.join("elements/Configurations__CONF-OV-NEW.html")).unwrap();
+    assert!(!page.contains("overrides CONF-OV-BASE"), "{page}");
+    let _ = std::fs::remove_dir_all(&out);
+}
+
+#[test]
+fn bind_override_cannot_reopen_a_staged_decision() {
+    // A staged ancestor's decision is closed (E754): --override is refused like any other rebind.
+    let tmp = std::env::temp_dir().join(format!("syscribe-cfg-ovr-bind-staged-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    copy_dir(&fixture("staged"), &tmp);
+    let before = std::fs::read_to_string(tmp.join("Configurations/CONF-OVS-SAME.md")).unwrap();
+    let o = run(&tmp, &["bind", "CONF-OVS-SAME", "Features::Motor.kv", "1100", "--override", "--json"]);
+    assert_eq!(o.status.code(), Some(1), "{}{}", text(&o.stdout), text(&o.stderr));
+    let v: Value = serde_json::from_str(&text(&o.stdout)).unwrap();
+    assert_eq!(v["written"], false, "{v}");
+    assert_eq!(v["override"]["from"], "CONF-OVS-BASE", "{v}");
+    assert_eq!(v["override"]["closed"], true, "{v}");
+    assert!(v["newErrors"].as_array().unwrap().iter().any(|e| e["code"] == "E754"), "{v}");
+    assert_eq!(std::fs::read_to_string(tmp.join("Configurations/CONF-OVS-SAME.md")).unwrap(), before);
+    let _ = std::fs::remove_dir_all(&tmp);
+}
