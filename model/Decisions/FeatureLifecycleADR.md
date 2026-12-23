@@ -2,7 +2,7 @@
 type: ADR
 id: ADR-SYS-FEATLIFE-001
 name: "A feature has a lifecycle: optional status (proposed, active, deprecated, retired) and replacedBy: on a FeatureDef, checked against the Configurations that select it"
-status: proposed
+status: accepted
 tags:
   - variability
   - feature-model
@@ -175,7 +175,10 @@ pure::variants, Gears, FeatureIDE and Kconfig, and divergences are justified.
 - **Inherit status down the tree.** Makes a child's state depend on where it sits; the SAT analysis
   already derives the effect and reports it (decision 5). Kept as question 4.
 
-## Open questions
+## Owner decisions (2026-12-23)
+
+The owner chose the recommended option (marked in the list below) on every question on 2026-12-23.
+
 
 1. **Vocabulary.**
    - **(a) Recommended:** `proposed · active · deprecated · retired`, absent = `active`.

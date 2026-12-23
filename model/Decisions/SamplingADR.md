@@ -2,7 +2,7 @@
 type: ADR
 id: ADR-SYS-SAMPLE-001
 name: "t-wise sampling proposes Configurations that, with the authored ones, cover every valid interaction of t features, deterministically and with the existing SAT engine"
-status: proposed
+status: accepted
 tags:
   - variability
   - feature-model
@@ -173,7 +173,10 @@ pure::variants, Gears, FeatureIDE and Kconfig, and divergences are justified.
 - **CASA-style meta-heuristic for minimum size.** Smaller samples, at the cost of determinism and
   time. Rejected: reviewability of a deterministic output matters more than a few products.
 
-## Open questions
+## Owner decisions (2026-12-23)
+
+The owner chose the recommended option (marked in the list below) on every question on 2026-12-23.
+
 
 1. **Command.**
    - (a) `feature-check --sample t=2`, as GH #620 words it.

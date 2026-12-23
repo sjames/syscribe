@@ -2,7 +2,7 @@
 type: ADR
 id: ADR-SYS-GEN-003
 name: "The generator contract carries each rule that late-bound choices can break as a guard: a normalised expression over the open items, so a generator can emit a runtime check without parsing Syscribe"
-status: proposed
+status: accepted
 tags:
   - plugins
   - generators
@@ -160,7 +160,10 @@ generator can translate mechanically; (3) there is no stable id that ties a gene
 - **A new `guards check` command.** It would duplicate `params check`. Rejected in favour of the
   `guard` key on its findings.
 
-## Open questions
+## Owner decisions (2026-12-23)
+
+The owner chose the recommended option (marked in the list below) on every question on 2026-12-23.
+
 
 1. **Form of `expr`.**
    - **(a) Recommended:** the JSON tree of decision 3, covering feature rules and parameter
