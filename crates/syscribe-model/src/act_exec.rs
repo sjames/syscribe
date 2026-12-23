@@ -1,7 +1,7 @@
 //! Static checks of the executable action-flow schema (REQ-TRS-ACTSCHEMA-001, GH #276): `E883`/`E884`
 //! (shared with state machines), `E887` wiring, `W935` expressions. Pure over the frontmatter values.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 use serde_yaml::{Mapping, Value as Y};
 
@@ -221,7 +221,8 @@ pub fn check_with(force: bool, params: &[Y], variables: Option<&[Y]>, subs: &[Y]
     }
 
     // decision nodes and succession guards
-    let decisions: HashSet<&str> = controls
+    // Ordered: the E887 findings below are emitted in this set's order (GH #636).
+    let decisions: BTreeSet<&str> = controls
         .iter()
         .filter_map(|c| c.as_mapping())
         .filter(|c| field(c, "kind").and_then(|k| k.as_str()) == Some("DecisionNode"))

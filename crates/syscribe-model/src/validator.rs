@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use petgraph::algo::toposort;
 use petgraph::graph::DiGraph;
 use petgraph::visit::EdgeRef;
@@ -4891,21 +4891,22 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
         }
 
         // W406/W407: SVG id consistency — frontmatter shape/edge ids vs inline SVG.
+        // Ordered sets: the findings are emitted by walking them (GH #636).
         // §8.16.7 step 3 scopes the check to *inline* SVG, so it is skipped for
         // every rendering path that carries no inline SVG by design (GH #158,
         // REQ-TRS-DIAG-003).
         if diagram_has_inline_svg(fm, &elem.doc) {
             // Collect ids declared in shapes: and edges: frontmatter
-            let fm_ids: HashSet<String> = {
-                let mut ids = HashSet::new();
-                let collect_map_keys = |map: &serde_yaml::Mapping, ids: &mut HashSet<String>| {
+            let fm_ids: BTreeSet<String> = {
+                let mut ids = BTreeSet::new();
+                let collect_map_keys = |map: &serde_yaml::Mapping, ids: &mut BTreeSet<String>| {
                     for k in map.keys() {
                         if let Some(s) = k.as_str() {
                             ids.insert(s.to_string());
                         }
                     }
                 };
-                let collect_seq_ids = |seq: &[serde_yaml::Value], ids: &mut HashSet<String>| {
+                let collect_seq_ids = |seq: &[serde_yaml::Value], ids: &mut BTreeSet<String>| {
                     for v in seq {
                         if let serde_yaml::Value::Mapping(m) = v {
                             if let Some(serde_yaml::Value::String(id)) =
@@ -4935,8 +4936,8 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
 
             if !fm_ids.is_empty() || elem.doc.contains("```svg") {
                 // Extract id="..." values from the inline SVG block
-                let svg_ids: HashSet<String> = {
-                    let mut ids = HashSet::new();
+                let svg_ids: BTreeSet<String> = {
+                    let mut ids = BTreeSet::new();
                     let mut remaining = elem.doc.as_str();
                     while let Some(pos) = remaining.find("id=\"") {
                         remaining = &remaining[pos + 4..];
@@ -4952,7 +4953,7 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
 
                 // Remove SVG-internal ids (markers, gradients, filters, symbols)
                 // that are referenced via url(#id) — they are never model element shapes.
-                let svg_ids: HashSet<String> = {
+                let svg_ids: BTreeSet<String> = {
                     let mut url_refs: HashSet<String> = HashSet::new();
                     let mut rem = elem.doc.as_str();
                     while let Some(pos) = rem.find("url(#") {
@@ -7691,8 +7692,11 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
                 }
             }
         }
-        // W026: a package declares appliesWhen but gates no element.
-        for pq in pkg.keys() {
+        // W026: a package declares appliesWhen but gates no element. Sorted: `pkg` is a
+        // hash map, and its order would otherwise be the findings' order (GH #636).
+        let mut aw_pkgs: Vec<&String> = pkg.keys().collect();
+        aw_pkgs.sort();
+        for pq in aw_pkgs {
             let prefix = format!("{}::", pq);
             let gates = elements.iter().any(|e| e.qualified_name.starts_with(&prefix));
             if !gates {
@@ -11943,13 +11947,17 @@ fn parse_param_range(s: &str) -> Option<(f64, f64)> {
 /// reached through `subConfigurations:`. Malformed `bindingTime:` values are not
 /// reported here (`E230` comes from `feature_model::binding_window_findings`, once
 /// per model, and a peer's own are its own model's problem).
-fn build_feature_params(elements: &[RawElement]) -> HashMap<String, HashMap<String, ParamMeta>> {
-    let mut feature_params: HashMap<String, HashMap<String, ParamMeta>> = HashMap::new();
+///
+/// Ordered maps (GH #636): `parameter_binding_findings` walks this table to emit
+/// `W017`/`E757`, one finding per unbound parameter, so a hash order here made
+/// the report's row order differ from run to run.
+fn build_feature_params(elements: &[RawElement]) -> BTreeMap<String, BTreeMap<String, ParamMeta>> {
+    let mut feature_params: BTreeMap<String, BTreeMap<String, ParamMeta>> = BTreeMap::new();
     for fd in elements
         .iter()
         .filter(|e| matches!(e.frontmatter.element_type, Some(ElementType::FeatureDef)))
     {
-        let mut params: HashMap<String, ParamMeta> = HashMap::new();
+        let mut params: BTreeMap<String, ParamMeta> = BTreeMap::new();
         if let Some(list) = &fd.frontmatter.parameters {
             for p in list {
                 let serde_yaml::Value::Mapping(m) = p else { continue };

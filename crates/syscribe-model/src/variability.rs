@@ -421,6 +421,7 @@ pub fn did_you_mean_feature(raw: &str, elements: &[RawElement]) -> String {
 }
 
 /// The nearest of `names` to `raw` by edit distance, if one is close enough.
+/// Ties go to the first of `names`, so pass them in a stable order (GH #636).
 pub fn closest_name<'a>(raw: &str, names: impl IntoIterator<Item = &'a str>) -> Option<&'a str> {
     let limit = (raw.chars().count() / 3).max(1);
     names

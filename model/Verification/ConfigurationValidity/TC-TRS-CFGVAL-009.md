@@ -12,6 +12,7 @@ testFunctions:
   - a_required_parameter_of_an_unnamed_mandatory_feature_is_checked
   - a_staged_configuration_retains_an_element_gated_on_a_mandatory_member_of_an_open_feature
   - show_lists_implied_and_mandatory_selections_with_their_source
+  - unbound_required_parameters_are_reported_in_a_stable_order
 verifies:
   - REQ-TRS-CFGVAL-008
 tags:
@@ -21,7 +22,8 @@ tags:
 ---
 
 Run with `cargo test -p syscribe --test effective_selection`. Fixtures:
-`crates/syscribe/tests/fixtures/effective_selection/model`, `.../staged` and `.../default_value`.
+`crates/syscribe/tests/fixtures/effective_selection/model`, `.../staged`, `.../default_value` and
+`.../w017_order`.
 
 ```gherkin
 Feature: Every command reads the effective selection (TC-TRS-CFGVAL-009)
@@ -36,6 +38,12 @@ Feature: Every command reads the effective selection (TC-TRS-CFGVAL-009)
     When matrix --features runs
     Then an implied selection is shown as (✓)
     And binding a parameter of an unnamed mandatory feature is not E203, leaving it unbound is W017
+
+  Scenario: unbound required parameters in a stable order (GH #636)
+    Given a Configuration that binds none of five required parameters of two selected features
+    When validate is run nine times
+    Then every run reports the five W017 rows by feature, then parameter name
+    And every run prints the same output
 
   Scenario: staged retention
     Given a compile-stage Configuration that leaves Nav open

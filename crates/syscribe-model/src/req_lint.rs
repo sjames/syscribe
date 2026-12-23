@@ -568,7 +568,11 @@ pub fn collect_waivers(elements: &[RawElement]) -> HashMap<String, Vec<Waiver>> 
 
 /// [`check_waiver_content`] over two collected models.
 pub fn check_waiver_change(before: &HashMap<String, Vec<Waiver>>, after: &HashMap<String, Vec<Waiver>>) -> Result<(), String> {
-    for (q, ws) in after {
+    // In qualified-name order, so the refusal names the same waiver on every run (GH #636).
+    let mut qs: Vec<&String> = after.keys().collect();
+    qs.sort();
+    for q in qs {
+        let ws = &after[q];
         let old = before.get(q);
         for w in ws {
             if !old.is_some_and(|o| o.contains(w)) {

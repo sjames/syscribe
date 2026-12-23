@@ -205,6 +205,33 @@ fn a_required_parameter_of_an_unnamed_mandatory_feature_is_checked() {
     assert_eq!(codes_of(&r, "CONF-ES-NOBIND"), ["W017"], "{r:?}");
 }
 
+/// GH #636: the unbound required parameters of a Configuration were reported in hash-map order,
+/// so two runs of `validate` on the same tree printed the W017 rows in different orders. They are
+/// reported by feature, then parameter name — on every run. Each run is a fresh process (a fresh
+/// hash seed); the old code put the rows in this order on one run in 48, so all eight in (1/48)^8.
+#[test]
+fn unbound_required_parameters_are_reported_in_a_stable_order() {
+    let m = fixture("w017_order");
+    let expected = [
+        "Features::Cell.capacityAh",
+        "Features::Cell.cycleLife",
+        "Features::Cell.maxVolt",
+        "Features::Cell.siteCode",
+        "Features::Cooling.flowRate",
+    ];
+    let first = stdout(&m, &["validate"]);
+    for _ in 0..8 {
+        let out = stdout(&m, &["validate"]);
+        let params: Vec<String> = rows(&out)
+            .into_iter()
+            .filter(|(c, f, _)| c == "W017" && f == "CONF-W017-ORDER")
+            .filter_map(|(_, _, msg)| msg.split('\'').nth(1).map(str::to_string))
+            .collect();
+        assert_eq!(params, expected, "{out}");
+        assert_eq!(out, first, "validate output differs between runs");
+    }
+}
+
 #[test]
 fn a_staged_configuration_retains_an_element_gated_on_a_mandatory_member_of_an_open_feature() {
     let m = fixture("staged");

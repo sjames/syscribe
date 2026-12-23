@@ -249,8 +249,9 @@ fn generic_token_present(haystack: &str, needle: &str) -> bool {
 /// TOML shape of `.syscribe.toml`. Only the `[matchers]` table is read today.
 #[derive(Debug, Deserialize)]
 struct RawConfig {
+    /// Ordered, so which invalid pattern the warning names does not vary between runs (GH #636).
     #[serde(default)]
-    matchers: HashMap<String, Vec<String>>,
+    matchers: std::collections::BTreeMap<String, Vec<String>>,
 }
 
 /// Built-in function-definition patterns, grouped by the extensions they serve.
