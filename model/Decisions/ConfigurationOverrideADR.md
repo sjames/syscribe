@@ -2,7 +2,7 @@
 type: ADR
 id: ADR-SYS-CFGVAL-003
 name: "A derived Configuration may override an inherited decision only by declaring it in overrides:, never one a staged ancestor closed"
-status: proposed
+status: accepted
 tags:
   - variability
   - configuration
@@ -233,46 +233,20 @@ offers a strict mode that forbids them. No source treats a silent override as ac
   generator and the browser configurator parse. Rejected.
 - **Multiple inheritance with conflict rules** (pure::variants). Out of scope; `E237` stays.
 
-## Open questions
+## Owner decisions (2026-12-23)
 
-1. **Features and parameters alike?**
-   (a) *Recommended:* one rule for both (decisions 2 and 3): an override of either needs
-   `overrides:`.
-   (b) Features as recommended; parameter overrides free and silent (closer to a Kconfig value
-   override; pure::variants lets a default-marked attribute be overwritten).
-   (c) Feature overrides forbidden (`E`), parameter overrides declared — the pure::variants split
-   between selections and attribute values.
-2. **Staged and unstaged.**
-   (a) *Recommended:* a staged ancestor's decision is closed for every descendant, staged or not
-   (`E754` widened, decision 4); `overrides:` cannot reopen it; an unstaged ancestor's decision
-   follows decision 3 for staged and unstaged children alike.
-   (b) Keep `E754` for staged children only (today), and document that an unstaged child may undo
-   a staged chain.
-   (c) Make an unstaged child of a staged base an error of its own (it must state a stage).
-3. **Implied entries.**
-   (a) *Recommended:* not inherited, not overridable; contradictions stay `E216`/`E244` on the child
-   (decision 6), and inherited bindings follow the child's effective selection (decision 5).
-   (b) As (a) but keep today's binding rule (drop only on an own `false`), leaving `E203` on the
-   child for an indirect deselection.
-   (c) Treat a child entry that changes the base's *effective* (closed) value of a feature as an
-   override too, so `overrides:` must also name an implied feature the child switches off.
-4. **How an override is declared.**
-   (a) No marker; every override warns.
-   (b) *Recommended:* child-side `overrides:` list (decision 3).
-   (c) Base-side `overridable:` list (pure::variants "new default").
-   (d) Both: a base may restrict which keys can be overridden, and a child declares the ones it
-   does.
-5. **Severity of an undeclared override.**
-   (a) Silent, provenance only (status quo plus decision 7).
-   (b) Opt-in warning (`[variability] undeclared_overrides = "warn"` in `.syscribe.toml`).
-   (c) *Recommended:* always-on warning `W234`, every status, `--deny`-gateable; no product model
-   in the repository is affected.
-   (d) Error `E`: forbid an undeclared override; declared ones allowed.
-   (e) Error for every override, declared or not (strict specialization; `overrides:` not
-   introduced).
-6. **Restating an inherited value.**
-   (a) *Recommended:* silent, as `E754` treats it today.
-   (b) An informational finding, as `merge_config.sh -r` reports a redundant entry.
+The owner chose the recommended options on 2026-12-23.
+
+1. **Features and parameters:** one rule for both.
+2. **Staged decisions:** `E754` applies to every descendant of a staged ancestor; `overrides:` cannot
+   reopen a decision a staged ancestor closed.
+3. **Implied entries and bindings:** implied entries are not inherited and not overridable
+   (contradicting one stays `E216`/`E244`); an inherited binding is dropped when the child's
+   effective selection deselects its feature.
+4. **Declaring an override:** a child-side `overrides:` list.
+5. **Severity:** an undeclared override is the always-on `W234`, gateable with `--deny W234`;
+   `W235` for a stale `overrides:` entry and `E245` for a malformed one.
+6. **Restating an inherited value:** silent (taken with the recommended set; not asked separately).
 
 ## Sources
 
