@@ -416,6 +416,13 @@ const GATED_VALUE_ERRORS: &[&str] = &["E729", "E734", "E735", "E736"];
 ///   with a `rationale:`, raises nothing).
 const GATED_TARGET_ERRORS: &[&str] = &["E104", "E105", "E235", "E311", "E711", "E715", "E716"];
 
+/// Errors that gate a guarded write only on an element of a type declared in `[types]` (ADR-SYS-USERTYPE-001
+/// addendum 2026-12-23, `REQ-TRS-USERTYPE-007`): a missing identity or required field (`E004`), an ill-typed
+/// declared value (`E770`) and a link or relationship field the type does not admit (`E771`) — the checks
+/// `set custom.<f>=` already applies before writing. A built-in element's `E004` stays a non-gating draft
+/// finding.
+pub const GATED_USER_TYPE_ERRORS: &[&str] = &["E004", "E770", "E771"];
+
 /// Whether an error code can refuse a guarded commit: an unresolved reference (`EREF`),
 /// a reference to the wrong kind of element or an unwaived dangling evidence `ref`
 /// ([`GATED_TARGET_ERRORS`]), a user-defined link-type error (`E630`–`E636`), or a
@@ -463,6 +470,15 @@ fn rel_file(file: &str, root: &Path) -> String {
         .unwrap_or_else(|| file.to_string())
 }
 
+/// Model-relative files of the elements of a declared type (`[types]`, ADR-SYS-USERTYPE-001).
+fn declared_files(elems: &[RawElement], root: &Path) -> HashSet<String> {
+    elems
+        .iter()
+        .filter(|e| matches!(e.frontmatter.element_type, Some(crate::element::ElementType::User(_))))
+        .map(|e| rel_file(&e.file_path, root))
+        .collect()
+}
+
 /// `candidate \ baseline`, as entries.
 fn added(candidate: &[Entry], baseline: &HashSet<&Entry>) -> Vec<Entry> {
     candidate.iter().filter(|e| !baseline.contains(e)).cloned().collect()
@@ -479,9 +495,18 @@ pub struct GuardedWriteOutcome {
     pub resolved_warnings: Vec<Entry>,
     pub diff: String,
     pub reason: Option<String>,
+    /// Model-relative files of the candidate's elements of a declared type, on which
+    /// [`GATED_USER_TYPE_ERRORS`] gate (see [`GuardedWriteOutcome::gates`]).
+    pub declared_type_files: HashSet<String>,
 }
 
 impl GuardedWriteOutcome {
+    /// Whether a new error can refuse this write: [`is_gating_error`], or one of
+    /// [`GATED_USER_TYPE_ERRORS`] on an element of a declared type.
+    pub fn gates(&self, e: &Entry) -> bool {
+        is_gating_error(&e.0) || (GATED_USER_TYPE_ERRORS.contains(&e.0.as_str()) && self.declared_type_files.contains(&e.1))
+    }
+
     fn refused(reason: impl Into<String>) -> Self {
         Self {
             reason: Some(reason.into()),
@@ -703,11 +728,13 @@ where
     let base_warns = &baseline.warnings;
 
     let inspected: Option<I>;
+    let declared_type_files: HashSet<String>;
     let (cand_errs, cand_warns, spliced) = match candidate {
         Candidate::Walk => match crate::walker::walk_model(cand_root) {
             Ok(elems) => {
                 crate::stage_timer::mark("guard: candidate walk");
                 inspected = inspect.map(|f| f(&elems));
+                declared_type_files = declared_files(&elems, cand_root);
                 let cfg = ValidateConfig::with_model_root(cand_root);
                 crate::stage_timer::mark("guard: inspect, config");
                 let (link_errs, warns) = validator_findings(&elems, &cfg, cand_root);
@@ -730,6 +757,7 @@ where
         },
         Candidate::Spliced(elems) => {
             inspected = inspect.map(|f| f(&elems));
+            declared_type_files = declared_files(&elems, model_root);
             // The configuration a walk of the copy would read: only model documents changed, so the real
             // root's (whose paths the spliced elements carry).
             let cfg = ValidateConfig::with_model_root(model_root);
@@ -775,8 +803,6 @@ where
     let resolved_errors = added(base_errs, &cand_err_set);
     let new_warnings = added(&cand_warns, &base_warn_set);
     let resolved_warnings = added(base_warns, &cand_warn_set);
-    let new_error_count = new_errors.iter().filter(|(c, _, _)| is_gating_error(c)).count();
-
     let mut outcome = GuardedWriteOutcome {
         written: false,
         new_errors,
@@ -785,7 +811,9 @@ where
         resolved_warnings,
         diff,
         reason: None,
+        declared_type_files,
     };
+    let new_error_count = outcome.new_errors.iter().filter(|e| outcome.gates(e)).count();
 
     if let Some(reason) = guard_refusal {
         outcome.reason = Some(reason);
@@ -808,6 +836,10 @@ where
         if has(GATED_VALIDATOR_ERRORS) {
             kinds.push(if kinds.is_empty() { "a link-type error (E630–E636; see newErrors)" } else { "a link-type error" });
         }
+        let declared = |codes: &[&str]| outcome.new_errors.iter().any(|e| codes.contains(&e.0.as_str()) && !is_gating_error(&e.0) && outcome.gates(e));
+        if declared(GATED_USER_TYPE_ERRORS) {
+            kinds.push("a missing required field, an ill-typed value or an inadmissible link on an element of a declared type (E004/E770/E771)");
+        }
         if has(GATED_VALUE_ERRORS) {
             if has(&["E729"]) {
                 kinds.push("a PlanningItem priority outside urgent, high, medium, low (E729)");
@@ -821,7 +853,7 @@ where
             why.push_str(" (see newErrors)");
         }
         // Name the first one, so a client that reads only `reason` knows what to fix (GH #594).
-        let first = outcome.new_errors.iter().find(|(c, _, _)| is_gating_error(c)).map(|(c, f, m)| format!(": {c} {f}: {m}")).unwrap_or_default();
+        let first = outcome.new_errors.iter().find(|e| outcome.gates(e)).map(|(c, f, m)| format!(": {c} {f}: {m}")).unwrap_or_default();
         outcome.reason = Some(format!("refused: commit would introduce {why}{first}"));
         return (outcome, inspected, None, spliced);
     }

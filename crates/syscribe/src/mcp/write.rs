@@ -10,7 +10,7 @@
 use std::path::Path;
 
 use serde_json::{json, Map, Value};
-use syscribe_model::mutate::{guarded_write_cached, guarded_write_live, is_gating_error, Baseline, Entry, GuardedWriteOutcome, LiveModel};
+use syscribe_model::mutate::{guarded_write_cached, guarded_write_live, Baseline, Entry, GuardedWriteOutcome, LiveModel};
 
 use super::store::{McpStore, RELEASE_ABOVE};
 use super::watch::{fingerprint_entries, fingerprint_hash, only_changed};
@@ -19,15 +19,16 @@ use super::watch::{fingerprint_entries, fingerprint_hash, only_changed};
 /// given qualified name — used by `delete_element`'s reference-impact guard.
 pub use syscribe_model::mutate::referrers;
 
-fn entries_json(entries: &[Entry], severity: &str) -> Vec<Value> {
+fn entries_json(outcome: &GuardedWriteOutcome, entries: &[Entry], severity: &str) -> Vec<Value> {
     entries
         .iter()
         .map(|e| {
             let mut v = json!({ "code": e.0, "severity": severity, "file": e.1, "message": e.2 });
             // Errors say whether they can refuse a commit (GH #187): `true` for an unresolved
-            // reference or link-type error, `false` for every other validator error.
+            // reference or link-type error (or E004/E770/E771 on an element of a declared type),
+            // `false` for every other validator error.
             if severity == "error" {
-                v["gating"] = Value::Bool(is_gating_error(&e.0));
+                v["gating"] = Value::Bool(outcome.gates(e));
             }
             v
         })
@@ -45,10 +46,10 @@ fn empty_delta() -> Value {
 
 fn delta_json(outcome: &GuardedWriteOutcome) -> Value {
     json!({
-        "newErrors": entries_json(&outcome.new_errors, "error"),
-        "resolvedErrors": entries_json(&outcome.resolved_errors, "error"),
-        "newWarnings": entries_json(&outcome.new_warnings, "warning"),
-        "resolvedWarnings": entries_json(&outcome.resolved_warnings, "warning"),
+        "newErrors": entries_json(outcome, &outcome.new_errors, "error"),
+        "resolvedErrors": entries_json(outcome, &outcome.resolved_errors, "error"),
+        "newWarnings": entries_json(outcome, &outcome.new_warnings, "warning"),
+        "resolvedWarnings": entries_json(outcome, &outcome.resolved_warnings, "warning"),
     })
 }
 

@@ -22,11 +22,16 @@ tags:
   fields; `show`, the web detail panel and `export-html` **shall** render declared fields as a
   labelled table with units and mark defaults.
 - MCP `create_element`, `update_element` and `apply_changes` and the web create form **shall**
-  accept declared types through the guarded-write engine.
+  accept declared types through the guarded-write engine, and that engine **shall** refuse a write
+  that introduces a new `E004`, `E770` or `E771` on an element of a declared type, writing
+  nothing; a dry run **shall** still report it, and a finding present before the write, or an
+  `E004` on an element of a built-in type, **shall not** refuse it.
 - A declared numeric field **shall** be readable as a value reference `{{<Elem>.<field>}}`.
 - `capabilities` **shall** list `[types]` as a model-format capability.
 
 **Acceptance criteria:** `template Habit -m <life model>` validates after filling the placeholders;
 `set HAB-001 custom.cadence=daly` exits 1 and leaves the file unchanged; `list Habit --where
-custom.target>20` returns `HAB-001`; MCP `create_element` of a `Possession` without `name` reports
-`E004` in its validation delta.
+custom.target>20` returns `HAB-001`; MCP `create_element` of a `Possession` without `name` is
+refused with `E004` and writes no file; MCP `update_element` setting `custom_fields.cadence: hourly` on
+`HAB-001` is refused with `E770`; MCP `create_element` of a `Requirement` without `name` commits; an
+edit of `HAB-001` commits while `HAB-002` already carries an `E770`.

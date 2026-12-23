@@ -528,7 +528,10 @@ Configuration), `E311` (`breakdownAdr` not an ADR), `E711` (`parent` not a
 PlanningItem) and `E715` (`achieves` not an achievable kind); `E716` is a
 PlanningItem `evidence[].ref` with no `rationale:` that resolves to nothing (a
 waived entry commits). A PlanningItem `priority:` outside `urgent`, `high`, `medium`, `low`
-(`E729`, GH #622) is gating too: it would silently reorder `next`. An element an unwaived evidence `ref` names is a referrer
+(`E729`, GH #622) is gating too: it would silently reorder `next`. On an element of a type
+declared in `[types]` a missing identity or required field (`E004`), an ill-typed declared value
+(`E770`) and a link the type does not admit (`E771`) are gating, as `set custom.<f>=` refuses them;
+a built-in element's `E004` is not (ADR-SYS-USERTYPE-001). An element an unwaived evidence `ref` names is a referrer
 for `delete_element`. The refusal's `reason` names the first gating error. Every other new error (for example `E310`, a
 derived requirement with no `breakdownAdr`) is reported with `gating: false`
 and does not block, so incomplete drafts stay creatable — read `newErrors` and

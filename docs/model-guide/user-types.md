@@ -127,7 +127,9 @@ syscribe -m model/ set HAB-001 status=paused
   (in the field's unit) and dates by value.
 - `{{HAB-001.target}}` in a body renders `30 min`; `refs HAB-001.target` lists its uses.
 - MCP: `element_types`, `describe_type`, `get_element`; `create_element` (no location → the
-  type's `home`) and `update_element` go through the guarded write.
+  type's `home`) and `update_element` go through the guarded write, which refuses a write that
+  introduces a new `E004`, `E770` or `E771` on an element of a declared type (as `set` does; a dry
+  run reports it, a finding already present does not block). The web write routes use the same gate.
 
 ## Checks
 

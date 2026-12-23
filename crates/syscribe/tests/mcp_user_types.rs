@@ -87,3 +87,93 @@ fn create_and_update_an_element_of_a_declared_type() {
     drop(mcp);
     let _ = std::fs::remove_dir_all(&model);
 }
+
+// ── The commit gate on declared types (ADR-SYS-USERTYPE-001 addendum 2026-12-23) ────────────────
+// A guarded write that introduces a new E004, E770 or E771 on an element of a declared type is
+// refused, like `set custom.<f>=`; a built-in element's E004 and a pre-existing finding do not block.
+
+#[test]
+fn create_of_a_declared_type_without_a_required_field_is_refused() {
+    let model = life_copy("gate_e004");
+    let mut mcp = Mcp::start(&model);
+    mcp.initialize();
+    let res = mcp.call_tool(
+        "create_element",
+        json!({"parent": "Possessions", "type": "Possession",
+               "fields": {"id": "POS-009", "status": "owned"}, "dry_run": false}),
+    );
+    assert_ne!(res["written"], true, "{res}");
+    assert!(res.to_string().contains("E004"), "{res}");
+    assert!(!model.join("Possessions/POS-009.md").exists(), "{res}");
+    let new_errors = res["validationDelta"]["newErrors"].as_array().unwrap_or_else(|| panic!("{res}"));
+    assert!(new_errors.iter().any(|f| f["code"] == "E004" && f["gating"] == true), "{res}");
+    // A dry run still reports it, without a refusal.
+    let res = mcp.call_tool(
+        "create_element",
+        json!({"parent": "Possessions", "type": "Possession",
+               "fields": {"id": "POS-009", "status": "owned"}, "dry_run": true}),
+    );
+    let new_errors = res["validationDelta"]["newErrors"].as_array().unwrap_or_else(|| panic!("{res}"));
+    assert!(new_errors.iter().any(|f| f["code"] == "E004"), "{res}");
+    drop(mcp);
+    let _ = std::fs::remove_dir_all(&model);
+}
+
+#[test]
+fn update_of_a_declared_type_with_an_ill_typed_value_is_refused() {
+    let model = life_copy("gate_e770");
+    let before = std::fs::read_to_string(model.join("Habits/HAB-001.md")).unwrap();
+    let mut mcp = Mcp::start(&model);
+    mcp.initialize();
+    let res = mcp.call_tool(
+        "update_element",
+        json!({"ref": "HAB-001", "fields": {"custom_fields": {"cadence": "hourly", "target": 20}}, "dry_run": false}),
+    );
+    assert_ne!(res["written"], true, "{res}");
+    assert!(res["reason"].as_str().is_some_and(|r| r.contains("E770")), "{res}");
+    assert_eq!(std::fs::read_to_string(model.join("Habits/HAB-001.md")).unwrap(), before);
+    // A link type the declared type does not admit (E771) is refused too.
+    let res = mcp.call_tool(
+        "update_element",
+        json!({"ref": "HAB-001", "fields": {"links": {"ownedBy": "People::Ana"}}, "dry_run": false}),
+    );
+    assert_ne!(res["written"], true, "{res}");
+    assert!(res["reason"].as_str().is_some_and(|r| r.contains("E771")), "{res}");
+    assert_eq!(std::fs::read_to_string(model.join("Habits/HAB-001.md")).unwrap(), before);
+    drop(mcp);
+    let _ = std::fs::remove_dir_all(&model);
+}
+
+#[test]
+fn a_built_in_elements_e004_is_not_refused() {
+    let model = life_copy("gate_builtin");
+    let mut mcp = Mcp::start(&model);
+    mcp.initialize();
+    let res = mcp.call_tool(
+        "create_element",
+        json!({"parent": "Goals", "type": "Requirement",
+               "fields": {"id": "REQ-LIFE-009", "status": "draft"}, "dry_run": false}),
+    );
+    assert_eq!(res["written"], true, "{res}");
+    let new_errors = res["validationDelta"]["newErrors"].as_array().unwrap_or_else(|| panic!("{res}"));
+    assert!(new_errors.iter().any(|f| f["code"] == "E004" && f["gating"] == false), "{res}");
+    drop(mcp);
+    let _ = std::fs::remove_dir_all(&model);
+}
+
+#[test]
+fn a_pre_existing_e770_does_not_block_an_unrelated_edit() {
+    let model = life_copy("gate_preexisting");
+    let p = model.join("Habits/HAB-002.md");
+    let text = std::fs::read_to_string(&p).unwrap().replace("cadence: daily", "cadence: hourly");
+    std::fs::write(&p, text).unwrap();
+    let mut mcp = Mcp::start(&model);
+    mcp.initialize();
+    let res = mcp.call_tool("update_element", json!({"ref": "HAB-001", "fields": {"status": "paused"}, "dry_run": false}));
+    assert_eq!(res["written"], true, "{res}");
+    // Nor an edit of the same element that leaves its E770 as it was.
+    let res = mcp.call_tool("update_element", json!({"ref": "HAB-002", "fields": {"status": "paused"}, "dry_run": false}));
+    assert_eq!(res["written"], true, "{res}");
+    drop(mcp);
+    let _ = std::fs::remove_dir_all(&model);
+}
