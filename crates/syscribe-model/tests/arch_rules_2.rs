@@ -7,7 +7,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use syscribe_model::element::RawElement;
-use syscribe_model::validator::validate;
+use syscribe_model::config::ValidateConfig;
+use syscribe_model::recurrence::parse_as_of;
+use syscribe_model::validator::{validate, validate_with_config};
 use syscribe_model::walker::walk_model;
 
 fn write(root: &Path, rel: &str, content: &str) {
@@ -183,14 +185,36 @@ fn a_current_waiver_suppresses_the_finding_for_its_element() {
     assert!(codes(&els, "W664").is_empty(), "{:?}", validate(&els).findings);
 }
 
+/// The findings of `code` from `validate --as-of <as_of>` (ADR-SYS-RECUR-001 addendum 5: a waiver's expiry is
+/// judged only as of an explicit date).
+fn codes_as_of(els: &[RawElement], code: &str, as_of: &str) -> Vec<(String, String)> {
+    let cfg = ValidateConfig { as_of: Some(parse_as_of(as_of).unwrap()), ..Default::default() };
+    validate_with_config(els, &cfg).findings.iter().filter(|f| f.code == code).map(|f| (f.file.clone(), f.message.clone())).collect()
+}
+
 #[test]
-fn an_expired_waiver_lets_the_finding_back_and_is_w664() {
-    let rule = waive("  - {element: P::A, rationale: \"temporary\", expires: \"2000-01-01\"}\n");
+fn an_expired_waiver_lets_the_finding_back_and_is_w664_under_as_of() {
+    let rule = waive("  - {element: P::A, rationale: \"temporary\", expires: \"2026-06-01\"}\n");
     let els = model(&VIOLATING, &rule);
-    assert_eq!(codes(&els, "E660").len(), 1);
-    let w = codes(&els, "W664");
+    assert_eq!(codes_as_of(&els, "E660", "2026-06-01").len(), 1, "expired on its own date");
+    let w = codes_as_of(&els, "W664", "2026-12-23");
     assert_eq!(w.len(), 1, "{w:?}");
     assert!(w[0].1.contains("P::A") && w[0].1.contains("expired"), "{w:?}");
+    // as of a date before the expiry the waiver is current
+    assert!(codes_as_of(&els, "E660", "2026-05-31").is_empty());
+    assert!(codes_as_of(&els, "W664", "2026-05-31").is_empty());
+}
+
+#[test]
+fn plain_validate_reads_no_clock_for_a_waiver() {
+    // ADR-SYS-RECUR-001 addendum 5: without --as-of the expiry is not judged — the waiver applies, whatever the
+    // day, and no expiry W664 is raised.
+    for date in ["2000-01-01", "2999-01-01"] {
+        let rule = waive(&format!("  - {{element: P::A, rationale: \"temporary\", expires: \"{date}\"}}\n"));
+        let els = model(&VIOLATING, &rule);
+        assert!(codes(&els, "E660").is_empty(), "{date}: {:?}", validate(&els).findings);
+        assert!(codes(&els, "W664").is_empty(), "{date}: {:?}", validate(&els).findings);
+    }
 }
 
 #[test]

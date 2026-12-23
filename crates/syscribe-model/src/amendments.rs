@@ -18,7 +18,9 @@
 //!   answered question, a `ReviewRecord`, or a commit made by a person (see [`owner_reference`]).
 //! - `W324` — behind `[traceability] require_amendments = true`: an accepted ADR or confirmed
 //!   requirement whose normative content changed since the commit that set that status, with no
-//!   amendment dated on or after the change (see [`change_findings`]).
+//!   amendment dated on or after the change (see [`change_findings`]). An uncommitted edit is dated
+//!   only under `validate --as-of`; plain `validate` reads no clock and asks instead for an amendment
+//!   added with the edit (ADR-SYS-RECUR-001 addendum 5).
 //!
 //! `amendments:` itself is excluded from the suspect projection (`crate::suspect`), so recording an
 //! amendment never flips a link suspect; the edit it records does.
@@ -397,6 +399,20 @@ struct Version {
     date: String,
     status: Option<String>,
     projection: Option<String>,
+    /// The entries of its `amendments:` list, as written (empty when it has none or cannot be read).
+    amendments: Vec<serde_yaml::Value>,
+}
+
+/// The raw entries of the `amendments:` list in a file's front matter, as written.
+fn raw_amendments(content: &str) -> Vec<serde_yaml::Value> {
+    let (Some(yaml), _) = crate::frontmatter::split_frontmatter(content) else { return Vec::new() };
+    match serde_yaml::from_str::<serde_yaml::Value>(yaml) {
+        Ok(serde_yaml::Value::Mapping(m)) => match m.get("amendments") {
+            Some(serde_yaml::Value::Sequence(items)) => items.clone(),
+            _ => Vec::new(),
+        },
+        _ => Vec::new(),
+    }
 }
 
 /// `(status, normative projection hash)` of a file's text, read as the element it defines.
@@ -428,7 +444,8 @@ fn history(top: &Path, rel: &str, limit: usize, qualified_name: &str, project: P
                 Some((s, p)) => (s, Some(p)),
                 None => (None, None),
             };
-            Version { sha, date, status, projection }
+            let amendments = content.as_deref().map(raw_amendments).unwrap_or_default();
+            Version { sha, date, status, projection, amendments }
         })
         .collect()
 }
@@ -455,8 +472,8 @@ pub(crate) fn file_versions(top: &Path, rel: &str, limit: usize) -> Vec<FileVers
         let Some(head) = lines.next() else { continue };
         let Some((sha, date)) = head.split_once('\u{1f}') else { continue };
         let path = lines.map(str::trim).find(|l| !l.is_empty()).unwrap_or(rel).to_string();
-        // Dated in UTC from the author timestamp, like `today()` for an uncommitted edit, so a change and
-        // an amendment made on the same day compare equal whatever the author's time zone.
+        // Dated in UTC from the author timestamp, so a change and an amendment made on the same day compare
+        // equal whatever the author's time zone.
         let date = date.trim().parse::<i64>().map(crate::residual_risk::utc_date).unwrap_or_default();
         commits.push((sha.trim().to_string(), date, path));
     }
@@ -499,13 +516,19 @@ pub struct Unrecorded {
     pub status_date: String,
     /// The commit of the latest normative change, `None` for an uncommitted working-tree edit.
     pub change_commit: Option<String>,
-    /// Its date (`YYYY-MM-DD`; today for a working-tree edit).
-    pub change_date: String,
+    /// Its date (`YYYY-MM-DD`): the commit's, or the `--as-of` date for a working-tree edit. `None` for a
+    /// working-tree edit judged without a date — plain `validate` reads no clock (ADR-SYS-RECUR-001
+    /// addendum 5), so such an edit is recorded only by an `amendments:` entry added with it, which
+    /// [`latest_change`] has already looked for.
+    pub change_date: Option<String>,
 }
 
 /// The latest normative change of `e` since it reached a guarded status, from git: `None` when there
 /// is none, when git or the repository is missing, or when the status was set only in the working tree.
-pub fn latest_change(top: &Path, e: &RawElement, limit: usize, today: &str) -> Option<Unrecorded> {
+/// An uncommitted working-tree edit is dated `as_of` when one is given (`validate --as-of`); without one
+/// it is `None` (recorded) when the working tree adds an `amendments:` entry the newest commit lacks,
+/// else unrecorded with no date — the clock is never read.
+pub fn latest_change(top: &Path, e: &RawElement, limit: usize, as_of: Option<&str>) -> Option<Unrecorded> {
     let guarded = guarded_statuses(e.frontmatter.element_type.as_ref());
     let is_guarded = |s: &Option<String>| s.as_deref().is_some_and(|s| guarded.contains(&s));
     // An imported element (ADR-SYS-OVERLAY-001) is judged on its overlay's history and the
@@ -528,18 +551,22 @@ pub fn latest_change(top: &Path, e: &RawElement, limit: usize, today: &str) -> O
         return None; // the status was set in the working tree: nothing has changed since
     }
     let status = &versions[run - 1];
-    let unrecorded = |change_commit: Option<String>, change_date: String| Unrecorded {
+    let unrecorded = |change_commit: Option<String>, change_date: Option<String>| Unrecorded {
         status_commit: status.sha.clone(),
         status_date: status.date.clone(),
         change_commit,
         change_date,
     };
     if versions[0].projection.as_deref() != Some(wt_projection.as_str()) {
-        return Some(unrecorded(None, today.to_string()));
+        if let Some(d) = as_of {
+            return Some(unrecorded(None, Some(d.to_string())));
+        }
+        let added = raw_amendments(&content).iter().any(|a| !versions[0].amendments.contains(a));
+        return if added { None } else { Some(unrecorded(None, None)) };
     }
     for i in 0..run - 1 {
         if versions[i].projection != versions[i + 1].projection {
-            return Some(unrecorded(Some(versions[i].sha.clone()), versions[i].date.clone()));
+            return Some(unrecorded(Some(versions[i].sha.clone()), Some(versions[i].date.clone())));
         }
     }
     None
@@ -548,9 +575,10 @@ pub fn latest_change(top: &Path, e: &RawElement, limit: usize, today: &str) -> O
 /// `W324`: every accepted ADR / confirmed Requirement whose normative content (body and normative
 /// frontmatter — the suspect projection, which leaves out `status`, `amendments` and editorial
 /// fields) changed since the commit that set that status, with no well-formed `amendments:` entry
-/// dated on or after the latest such change. Uncommitted edits count, dated today. Without git, or
-/// outside a repository, nothing is reported. At most `limit` commits of each file are read.
-pub fn change_findings(elements: &[RawElement], model_root: &Path, limit: usize, today: &str) -> Vec<Finding> {
+/// dated on or after the latest such change. Uncommitted edits count: dated `as_of` under
+/// `validate --as-of`, else recorded only by an entry added with them (see [`latest_change`]). Without
+/// git, or outside a repository, nothing is reported. At most `limit` commits of each file are read.
+pub fn change_findings(elements: &[RawElement], model_root: &Path, limit: usize, as_of: Option<&str>) -> Vec<Finding> {
     let candidates: Vec<&RawElement> = elements
         .iter()
         .filter(|e| {
@@ -568,25 +596,30 @@ pub fn change_findings(elements: &[RawElement], model_root: &Path, limit: usize,
         if e.imported.as_deref().is_some_and(|i| i.overlay.is_none()) {
             continue; // nothing local to amend: only the source changes this element
         }
-        let Some(u) = cache.entry(e.file_path.clone()).or_insert_with(|| latest_change(repo.top(), e, limit, today)).clone() else { continue };
+        let Some(u) = cache.entry(e.file_path.clone()).or_insert_with(|| latest_change(repo.top(), e, limit, as_of)).clone() else { continue };
         let (amendments, _) = parse(e);
-        if amendments.iter().any(|a| a.date.as_str() >= u.change_date.as_str()) {
-            continue;
+        if let Some(d) = u.change_date.as_deref() {
+            if amendments.iter().any(|a| a.date.as_str() >= d) {
+                continue;
+            }
         }
         let id = label(e);
         let status = e.frontmatter.status.clone().unwrap_or_default();
-        let when = match &u.change_commit {
-            Some(c) => format!("in commit {} on {}", &c[..c.len().min(10)], u.change_date),
-            None => "in an uncommitted working-tree edit".to_string(),
+        let when = match (&u.change_commit, u.change_date.as_deref()) {
+            (Some(c), d) => {
+                let d = d.unwrap_or_default();
+                format!("in commit {} on {d} with no `amendments:` entry dated {d} or later", &c[..c.len().min(10)])
+            }
+            (None, Some(d)) => format!("in an uncommitted working-tree edit with no `amendments:` entry dated {d} (the --as-of date) or later"),
+            (None, None) => "in an uncommitted working-tree edit with no `amendments:` entry added with it".to_string(),
         };
         out.push(finding(
             "W324",
             crate::overlay::overlay_path(e).unwrap_or(&e.file_path),
             format!(
-                "{id} is `{status}` (since commit {} on {}) but its normative content changed {when} with no `amendments:` entry dated {} or later — record the change: `syscribe set {id} amendment.add kind=clarification|scope-change reason=\"…\" [ref=…] --by <you>`",
+                "{id} is `{status}` (since commit {} on {}) but its normative content changed {when} — record the change: `syscribe set {id} amendment.add kind=clarification|scope-change reason=\"…\" [ref=…] --by <you>`",
                 &u.status_commit[..u.status_commit.len().min(10)],
                 u.status_date,
-                u.change_date,
             ),
             Severity::Warning,
         ));

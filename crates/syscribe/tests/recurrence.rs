@@ -547,6 +547,95 @@ fn w943_is_reported_only_under_as_of() {
     assert_eq!(m.item("2026-12-23", "RISK-HOME-001")["state"], "expired");
 }
 
+/// A model in a git repository whose every date-bearing check carries the date `d`: an expired-or-not
+/// ResidualRisk (`W943`), an architecture-rule waiver (`W664`), and accepted ADRs edited in the working tree
+/// with amendments dated `d` (`W324`) — one recorded only in the committed file, one added with the edit.
+fn dated(d: &str) -> Model {
+    let m = Model::new();
+    m.write(".syscribe.toml", &format!("{TOML}\n[traceability]\nrequire_amendments = true\n"));
+    m.write(
+        "Risks/RISK-HOME-001.md",
+        &format!("---\ntype: ResidualRisk\nid: RISK-HOME-001\nname: \"Accepted\"\nstatus: proposed\nfaultSet: [REQ-HOME-001]\nexpires: {d}\n---\n\nRisk.\n"),
+    );
+    m.write("P/_index.md", "---\ntype: Package\nname: P\n---\n\nParts.\n");
+    for (n, layer) in [("A", "layer: ui\n"), ("B", "layer: domain\n"), ("C", "layer: platform\n")] {
+        m.write(
+            &format!("P/{n}.md"),
+            &format!("---\ntype: PartDef\nname: {n}\ndomain: software\n{layer}features:\n  - {{name: o, type: Port, direction: out}}\n  - {{name: i, type: Port, direction: in}}\n---\n\n{n}.\n"),
+        );
+    }
+    m.write(
+        "P/Top.md",
+        "---\ntype: PartDef\nname: Top\ndomain: system\nfeatures:\n  - {name: a, typedBy: P::A}\n  - {name: b, typedBy: P::B}\n  - {name: c, typedBy: P::C}\nconnections:\n  - {from: b.o, to: a.i}\n  - {from: c.o, to: a.i}\n---\n\nTop.\n",
+    );
+    m.write(
+        "Rules/AR-ARC-001.md",
+        &format!("---\ntype: ArchitectureRule\nid: AR-ARC-001\nname: the rule\nkind: allow-only\nfrom: {{layer: ui}}\nto: {{layer: domain}}\nwaivers:\n  - {{element: P::A, rationale: \"legacy\", expires: \"{d}\"}}\n---\n\nWhy.\n"),
+    );
+    let adr = |id: &str, body: &str, dates: &[&str]| {
+        let am: String = dates.iter().map(|x| format!("  - date: {x}\n    by: owner\n    reason: widened\n    kind: clarification\n")).collect();
+        let am = if am.is_empty() { String::new() } else { format!("amendments:\n{am}") };
+        format!("---\ntype: ADR\nid: {id}\nname: Decision\nstatus: accepted\n{am}---\n\n## Decision\n\n{body}\n")
+    };
+    m.write("Decisions/ADR-HOME-001.md", &adr("ADR-HOME-001", "Use X for A.", &[d]));
+    m.write("Decisions/ADR-HOME-002.md", &adr("ADR-HOME-002", "Use Y for A.", &[]));
+    let git = |a: &[&str]| {
+        // a fixed commit date: the history is git state, the same whatever day the test runs
+        let o = Command::new("git")
+            .arg("-C")
+            .arg(&m.root)
+            .args(a)
+            .env("GIT_AUTHOR_DATE", "2026-01-01T12:00:00Z")
+            .env("GIT_COMMITTER_DATE", "2026-01-01T12:00:00Z")
+            .output()
+            .unwrap();
+        assert!(o.status.success(), "git {a:?}: {}", String::from_utf8_lossy(&o.stderr));
+    };
+    git(&["init", "-q", "-b", "main"]);
+    git(&["config", "user.email", "owner@example.com"]);
+    git(&["config", "user.name", "Owner"]);
+    git(&["config", "commit.gpgsign", "false"]);
+    git(&["add", "-A"]);
+    git(&["commit", "-q", "-m", "base"]);
+    m.write("Decisions/ADR-HOME-001.md", &adr("ADR-HOME-001", "Use X for A and B.", &[d]));
+    m.write("Decisions/ADR-HOME-002.md", &adr("ADR-HOME-002", "Use Y for A and B.", &[d]));
+    m
+}
+
+/// `validate <extra>` of `m` with its root, its commit and the date `d` written out of the text.
+fn normalised(m: &Model, d: &str, extra: &[&str]) -> String {
+    let (out, _) = m.validate(extra);
+    let sha = Command::new("git").arg("-C").arg(&m.root).args(["rev-parse", "--short=10", "HEAD"]).output().unwrap();
+    let sha = String::from_utf8_lossy(&sha.stdout).trim().to_string();
+    out.replace(&m.root.display().to_string(), "<ROOT>").replace(&sha, "<SHA>").replace(d, "<D>")
+}
+
+#[test]
+fn plain_validate_is_identical_on_any_two_days() {
+    // REQ-TRS-RECUR-006 / ADR-SYS-RECUR-001 addendum 5: plain `validate` reads no clock. Moving every date of the
+    // model from far in the past to far in the future is the same as moving the clock across all of them: the
+    // output must not change. `--as-of` is where the dates count.
+    let (past, future) = ("2000-01-01", "2999-12-31");
+    let (a, b) = (dated(past), dated(future));
+    let (pa, pb) = (normalised(&a, past, &[]), normalised(&b, future, &[]));
+    assert_eq!(pa, pb, "plain validate depends on the day:\n--- dated {past}\n{pa}\n--- dated {future}\n{pb}");
+    for code in ["W943", "I781"] {
+        assert_eq!(count(&pa, code), 0, "{pa}");
+    }
+    assert!(!rows(&pa, "W664").iter().any(|l| l.contains("expired")), "{pa}");
+    // the date-free W324 is still there: ADR-HOME-001's uncommitted edit has no amendment added with it
+    assert!(rows(&pa, "W324").iter().any(|l| l.contains("ADR-HOME-001")), "{pa}");
+    assert!(!rows(&pa, "W324").iter().any(|l| l.contains("ADR-HOME-002")), "{pa}");
+    // as of a date between the two, the past model has expired and the future one has not
+    let (qa, qb) = (normalised(&a, past, &["--as-of", "2500-01-01"]), normalised(&b, future, &["--as-of", "2500-01-01"]));
+    for code in ["W943", "W664"] {
+        assert_eq!(count(&qa, code), 1, "{code}: {qa}");
+        assert_eq!(count(&qb, code), 0, "{code}: {qb}");
+    }
+    assert!(rows(&qa, "W324").iter().any(|l| l.contains("ADR-HOME-002")), "{qa}");
+    assert!(!rows(&qb, "W324").iter().any(|l| l.contains("ADR-HOME-002")), "{qb}");
+}
+
 // ── TC-TRS-RECUR-007: interactions ───────────────────────────────────────────
 
 #[test]

@@ -16,5 +16,6 @@ With `[traceability] require_amendments = true` in `.syscribe.toml`, `validate` 
 
 - The status commit is the oldest commit of the newest unbroken run of commits of the element's file (`git log --follow`, at most `[agents] audit_limit`, default 200) in which the element is at a guarded status.
 - Normative content is the suspect projection: body plus frontmatter without editorial fields, `status` and `amendments`.
-- The latest change is an uncommitted working-tree edit (dated today, UTC) when the working tree differs from `HEAD`, else the newest commit in the run whose projection differs from its predecessor's (its author date).
+- The latest change is an uncommitted working-tree edit when the working tree differs from `HEAD`, else the newest commit in the run whose projection differs from its predecessor's (its author date).
+- An uncommitted edit has no date of its own: plain `validate` reads no clock, so the edit is recorded only by an amendment the working tree adds to the `HEAD` version; under `validate --as-of D` the edit is dated `D` and needs an amendment dated `D` or later (ADR-SYS-RECUR-001).
 - No git, no repository, or a status set only in the working tree: nothing is reported. Off by default; a malformed value is `W632`.

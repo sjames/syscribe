@@ -9885,7 +9885,9 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
         if config.require_amendments {
             if let Some(root) = config.model_root.as_deref() {
                 let limit = policy.as_ref().map(|p| p.audit_limit).unwrap_or(crate::amendments::HISTORY_LIMIT);
-                findings.extend(crate::amendments::change_findings(elements, root, limit, &crate::residual_risk::today()));
+                // The working-tree edit is dated only as of an explicit `--as-of` (ADR-SYS-RECUR-001 addendum 5).
+                let as_of = config.as_of.map(|d| d.to_string());
+                findings.extend(crate::amendments::change_findings(elements, root, limit, as_of.as_deref()));
             }
         }
     }
@@ -10932,7 +10934,7 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
     findings.extend(open_parameter_findings(elements, config, &resolver));
 
     // Architecture rules (REQ-TRS-ARCH-001..005, GH #369).
-    for (is_error, code, file, msg) in crate::arch_rules::check(elements, &resolver) {
+    for (is_error, code, file, msg) in crate::arch_rules::check(elements, &resolver, config.as_of) {
         findings.push(if is_error { error(code, &file, &msg) } else { warning(code, &file, &msg) });
     }
 

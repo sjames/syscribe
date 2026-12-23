@@ -18,7 +18,8 @@ Feature: rule waivers
     Then a waiver suppresses the finding
 
   Scenario: expired or unused
-    Then the finding returns and W664 names the waiver
+    Then under validate --as-of a date on or after expires the finding returns and W664 names the waiver
+    And plain validate applies the waiver whatever the day
 
   Scenario: malformed
     Then a missing rationale is E662

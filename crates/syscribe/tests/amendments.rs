@@ -70,7 +70,13 @@ impl Repo {
     }
     /// The `validate` lines mentioning `code`.
     fn findings(&self, code: &str) -> Vec<String> {
-        let (out, err, _) = self.run(&["validate"]);
+        self.findings_with(code, &[])
+    }
+    /// The `validate <extra>` lines mentioning `code`.
+    fn findings_with(&self, code: &str, extra: &[&str]) -> Vec<String> {
+        let mut a = vec!["validate"];
+        a.extend_from_slice(extra);
+        let (out, err, _) = self.run(&a);
         out.lines().chain(err.lines()).filter(|l| l.contains(code)).map(String::from).collect()
     }
 }
@@ -158,6 +164,30 @@ fn an_uncommitted_edit_of_an_accepted_adr_needs_an_amendment() {
     // An amendment dated today records it.
     r.write("model/Decisions/ADR-AM-001.md", &adr("accepted", "We use protocol X for messages A and B.", &amendment(&today(), "clarification", None)));
     assert!(r.findings("W324").is_empty(), "{:?}", r.findings("W324"));
+}
+
+#[test]
+fn plain_validate_judges_an_uncommitted_edit_by_git_state_not_the_calendar() {
+    // ADR-SYS-RECUR-001 addendum 5: plain `validate` reads no clock. An uncommitted edit is recorded by an
+    // amendment added with it (not in the committed file); only `--as-of D` compares amendment dates with D.
+    let r = Repo::new(REQUIRE, true);
+    r.write("model/Decisions/ADR-AM-001.md", &adr("accepted", "We use protocol X for message A.", &amendment("2999-01-01", "clarification", None)));
+    r.commit("an earlier amendment, dated far ahead");
+    assert!(r.findings("W324").is_empty(), "{:?}", r.findings("W324"));
+    r.write("model/Decisions/ADR-AM-001.md", &adr("accepted", "We use protocol X for messages A and B.", &amendment("2999-01-01", "clarification", None)));
+    let w = r.findings("W324");
+    assert_eq!(w.len(), 1, "a committed amendment does not record a later uncommitted edit: {w:?}");
+    assert!(w[0].contains("uncommitted") && w[0].contains("added with it") && !w[0].contains(&format!("dated {}", today())), "dates no edit: {w:?}");
+    // as of a date: the amendment dates are compared with it
+    assert!(r.findings_with("W324", &["--as-of", "2026-01-01"]).is_empty());
+    let w = r.findings_with("W324", &["--as-of", "2999-06-01"]);
+    assert_eq!(w.len(), 1, "{w:?}");
+    assert!(w[0].contains("2999-06-01"), "{w:?}");
+    // an amendment added with the edit records it, whatever its date, without --as-of
+    let two = format!("{}  - date: 2000-01-01\n    by: owner\n    reason: covers message B\n    kind: clarification\n", amendment("2999-01-01", "clarification", None));
+    r.write("model/Decisions/ADR-AM-001.md", &adr("accepted", "We use protocol X for messages A and B.", &two));
+    assert!(r.findings("W324").is_empty(), "{:?}", r.findings("W324"));
+    assert_eq!(r.findings_with("W324", &["--as-of", "3000-01-01"]).len(), 1);
 }
 
 #[test]

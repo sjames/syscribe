@@ -48,7 +48,10 @@ may still decide, is reported only for what is already wrong. --config C reports
     --as-of <date>          Also judge recurring checks and expiry dates as of this date (YYYY-MM-DD or `today`;
                             ADR-SYS-RECUR-001): W780 overdue or never done, W781 expired, W782 done date
                             undeterminable, W783 a calibration due date passed while still `valid`, I780 due or
-                            soon, I781 expiring, and W943 an expired ResidualRisk. None on a draft element.
+                            soon, I781 expiring, and W943 an expired ResidualRisk (none on a draft element);
+                            W664 an expired ArchitectureRule waiver (without --as-of every waiver applies); and
+                            W324 dates an uncommitted edit that day (without --as-of it needs an amendment added
+                            with the edit).
                             Without it validate reads no clock: the same content gives the same findings on any
                             day. `syscribe help due` lists the agenda itself.
     --hints                 Also report informational workflow hints (I910–I913): a hand-edited claim, a duplicate

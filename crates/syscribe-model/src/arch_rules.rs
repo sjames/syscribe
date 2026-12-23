@@ -22,7 +22,7 @@
 //! `to`), `independence` (the transitive closures of the two sets are disjoint), `allow-only` (a `from` component
 //! depends directly only on `from` or `to`), `layering` (no direct dependency on a layer above; `layer:` on
 //! parts) and `max-depth` (no dependency chain longer than `maxDepth`). A rule may carry `waivers:`, each with a
-//! rationale and an expiry (`REQ-TRS-ARCH-006`..`-008`).
+//! rationale and an expiry, judged under `validate --as-of` only (`REQ-TRS-ARCH-006`..`-008`).
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -396,8 +396,11 @@ fn path(g: &Graph, parents: &BTreeMap<usize, Option<usize>>, to: usize) -> Strin
     p.iter().map(|i| g.names[*i].as_str()).collect::<Vec<_>>().join(" → ")
 }
 
-/// Evaluate every `ArchitectureRule` of the model.
-pub fn check(elements: &[RawElement], resolver: &Resolver) -> Vec<Finding> {
+/// Evaluate every `ArchitectureRule` of the model. A waiver's `expires` is judged only as of `as_of`
+/// (`validate --as-of`, ADR-SYS-RECUR-001 addendum 5): without a date every well-formed waiver applies, so the
+/// result never depends on the day it is computed.
+pub fn check(elements: &[RawElement], resolver: &Resolver, as_of: Option<crate::recurrence::Date>) -> Vec<Finding> {
+    let as_of = as_of.map(|d| d.to_string());
     let mut out: Vec<Finding> = Vec::new();
     for rule in elements.iter().filter(|e| e.frontmatter.element_type == Some(ElementType::ArchitectureRule)) {
         let fm = &rule.frontmatter;
@@ -603,11 +606,10 @@ pub fn check(elements: &[RawElement], resolver: &Resolver) -> Vec<Finding> {
                 }
             }
         }
-        // Waivers: a current one suppresses the findings whose subject it names; an expired one does not, and
-        // either kind that matches nothing is reported.
-        let today = crate::residual_risk::today();
+        // Waivers: a current one suppresses the findings whose subject it names; an expired one (as of the
+        // `--as-of` date; never without one) does not, and either kind that matches nothing is reported.
         for w in &waivers {
-            let expired = w.expires.as_str() <= today.as_str();
+            let expired = as_of.as_deref().is_some_and(|d| w.expires.as_str() <= d);
             let hits = cands.iter().filter(|c| c.0 == w.element).count();
             if expired {
                 out.push((false, "W664", file.clone(), format!("ArchitectureRule '{label}': the waiver for '{}' expired on {}", w.element, w.expires)));

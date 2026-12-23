@@ -105,7 +105,7 @@ To make unrecorded edits visible, opt in:
 require_amendments = true
 ```
 
-`validate` then reads each accepted ADR's (and confirmed requirement's) git history: when its body or normative fields changed since the commit that set the status — uncommitted edits included — and no amendment is dated on or after the change, it raises **W324**. Without git it reports nothing.
+`validate` then reads each accepted ADR's (and confirmed requirement's) git history: when its body or normative fields changed since the commit that set the status — uncommitted edits included — and no amendment is dated on or after the change, it raises **W324**. Without git it reports nothing. Plain `validate` reads no clock, so an uncommitted edit is recorded by an amendment added with it (an entry the committed file does not have); `validate --as-of <date>` dates the edit that day and asks for an amendment dated on or after it.
 
 | Code | Meaning |
 |---|---|
