@@ -239,7 +239,16 @@ fn type_notes(ty: &str) -> Option<&'static str> {
              upward `bindTo:` on the driven parameter still works and is W256, naming the drives: to write.\n\
              A requires:/excludes: may name a FeatureDef of a lower tier consolidated through\n\
              subConfigurations: (peer qname, FEAT- id or mount path), unless its package's `exports:` leaves\n\
-             it out (E524). `contributesTo:` is retired (W047).",
+             it out (E524). `contributesTo:` is retired (W047).\n\
+             Lifecycle (ADR-SYS-FEATLIFE-001): `status: proposed | active | deprecated | retired` (absent =\n\
+             active, another value E007; a featureTree: entry takes it too; never inherited by children) and,\n\
+             on a deprecated or retired feature, `replacedBy:` naming its successor (E258 otherwise or when it\n\
+             names no feature, itself or a retired one). A review/approved/released Configuration selecting a\n\
+             deprecated feature is W236 (naming the replacement), an approved/released one selecting a proposed\n\
+             feature W237, any non-retired one selecting a retired feature E246. Every analysis deselects a\n\
+             retired feature; what that makes dead is W241. Withdraw a feature in two steps: deprecate with\n\
+             `set FEAT-X status=deprecated` and `set FEAT-X replacedBy.add FEAT-Y`, migrate the products,\n\
+             then retire it.",
         ),
         "Glossary" => Some(
             "A Glossary sheet carries many Terms in one file: a flat `terms:` list of `{name, definition, id?,\n\

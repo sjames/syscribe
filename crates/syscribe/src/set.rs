@@ -1292,6 +1292,8 @@ const LIST_FIELDS: &[&str] = &[
     "runsOn",
     // A Configuration's declared overrides (GH #626, REQ-TRS-CFGVAL-014): an undeclared one is W234.
     "overrides",
+    // A deprecated or retired FeatureDef's successors (ADR-SYS-FEATLIFE-001): checked before writing (E258).
+    "replacedBy",
 ];
 
 /// The element types a list field belongs to and the type its entries must name (GH #537):
@@ -1305,6 +1307,9 @@ const TYPED_LIST_FIELDS: &[(&str, &[ElementType], ElementType)] = &[
 /// Refuse `<field>.add <value>` when `elem` cannot hold `field`, or `value` does not name an
 /// element of the type the field lists (GH #537).
 fn check_typed_list_entry(elements: &[RawElement], elem: &RawElement, field: &str, value: &str) -> Result<(), String> {
+    if field == "replacedBy" {
+        return check_replaced_by_entry(elements, elem, value);
+    }
     let Some((_, holders, entry_ty)) = TYPED_LIST_FIELDS.iter().find(|(f, _, _)| *f == field) else {
         return Ok(());
     };
@@ -1329,6 +1334,28 @@ fn check_typed_list_entry(elements: &[RawElement], elem: &RawElement, field: &st
         )),
         None => Err(format!("'{value}' does not resolve to any element — `{field}` lists {}s", name(entry_ty))),
     }
+}
+
+/// Refuse `replacedBy.add <value>` unless `elem` is a deprecated or retired `FeatureDef` and `value` names
+/// another feature that is not retired (`ADR-SYS-FEATLIFE-001` decision 2, `E258`).
+fn check_replaced_by_entry(elements: &[RawElement], elem: &RawElement, value: &str) -> Result<(), String> {
+    use syscribe_model::feature_lifecycle as fl;
+    if elem.frontmatter.element_type != Some(ElementType::FeatureDef) {
+        return Err(format!(
+            "`replacedBy` is a field of a FeatureDef (and of a Term, edited by hand), not of {}",
+            elem.frontmatter.id.as_deref().unwrap_or(&elem.qualified_name)
+        ));
+    }
+    let st = fl::status(elem);
+    if !st.may_be_replaced() {
+        return Err(format!(
+            "{} is {}: only a deprecated or retired feature names a replacement (E258) — set status=deprecated first",
+            elem.qualified_name,
+            st.name()
+        ));
+    }
+    let alias = syscribe_model::variability::feature_id_to_qname(elements);
+    fl::check_replacement(elements, &alias, elem, value).map(|_| ()).map_err(|m| format!("{m} (E258)"))
 }
 
 /// Remove the entry `value` from list `key:` line-wise: an item of a block list, or an entry of

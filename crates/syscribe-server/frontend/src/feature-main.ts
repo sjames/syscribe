@@ -309,6 +309,13 @@ class FeaturePage {
         if (!ref) {
             return;
         }
+        // A retired feature is in no product (ADR-SYS-FEATLIFE-001): it is not offered as a choice.
+        const node = this.full ? featureNodes(this.full).find(n => n.ref === ref) : undefined;
+        if (node?.feature?.status === 'retired' && this.choices[ref] === undefined) {
+            this.message = `${node.name} is retired: no product may contain it.`;
+            this.renderConfigPanel();
+            return;
+        }
         void this.choose(ref, nextChoice(this.choices[ref]));
     }
 
@@ -681,6 +688,24 @@ class FeaturePage {
             <select id="fm-e-group">${['optional', 'alternative', 'or'].map(g => `<option value="${g}"${m?.group === g ? ' selected' : ''}>${g === 'optional' ? 'free' : g === 'alternative' ? 'XOR' : 'OR'}</option>`).join('')}</select>
           </div>
           <div class="fm-edit-row"><label title="A grouping feature with no implementation of its own; it is still selectable"><input id="fm-e-abstract" type="checkbox"${node.isAbstract ? ' checked' : ''}> abstract</label></div>
+          <div class="fm-edit-row">
+            <label title="The feature's lifecycle: a retired feature is in no product; a deprecated one names its replacement">Status</label>
+            <select id="fm-e-status">${['proposed', 'active', 'deprecated', 'retired'].map(s => `<option value="${s}"${(m?.status ?? 'active') === s ? ' selected' : ''}>${s}</option>`).join('')}</select>
+          </div>${
+              m?.status === 'deprecated' || m?.status === 'retired'
+                  ? `
+          <div class="fm-edit-row"><label>Replaced by</label></div>
+          <ul class="fm-edit-constraints">${
+              (m?.replacedBy ?? [])
+                  .map(t => `<li><b>${esc(this.nameOf(t))}</b><button data-action="removeReplacement" data-target="${esc(t)}" title="Remove this replacement">&#x2715;</button></li>`)
+                  .join('') || '<li class="detail-empty">none named</li>'
+          }</ul>
+          <div class="fm-edit-row">
+            <select id="fm-e-replacement">${others.filter(n => n.feature?.status !== 'retired').map(opt).join('')}</select>
+            <button data-action="addReplacement">Add</button>
+          </div>`
+                  : ''
+          }
           <div class="fm-edit-row"><input id="fm-e-child" type="text" placeholder="New child feature" autocomplete="off"><button data-action="addChild">Add child</button></div>
           <div class="fm-edit-row"><label>Constraints</label></div>
           <ul class="fm-edit-constraints">${declared || '<li class="detail-empty">none declared</li>'}</ul>
@@ -762,6 +787,15 @@ class FeaturePage {
             case 'removeConstraint':
                 void this.runEdit({ op: 'removeConstraint', feature, kind: btn.dataset.kind ?? '', target: btn.dataset.target ?? '' });
                 break;
+            case 'addReplacement': {
+                const now = node?.feature?.replacedBy ?? [];
+                const add = val('fm-e-replacement');
+                void this.runEdit({ op: 'setReplacedBy', feature, replacedBy: now.includes(add) ? now : [...now, add] });
+                break;
+            }
+            case 'removeReplacement':
+                void this.runEdit({ op: 'setReplacedBy', feature, replacedBy: (node?.feature?.replacedBy ?? []).filter(t => t !== btn.dataset.target) });
+                break;
             case 'move':
                 void this.runEdit({ op: 'move', feature, ...(val('fm-e-parent') ? { newParent: val('fm-e-parent') } : {}) });
                 break;
@@ -788,6 +822,8 @@ class FeaturePage {
             void this.runEdit({ op: 'setAbstract', feature: node.ref, isAbstract: (t as unknown as HTMLInputElement).checked });
         } else if (t.id === 'fm-e-mandatory') {
             void this.runEdit({ op: 'setMandatory', feature: node.ref, mandatory: t.value === 'true' });
+        } else if (t.id === 'fm-e-status') {
+            void this.runEdit({ op: 'setStatus', feature: node.ref, status: t.value });
         } else if (t.id === 'fm-e-group') {
             void this.runEdit({ op: 'setGroup', feature: node.ref, groupKind: t.value });
         }
@@ -996,6 +1032,7 @@ class FeaturePage {
             core: 'core: in every product',
             dead: 'dead: in no product',
             falseOptional: 'false-optional: declared optional but forced',
+            retired: 'retired: withdrawn, in no product',
         };
         rows.push(`<div class="fm-state fm-state-${state}">${esc(stateText[state])}</div>`);
         if (a && a.reasons.length > 0) {
@@ -1004,6 +1041,11 @@ class FeaturePage {
         const m = node.feature;
         if (m) {
             rows.push(`<div class="fm-meta">${node.isAbstract ? 'abstract, ' : ''}${m.mandatory ? 'mandatory' : 'optional'} member${m.childCount ? `, children grouped as ${m.group}` : ''}</div>`);
+            // ADR-SYS-FEATLIFE-001: the lifecycle and the replacement a product owner migrates to.
+            if (m.status) {
+                const by = (m.replacedBy ?? []).map(q => this.nameOf(q));
+                rows.push(`<div class="fm-meta fm-lifecycle-${m.status}">${esc(m.status)}${by.length ? ` — replaced by ${by.map(esc).join(', ')}` : ''}</div>`);
+            }
         }
         const req = list('requires', 'source');
         const reqBy = list('requires', 'target');

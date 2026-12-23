@@ -739,6 +739,12 @@ pub fn show_json(elements: &[RawElement], resolver: &Resolver, full: &[RawElemen
     if let Some(r) = syscribe_model::realisation::realisation_of(full, &elem.qualified_name, cfg_idx) {
         v["realisation"] = r.to_json();
     }
+    // ADR-SYS-FEATLIFE-001 decision 6: a feature's status, replacement and selecting Configurations
+    // by status. Omitted for an active feature.
+    if let Some(mut l) = feature_lifecycle_json(full, elem) {
+        l["selectedBy"] = serde_json::json!(syscribe_model::feature_lifecycle::selected_by(full, &elem.qualified_name));
+        v["lifecycle"] = l;
+    }
     println!("{}", serde_json::to_string_pretty(&v).unwrap_or_default());
 }
 
@@ -1337,6 +1343,34 @@ pub fn cmd_show(
                         _ => String::new(),
                     };
                     println!("  - {} {}{window} {}{mark}", c.kind.name(), c.item, c.via);
+                }
+            }
+        }
+    }
+
+    // Lifecycle of a feature (ADR-SYS-FEATLIFE-001 decision 6): status, replacement, and the
+    // Configurations that select it by their status. Only for a feature that is not active.
+    {
+        let full = lens.map(|(_, f)| f).unwrap_or(elements);
+        if let Some(l) = feature_lifecycle_json(full, elem) {
+            let list = |v: &serde_json::Value| v.as_array().map(|a| a.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join(", ")).unwrap_or_default();
+            println!();
+            println!("## Lifecycle");
+            println!();
+            println!("- status: {}", l["status"].as_str().unwrap_or(""));
+            if !list(&l["replacedBy"]).is_empty() {
+                println!("- replacedBy: {}", list(&l["replacedBy"]));
+                if list(&l["replacement"]) != list(&l["replacedBy"]) && !list(&l["replacement"]).is_empty() {
+                    println!("- replacement (end of the chain): {}", list(&l["replacement"]));
+                }
+            }
+            let by = syscribe_model::feature_lifecycle::selected_by(full, &elem.qualified_name);
+            if by.is_empty() {
+                println!("- selected by: (no Configuration)");
+            } else {
+                println!("- selected by:");
+                for (st, cs) in by {
+                    println!("  - {st}: {}", cs.join(", "));
                 }
             }
         }
@@ -3912,8 +3946,12 @@ pub fn cmd_configure(elements: &[RawElement], conf: &str, json: bool, stage: Opt
         }
         ConfigureOutcome::Report { satisfiable, forced_true, forced_false, free, explanation } => {
             let (forced_true, forced_false, free) = (at_stage(forced_true), at_stage(forced_false), at_stage(free));
+            // ADR-SYS-FEATLIFE-001 decision 6: the retired features (deselected in every product, so
+            // never a free choice) and the deprecated ones with their replacement. Additive keys,
+            // present only when a feature carries such a status.
+            let lifecycle = syscribe_model::feature_lifecycle::configure_marks(elements);
             if json {
-                let doc = serde_json::json!({
+                let mut doc = serde_json::json!({
                     "schemaVersion": "1.0",
                     "satisfiable": satisfiable,
                     "forcedTrue": forced_true,
@@ -3924,6 +3962,16 @@ pub fn cmd_configure(elements: &[RawElement], conf: &str, json: bool, stage: Opt
                     "explanation": explanation,
                     "provenance": provenance_for(elements, conf).map(|p| syscribe_model::provenance::to_json(&p)),
                 });
+                if !lifecycle.retired.is_empty() {
+                    doc["retired"] = serde_json::json!(lifecycle.retired);
+                }
+                if !lifecycle.deprecated.is_empty() {
+                    doc["deprecated"] = serde_json::json!(lifecycle
+                        .deprecated
+                        .iter()
+                        .map(|(f, r)| serde_json::json!({ "feature": f, "replacement": r }))
+                        .collect::<Vec<_>>());
+                }
                 println!("{}", serde_json::to_string_pretty(&doc).unwrap());
             } else {
                 println!("# Configure: {}", conf);
@@ -3943,6 +3991,13 @@ pub fn cmd_configure(elements: &[RawElement], conf: &str, json: bool, stage: Opt
                     println!("- forced (true): {}", or_none(&forced_true));
                     println!("- forced (false): {}", or_none(&forced_false));
                     println!("- free: {}", or_none(&free));
+                }
+                if !lifecycle.retired.is_empty() {
+                    println!("- retired (deselected in every product): {}", lifecycle.retired.join(", "));
+                }
+                for (f, r) in &lifecycle.deprecated {
+                    let with = if r.is_empty() { String::new() } else { format!(" — use {}", r.join(", ")) };
+                    println!("- deprecated: {f}{with}");
                 }
                 if let Some(p) = provenance_for(elements, conf) {
                     if !p.selections.is_empty() {
@@ -5387,6 +5442,8 @@ type: FeatureDef
 id: FEAT-MYFEATURE-001
 name: MyFeatureDef
 groupKind: optional
+# status: active          # lifecycle: proposed | active (default) | deprecated | retired (in no product; E246 if a Configuration selects it)
+# replacedBy: [Features::NewFeatureDef]   # on a deprecated or retired feature: its successor (E258); W236 tells its products
 # cardinality: "1"
 # parentFeature: Features::ParentFeatureDef
 # excludes:
@@ -6816,4 +6873,14 @@ mod every_template_tests {
             .collect();
         assert!(unexpected.is_empty(), "templates raise unexpected findings:\n{}", unexpected.join("\n"));
     }
+}
+
+/// The `lifecycle` object of a `FeatureDef` (`ADR-SYS-FEATLIFE-001`), `None` for any other element
+/// and for an active feature.
+fn feature_lifecycle_json(elements: &[RawElement], elem: &RawElement) -> Option<serde_json::Value> {
+    if elem.frontmatter.element_type != Some(ElementType::FeatureDef) {
+        return None;
+    }
+    let fd = elements.iter().find(|e| e.qualified_name == elem.qualified_name).unwrap_or(elem);
+    syscribe_model::feature_lifecycle::lifecycle_json(elements, fd)
 }

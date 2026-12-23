@@ -720,6 +720,12 @@ pub struct FeatureMark {
     /// The parameter declarations as written, for the editor.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub parameters: Vec<serde_json::Value>,
+    /// `proposed`, `deprecated` or `retired` for a feature that is not active (`ADR-SYS-FEATLIFE-001`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
+    /// The `replacedBy:` entries of a deprecated or retired feature, as qualified names.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub replaced_by: Vec<String>,
 }
 
 /// One edge of the diagram.

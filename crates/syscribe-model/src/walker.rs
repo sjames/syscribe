@@ -1200,7 +1200,8 @@ fn explode_feature_entry(
     // rewritten only when it names an entry of this sheet; anything else
     // (a qname, a `FEAT-` id, a feature outside the sheet) is left as written,
     // so a reference that resolved before still means the same feature.
-    for key in ["requires", "excludes"] {
+    // `replacedBy:` (ADR-SYS-FEATLIFE-001) names features the same way.
+    for key in ["requires", "excludes", "replacedBy"] {
         let to_qname = |v: &mut serde_yaml::Value| {
             if let serde_yaml::Value::String(r) = v {
                 if let Some(q) = resolve_feature_ref(r, sheet_qname).filter(|q| sheet_entries.contains(q)) {

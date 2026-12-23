@@ -234,6 +234,20 @@ pub const REGISTRY: &[Capability] = &[
         uses_config: Some(|t| has_key(t, "variability", &["build_stage", "buildStage"])),
         ..cap("realisationStage", "0.67.0", &["*.realisedAt", "config:[variability] build_stage"], "GH #616, ADR-SYS-BT-003")
     },
+    // An older release accepts any `status:` on a FeatureDef without reading it (a retired feature stays selectable,
+    // no E246/W236), and reports W047 on `replacedBy:` (ADR-SYS-FEATLIFE-001).
+    Capability {
+        uses_element: Some(|e| {
+            e.frontmatter.element_type == Some(crate::element::ElementType::FeatureDef)
+                && (e.frontmatter.status.is_some() || e.frontmatter.replaced_by.is_some())
+        }),
+        ..cap(
+            "featureLifecycle",
+            "0.67.0",
+            &["FeatureDef.status", "FeatureDef.replacedBy", "FeatureModel.featureTree[].status", "FeatureModel.featureTree[].replacedBy"],
+            "GH #620, ADR-SYS-FEATLIFE-001",
+        )
+    },
     // A model that declares element types needs a release that reads `[types]`; an older one reports E005 on
     // every element of them (ADR-SYS-USERTYPE-001 D6).
     Capability {

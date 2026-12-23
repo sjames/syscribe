@@ -6159,7 +6159,24 @@ A `FeatureDef` represents one node in a feature model tree. It may be a leaf fea
 | `excludes` | list of strings | optional | absent | Qualified names (or `FEAT-*` ids) of `FeatureDef` elements that must NOT be selected when this feature is selected (mutual exclusion). May name a lower-tier `FeatureDef` like `requires`. |
 | `parameters` | list of parameter maps | optional | absent | Typed parameters carried by this feature (see §9.7). |
 | `buildExports` | list of maps | optional | absent | Build variables this feature sets: each `{var, whenSelected (default 1), whenDeselected}` (§9.10a). |
+| `status` | enum | optional | `active` | Lifecycle (`ADR-SYS-FEATLIFE-001`): `proposed` · `active` · `deprecated` · `retired` (another value `E007`). The feature's own; children do not inherit it. See *Feature lifecycle* below. |
+| `replacedBy` | string or list of strings | optional | absent | Only on a `deprecated` or `retired` feature: the `FeatureDef`(s) that replace it (qname, `FEAT-*` id, or on a `featureTree:` entry a dotted tree path). Elsewhere, or naming no `FeatureDef`, the feature itself or a `retired` feature: `E258`. |
 | `tags` | list of strings | optional | absent | Free labels. |
+
+### Feature lifecycle
+
+A feature is withdrawn in steps (`ADR-SYS-FEATLIFE-001`, `REQ-TRS-FEATLIFE-000..006`): `proposed` (under review) → `active` → `deprecated` (still valid; names its successor in `replacedBy:`) → `retired` (in no product). The checks read each `Configuration`'s **effective** selection (§9.8: named, inherited, implied ancestors and mandatory members); a `Configuration` whose own status is `retired` is checked for none of them.
+
+| Code | Condition |
+|---|---|
+| `E007` | `status:` is not one of `proposed`, `active`, `deprecated`, `retired` |
+| `E246` | A `Configuration` that is not `retired` (drafts included) selects a `retired` feature; the message says when the selection is implied and names the replacement |
+| `E258` | `replacedBy:` is malformed, names no `FeatureDef`, the feature itself or a `retired` feature, or sits on a `proposed`/`active` feature |
+| `W236` | A `review`, `approved` or `released` `Configuration` selects a `deprecated` feature; the message names the replacement at the end of the `replacedBy:` chain |
+| `W237` | An `approved` or `released` `Configuration` selects a `proposed` feature |
+| `W241` | What a retirement makes dead, naming the retired feature: a feature below it or whose `requires:` names it, a non-draft element whose own `appliesWhen:` is false once retired features are deselected (`validate`); every feature or element in no product only because of a retirement (`feature-check --deep`, in place of `E224`/`W021`) |
+
+Every analysis — `feature-check --deep` (void, dead, core, false-optional, element liveness, `--count`, `--enumerate`), `configure` and the browser configurator — adds `¬F` for each retired feature `F`. A retired feature is never `E224`, and `W011`/`W024` skip it. The validity of a stored `Configuration` against the feature tree (`E225`, `E758`, the derived abstract values) is judged without the retirements, so selecting a retired feature is reported once, as `E246`. The generator request (`generator-request`, the `variability` section) carries `lifecycle: {status, replacedBy}` on a feature that is not `active` and omits it otherwise, so the `contractHash` of a model that declares no lifecycle is unchanged.
 
 `exports:` (the features and parameters an upper tier may name) is declared on the catalogue `Package`, not on a `FeatureDef` (§14.7).
 
@@ -6248,7 +6265,7 @@ A `FeatureDef`-per-file layout is heavyweight for a large or fast-iterating feat
 
 #### 9.6a.1 `featureTree:` — the flat, dot-named structural list
 
-Each `featureTree:` entry is shaped exactly like a `FeatureDef`'s own frontmatter (`id`, `mandatory`, `groupKind`, `cardinality`, `parentFeature`, `requires`, `excludes`, `parameters`, `buildExports`), plus an optional `doc:` string — **except** that its `name:` is a **dot-separated path relative to the sheet**, not a single basic name. Splitting that path on `.` and joining with `::` under the sheet's own qualified name reproduces exactly the qname a directory-per-feature layout would produce; the synthesized `FeatureDef`'s own `name:` is then rewritten to just the last path segment (the same leaf label a real file would carry). There is no `children:`/nesting in the YAML shape and no recursion — the list is flat — and an ancestor path prefix needs no entry of its own (it simply implies no parent membership/grouping is enforced, exactly as an ancestor directory that is not itself a `FeatureDef` does today).
+Each `featureTree:` entry is shaped exactly like a `FeatureDef`'s own frontmatter (`id`, `mandatory`, `groupKind`, `cardinality`, `parentFeature`, `requires`, `excludes`, `parameters`, `buildExports`, `status`, `replacedBy`), plus an optional `doc:` string — **except** that its `name:` is a **dot-separated path relative to the sheet**, not a single basic name. Splitting that path on `.` and joining with `::` under the sheet's own qualified name reproduces exactly the qname a directory-per-feature layout would produce; the synthesized `FeatureDef`'s own `name:` is then rewritten to just the last path segment (the same leaf label a real file would carry). There is no `children:`/nesting in the YAML shape and no recursion — the list is flat — and an ancestor path prefix needs no entry of its own (it simply implies no parent membership/grouping is enforced, exactly as an ancestor directory that is not itself a `FeatureDef` does today).
 
 ```yaml
 # SystemFeatures/_index.md
@@ -7647,7 +7664,7 @@ A finding code's first letter is its severity: `E` = error, `W` = warning, `I` =
 | Codes | Family | Specified in |
 |---|---|---|
 | `E050`, `W050` | Build-system integration (`buildExports:`, `buildVar:`, `buildOverrides:`) | §9.10a |
-| `E200`–`E252`, `E254`, `E256`–`E257`, `W011`–`W027`, `W048`, `W234`–`W235`, `W239`–`W240`, `W245`–`W246`, `W248`, `W252`–`W253`, `W256` | Product-line engineering, `feature-check`, the `--config` lens, single-file feature models, Configuration inheritance, gated alternative entries and bound values | §9.6a.3, §9.8, §9.10, §9.11 |
+| `E200`–`E252`, `E254`, `E256`–`E258`, `W011`–`W027`, `W048`, `W234`–`W237`, `W239`–`W241`, `W245`–`W246`, `W248`, `W252`–`W253`, `W256` | Product-line engineering, `feature-check`, the `--config` lens, single-file feature models, the feature lifecycle, Configuration inheritance, gated alternative entries and bound values | §9.6, §9.6a.3, §9.8, §9.10, §9.11 |
 | `W090`, `W097` | Suspect links (trace links and `implementedBy:` code symbols); `elementBaselines:`/`elementLinkProvenance:` entries of an anchor package (`W097`) | §3.19, §12.8, §12.10.6; `ADR-SYS-SUSLINK-001` |
 | `W092`–`W094` | Item and question references in prose (`REQ-X#slug`, `PI-Y#Qn`) | §5.7, §8.11.6 |
 | `E331`, `W095`, `W096`, `W098` | Value references in prose and scenarios (`{{Elem.attr}}`, `[references] copied_values`), and in external documents (`W098`, `[documents]`) | §5.8 |

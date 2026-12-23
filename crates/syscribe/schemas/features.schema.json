@@ -60,6 +60,39 @@
           },
           "totalConfigurations": {
             "type": "integer"
+          },
+          "lifecycle": {
+            "type": "object",
+            "description": "ADR-SYS-FEATLIFE-001: the lifecycle of a feature that is not active (or that names a replacement). Absent for an active feature.",
+            "required": [
+              "status",
+              "replacedBy",
+              "replacement"
+            ],
+            "properties": {
+              "status": {
+                "enum": [
+                  "proposed",
+                  "active",
+                  "deprecated",
+                  "retired"
+                ]
+              },
+              "replacedBy": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The qualified names its replacedBy: names, in the order written."
+              },
+              "replacement": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The ends of the replacement chain: replacedBy: followed through deprecated features to the first one that is not deprecated."
+              }
+            }
           }
         }
       }

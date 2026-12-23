@@ -101,6 +101,9 @@ pub struct ResolvedFeature {
     pub decision: Option<Decision>,
     /// The inline entries whose gate names this feature (`Elem.path`, GH #612 owner decision 3).
     pub gates: Vec<String>,
+    /// `status:` and the resolved `replacedBy:` of a feature that is not `active`
+    /// (`ADR-SYS-FEATLIFE-001` decision 6); `None` for an active one.
+    pub lifecycle: Option<(String, Vec<String>)>,
 }
 
 impl ResolvedFeature {
@@ -425,6 +428,10 @@ pub fn resolve(elements: &[RawElement], cfg_idx: usize, stage: Option<BindingTim
             open,
             decision,
             gates: Vec::new(),
+            lifecycle: match crate::feature_lifecycle::status(fd) {
+                crate::feature_lifecycle::Lifecycle::Active => None,
+                st => Some((st.name().to_string(), crate::feature_lifecycle::replaced_by(elements, &fd.qualified_name))),
+            },
         });
     }
     // A parent implied by a selected child is decided where that child is, and is open only while

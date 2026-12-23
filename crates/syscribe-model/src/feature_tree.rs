@@ -61,6 +61,13 @@ pub struct FeatureNode {
     pub file: String,
     /// Depth below its root, 0 for a root.
     pub depth: usize,
+    /// `status:` of a feature that is not `active` (`proposed`, `deprecated`, `retired`;
+    /// `ADR-SYS-FEATLIFE-001`); `None` for an active one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
+    /// `replacedBy:` targets, as qualified names of features that exist.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub replaced_by: Vec<String>,
 }
 
 fn strip_last(q: &str) -> Option<&str> {
@@ -154,6 +161,11 @@ pub fn feature_tree(elements: &[RawElement]) -> Vec<FeatureNode> {
             parameter_decls: fm.parameters.as_deref().unwrap_or(&[]).iter().filter_map(|p| serde_json::to_value(p).ok()).collect(),
             file: e.file_path.clone(),
             depth: 0,
+            status: match crate::feature_lifecycle::status(e) {
+                crate::feature_lifecycle::Lifecycle::Active => None,
+                st => Some(st.name().to_string()),
+            },
+            replaced_by: crate::feature_lifecycle::replaced_by_raw(e).unwrap_or_default().iter().filter_map(|r| canon(r)).collect(),
         };
         nodes.insert(e.qualified_name.clone(), node);
     }

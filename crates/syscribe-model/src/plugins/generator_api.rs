@@ -239,6 +239,21 @@ pub struct VariabilityFeature {
     /// keeps its `contractHash`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub latest_accepted: Option<String>,
+    /// The feature's lifecycle when it is not `active` (`ADR-SYS-FEATLIFE-001` decision 6): its `status`
+    /// (`proposed`, `deprecated` or `retired`) and the qualified names its `replacedBy:` names. Omitted for an
+    /// active feature, so a model without lifecycle fields keeps its `contractHash`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lifecycle: Option<FeatureLifecycle>,
+}
+
+/// The lifecycle of a feature that is not `active` (`ADR-SYS-FEATLIFE-001`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct FeatureLifecycle {
+    /// `proposed`, `deprecated` or `retired`.
+    pub status: String,
+    /// The qualified names of the features `replacedBy:` names, in the order written; empty when it names none.
+    pub replaced_by: Vec<String>,
 }
 
 /// One declared parameter of a `FeatureDef`.
@@ -486,6 +501,7 @@ pub fn from_resolved(r: &Resolved) -> Variability {
             overrides: f.decision.as_ref().and_then(overridden),
             gates: f.gates.clone(),
             latest_accepted: None,
+            lifecycle: f.lifecycle.as_ref().map(|(status, replaced_by)| FeatureLifecycle { status: status.clone(), replaced_by: replaced_by.clone() }),
         })
         .collect();
     let parameters = r

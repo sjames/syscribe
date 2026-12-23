@@ -95,7 +95,11 @@ pub fn residual(elements: &[RawElement], cfg_idx: usize) -> Residual {
         let fm = &fd.frontmatter;
         let q = fd.qualified_name.as_str();
         let id = fm.id.clone();
-        let is_choice = fm.is_abstract != Some(true) && fm.mandatory != Some(true) && fm.group_kind.as_deref() != Some("mandatory");
+        // A retired feature is deselected in every product (ADR-SYS-FEATLIFE-001): it is no open choice.
+        let is_choice = fm.is_abstract != Some(true)
+            && fm.mandatory != Some(true)
+            && fm.group_kind.as_deref() != Some("mandatory")
+            && !crate::feature_lifecycle::is_retired(fd);
         let rf = rfeature(q);
         let implied_closed = rf.is_some_and(|f| f.decision.as_ref().is_some_and(|d| d.source == "implied") && !f.open);
         if let (true, false, false, (Some(window), _)) = (

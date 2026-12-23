@@ -19,6 +19,7 @@ pub fn status_vocabulary(et: &ElementType) -> Option<&'static [&'static str]> {
         ElementType::ReviewRecord => Some(&["open", "closed", "waived"]),
         ElementType::ResidualRisk => Some(crate::residual_risk::STATUSES),
         ElementType::Term => Some(crate::glossary::STATUSES),
+        ElementType::FeatureDef => Some(crate::feature_lifecycle::STATUSES),
         _ => None,
     }
 }

@@ -21,6 +21,7 @@ This page groups every finding code by feature area, with context. The same code
 | E006 | TestCase | `id` present but matches neither the built-in `TC-*` pattern nor any prefix configured for `TestCase` in `[ids.prefixes]` |
 | <a id="e007"></a>E007 | Requirement | `status` is not one of `draft · review · approved · implemented · verified` |
 | E007 | TestCase | `status` is not one of `draft · review · approved · active · retired` |
+| E007 | FeatureDef | `status` is not one of `proposed · active · deprecated · retired` (absent means `active`; also on a `featureTree:` entry, ADR-SYS-FEATLIFE-001) |
 | <a id="e008"></a>E008 | TestCase | `testLevel` is not one of `L1 · L2 · L3 · L4 · L5` |
 | <a id="e009"></a>E009 | Any | `silLevel` is not in range 1–4 |
 | <a id="e010"></a>E010 | Any | `asilLevel` is not one of `QM · A · B · C · D` (or notation `B(D)`); the message lists the valid values |
@@ -191,6 +192,18 @@ Every `Configuration` is a bill-of-features and is checked against the constrain
 | <a id="e219"></a>E219 | A selected feature's `requires:` target is not selected. A target in a lower tier consolidated through `subConfigurations:` is met when at least one `Configuration` of the subtree selects it; the message names the lower-tier `Configuration`s judged and their repository (§14.7, `REQ-TRS-HPLE-006`) |
 | <a id="e220"></a>E220 | A selected feature's `excludes:` target is also selected. A target in a consolidated lower tier is violated when any `Configuration` of the subtree selects it; the message names those `Configuration`s and their repository (§14.7, `REQ-TRS-HPLE-006`) |
 
+## Feature lifecycle (ADR-SYS-FEATLIFE-001)
+
+A `FeatureDef` or `featureTree:` entry may carry `status: proposed · active · deprecated · retired` (absent means `active`; another value is `E007`) and, when `deprecated` or `retired`, `replacedBy:` naming its successor(s). The Configuration checks read each Configuration's **effective** selection (named, inherited, implied ancestors and mandatory members); a `retired` Configuration is checked for none of them. Every SAT analysis (`feature-check --deep`, `--count`, `--enumerate`, `configure`, the browser configurator) deselects a retired feature.
+
+| Code | Condition |
+|---|---|
+| <a id="e246"></a>E246 | (`validate`) a `Configuration` that is not `retired` (drafts included) selects a `retired` feature; the message says when the selection is implied and by which descendant, and names the replacement |
+| <a id="e258"></a>E258 | (`validate`) a `replacedBy:` that is malformed, names no `FeatureDef`, the feature itself or a `retired` feature, or sits on a `proposed`/`active` feature |
+| <a id="w236"></a>W236 | (`validate`) a `review`, `approved` or `released` `Configuration` selects a **deprecated** feature; the message names the replacement (the end of the `replacedBy:` chain). Gate with `--deny W236` |
+| <a id="w237"></a>W237 | (`validate`) an `approved` or `released` `Configuration` selects a **proposed** feature |
+| <a id="w241"></a>W241 | What a retirement makes dead, naming the retired feature. `validate`: a non-retired feature below a retired one or whose `requires:` names one, and a non-draft element whose own `appliesWhen:` is false once every retired feature is deselected. `feature-check --deep`: every feature or element in no product with the retirements but in some without them, in place of `E224`/`W021`. Retire the dependant too, or change the constraint |
+
 ## Feature-model check (`feature-check` command)
 
 These holistic feature-model rules are **not** run by `validate` — they are emitted only by the explicit `syscribe feature-check` command (exit `0` if no errors, `1` otherwise; dormant with a notice when no `FeatureDef` is present).
@@ -207,7 +220,7 @@ These holistic feature-model rules are **not** run by `validate` — they are em
 | <a id="e229"></a>E229 | A dependent's `bindingTime:` window closes **before** the window of a value it depends on opens — a parameter against the sibling in its `derivedFrom:` expression or its driver (the parameter whose `drives:` names it, or a deprecated `bindTo:` target), a feature against a feature it `requires:` (§9.7). Checked only when both ends declare a window. Emitted by `validate` and `feature-check` (once per command). |
 | <a id="e213"></a>E213 | A `parameterConstraints` expression references an unresolved parameter path, **or** uses the legacy `::`-member form (`Features::F::param`) instead of the canonical dotted `Features::F.param` — the constraint is flagged, never silently dropped |
 | <a id="e221"></a>E221 | A `parameterConstraints` expression evaluates to **false** for a `Configuration` whose `appliesWhen:` holds (numeric comparison/arithmetic over dotted parameter references; default severity). Reported by `validate` as well as `feature-check`, so `bind` refuses a value that introduces it; still-open parameters are not a violation |
-| <a id="w011"></a>W011 | An `optional` `FeatureDef` is selected in zero `Configuration` files (possible dead feature) |
+| <a id="w011"></a>W011 | An `optional` `FeatureDef` is selected in zero `Configuration` files (possible dead feature); not raised for a `retired` feature |
 | <a id="w012"></a>W012 | An `optional` `FeatureDef` (not `mandatory: true`) is selected in every `Configuration` (consider `mandatory: true`) |
 | <a id="w014"></a>W014 | A `parameterConstraints` `appliesWhen:` references a feature selected in no `Configuration` |
 | <a id="w238"></a>W238 | **Retired** (0.50.0) — no longer emitted: an abstract feature's value in a configuration is derived from the concrete selection, so an `appliesWhen:` that names one is meaningful |
@@ -215,7 +228,7 @@ These holistic feature-model rules are **not** run by `validate` — they are em
 | <a id="w234"></a>W234 | (Configuration inheritance) An **undeclared override**: an own `features:` or `parameterBindings:` entry gives a key a different value (numbers compared by value) than the nearest `derivedFrom:` ancestor that authors it, and the Configuration's own `overrides:` does not list the key. The message names the ancestor, its value and the entry to add. Restating the inherited value, or setting a key no ancestor authors (a feature the base only implied or left undecided), is not an override. Raised for every status; gate with `--deny W234` for the pure::variants/Gears rule (no override at all). An override of a **staged** ancestor's decision is `E754` instead (GH #626) |
 | <a id="w235"></a>W235 | (Configuration inheritance) A **stale** `overrides:` entry: the Configuration does not set the key, sets it to the value the nearest ancestor authoring it gave, no `derivedFrom:` ancestor authors it, or the Configuration has no `derivedFrom:`. Remove the entry (GH #626) |
 | <a id="w240"></a>W240 | (`feature-check`) the model has more features than the deep-analysis limit (5000), so the **abstract** features' derived values are not computed and an `appliesWhen:` on one reads false |
-| <a id="w024"></a>W024 | An **orphan** `FeatureDef` — referenced by no element's `appliesWhen:` and selected `true` by no `Configuration` (it gates nothing and ships in nothing). Gate with `feature-check --deny W024` |
+| <a id="w024"></a>W024 | An **orphan** `FeatureDef` — referenced by no element's `appliesWhen:` and selected `true` by no `Configuration` (it gates nothing and ships in nothing). Not raised for a `retired` feature. Gate with `feature-check --deny W024` |
 | <a id="w025"></a>W025 | A `parameterConstraints` violation (as `E221`) where the constraint declares `severity: warning`. Reported by `validate` and `feature-check`; gate with `--deny W025` |
 
 ### Deep analysis (`feature-check --deep`)
@@ -225,7 +238,7 @@ These holistic feature-model rules are **not** run by `validate` — they are em
 | Code | Condition |
 |---|---|
 | <a id="e223"></a>E223 | The feature model is **void** — no valid configuration exists. Reported once with a sound conflict-set explanation; void dominates (no per-feature dead spam) |
-| <a id="e224"></a>E224 | A **dead feature** — selectable in no valid configuration — with an explanation of the cause |
+| <a id="e224"></a>E224 | A **dead feature** — selectable in no valid configuration — with an explanation of the cause. A `retired` feature is not reported; one dead only because of a retirement is `W241` |
 | <a id="e225"></a>E225 | An authored `Configuration` is **not a valid model** of the feature model's structural constraints (mandatory/group/cardinality/parent selection), found by the solver. The Configuration is listed as invalid, but the finding is raised only where none of `E216`/`E217`/`E218`/`E244` is (in practice, a clash among abstract features' derived values). `requires`/`excludes` violations remain `E219`/`E220`. A staged Configuration with open features is judged by `E758` instead; a `draft` one is invalid only when no value of the features it does not name fits. With `subConfigurations:`, the selections of each Configuration's consolidated lower tiers are fixed facts, so a cross-tier `requires:`/`excludes:` it breaks is also `E225`; the lower trees are not explored (`E223`/`E224`/`W018` cover the model's own features, `REQ-TRS-HPLE-006`) |
 | <a id="w018"></a>W018 | A **false-optional** feature — declared `optional` but forced selected whenever its parent is |
 | <a id="w253"></a>W253 | An **alternative group** (same-name `features:` entries, at least one gated by `appliesWhen:`) has, in some valid product the solver finds, two active entries — or none while its element is active. The message gives a witness selection. Unlike `E252`, which checks the stored Configurations, this covers every product the feature model allows (GH #601) |
@@ -242,7 +255,7 @@ Core features (present in every valid configuration) are reported informationall
 | <a id="w019"></a>W019 | (`--config`) an **active** element's **traceability** reference (verifies/derivedFrom/breakdownAdr/…) escapes the variant; a `satisfies:` of a requirement the variant does not have is not an escape |
 | <a id="e227"></a>E227 | (`feature-check --deep`) a **structural** edge is provably violable: a valid configuration activates the source without its target (`appliesWhen(X) ⇒ appliesWhen(Y)` fails); includes a witness |
 | <a id="w020"></a>W020 | (`feature-check --deep`) a **traceability** edge is provably violable across some valid configuration |
-| <a id="w021"></a>W021 | (`feature-check --deep`) a **dead element** — its `appliesWhen` is unsatisfiable under the feature model (active in no valid configuration) |
+| <a id="w021"></a>W021 | (`feature-check --deep`) a **dead element** — its `appliesWhen` is unsatisfiable under the feature model (active in no valid configuration); dead only because of a retired feature: `W241` |
 | <a id="w022"></a>W022 | (`feature-check --deep`) a requirement **active in some configuration but covered in none** (family-wide coverage gap) |
 
 On a model that declares no `FeatureDef`, `--config` must name a stored `Configuration` (e.g. a MagicGrid parametric variant — the lens is then the identity); anything else is a usage error rather than a silent whole-model fallback. Cross-reference-resolution codes (`E102`–`E106`, `E110`–`E114`) are suppressed under `--config` because escaping refs (`E226`/`W019`) are authoritative there.

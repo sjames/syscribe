@@ -125,6 +125,8 @@ fn emit(graph: &mut DiagramGraph, mut selected: Vec<&FeatureNode>, filters: &Fil
                 requires: f.requires.clone(),
                 excludes: f.excludes.clone(),
                 parameters: f.parameter_decls.clone(),
+                status: f.status.clone(),
+                replaced_by: f.replaced_by.clone(),
             }),
             mark: None,
             flow: None,

@@ -30,7 +30,7 @@ might not catch it at all, if the typo doesn't happen to trip an existing rule).
 
 **`status=<value>`** is checked against the target type's own status enum when
 it has one (`Requirement`, `TestCase`, `TestPlan`, `ADR`, `PlanningItem`,
-`ReviewRecord`) — an out-of-enum value is refused with the allowed list, no file
+`ReviewRecord`, `FeatureDef`: `proposed`/`active`/`deprecated`/`retired`) — an out-of-enum value is refused with the allowed list, no file
 written. Setting a `PlanningItem` to `status: done` additionally runs the same
 `W310` check `validate` would (an `achieves:` Requirement not yet meeting its own
 verification bar) and prints it as a warning — non-blocking, matching `W310`'s
@@ -123,7 +123,9 @@ absent). On a PlanningItem `priority` is `urgent`, `high`, `medium` or `low` (GH
 value is refused with `E729`); on a software part it is the integer scheduling priority. `<list>.add <value>` appends to one of: tags, blockedBy, derivedFrom,
 verifies, satisfies, confirms, hazardousEvents, and on a TestPlan configurations,
 testCases and runsOn (runsOn also on a TestCase), and on a Configuration overrides (the
-inherited decisions it changes, GH #626: `set CONF-X overrides.add Features::F.param`) (an
+inherited decisions it changes, GH #626: `set CONF-X overrides.add Features::F.param`), and on a
+deprecated or retired FeatureDef replacedBy (its successor, a FeatureDef that is not retired and not
+itself; refused with `E258` otherwise — set `status=deprecated` first; ADR-SYS-FEATLIFE-001) (an
 existing item is a no-op).
 `<list>.remove <value>` takes the entry out of any of these lists (an emptied list
 becomes `[]`; an entry that is not there is a no-op). For `configurations`,

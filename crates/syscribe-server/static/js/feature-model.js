@@ -115223,6 +115223,7 @@ Trying to resolve bindings for "${k2(e3.serviceIdentifier)}"`), new Error(s4);
     normal: { fill: "#ffffff", stroke: "#44546a" },
     core: { fill: "#e6f0fb", stroke: "#1d6fb8" },
     dead: { fill: "#fdecea", stroke: "#b3261e" },
+    retired: { fill: "#f1f1f1", stroke: "#8a8f98" },
     falseOptional: { fill: "#fff4d6", stroke: "#b7791f" }
   };
   var CONFIG_STATE = {
@@ -115275,7 +115276,8 @@ Trying to resolve bindings for "${k2(e3.serviceIdentifier)}"`), new Error(s4);
     }
     const outline = selected ? "#1d4ed8" : n2.matched ? "#e8590c" : state.stroke;
     const strokeW = selected || n2.matched ? 3 : n2.analysis && n2.analysis !== "normal" ? 2.2 : 1.5;
-    const dashed = n2.analysis === "dead" || !!n2.isAbstract;
+    const lifecycle = mark?.status;
+    const dashed = n2.analysis === "dead" || n2.analysis === "retired" || lifecycle === "retired" || !!n2.isAbstract;
     const collapsed = (n2.collapsedCount ?? 0) > 0;
     const canToggle = (mark?.childCount ?? 0) > 0;
     const vnode = /* @__PURE__ */ (0, import_sprotty.svg)(
@@ -115286,11 +115288,14 @@ Trying to resolve bindings for "${k2(e3.serviceIdentifier)}"`), new Error(s4);
         "class-feature": true,
         "class-abstract": !!n2.isAbstract,
         "data-sysml-ref": n2.ref,
-        "data-feature-state": n2.analysis ?? "normal"
+        "data-feature-state": n2.analysis ?? "normal",
+        "data-lifecycle": lifecycle ?? "active",
+        opacity: lifecycle === "retired" ? 0.65 : void 0
       },
       /* @__PURE__ */ (0, import_sprotty.svg)("rect", { x: 0, y: 0, width, height, rx: 5, fill: cfg ? cfg.fill : state.fill, stroke: outline, "stroke-width": strokeW, "stroke-dasharray": dashed ? "6,3" : void 0 }),
       n2.analysis === "falseOptional" && /* @__PURE__ */ (0, import_sprotty.svg)("rect", { x: 3, y: 3, width: width - 6, height: height - 6, rx: 3, fill: "none", stroke: outline, "stroke-width": 1 }),
       n2.analysis === "dead" && /* @__PURE__ */ (0, import_sprotty.svg)("line", { x1: 4, y1: height - 4, x2: width - 4, y2: 4, stroke: outline, "stroke-width": 1.2, opacity: 0.6 }),
+      lifecycle && /* @__PURE__ */ (0, import_sprotty.svg)("text", { x: width - 4, y: -3, "text-anchor": "end", "font-size": 10, "font-style": "italic", fill: lifecycle === "retired" ? "#8a8f98" : lifecycle === "deprecated" ? "#b7791f" : "#1d6fb8", "class-fm-lifecycle": true }, lifecycle),
       cfg && /* @__PURE__ */ (0, import_sprotty.svg)("g", { "class-config-badge": true, "data-config-state": n2.config, transform: "translate(12,12)" }, /* @__PURE__ */ (0, import_sprotty.svg)("circle", { r: 8, fill: cfg.solid ? cfg.badge : "#ffffff", stroke: cfg.badge, "stroke-width": 1.6 }), /* @__PURE__ */ (0, import_sprotty.svg)("path", { d: cfg.glyph, fill: "none", stroke: cfg.solid ? "#ffffff" : cfg.badge, "stroke-width": 1.8, "stroke-linecap": "round", "stroke-linejoin": "round" })),
       hasParent && mark && /* @__PURE__ */ (0, import_sprotty.svg)("circle", { cx: width / 2, cy: -7, r: 5, fill: mark.mandatory ? "#2b3440" : "#ffffff", stroke: "#2b3440", "stroke-width": 1.5, "class-feature-mark": true }),
       groupArc(n2, width, height),
@@ -116622,6 +116627,12 @@ Trying to resolve bindings for "${k2(e3.serviceIdentifier)}"`), new Error(s4);
       if (!ref) {
         return;
       }
+      const node = this.full ? featureNodes(this.full).find((n2) => n2.ref === ref) : void 0;
+      if (node?.feature?.status === "retired" && this.choices[ref] === void 0) {
+        this.message = `${node.name} is retired: no product may contain it.`;
+        this.renderConfigPanel();
+        return;
+      }
       void this.choose(ref, nextChoice(this.choices[ref]));
     }
     /** Apply a choice if some product still satisfies it; otherwise keep the old
@@ -116951,6 +116962,16 @@ Trying to resolve bindings for "${k2(e3.serviceIdentifier)}"`), new Error(s4);
             <select id="fm-e-group">${["optional", "alternative", "or"].map((g3) => `<option value="${g3}"${m3?.group === g3 ? " selected" : ""}>${g3 === "optional" ? "free" : g3 === "alternative" ? "XOR" : "OR"}</option>`).join("")}</select>
           </div>
           <div class="fm-edit-row"><label title="A grouping feature with no implementation of its own; it is still selectable"><input id="fm-e-abstract" type="checkbox"${node.isAbstract ? " checked" : ""}> abstract</label></div>
+          <div class="fm-edit-row">
+            <label title="The feature's lifecycle: a retired feature is in no product; a deprecated one names its replacement">Status</label>
+            <select id="fm-e-status">${["proposed", "active", "deprecated", "retired"].map((s3) => `<option value="${s3}"${(m3?.status ?? "active") === s3 ? " selected" : ""}>${s3}</option>`).join("")}</select>
+          </div>${m3?.status === "deprecated" || m3?.status === "retired" ? `
+          <div class="fm-edit-row"><label>Replaced by</label></div>
+          <ul class="fm-edit-constraints">${(m3?.replacedBy ?? []).map((t3) => `<li><b>${esc(this.nameOf(t3))}</b><button data-action="removeReplacement" data-target="${esc(t3)}" title="Remove this replacement">&#x2715;</button></li>`).join("") || '<li class="detail-empty">none named</li>'}</ul>
+          <div class="fm-edit-row">
+            <select id="fm-e-replacement">${others.filter((n2) => n2.feature?.status !== "retired").map(opt).join("")}</select>
+            <button data-action="addReplacement">Add</button>
+          </div>` : ""}
           <div class="fm-edit-row"><input id="fm-e-child" type="text" placeholder="New child feature" autocomplete="off"><button data-action="addChild">Add child</button></div>
           <div class="fm-edit-row"><label>Constraints</label></div>
           <ul class="fm-edit-constraints">${declared || '<li class="detail-empty">none declared</li>'}</ul>
@@ -117031,6 +117052,15 @@ Trying to resolve bindings for "${k2(e3.serviceIdentifier)}"`), new Error(s4);
         case "removeConstraint":
           void this.runEdit({ op: "removeConstraint", feature, kind: btn.dataset.kind ?? "", target: btn.dataset.target ?? "" });
           break;
+        case "addReplacement": {
+          const now = node?.feature?.replacedBy ?? [];
+          const add = val("fm-e-replacement");
+          void this.runEdit({ op: "setReplacedBy", feature, replacedBy: now.includes(add) ? now : [...now, add] });
+          break;
+        }
+        case "removeReplacement":
+          void this.runEdit({ op: "setReplacedBy", feature, replacedBy: (node?.feature?.replacedBy ?? []).filter((t3) => t3 !== btn.dataset.target) });
+          break;
         case "move":
           void this.runEdit({ op: "move", feature, ...val("fm-e-parent") ? { newParent: val("fm-e-parent") } : {} });
           break;
@@ -117056,6 +117086,8 @@ Trying to resolve bindings for "${k2(e3.serviceIdentifier)}"`), new Error(s4);
         void this.runEdit({ op: "setAbstract", feature: node.ref, isAbstract: t3.checked });
       } else if (t3.id === "fm-e-mandatory") {
         void this.runEdit({ op: "setMandatory", feature: node.ref, mandatory: t3.value === "true" });
+      } else if (t3.id === "fm-e-status") {
+        void this.runEdit({ op: "setStatus", feature: node.ref, status: t3.value });
       } else if (t3.id === "fm-e-group") {
         void this.runEdit({ op: "setGroup", feature: node.ref, groupKind: t3.value });
       }
@@ -117236,7 +117268,8 @@ Trying to resolve bindings for "${k2(e3.serviceIdentifier)}"`), new Error(s4);
         normal: "selectable, and optional",
         core: "core: in every product",
         dead: "dead: in no product",
-        falseOptional: "false-optional: declared optional but forced"
+        falseOptional: "false-optional: declared optional but forced",
+        retired: "retired: withdrawn, in no product"
       };
       rows.push(`<div class="fm-state fm-state-${state}">${esc(stateText[state])}</div>`);
       if (a3 && a3.reasons.length > 0) {
@@ -117245,6 +117278,10 @@ Trying to resolve bindings for "${k2(e3.serviceIdentifier)}"`), new Error(s4);
       const m3 = node.feature;
       if (m3) {
         rows.push(`<div class="fm-meta">${node.isAbstract ? "abstract, " : ""}${m3.mandatory ? "mandatory" : "optional"} member${m3.childCount ? `, children grouped as ${m3.group}` : ""}</div>`);
+        if (m3.status) {
+          const by = (m3.replacedBy ?? []).map((q2) => this.nameOf(q2));
+          rows.push(`<div class="fm-meta fm-lifecycle-${m3.status}">${esc(m3.status)}${by.length ? ` \u2014 replaced by ${by.map(esc).join(", ")}` : ""}</div>`);
+        }
       }
       const req = list("requires", "source");
       const reqBy = list("requires", "target");

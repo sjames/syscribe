@@ -493,6 +493,8 @@ links:
 | `bindingTime` | FeatureDef | string | earliest stage at which the feature's selection may be bound — a stage of `binding-times` (built-in `compile` · `load` · `runtime`; unknown is `E230`); with `latestBindingTime` the *binding window* (§9.7). Parameters carry the same two keys inside their `parameters:` entry |
 | `latestBindingTime` | FeatureDef | string | latest stage at which the selection may still be bound; earlier than `bindingTime` is `E750`; alone it means "no later than this" |
 | `cardinality` | FeatureDef | string | For `or` groups: `"1..*"` etc. |
+| `status` | FeatureDef (also a `featureTree:` entry) | string | **Optional** lifecycle (`ADR-SYS-FEATLIFE-001`): `proposed` · `active` (default when absent) · `deprecated` · `retired`; another value `E007`; not inherited by children. Configuration checks over the effective selection: `W236` deprecated in a review/approved/released one, `W237` proposed in an approved/released one, `E246` retired in any non-retired one; every analysis deselects a retired feature, what that makes dead is `W241` |
+| `replacedBy` | FeatureDef (also a `featureTree:` entry) | string/list | **Optional**, only on a `deprecated` or `retired` feature: its successor `FeatureDef`(s) by qname, `FEAT-*` id or (on a sheet entry) dotted tree path; another status, an unresolved/non-feature/retired target or itself is `E258`; `W236`/`E246` name the end of the chain |
 | `isFixed` | FeatureDef parameter | bool | Prohibits binding override |
 | `isRequired` | FeatureDef parameter | bool | `W017` if unbound in a Configuration |
 | `drives` | FeatureDef parameter | string/list | The parameters that take this parameter's value: dotted `<FeatureDef>.<param>` refs (qname or `FEAT-*` id) of the same model. A driven parameter takes the driver's value after its own binding and fixed `value:`, before its `default:`; its `range:` narrows it (`E202`); `E229` checks the windows; provenance `drives <driver>`. `E256` malformed/unresolved (a lower tier's parameter is bound with `parameterBindings:`), `E257` two drivers, a fixed/derived/self-driven parameter, a cycle (§9.7, `ADR-SYS-HPLE-002`) |
@@ -662,6 +664,10 @@ and in `syscribe spec validation`.
 | `status` | PlanningItem | `in_progress` | Being worked on (overlaps with other active items warn `W311`) |
 | `status` | PlanningItem | `blocked` | Waiting on what `blockedBy` names |
 | `status` | PlanningItem | `done` | Finished; a leaf needs evidence (`E719`) |
+| `status` | FeatureDef | `proposed` | Under review; an approved or released Configuration selecting it is `W237` |
+| `status` | FeatureDef | `active` | In use (the default when `status:` is absent) |
+| `status` | FeatureDef | `deprecated` | Being phased out; names its successor in `replacedBy:`; a review/approved/released Configuration selecting it is `W236` |
+| `status` | FeatureDef | `retired` | In no product: every analysis deselects it, a Configuration selecting it is `E246` |
 | `testLevel` | TestCase | `L1` | Unit test, run hosted |
 | `testLevel` | TestCase | `L2` | Property-based or fuzz test, run hosted |
 | `testLevel` | TestCase | `L3` | Formal proof; counts as integration-level for a parent (`W305`) |

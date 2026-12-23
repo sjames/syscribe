@@ -364,6 +364,7 @@ const FEATURE_STATE: Record<FeatureState, { fill: string; stroke: string }> = {
     normal: { fill: '#ffffff', stroke: '#44546a' },
     core: { fill: '#e6f0fb', stroke: '#1d6fb8' },
     dead: { fill: '#fdecea', stroke: '#b3261e' },
+    retired: { fill: '#f1f1f1', stroke: '#8a8f98' },
     falseOptional: { fill: '#fff4d6', stroke: '#b7791f' },
 };
 
@@ -429,7 +430,8 @@ function featureNodeView(node: Readonly<SysmlNode>, context: RenderingContext, w
     }
     const outline = selected ? '#1d4ed8' : n.matched ? '#e8590c' : state.stroke;
     const strokeW = selected || n.matched ? 3 : n.analysis && n.analysis !== 'normal' ? 2.2 : 1.5;
-    const dashed = n.analysis === 'dead' || !!n.isAbstract;
+    const lifecycle = mark?.status;
+    const dashed = n.analysis === 'dead' || n.analysis === 'retired' || lifecycle === 'retired' || !!n.isAbstract;
     const collapsed = (n.collapsedCount ?? 0) > 0;
     const canToggle = (mark?.childCount ?? 0) > 0;
     const vnode = (
@@ -440,12 +442,19 @@ function featureNodeView(node: Readonly<SysmlNode>, context: RenderingContext, w
             class-abstract={!!n.isAbstract}
             data-sysml-ref={n.ref}
             data-feature-state={n.analysis ?? 'normal'}
+            data-lifecycle={lifecycle ?? 'active'}
+            opacity={lifecycle === 'retired' ? 0.65 : undefined}
         >
             <rect x={0} y={0} width={width} height={height} rx={5} fill={cfg ? cfg.fill : state.fill} stroke={outline} stroke-width={strokeW} stroke-dasharray={dashed ? '6,3' : undefined} />
             {n.analysis === 'falseOptional' && (
                 <rect x={3} y={3} width={width - 6} height={height - 6} rx={3} fill="none" stroke={outline} stroke-width={1} />
             )}
             {n.analysis === 'dead' && <line x1={4} y1={height - 4} x2={width - 4} y2={4} stroke={outline} stroke-width={1.2} opacity={0.6} />}
+            {lifecycle && (
+                <text x={width - 4} y={-3} text-anchor="end" font-size={10} font-style="italic" fill={lifecycle === 'retired' ? '#8a8f98' : lifecycle === 'deprecated' ? '#b7791f' : '#1d6fb8'} class-fm-lifecycle={true}>
+                    {lifecycle}
+                </text>
+            )}
             {cfg && (
                 <g class-config-badge={true} data-config-state={n.config} transform="translate(12,12)">
                     <circle r={8} fill={cfg.solid ? cfg.badge : '#ffffff'} stroke={cfg.badge} stroke-width={1.6} />

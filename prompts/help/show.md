@@ -64,6 +64,11 @@ marked `late` (the finding `validate` raises is `E766`). `--json` adds `realisat
 `{stage, derived, consumes: [{item, kind, window, via, decidedAt?, late?}]}` (`late`/`decidedAt`
 only with `--config`); absent for an element that consumes nothing.
 
+Feature lifecycle (ADR-SYS-FEATLIFE-001). A `FeatureDef` that is not active has a `## Lifecycle`
+section: its status, `replacedBy:`, the replacement at the end of the chain, and the Configurations
+that select it grouped by their status; `--json` adds `lifecycle`
+(`{status, replacedBy, replacement, selectedBy}`), absent for an active feature.
+
 `--json` prints the element as MCP `get_element` with `detail` returns it (`qname`, `id`, `type`,
 `name`, `status`, `file`, `doc`, `frontmatter`, `contentHash`), plus `schemaVersion`; the JSON is the
 published contract `show` (see `syscribe schema show`). With `--config` it adds `config` and

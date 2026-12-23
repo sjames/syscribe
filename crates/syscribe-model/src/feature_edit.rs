@@ -83,6 +83,18 @@ pub enum EditOp {
     /// a feature of the model: it can be selected, constrained and counted like any other.
     #[serde(rename_all = "camelCase")]
     SetAbstract { feature: String, is_abstract: bool },
+    /// Set a feature's lifecycle `status` (`proposed`, `active`, `deprecated`, `retired`; `ADR-SYS-FEATLIFE-001`).
+    /// `active` removes the key (absent means active); `proposed` and `active` also drop `replacedBy:`, which only a
+    /// deprecated or retired feature carries.
+    SetStatus { feature: String, status: String },
+    /// Set the features a deprecated or retired feature is replaced by (each by qualified name or id); an empty
+    /// list removes `replacedBy:`.
+    #[serde(rename_all = "camelCase")]
+    SetReplacedBy {
+        feature: String,
+        #[serde(default)]
+        replaced_by: Vec<String>,
+    },
     /// Reparent a feature (with its subtree) under `new_parent`, or make it a root when absent.
     #[serde(rename_all = "camelCase")]
     Move {
@@ -236,6 +248,8 @@ pub fn apply(root: &Path, op: &EditOp) -> Result<EditOutcome, String> {
         EditOp::SetGroup { feature, group_kind } => set_group(&cx, feature, group_kind),
         EditOp::SetMandatory { feature, mandatory } => set_mandatory(&cx, feature, *mandatory),
         EditOp::SetAbstract { feature, is_abstract } => set_abstract(&cx, feature, *is_abstract),
+        EditOp::SetStatus { feature, status } => set_status(&cx, feature, status),
+        EditOp::SetReplacedBy { feature, replaced_by } => set_replaced_by(&cx, feature, replaced_by),
         EditOp::Move { feature, new_parent } => move_feature(&cx, feature, new_parent.as_deref()),
         EditOp::AddConstraint { feature, kind, target } => constraint(&cx, feature, kind, target, true),
         EditOp::RemoveConstraint { feature, kind, target } => constraint(&cx, feature, kind, target, false),
@@ -679,6 +693,60 @@ fn set_abstract(cx: &Ctx, feature: &str, is_abstract: bool) -> Result<EditOutcom
             map.insert(key("isAbstract"), serde_yaml::Value::Bool(true));
         } else {
             map.remove(key("isAbstract"));
+        }
+        Ok(())
+    })?;
+    Ok(EditOutcome { undo: tx.undo(), feature: Some(f.qname) })
+}
+
+fn set_status(cx: &Ctx, feature: &str, status: &str) -> Result<EditOutcome, String> {
+    use crate::feature_lifecycle::{Lifecycle, STATUSES};
+    let Some(st) = Lifecycle::parse(status) else {
+        return Err(format!("status '{status}' is not one of {}", STATUSES.join(", ")));
+    };
+    let f = cx.feature(feature)?.clone();
+    let mut tx = Tx::new(cx);
+    with_feature_map(cx, &mut tx, &f, |map, _, _| {
+        if st == Lifecycle::Active {
+            map.remove(key("status"));
+        } else {
+            map.insert(key("status"), key(st.name()));
+        }
+        if !st.may_be_replaced() {
+            map.remove(key("replacedBy"));
+        }
+        Ok(())
+    })?;
+    Ok(EditOutcome { undo: tx.undo(), feature: Some(f.qname) })
+}
+
+fn set_replaced_by(cx: &Ctx, feature: &str, replaced_by: &[String]) -> Result<EditOutcome, String> {
+    let f = cx.feature(feature)?.clone();
+    let e = cx.element(&f.qname).ok_or_else(|| format!("'{}' has no element", f.qname))?;
+    if !replaced_by.is_empty() && !crate::feature_lifecycle::status(e).may_be_replaced() {
+        return Err(format!("'{}' is {}: only a deprecated or retired feature names a replacement (E258) — set its status first", f.qname, crate::feature_lifecycle::status(e).name()));
+    }
+    let mut spelled: Vec<String> = Vec::new();
+    for r in replaced_by {
+        let t = cx.feature(r)?;
+        if t.qname == f.qname {
+            return Err("a feature cannot replace itself".to_string());
+        }
+        if t.status.as_deref() == Some("retired") {
+            return Err(format!("'{}' is retired: name a feature a product can still select (E258)", t.qname));
+        }
+        // By stable id when it has one, so a rename leaves the reference intact (as `requires:`).
+        let s = t.id.clone().filter(|i| crate::resolver::is_feat_id(i)).unwrap_or_else(|| t.qname.clone());
+        if !spelled.contains(&s) {
+            spelled.push(s);
+        }
+    }
+    let mut tx = Tx::new(cx);
+    with_feature_map(cx, &mut tx, &f, |map, _, _| {
+        if spelled.is_empty() {
+            map.remove(key("replacedBy"));
+        } else {
+            map.insert(key("replacedBy"), serde_yaml::Value::Sequence(spelled.iter().map(|s| key(s)).collect()));
         }
         Ok(())
     })?;

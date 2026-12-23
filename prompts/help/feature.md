@@ -18,6 +18,10 @@ A `## Realisations` section lists the realisations that consume the feature's se
 `(selection)` or a parameter, each with its stage (`motorKV: Design::Esc [compile], buildVar MOTOR_KV
 [compile, derived]`; GH #616, ADR-SYS-BT-003); `--json` adds `realisations` (`""` keys the
 selection) when there is one.
+A feature that is not active (ADR-SYS-FEATLIFE-001) shows `- status:` and
+`- replacedBy: … (end of the chain: …)`, and `## Selected in` groups the Configurations by their
+status (`- approved: CONF-…`), so the products to migrate stand out; `--json` adds `lifecycle`
+(`{status, replacedBy, replacement, selectedBy}`).
 Errors (exit 1) on a non-FeatureDef arg.
 
 ## EXAMPLES

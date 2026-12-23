@@ -1715,7 +1715,9 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
             }
         }
         if fm.element_type != Some(ElementType::Term) {
-            for (set, name) in [(fm.synonyms.is_some(), "synonyms"), (fm.acronym.is_some(), "acronym"), (fm.avoid.is_some(), "avoid"), (fm.replaced_by.is_some(), "replacedBy")] {
+            // `replacedBy:` also belongs to a FeatureDef (ADR-SYS-FEATLIFE-001; `E258` judges it there).
+            let replaced_by_here = fm.replaced_by.is_some() && fm.element_type != Some(ElementType::FeatureDef);
+            for (set, name) in [(fm.synonyms.is_some(), "synonyms"), (fm.acronym.is_some(), "acronym"), (fm.avoid.is_some(), "avoid"), (replaced_by_here, "replacedBy")] {
                 if set {
                     unknown_keys.push(name);
                 }
@@ -7703,6 +7705,10 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
             }
         }
     }
+
+    // E007/E258/W236/W237/E246/W241 — the lifecycle of a feature (GH #620, ADR-SYS-FEATLIFE-001,
+    // REQ-TRS-FEATLIFE-001..005). Empty for a model whose features declare no lifecycle field.
+    findings.extend(crate::feature_lifecycle::findings(elements));
 
     // E203–E206 / E222 / W017: FeatureDef parameter binding validation (§9.7).
     // Shared with `feature-check` so a product line validated holistically gets

@@ -42,7 +42,7 @@ All JavaScript (HTMX, Mermaid, the bundled diagram editor including `sprotty-elk
 | `GET /api/feature-model/analysis` | Void, dead, core and false-optional features with the constraints responsible |
 | `POST /api/feature-model/configure` | Propagate a partial selection: state of every feature, conflict with its cause, product count, one completed product |
 | `GET /api/feature-model/configurations` | The stored `Configuration`s with their selections |
-| `POST /api/feature-model/edit` | One semantic edit (`add`, `remove`, `rename`, `setGroup`, `setMandatory`, `move`, `addConstraint`, `removeConstraint`), with the validity delta; `preview` and `acceptWorse` options; returns the undo operation |
+| `POST /api/feature-model/edit` | One semantic edit (`add`, `remove`, `rename`, `setGroup`, `setMandatory`, `move`, `addConstraint`, `removeConstraint`, `setStatus`, `setReplacedBy`, …), with the validity delta; `preview` and `acceptWorse` options; returns the undo operation |
 | `GET /api/feature-model/impact?feature=` | What a feature gates, who selects it, what depends on it |
 | `GET /api/feature-model/export?format=svg\\|plantuml\\|mermaid` | The feature diagram as a download |
 | `GET /heat` | Heat tables page: HARA ASIL matrix, FMEA severity x occurrence grid and TARA risk matrix, rendered server-side from the current model |
@@ -162,6 +162,7 @@ The panel shows how many valid products remain (`18 valid products`, or `at leas
 - **Rename**, and **Membership** (mandatory or optional) and **Children are** (*free*, *XOR* for one of, *OR* for any of);
 - **Add child**, or **Add a root feature** when nothing is selected;
 - its declared **constraints** with a **✕** to remove each, and a form to add a `requires` or `excludes` towards another feature;
+- a **Status** (`setStatus`: proposed, active, deprecated, retired; ADR-SYS-FEATLIFE-001) and, on a deprecated or retired feature, the **Replaced by** list with a **✕** to remove each and a form to add one (`setReplacedBy`). Retiring a feature that products still select is held like any edit that makes the model worse, listing the configurations it invalidates. On the diagram a feature that is not active carries its status above the box; a retired one is greyed and dashed, the analysis marks it *retired* (not dead), the inspector names the replacement, and the configurator does not offer it;
 - **Move under** another feature, or make it a root, and **Remove** (with everything below it, after a confirmation). You can also **drag** a feature onto another to make it that feature's child; dropped anywhere else it snaps back.
 
 Each change is one semantic operation (`POST /api/feature-model/edit`) applied to the files the feature lives in, through the guarded-write engine: a feature is a file under its parent (a group is a directory with an `_index.md`), a new one gets a generated `FEAT-` id, a rename or move rewrites every reference to it including the keys of every `Configuration`, and removing a feature takes the `requires:`/`excludes:` entries and configuration choices that named it. **Undo** and **Redo** (Ctrl+Z, Ctrl+Shift+Z) reverse any change, as a stack for the session.

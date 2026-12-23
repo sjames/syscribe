@@ -50,6 +50,15 @@ parse the response (`ADR-SYS-GEN-002`, GH #592), so they cannot drift from the c
 
 ## Additive changes within 1.0
 
+- GH #620 (`ADR-SYS-FEATLIFE-001`, `REQ-TRS-FEATLIFE-006`): a feature that is not active carries an optional
+  `lifecycle` — in `generator-request` `variability.features[]` `{status, replacedBy}` (`replacedBy` omitted when
+  empty), omitted for an active feature so a model without `status:` on a `FeatureDef` keeps its `contractHash`; in
+  `features --json` items `{status, replacedBy, replacement}`; in `feature --json` and `show --json` (on a
+  `FeatureDef`) the same plus `selectedBy` (Configuration status → ids). `configure --json` gained optional
+  `retired` (qualified names) and `deprecated` (`[{feature, replacement}]`), each omitted when empty. The
+  `/api/feature-model/diagram` feature marks gained optional `status`/`replacedBy` and the analysis a `retired`
+  state. Validation gained `E246`, `E258`, `W236`, `W237`, `W241`; `E007` covers a `FeatureDef` status;
+  `capabilities` gained `featureLifecycle` (since 0.67.0).
 - GH #616 (`ADR-SYS-BT-003`, `REQ-TRS-BT-049`): `show --json` gained an optional `realisation` — `{stage, derived,
   consumes: [{item, kind: "feature"|"parameter", window: string|null, via, late?, decidedAt?}]}` (`late`/`decidedAt`
   only with `--config`), present for a design element with an effective `realisedAt:` and for a `FeatureDef` whose

@@ -40,6 +40,7 @@ pub mod incremental;
 pub mod element;
 pub mod entry_binding;
 pub mod feature_edit;
+pub mod feature_lifecycle;
 pub mod fileless;
 pub mod reserved_ids;
 pub mod claim_lease;

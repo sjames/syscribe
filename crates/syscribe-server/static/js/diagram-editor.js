@@ -115469,6 +115469,7 @@ Trying to resolve bindings for "${k2(e3.serviceIdentifier)}"`), new Error(s4);
     normal: { fill: "#ffffff", stroke: "#44546a" },
     core: { fill: "#e6f0fb", stroke: "#1d6fb8" },
     dead: { fill: "#fdecea", stroke: "#b3261e" },
+    retired: { fill: "#f1f1f1", stroke: "#8a8f98" },
     falseOptional: { fill: "#fff4d6", stroke: "#b7791f" }
   };
   var CONFIG_STATE = {
@@ -115521,7 +115522,8 @@ Trying to resolve bindings for "${k2(e3.serviceIdentifier)}"`), new Error(s4);
     }
     const outline = selected ? "#1d4ed8" : n2.matched ? "#e8590c" : state.stroke;
     const strokeW = selected || n2.matched ? 3 : n2.analysis && n2.analysis !== "normal" ? 2.2 : 1.5;
-    const dashed = n2.analysis === "dead" || !!n2.isAbstract;
+    const lifecycle = mark?.status;
+    const dashed = n2.analysis === "dead" || n2.analysis === "retired" || lifecycle === "retired" || !!n2.isAbstract;
     const collapsed = (n2.collapsedCount ?? 0) > 0;
     const canToggle = (mark?.childCount ?? 0) > 0;
     const vnode = /* @__PURE__ */ (0, import_sprotty.svg)(
@@ -115532,11 +115534,14 @@ Trying to resolve bindings for "${k2(e3.serviceIdentifier)}"`), new Error(s4);
         "class-feature": true,
         "class-abstract": !!n2.isAbstract,
         "data-sysml-ref": n2.ref,
-        "data-feature-state": n2.analysis ?? "normal"
+        "data-feature-state": n2.analysis ?? "normal",
+        "data-lifecycle": lifecycle ?? "active",
+        opacity: lifecycle === "retired" ? 0.65 : void 0
       },
       /* @__PURE__ */ (0, import_sprotty.svg)("rect", { x: 0, y: 0, width, height, rx: 5, fill: cfg ? cfg.fill : state.fill, stroke: outline, "stroke-width": strokeW, "stroke-dasharray": dashed ? "6,3" : void 0 }),
       n2.analysis === "falseOptional" && /* @__PURE__ */ (0, import_sprotty.svg)("rect", { x: 3, y: 3, width: width - 6, height: height - 6, rx: 3, fill: "none", stroke: outline, "stroke-width": 1 }),
       n2.analysis === "dead" && /* @__PURE__ */ (0, import_sprotty.svg)("line", { x1: 4, y1: height - 4, x2: width - 4, y2: 4, stroke: outline, "stroke-width": 1.2, opacity: 0.6 }),
+      lifecycle && /* @__PURE__ */ (0, import_sprotty.svg)("text", { x: width - 4, y: -3, "text-anchor": "end", "font-size": 10, "font-style": "italic", fill: lifecycle === "retired" ? "#8a8f98" : lifecycle === "deprecated" ? "#b7791f" : "#1d6fb8", "class-fm-lifecycle": true }, lifecycle),
       cfg && /* @__PURE__ */ (0, import_sprotty.svg)("g", { "class-config-badge": true, "data-config-state": n2.config, transform: "translate(12,12)" }, /* @__PURE__ */ (0, import_sprotty.svg)("circle", { r: 8, fill: cfg.solid ? cfg.badge : "#ffffff", stroke: cfg.badge, "stroke-width": 1.6 }), /* @__PURE__ */ (0, import_sprotty.svg)("path", { d: cfg.glyph, fill: "none", stroke: cfg.solid ? "#ffffff" : cfg.badge, "stroke-width": 1.8, "stroke-linecap": "round", "stroke-linejoin": "round" })),
       hasParent && mark && /* @__PURE__ */ (0, import_sprotty.svg)("circle", { cx: width / 2, cy: -7, r: 5, fill: mark.mandatory ? "#2b3440" : "#ffffff", stroke: "#2b3440", "stroke-width": 1.5, "class-feature-mark": true }),
       groupArc(n2, width, height),

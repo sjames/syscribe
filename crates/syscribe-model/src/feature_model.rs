@@ -1144,7 +1144,8 @@ pub fn check_feature_model_with(elements: &[RawElement], cross: &crate::cross_ti
                 continue;
             }
             // An abstract feature is not a choice: its value is derived, so "never/always selected" says nothing.
-            if fd.frontmatter.is_abstract == Some(true) {
+            // A retired one is in no Configuration by decision (ADR-SYS-FEATLIFE-001 decision 6).
+            if fd.frontmatter.is_abstract == Some(true) || crate::feature_lifecycle::is_retired(fd) {
                 continue;
             }
             // `groupKind` groups the children; membership is `mandatory:` (REQ-TRS-FM-004).
@@ -1244,7 +1245,7 @@ pub fn check_feature_model_with(elements: &[RawElement], cross: &crate::cross_ti
         let prefix = format!("{q}::");
         let selected = sel_count.get(q).copied().unwrap_or(0) > 0
             || sel_count.iter().any(|(k, n)| *n > 0 && k.starts_with(&prefix));
-        if !referenced && !selected {
+        if !referenced && !selected && !crate::feature_lifecycle::is_retired(fd) {
             f.push(warn("W024", &fd.file_path, format!(
                 "orphan feature '{}' is referenced by no appliesWhen and selected true by no Configuration", q)));
         }
@@ -1589,6 +1590,8 @@ enum CKind {
     GroupAtMost,
     Requires,
     Excludes,
+    /// A `retired` feature is deselected in every product (`ADR-SYS-FEATLIFE-001` decision 4).
+    Retired,
 }
 
 impl CKind {
@@ -1601,6 +1604,7 @@ impl CKind {
             CKind::GroupAtMost => "groupAtMost",
             CKind::Requires => "requires",
             CKind::Excludes => "excludes",
+            CKind::Retired => "retired",
         }
     }
 }
@@ -1624,9 +1628,19 @@ struct Encoding {
     /// They stay in the formula, but they do not distinguish products and a configuration need
     /// not spell them out (`REQ-TRS-FMED-004`).
     is_abstract: HashSet<String>,
+    /// Features with `status: retired` (`ADR-SYS-FEATLIFE-001`): each has a [`CKind::Retired`]
+    /// constraint, so every analysis over [`Encoding::cnf`] deselects it.
+    retired: HashSet<String>,
 }
 
 impl Encoding {
+    /// The constraints other than the lifecycle ones: the feature model as if no feature were
+    /// retired. A Configuration's selection is judged on it (`E225`, `E758`, abstract values),
+    /// because selecting a retired feature is `E246`, and `W241` compares the two.
+    fn without_retired(&self) -> Vec<usize> {
+        (0..self.cons.len()).filter(|&i| self.cons[i].kind != CKind::Retired).collect()
+    }
+
     /// The variables of the concrete (non-abstract) features, which are what distinguish products.
     fn concrete_vars(&self) -> Vec<usize> {
         self.names.iter().enumerate().filter(|(_, n)| !self.is_abstract.contains(*n)).map(|(i, _)| i).collect()
@@ -1636,7 +1650,7 @@ impl Encoding {
     /// can be completed by some choice of the abstract and open features. Returns `None` when it can, else the
     /// constraints that clash. Requires/excludes obligations are left to `E219`/`E220`.
     fn abstract_completion_clash(&self, selection: &std::collections::BTreeMap<String, bool>, open: &HashSet<String>) -> Option<Vec<String>> {
-        let keep: Vec<usize> = (0..self.cons.len()).filter(|&i| !matches!(self.cons[i].kind, CKind::Requires | CKind::Excludes)).collect();
+        let keep: Vec<usize> = (0..self.cons.len()).filter(|&i| !matches!(self.cons[i].kind, CKind::Requires | CKind::Excludes | CKind::Retired)).collect();
         let assumptions: Vec<Lit> = self
             .names
             .iter()
@@ -2036,7 +2050,15 @@ fn build_encoding(fdefs: &[&RawElement]) -> Encoding {
     }
 
     let is_abstract: HashSet<String> = fdefs.iter().filter(|e| e.frontmatter.is_abstract == Some(true)).map(|e| e.qualified_name.clone()).collect();
-    Encoding { var_of, names, files, parent, optional, cons, is_abstract }
+    // ADR-SYS-FEATLIFE-001 decision 4: a retired feature is deselected in every product.
+    let mut retired: HashSet<String> = HashSet::new();
+    for n in &names {
+        if crate::feature_lifecycle::is_retired(by_name[n.as_str()]) {
+            cons.push(Constraint { kind: CKind::Retired, owner: n.clone(), label: format!("feature '{}' is retired", n), clauses: vec![vec![nv(n)]] });
+            retired.insert(n.clone());
+        }
+    }
+    Encoding { var_of, names, files, parent, optional, cons, is_abstract, retired }
 }
 
 /// A feature rule that the open choices of a staged Configuration can break (`REQ-TRS-BT-041`).
@@ -2124,8 +2146,9 @@ pub fn breakable_feature_rules(elements: &[RawElement], fixed: &HashMap<String, 
     for c in &enc.cons {
         let (kind, target) = match c.kind {
             CKind::ChildParent => ("parent", parent_of(&c.owner)),
-            // A mandatory member follows its parent, so a mandatory rule cannot break.
-            CKind::Mandatory | CKind::Root => continue,
+            // A mandatory member follows its parent, so a mandatory rule cannot break; a retired
+            // feature is `E246` when selected, not a rule a values file breaks.
+            CKind::Mandatory | CKind::Root | CKind::Retired => continue,
             CKind::GroupAtLeast | CKind::GroupAtMost => ("group", None),
             CKind::Requires | CKind::Excludes => {
                 let other = c.clauses.first().and_then(|cl| cl.get(1)).map(|l| enc.names[l.var].clone());
@@ -2240,8 +2263,9 @@ pub fn derive_abstract_selections(elements: &mut [RawElement]) {
     let enc = build_encoding(&fdefs);
     let alias = crate::variability::feature_id_to_qname(elements);
     let tree = crate::feature_tree::feature_tree(elements);
-    let structural: Vec<usize> = (0..enc.cons.len()).filter(|&i| !matches!(enc.cons[i].kind, CKind::Requires | CKind::Excludes)).collect();
-    let mut full = crate::solver::Solver::from_cnf(&enc.cnf());
+    // Judged as if no feature were retired: a Configuration that selects one is `E246`.
+    let structural: Vec<usize> = (0..enc.cons.len()).filter(|&i| !matches!(enc.cons[i].kind, CKind::Requires | CKind::Excludes | CKind::Retired)).collect();
+    let mut full = crate::solver::Solver::from_cnf(&enc.cnf_subset(&enc.without_retired()));
     let mut relaxed = crate::solver::Solver::from_cnf(&enc.cnf_subset(&structural));
     let mut updates: Vec<(usize, std::collections::BTreeMap<String, bool>, Vec<String>)> = Vec::new();
     for (idx, e) in elements.iter().enumerate() {
@@ -2312,7 +2336,7 @@ fn config_violations(enc: &Encoding, sel: &std::collections::BTreeMap<String, bo
         enc.names.iter().map(|n| if open.contains(n) { None } else { Some(sel.get(n).copied().unwrap_or(false)) }).collect();
     let mut violated: Vec<String> = Vec::new();
     for c in &enc.cons {
-        if matches!(c.kind, CKind::Requires | CKind::Excludes) {
+        if matches!(c.kind, CKind::Requires | CKind::Excludes | CKind::Retired) {
             continue;
         }
         // A clause is definitely false when every literal is: its variable is known and opposite.
@@ -2395,12 +2419,19 @@ pub fn analysis_json(elements: &[RawElement]) -> serde_json::Value {
     }
 
     let mut dead_set: HashSet<&str> = HashSet::new();
+    // Without the lifecycle constraints, to tell a feature dead only because of a retirement.
+    let mut unretired = (!enc.retired.is_empty()).then(|| Probe::new(&enc.cnf_subset(&enc.without_retired())));
     for (i, name) in enc.names.iter().enumerate() {
-        if !sat.sat(&[Lit::pos(i)]) {
+        if enc.retired.contains(name) {
+            // ADR-SYS-FEATLIFE-001 decision 4: retired, so in no product, and not a defect.
+            dead_set.insert(name.as_str());
+            features.insert(name.clone(), json!({ "state": "retired", "reasons": [] }));
+        } else if !sat.sat(&[Lit::pos(i)]) {
             dead_set.insert(name.as_str());
             dead += 1;
             let reasons = labels(&enc.unsat_core(&[Lit::pos(i)]));
-            features.insert(name.clone(), json!({ "state": "dead", "reasons": reasons }));
+            let by_retirement = unretired.as_mut().is_some_and(|u| u.sat(&[Lit::pos(i)]));
+            features.insert(name.clone(), json!({ "state": "dead", "reasons": reasons, "byRetirement": by_retirement }));
         } else if !sat.sat(&[Lit::neg(i)]) {
             core_n += 1;
             features.insert(name.clone(), json!({ "state": "core", "core": true, "reasons": [] }));
@@ -2501,14 +2532,33 @@ pub fn check_feature_model_deep_with(elements: &[RawElement], cross: &crate::cro
         return rep;
     }
 
+    // The feature model as if no feature were retired (ADR-SYS-FEATLIFE-001 decision 5): a feature
+    // or element dead with the retirements but not without them is W241, not E224/W021.
+    let mut unretired = (!enc.retired.is_empty()).then(|| crate::solver::Solver::from_cnf(&enc.cnf_subset(&enc.without_retired())));
+    let retired_in = |core: &[usize]| -> String {
+        let mut r: Vec<String> = core.iter().filter(|&&c| enc.cons[c].kind == CKind::Retired).map(|&c| format!("'{}'", enc.cons[c].owner)).collect();
+        r.sort();
+        r.dedup();
+        r.join(", ")
+    };
+
     // Dead / core per feature.
     for (i, name) in enc.names.iter().enumerate() {
+        if enc.retired.contains(name) {
+            continue; // retired: in no product by decision, never reported dead (decision 4)
+        }
         if !sat.is_sat(&[Lit::pos(i)]) {
             rep.dead.push(name.clone());
             let core = enc.unsat_core(&[Lit::pos(i)]);
-            rep.findings.push(err("E224", &file_of(name), format!(
-                "feature '{}' is dead — it can be selected in no valid configuration. Cause: {}",
-                name, enc.core_labels(&core))));
+            if unretired.as_mut().is_some_and(|u| u.is_sat(&[Lit::pos(i)])) {
+                rep.findings.push(warn("W241", &file_of(name), format!(
+                    "feature '{}' is in no product because of the retirement of {} — retire it too (`status: retired`) or change the constraint. Cause: {}",
+                    name, retired_in(&core), enc.core_labels(&core))));
+            } else {
+                rep.findings.push(err("E224", &file_of(name), format!(
+                    "feature '{}' is dead — it can be selected in no valid configuration. Cause: {}",
+                    name, enc.core_labels(&core))));
+            }
         } else if !sat.is_sat(&[Lit::neg(i)]) {
             rep.core.push(name.clone());
         }
@@ -2574,6 +2624,11 @@ pub fn check_feature_model_deep_with(elements: &[RawElement], cross: &crate::cro
                 .filter_map(|(feat, on)| enc.var_of.get(&feat).map(|&v| if on { Lit::pos(v) } else { Lit::neg(v) }))
                 .collect()
         };
+        // Judged as if no feature were retired: selecting a retired feature is E246 (ADR-SYS-FEATLIFE-001).
+        let sat: &mut crate::solver::Solver = match unretired.as_mut() {
+            Some(u) => u,
+            None => &mut sat,
+        };
         for (i, cfg) in elements.iter().enumerate().filter(|(_, e)| is(e, ElementType::Configuration)) {
             let Some(st) = ctx.stage(i) else { continue };
             let lits = assumptions(i, st);
@@ -2603,15 +2658,34 @@ pub fn check_feature_model_deep_with(elements: &[RawElement], cross: &crate::cro
     };
 
     // ── W021: dead elements (appliesWhen unsatisfiable under the feature model) ──
+    // W241 instead when the element is dead only because of a retirement (ADR-SYS-FEATLIFE-001
+    // decision 5), draft-suppressed; a FeatureDef's own death is reported above.
+    let unretired_cnf = (!enc.retired.is_empty()).then(|| enc.cnf_subset(&enc.without_retired()));
     for e in elements {
         let Some(aw) = elem_aw(e) else { continue }; // only elements WITH appliesWhen
         let mut cnf = enc.cnf();
         let Some(lit) = tseitin(&aw, &enc.var_of, &mut cnf) else { continue };
         cnf.add(vec![lit]); // assert appliesWhen true
         if !crate::solver::is_sat(&cnf, &[]) {
-            rep.findings.push(warn("W021", &e.file_path, format!(
-                "element '{}' is dead — its appliesWhen is unsatisfiable under the feature model (active in no valid configuration)",
-                disp(e))));
+            let by_retirement = unretired_cnf.as_ref().and_then(|base| {
+                let mut c = base.clone();
+                let l = tseitin(&aw, &enc.var_of, &mut c)?;
+                c.add(vec![l]);
+                Some(crate::solver::is_sat(&c, &[]))
+            }) == Some(true);
+            if !by_retirement {
+                rep.findings.push(warn("W021", &e.file_path, format!(
+                    "element '{}' is dead — its appliesWhen is unsatisfiable under the feature model (active in no valid configuration)",
+                    disp(e))));
+            } else if e.frontmatter.status.as_deref() != Some("draft") && !is(e, ElementType::FeatureDef) {
+                let mut names: Vec<String> = aw.operands().into_iter().filter(|o| enc.retired.contains(o)).collect();
+                names.sort();
+                names.dedup();
+                let names = if names.is_empty() { "a feature it depends on".to_string() } else { names.iter().map(|n| format!("'{n}'")).collect::<Vec<_>>().join(", ") };
+                rep.findings.push(warn("W241", &e.file_path, format!(
+                    "element '{}' is in no product because of the retirement of {} — remove the element or change its appliesWhen",
+                    disp(e), names)));
+            }
         }
     }
 
@@ -3479,6 +3553,9 @@ pub fn write_proofs(elements: &[RawElement], dir: &std::path::Path) -> std::io::
         return Ok(written); // void dominates
     }
     for (i, name) in enc.names.iter().enumerate() {
+        if enc.retired.contains(name) {
+            continue; // in no product by decision (ADR-SYS-FEATLIFE-001), not a finding to prove
+        }
         if !sat.is_sat(&[Lit::pos(i)]) {
             let mut c2 = cnf.clone();
             c2.add(vec![Lit::pos(i)]);

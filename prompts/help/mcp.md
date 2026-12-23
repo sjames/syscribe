@@ -572,7 +572,10 @@ configuration, a sidecar, a companion file).
   `{"op": "setMandatory", "feature", "mandatory"}`, `{"op": "setAbstract", "feature", "isAbstract"}`,
   `{"op": "move", "feature", "newParent"?}`, `{"op": "addConstraint"|"removeConstraint", "feature", "kind", "target"}`,
   `{"op": "setParameter", "feature", "parameter"}`, `{"op": "removeParameter", "feature", "name"}`,
-  `{"op": "removeBinding", "configuration", "feature", "name"}`, or a returned `undo` (`{"op": "restore", "files"}`).
+  `{"op": "removeBinding", "configuration", "feature", "name"}`,
+  `{"op": "setStatus", "feature", "status"}` (`proposed`/`active`/`deprecated`/`retired`; `active` drops the key and,
+  with `proposed`, any `replacedBy:`), `{"op": "setReplacedBy", "feature", "replacedBy": [...]}` (a deprecated or retired
+  feature only, `E258`; an empty list drops it; ADR-SYS-FEATLIFE-001), or a returned `undo` (`{"op": "restore", "files"}`).
   `featureDelta` says what the edit does to the model's validity (newly dead or
   false-optional features, a model made void, configurations made invalid); an edit that
   makes it worse is not written without `accept_worse:true` (`needsConfirmation`). A

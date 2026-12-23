@@ -151,7 +151,7 @@ fn print_feature_subtree(
         let indent = "  ".repeat(depth);
         let gk = fd.frontmatter.group_kind.as_deref().unwrap_or("optional");
         let n = configs_selecting(elements, q).len();
-        println!("{}- {} [{}] — selected in {}/{}", indent, q, gk, n, total);
+        println!("{}- {} [{}]{} — selected in {}/{}", indent, q, gk, lifecycle_mark(elements, fd), n, total);
         if fd.frontmatter.mandatory == Some(true) {
             println!("{}    mandatory: true", indent);
         }
@@ -168,6 +168,22 @@ fn print_feature_subtree(
             println!("{}    parameters: {}", indent, params.join(", "));
         }
         print_feature_subtree(Some(q.as_str()), depth + 1, children, elements, total);
+    }
+}
+
+/// ` [deprecated → X]` / ` [retired]` / ` [proposed]` for a feature that is not active
+/// (`ADR-SYS-FEATLIFE-001` decision 6); empty for an active one.
+fn lifecycle_mark(elements: &[RawElement], fd: &RawElement) -> String {
+    use syscribe_model::feature_lifecycle::{self as fl, Lifecycle};
+    let st = fl::status(fd);
+    if st == Lifecycle::Active {
+        return String::new();
+    }
+    let ends = fl::replacement_ends(elements, &fd.qualified_name);
+    if ends.is_empty() {
+        format!(" [{}]", st.name())
+    } else {
+        format!(" [{} → {}]", st.name(), ends.join(", "))
     }
 }
 
@@ -195,7 +211,7 @@ pub fn cmd_features(elements: &[RawElement], json: bool) {
             .iter()
             .map(|fd| {
                 let q = &fd.qualified_name;
-                json!({
+                let mut item = json!({
                     "qualifiedName": q,
                     "groupKind": fd.frontmatter.group_kind.as_deref().unwrap_or("optional"),
                     "mandatory": fd.frontmatter.mandatory,
@@ -204,7 +220,12 @@ pub fn cmd_features(elements: &[RawElement], json: bool) {
                     "parameters": param_names(fd),
                     "selectedIn": configs_selecting(elements, q).len(),
                     "totalConfigurations": total,
-                })
+                });
+                // additive (ADR-SYS-FEATLIFE-001): omitted for an active feature
+                if let Some(l) = syscribe_model::feature_lifecycle::lifecycle_json(elements, fd) {
+                    item["lifecycle"] = l;
+                }
+                item
             })
             .collect();
         println!(
@@ -344,6 +365,11 @@ pub fn cmd_feature(elements: &[RawElement], arg: &str, json: bool) {
         if !realisations.is_empty() {
             doc["realisations"] = json!(realisations);
         }
+        // additive (ADR-SYS-FEATLIFE-001 decision 6): omitted for an active feature
+        if let Some(mut l) = syscribe_model::feature_lifecycle::lifecycle_json(elements, fd) {
+            l["selectedBy"] = json!(syscribe_model::feature_lifecycle::selected_by(elements, q));
+            doc["lifecycle"] = l;
+        }
         println!("{}", serde_json::to_string_pretty(&doc).unwrap());
         return;
     }
@@ -351,6 +377,16 @@ pub fn cmd_feature(elements: &[RawElement], arg: &str, json: bool) {
     println!("# Feature: {}", q);
     println!();
     println!("- groupKind: {}", gk);
+    let lifecycle = syscribe_model::feature_lifecycle::lifecycle_json(elements, fd);
+    if let Some(l) = &lifecycle {
+        println!("- status: {}", l["status"].as_str().unwrap_or(""));
+        let list = |v: &serde_json::Value| v.as_array().map(|a| a.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join(", ")).unwrap_or_default();
+        if !list(&l["replacedBy"]).is_empty() {
+            let end = list(&l["replacement"]);
+            let chain = if end != list(&l["replacedBy"]) && !end.is_empty() { format!(" (end of the chain: {end})") } else { String::new() };
+            println!("- replacedBy: {}{chain}", list(&l["replacedBy"]));
+        }
+    }
     if fd.frontmatter.mandatory == Some(true) {
         println!("- mandatory: true");
     }
@@ -405,6 +441,11 @@ pub fn cmd_feature(elements: &[RawElement], arg: &str, json: bool) {
     println!("## Selected in");
     if selecting.is_empty() {
         println!("(no Configuration selects this feature)");
+    } else if lifecycle.is_some() {
+        // ADR-SYS-FEATLIFE-001 decision 6: by Configuration status, for a feature being withdrawn.
+        for (st, cs) in syscribe_model::feature_lifecycle::selected_by(elements, q) {
+            println!("- {st}: {}", cs.join(", "));
+        }
     } else {
         for c in &selecting {
             println!("- {}", c);

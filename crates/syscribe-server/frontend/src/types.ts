@@ -99,6 +99,10 @@ export interface FeatureMark {
     excludes?: string[];
     /** The parameter declarations as written (`name`, `type`, `range`, `default`, ...). */
     parameters?: Record<string, unknown>[];
+    /** The lifecycle of a feature that is not active (`ADR-SYS-FEATLIFE-001`); absent means active. */
+    status?: 'proposed' | 'deprecated' | 'retired';
+    /** The `replacedBy:` entries of a deprecated or retired feature, as qualified names. */
+    replacedBy?: string[];
 }
 
 /** A feature's state in the configurator: the user's choice (`selected`, `deselected`),
@@ -106,7 +110,7 @@ export interface FeatureMark {
 export type ConfigState = 'selected' | 'deselected' | 'forcedOn' | 'forcedOff' | 'free';
 
 /** The SAT analysis state of a feature (`feature_model::analysis_json`). */
-export type FeatureState = 'normal' | 'core' | 'dead' | 'falseOptional';
+export type FeatureState = 'normal' | 'core' | 'dead' | 'falseOptional' | 'retired';
 
 /** The tone of a `NodeMark` (`vis::ir::Tone`): already folded into `style`. */
 export type MarkTone = 'ok' | 'warn' | 'bad' | 'neutral';

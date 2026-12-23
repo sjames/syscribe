@@ -20,6 +20,11 @@ covers a cross-tier constraint (the consolidated selections are fixed facts; the
 lower feature trees are not explored).
 The realisation-stage checks (`realisedAt:` and the build stage against the windows of what
 they consume: E765, W758, E766; GH #616) belong to `validate`, not to feature-check.
+Feature lifecycle (ADR-SYS-FEATLIFE-001): --deep, --count and --enumerate deselect every
+`status: retired` feature. A retired feature is never E224; a feature or element that is in
+no product only because of a retirement is W241 (naming the retired feature) in place of
+E224/W021. W011 and W024 skip retired features. The per-Configuration lifecycle checks
+(E246, W236, W237) belong to `validate`.
 
 ## OPTIONS
     --deny <CODES>         Treat the listed warning codes as gate failures (exit 2);

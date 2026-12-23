@@ -102,3 +102,39 @@ fn the_tool_is_hidden_and_rejected_in_read_only_mode() {
     assert!(raw["isError"] == true || raw.get("error").is_some(), "{raw}");
     assert!(!r.join("F/X.md").exists());
 }
+
+/// TC-TRS-FEATLIFE-006 (REQ-TRS-FEATLIFE-006 #browser): the browser's Edit mode and `edit_feature` set a feature's
+/// `status:` and `replacedBy:` through the guarded write, and refuse what `E007`/`E258` would reject.
+#[test]
+fn status_and_replaced_by_are_edited_through_the_guarded_write() {
+    let r = model();
+    let mut mcp = Mcp::start(&r);
+    mcp.initialize();
+    let read = |r: &Path| std::fs::read_to_string(r.join("F/Car/Engine/Petrol.md")).unwrap();
+
+    // replacedBy on an active feature, or an unknown status: refused, nothing written.
+    let refused = mcp.call_tool("edit_feature", json!({"edit": {"op": "setReplacedBy", "feature": "FEAT-PETROL", "replacedBy": ["FEAT-ELECTRIC"]}, "dry_run": false}));
+    assert_eq!(refused["written"], false, "{refused}");
+    assert!(refused["reason"].as_str().unwrap().contains("E258"), "{refused}");
+    let refused = mcp.call_tool("edit_feature", json!({"edit": {"op": "setStatus", "feature": "FEAT-PETROL", "status": "obsolete"}, "dry_run": false}));
+    assert_eq!(refused["written"], false, "{refused}");
+    assert!(!read(&r).contains("status:"));
+
+    let res = mcp.call_tool("edit_feature", json!({"edit": {"op": "setStatus", "feature": "FEAT-PETROL", "status": "deprecated"}, "dry_run": false}));
+    assert_eq!(res["written"], true, "{res}");
+    assert!(read(&r).contains("status: deprecated"));
+    let res = mcp.call_tool("edit_feature", json!({"edit": {"op": "setReplacedBy", "feature": "FEAT-PETROL", "replacedBy": ["F::Car::Engine::Electric"]}, "dry_run": false}));
+    assert_eq!(res["written"], true, "{res}");
+    assert!(read(&r).contains("FEAT-ELECTRIC"), "spelled by its stable id: {}", read(&r));
+    // A deprecated feature changes no analysis.
+    assert_eq!(res["featureDelta"]["worsens"], false, "{res}");
+
+    // Back to active drops replacedBy too (only a deprecated or retired feature carries it).
+    let res = mcp.call_tool("edit_feature", json!({"edit": {"op": "setStatus", "feature": "FEAT-PETROL", "status": "active"}, "dry_run": false}));
+    assert_eq!(res["written"], true, "{res}");
+    assert!(!read(&r).contains("status:") && !read(&r).contains("replacedBy"), "{}", read(&r));
+
+    // Retiring Charger makes Electric (which requires it) dead: the edit is held for confirmation.
+    let held = mcp.call_tool("edit_feature", json!({"edit": {"op": "setStatus", "feature": "FEAT-CHARGER", "status": "retired"}, "dry_run": false}));
+    assert_eq!(held["needsConfirmation"], true, "{held}");
+}

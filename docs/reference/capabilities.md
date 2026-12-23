@@ -56,6 +56,7 @@ table or key, `type:` an element type, `value:` a value form of an existing fiel
 | `entryValuePlaceholders` | 0.67.0 | `value:features[].value{{}}`<br>`value:features[] same-name entries gated by appliesWhen` | GH #601, #625 |
 | `evidenceTransfer` | 0.67.0 | `config:[results] transfer` | GH #584 |
 | `featureExports` | 0.67.0 | `Package.exports`<br>`LibraryPackage.exports` | GH #618, ADR-SYS-HPLE-002 |
+| `featureLifecycle` | 0.67.0 | `FeatureDef.status`<br>`FeatureDef.replacedBy`<br>`FeatureModel.featureTree[].status`<br>`FeatureModel.featureTree[].replacedBy` | GH #620, ADR-SYS-FEATLIFE-001 |
 | `filelessBaselines` | 0.67.0 | `Package.elementBaselines` | GH #573 |
 | `linkProvenance` | 0.67.0 | `*.linkProvenance`<br>`*.elementLinkProvenance`<br>`config:[traceability] require_reviewed_links`<br>`config:[traceability] unattributed_links` | GH #552, #575 |
 | `oneSidedRange` | 0.67.0 | `value:AttributeDef.range=[lo, *)\|(*, hi]\|lo..*\|*..hi`<br>`value:features[].range=[lo, *)\|(*, hi]\|lo..*\|*..hi` | GH #628 |

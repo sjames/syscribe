@@ -105,6 +105,7 @@ or `syscribe help --search <keyword>` to find a command by what it does.
     What the system must enforce     syscribe -m model/ residual --config C   (the requires/excludes/group/parameter constraints open choices can break, each with an example or `unknown`)
     Warn on late-bound constraints   .syscribe.toml: [variability] residual_constraints = true  ->  validate raises W756 for a staged, non-draft Configuration with such constraints; gate with --deny W756
     What an element leaves open      syscribe -m model/ show <Elem> --config C   (each entry's binding at C's stage: open values and undecided gates marked; --json: entryBindings)
+    Deprecate or retire a feature    syscribe -m model/ set FEAT-X status=deprecated; set FEAT-X replacedBy.add FEAT-Y   (W236 on review/approved/released products still selecting it; later status=retired: E246 where still selected, W241 what it makes dead; feature FEAT-X lists the products to migrate)
     Say when code accepts a decision realisedAt: compile|load|runtime on the design element (typedBy:/supertype: inherit it); validate: E765 realised before the window opens, W758 window reaches past it, E766 a staged Configuration leaves it open; show <Elem> lists what it consumes
     Build variables of a staged conf syscribe -m model/ build-config --config C --format env [--allow-open]   (undecided features / open parameters are named on stderr, not written; [variability] build_stage sets when the build reads them, default compile)
 

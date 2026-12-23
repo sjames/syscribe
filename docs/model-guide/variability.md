@@ -615,6 +615,34 @@ Features (qualified name or `FEAT-*` id) and parameters (dotted `<FeatureDef>.<p
 
 See `examples/hple-multitier/` for a complete 3-tier worked example (vehicle ← battery-pack ← battery-cell), including the fully-closed and deliberately-incomplete (`W513`-demonstrating) cases.
 
+### Feature lifecycle — deprecating and retiring a feature (ADR-SYS-FEATLIFE-001)
+
+A feature is withdrawn in steps, never by deleting it while products still select it. A `FeatureDef` (or a `featureTree:` entry) takes an optional `status:`:
+
+| `status:` | Meaning | What `validate` says |
+|---|---|---|
+| `proposed` | under review, not yet for released products | `W237` when an `approved` or `released` Configuration selects it |
+| `active` (default, also when absent) | in use | — |
+| `deprecated` | still valid, being phased out; name its successor in `replacedBy:` | `W236` when a `review`, `approved` or `released` Configuration selects it, naming the replacement |
+| `retired` | in no product | `E246` when any Configuration that is not itself `retired` selects it; `W241` for what it makes dead |
+
+```yaml
+# Features/_index.md
+type: FeatureModel
+name: Features
+featureTree:
+  - name: Sensors
+    groupKind: or
+  - name: Sensors.Lidar
+    status: deprecated
+    replacedBy: [Sensors.Radar]   # a FeatureDef, not retired, not itself (E258); only on deprecated/retired
+  - name: Sensors.Radar
+```
+
+The status is the feature's own: children do not inherit it, so retiring a group leaves its members `active` and `validate` raises `W241` on each (a member below a retired feature is in no product) until they are retired too or moved. The checks read each Configuration's **effective** selection, so a Configuration that selects a child of a retired feature selects the retired feature by implication and gets `E246` saying so. Every analysis — `feature-check --deep`, `--count`, `--enumerate`, `configure` and the browser configurator — treats a retired feature as deselected: it is never `E224` (it is dead by decision), a feature or element dead only because of it is `W241` instead of `E224`/`W021`, and `W011`/`W024` skip it. `features` marks it (`[deprecated → Radar]`), `feature`/`show` list the products that still select it grouped by their status, and the generator request carries `lifecycle` for a feature that is not active (absent for an active one, so the `contractHash` of a model without lifecycle is unchanged). Change it with `set FEAT-X status=deprecated`, `set FEAT-X replacedBy.add FEAT-Y`, or the browser editor's **Status** control.
+
+ISO/IEC 26580 and 26550 define no lifecycle for a feature; pure::variants and FeatureIDE leave it to user attributes, which the tool does not check against the products. Syscribe makes it a checked field so the migration of the products is visible and gateable (`--deny W236`).
+
 ## Terminology { #terminology }
 
 Syscribe's product-line words, and what ISO/IEC 26580:2021 (*feature-based product line engineering*) and the common PLE tools call the same thing. A term in the ISO column is a defined term of that standard, with its clause; a dash means the standard defines no term for it. Tool terms are marked with the tool; *(academic)* marks a term from the research literature that no standard defines. The FeatureIDE, pure::variants and Kconfig entries follow the term map in `ADR-SYS-CFGVAL-001` where it has one.
@@ -642,6 +670,7 @@ The two meet only where a usage entry is gated by a PLE feature (`appliesWhen:` 
 | `appliesWhen:` on an element, package or usage entry | **variation point** (3.20) — the identified content plus its mapping from feature selections | presence condition *(academic: Czarnecki and Antkiewicz 2005)*; restriction (pure::variants) |
 | projection (`--config`, `export --config`, `build-config`, generators) | **PLE factory configurator** (3.12) | configurator (Gears); transformation (pure::variants) |
 | the projected model / generated files of one Configuration (the 100% model) | **product asset instance** (3.14) | 100% model *(academic)* |
+| `status: deprecated`/`retired`, `replacedBy:` on a `FeatureDef` | — | user attributes (pure::variants, FeatureIDE) |
 | feature `parameters:` | — (no term; 3.5 says *feature options*) | feature attributes (pure::variants, FeatureIDE extended feature models) |
 | `derivedFrom:` between Configurations — a staged chain | — | staged configuration by specialization *(academic: Czarnecki, Helsen and Eisenecker 2005)*; multistage configuration tree (Gears) |
 | `derivedFrom:` between Configurations — unstaged, with `overrides:` | — | VDM inheritance (pure::variants; an inherited selection cannot be changed there); defconfig fragments, "redefined by fragment" (Kconfig `merge_config.sh`) |

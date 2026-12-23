@@ -134,6 +134,35 @@
     },
     "schemaVersion": {
       "const": "1.0"
+    },
+    "retired": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "ADR-SYS-FEATLIFE-001: every retired feature (deselected in every product, so never free). Present only when a feature is retired."
+    },
+    "deprecated": {
+      "type": "array",
+      "description": "ADR-SYS-FEATLIFE-001: every deprecated feature with the ends of its replacement chain. Present only when a feature is deprecated.",
+      "items": {
+        "type": "object",
+        "required": [
+          "feature",
+          "replacement"
+        ],
+        "properties": {
+          "feature": {
+            "type": "string"
+          },
+          "replacement": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
     }
   }
 }

@@ -38,6 +38,12 @@ fixed, or default — and the stage it was bound at (`bindingStage:`, ADR-SYS-BT
 contains the stage (a feature with no window is unrestricted); an unknown stage is a
 usage error. `--json` then carries `stage`. See `residual` for what remains open.
 
+Feature lifecycle (ADR-SYS-FEATLIFE-001): a `retired` feature is deselected in every product, so
+it is never offered as forced or free, and a Configuration that selects one is unsatisfiable with
+the conflict `feature 'X' is retired` (`validate` reports it as `E246`). The text lists
+`- retired (deselected in every product): …` and `- deprecated: X — use Y`; `--json` carries
+`retired` (qualified names) and `deprecated` (`[{feature, replacement}]`) when there are any.
+
 ## EXAMPLES
     syscribe -m model/ configure CONF-UAV-DELIVERY-001
     syscribe -m model/ configure CONF-UAV-DELIVERY-001 --open --json

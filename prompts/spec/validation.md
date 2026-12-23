@@ -11,7 +11,7 @@
 | `E004` | A required field is absent |
 | `E005` | `type:` value is not in the element type inventory nor a type declared in `[types]` of `.syscribe.toml`; the message lists the declared types (or says none are declared and how to declare one) |
 | `E006` | `id:` present but does not match the required pattern for the element type |
-| `E007` | `status:` value is not in the allowed enum for the element type |
+| `E007` | `status:` value is not in the allowed enum for the element type (on a `FeatureDef` or `featureTree:` entry: `proposed`, `active`, `deprecated`, `retired`; absent means `active`, ADR-SYS-FEATLIFE-001) |
 | `E008` | `testLevel:` is not in `L1`–`L5` |
 | `E009` | `silLevel:` is not an integer in 1–4 |
 | `E010` | `asilLevel:` is not `QM`, `A`–`D` (or decomposition notation such as `B(D)`); the message lists the valid values |
@@ -750,7 +750,7 @@ The `lint-docs` command scans external `.md`/`.svg` docs, and the other text fil
 | `E229` | A dependent's `bindingTime:` window closes **before** the window of a value it depends on opens — a parameter against the sibling in its `derivedFrom:` expression or its driver (the parameter whose `drives:` names it, or a deprecated `bindTo:` target), a feature against a feature it `requires:` (§9.7). Checked only when both ends declare a window. Emitted by `validate` and `feature-check` (once per command). |
 | `E230` | A `FeatureDef`'s or parameter's `bindingTime:`/`latestBindingTime:`, or a design element's `realisedAt:`, is not a stage of the effective binding-time vocabulary — `compile`/`load`/`runtime` plus any declared in `[bindingTimes]` (§9.7) |
 | `E223` | (`feature-check --deep`) feature model is **void** — no valid configuration exists |
-| `E224` | (`feature-check --deep`) a **dead feature** — selectable in no valid configuration |
+| `E224` | (`feature-check --deep`) a **dead feature** — selectable in no valid configuration. A `retired` feature is deselected by decision and never reported; a feature dead only because of a retirement is `W241` |
 | `E225` | (`feature-check --deep`) a `Configuration` is not a valid model of the feature model's structural constraints (mandatory/group/cardinality/parent), found by the solver — reported only where none of `E216`/`E217`/`E218`/`E244` is (it is still listed as invalid); a staged `Configuration` with open features is judged by `E758` instead, a `draft` one only when no value of the features it does not name fits. With `subConfigurations:`, the selections of each `Configuration`'s consolidated lower tiers are fixed facts, so a cross-tier `requires:`/`excludes:` it breaks is also `E225`; the lower feature trees are not explored (`E223`/`E224`/`W018` cover the model's own features) (`REQ-TRS-HPLE-006`) |
 | `E226` | (`validate --config`) an active element's structural reference escapes the configuration (target inactive in this variant) |
 | `E227` | (`feature-check --deep`) a structural reference is provably violable: a valid configuration activates the source without the target |
@@ -777,12 +777,14 @@ The `lint-docs` command scans external `.md`/`.svg` docs, and the other text fil
 | `E245` | (§9.8) a `Configuration`'s `overrides:` is not a list of strings, or, in a model with a feature model, an entry names no `FeatureDef` or declared parameter (a key reached only through `subConfigurations:` is not part of the `derivedFrom:` chain and cannot be overridden) (GH #626) |
 | `E238` | (`validate`) a `Configuration` names an abstract feature (`isAbstract: true`) in `features:`, selected or not: an abstract feature is not a choice, it follows from the concrete features |
 | `E239` | (`validate`) a `Configuration`'s `features:` key does not resolve to a `FeatureDef`, so it selects nothing; the message names the accepted forms and the closest feature |
+| `E246` | (`validate`) a `Configuration` whose status is not `retired` (drafts included) selects a `retired` feature in its effective selection — named, or implied by a selected descendant or as a mandatory member, which the message names; a retired feature is in no product (ADR-SYS-FEATLIFE-001) |
+| `E258` | (`validate`) a `FeatureDef`'s `replacedBy:` is malformed (not a reference or a list of them), names no `FeatureDef`, the feature itself or a `retired` feature, or is set on a `proposed`/`active` feature — only a `deprecated` or `retired` feature names a replacement (ADR-SYS-FEATLIFE-001) |
 
 ## Product Line Engineering warnings (W011–W027, W048)
 
 | Code | Condition |
 |---|---|
-| `W011` | `FeatureDef` with `groupKind: optional` selected in zero `Configuration` files |
+| `W011` | `FeatureDef` with `groupKind: optional` selected in zero `Configuration` files (not raised for a `retired` feature) |
 | `W012` | `FeatureDef` with `groupKind: optional` and no `mandatory: true` selected in every `Configuration` |
 | `W013` | **Retired** — never emitted. Was the §9.9 hint "component feature with no `contributesTo:`" (`ADR-SYS-HPLE-002`). The number is not reused. |
 | `W014` | `parameterConstraint` has `appliesWhen:` referencing a feature not in any `Configuration` |
@@ -792,15 +794,18 @@ The `lint-docs` command scans external `.md`/`.svg` docs, and the other text fil
 | `W018` | (`feature-check --deep`) a **false-optional** feature — declared `optional` but forced selected whenever its parent is |
 | `W019` | (`validate --config`) an active element's traceability reference escapes the configuration (target inactive in this variant); `satisfies:` of an inactive Requirement is exempt |
 | `W020` | (`feature-check --deep`) a traceability reference is provably violable across some valid configuration |
-| `W021` | (`feature-check --deep`) a dead element — its `appliesWhen` is unsatisfiable under the feature model |
+| `W021` | (`feature-check --deep`) a dead element — its `appliesWhen` is unsatisfiable under the feature model (dead only because of a retired feature: `W241`) |
 | `W253` | (`feature-check --deep`) an alternative group (same-name `features:` entries, one at least gated) has, in some valid product found by the SAT engine, two active entries, or none while its element is active; the message gives a witness selection (§9.10, GH #601) |
 | `W022` | (`feature-check --deep`) a requirement active in some configuration but covered in none |
 | `W238` | **Retired** (0.50.0) — no longer emitted: an abstract feature's value in a configuration is derived from the concrete selection, so an `appliesWhen:` that names one is meaningful |
 | `W239` | (`feature-check`) an abstract feature with no children: it groups nothing |
+| `W236` | (`validate`) a `review`, `approved` or `released` `Configuration` selects a `deprecated` feature in its effective selection (named or implied, which the message says); the message names the replacement (`replacedBy:`, followed to the end of the chain). Gate with `--deny W236` (ADR-SYS-FEATLIFE-001) |
+| `W237` | (`validate`) an `approved` or `released` `Configuration` selects a `proposed` feature in its effective selection: no released product should rely on a feature still under review (ADR-SYS-FEATLIFE-001) |
+| `W241` | (`validate`, `feature-check --deep`) what a retirement makes dead: a feature that is not retired below a `retired` feature or whose `requires:` names one, and a non-draft element whose own `appliesWhen:` is false once every retired feature is deselected (`validate`, three-valued); `feature-check --deep` reports every feature or element that is in no product with the retirements but is without them, in place of `E224`/`W021`. The message names the retired feature (ADR-SYS-FEATLIFE-001) |
 | `W234` | (§9.8) a `Configuration` overrides an inherited decision it does not declare: an own `features:` entry, or a `parameterBindings:` entry (numbers compared by value), gives a key a different value than the nearest `derivedFrom:` ancestor that authors it, and the Configuration's own `overrides:` does not list the key; the message names the ancestor, its value and the entry to add. Restating the value, or setting a key no ancestor authors (one the base only implied or left undecided), is not an override. Raised for every status; gate with `--deny W234`. An override of a staged ancestor's decision is `E754` instead (GH #626) |
 | `W235` | (§9.8) an `overrides:` entry overrides nothing: the Configuration does not set the key, sets it to the value the nearest ancestor authoring it gave, no `derivedFrom:` ancestor authors it, or the Configuration has no `derivedFrom:` (GH #626) |
 | `W240` | (`feature-check`) the model has more features than the deep-analysis limit (5000), so abstract features' derived values are not computed and an `appliesWhen:` on one reads false |
-| `W024` | (`feature-check`) an orphan `FeatureDef` — referenced by no `appliesWhen:` and selected by no `Configuration` (gates nothing, ships in nothing); gate with `--deny W024` |
+| `W024` | (`feature-check`) an orphan `FeatureDef` — referenced by no `appliesWhen:` and selected by no `Configuration` (gates nothing, ships in nothing); not raised for a `retired` feature; gate with `--deny W024` |
 | `W025` | (`validate`, `feature-check`) a `parameterConstraints` violation (as `E221`) where the constraint declares `severity: warning`; gate with `--deny W025` |
 | `W026` | (`validate`) a `Package` declares `appliesWhen:` but gates no projectable element (empty subtree); gate with `--deny W026` |
 | `W245` | As `E243`, for a draft or review element |
