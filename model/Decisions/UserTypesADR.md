@@ -7,6 +7,11 @@ tags:
   - user-types
   - config
   - extensibility
+amendments:
+  - date: 2026-12-23
+    by: sjames
+    reason: Built-in names Asset/Document are reserved; the worked example uses Possession/Paperwork. Guarded writes refuse a new E770/E771/E004 on a declared type.
+    kind: clarification
 ---
 
 ## Context
@@ -416,3 +421,11 @@ The owner chose the recommended option on every question on 2026-12-23.
 7. **Baselines:** the manifest records a digest of `[types]` and `[linkTypes]`; `baseline verify`
    warns when it changed.
 8. **Life profile:** ships first as `examples/life/`, then as `init --profile life`.
+
+## Addendum (2026-12-23): built-in names are reserved
+
+`Asset` and `Document` are built-in types, so the worked example's `Asset` and `Document` cannot be
+declared (a declared name may not reuse a built-in type name). The example model and tests use
+`Possession` (`POS`) and `Paperwork` (`DOC`) instead. A write through the guarded-write engine (MCP
+`create_element`/`update_element`, web routes) that introduces a new `E770`, `E771` or `E004` on a
+declared-type element is refused, like the CLI `set` (owner decision 2026-12-23).
