@@ -6268,7 +6268,7 @@ Each entry in a `FeatureDef`'s `parameters:` list is a map with the following fi
 | `isFixed` | bool | optional | `false` | If `true`, the parameter value is fixed by the feature definition itself (the `default` or `value` field) and may not be overridden in a `Configuration`. Validation error if a `Configuration` attempts to bind it. |
 | `isRequired` | bool | optional | `false` | If `true` and `isFixed: false`, every `Configuration` that selects this feature must explicitly bind this parameter. Validation warning `W017` if absent. |
 | `value` | scalar | optional | absent | The fixed value, used when `isFixed: true`. Equivalent to `default` + `isFixed: true`. |
-| `derivedFrom` | string | optional | absent | An opaque expression string (evaluated in the context of other parameters of the same feature) whose value is computed rather than bound. When present, the parameter is automatically `isFixed: true` and may not be bound in a `Configuration`. |
+| `derivedFrom` | string | optional | absent | An expression (bare names are parameters of the same feature; `<feature>.<param>` names another feature's, see *Derived parameter evaluation*) whose value is computed rather than bound. When present, the parameter is automatically `isFixed: true` and may not be bound in a `Configuration`. |
 | `bindTo` | string | optional | absent | For component-level `FeatureDef` only: qualified path `SystemFeatures::<Feature>::<paramName>` of a system-level parameter to which this parameter is **propagated**. When a system `Configuration` binds the system parameter, the resolved component parameter inherits the same value. The component parameter may still specify its own `range:` as a narrowing constraint; validation error `E202` if the propagated value falls outside the narrower range. |
 | `isArray` | bool | optional | `false` | If `true`, the parameter value is a YAML list of the declared `type`. Used for multi-valued parameters (e.g., a list of rotor positions in degrees). |
 | `bindingTime` | enum | optional | absent | **When** the parameter's value is resolved, from the product-line-engineering binding-time triad, ordered earliest→latest: `compile` (build / code generation) · `load` (deployment / installation / startup) · `runtime` (dynamically, while the system runs). See *Binding time* below. An unrecognised value is `E230`. |
@@ -6282,7 +6282,7 @@ Each entry in a `FeatureDef`'s `parameters:` list is a map with the following fi
 |---|---|---|
 | **Configurable** | `isFixed: false`, no `derivedFrom` | Must be bound (if `isRequired: true`) or uses `default` in each selecting `Configuration`. |
 | **Fixed** | `isFixed: true` or `value:` present | Value is part of the feature definition. `Configuration` must not bind it. |
-| **Derived** | `derivedFrom: "<expr>"` | Value is computed from sibling parameters. Implicitly fixed. |
+| **Derived** | `derivedFrom: "<expr>"` | Value is computed from sibling (or other features') parameters. Implicitly fixed. |
 | **Propagated** | `bindTo: "<system param path>"` | Component parameter inherits value from its bound system-level parameter. |
 | **Array** | `isArray: true` | Value is a YAML list. `range:` applies per element. |
 
@@ -6407,10 +6407,12 @@ the system-level feature parameter.
 
 ### Derived parameter evaluation
 
-`derivedFrom:` is an opaque expression evaluated against the parameters of the same `FeatureDef`. The expression language is intentionally unspecified here — tools may support OCL, a simple arithmetic subset, or a custom language. The key semantics are:
+`derivedFrom:` is an expression in the language of `syscribe eval` (GH #490), evaluated over the Configuration's effective parameter values. The key semantics are:
 
-- All referenced names must be parameters of the same `FeatureDef`.
-- The expression is evaluated after all configurable parameters are bound, before cross-feature constraints are checked.
+- A bare name (`gain * 2`) is a parameter of the same `FeatureDef`; a bare name that is both a sibling parameter and an enumeration literal or a calculation is the sibling (GH #634).
+- `<feature>.<param>`, with the feature named by its qualified name or `FEAT-` id (`Features::Radio.gain`), is a parameter of that feature, which may be another feature.
+- Any other name is evaluated as in `syscribe eval`: a calculation by name or an enumeration literal.
+- The expression is evaluated after all configurable parameters are bound, before cross-feature constraints are checked; an expression that does not parse, or fails for a Configuration whose inputs all have values, is `E248`.
 - Circular derivation (parameter A derived from B, B derived from A) is a validation error `E207`.
 
 ---
