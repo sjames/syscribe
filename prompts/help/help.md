@@ -23,6 +23,13 @@ names and spec sections, and prints the matching line of each.
 claim work, compare variants, gate CI) to commands. `help <code>` (e.g. `help E106`) is
 `explain <code>`.
 
+**A model's own vocabulary.** Given a model (`-m`, `SYSCRIBE_MODEL` or a `.syscribe.toml`
+above the working directory), `help <Type>` also describes a type the model declares in
+`[types.<Name>]` (its identity, lifecycle, typed fields and links; ADR-SYS-USERTYPE-001),
+`help --search` and `help tasks` include the declared types, and `help <MetadataDef>`
+describes one of the model's stereotypes: what it annotates, its tagged values and how to
+apply it (`template <Type> --stereotype <MetadataDef>`).
+
 A mistyped command or topic lists the three nearest commands with their purpose.
 
 ## GLOBAL WRITE OPTIONS

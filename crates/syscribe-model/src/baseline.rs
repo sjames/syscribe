@@ -248,6 +248,11 @@ pub struct Manifest {
     pub element_count: usize,
     pub readiness: Readiness,
     pub elements: Vec<ManifestElement>,
+    /// `blake3:` digest of the model's `[types]` and `[linkTypes]` tables when sealed
+    /// (ADR-SYS-USERTYPE-001): `baseline verify` warns when the vocabulary changed since. Absent
+    /// when the model declares neither.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vocabulary_digest: Option<String>,
 }
 
 impl Manifest {
@@ -302,6 +307,7 @@ impl Manifest {
             element_count,
             readiness: Readiness { errors, warnings, element_counts_by_type: counts, evidence_transfer: None },
             elements,
+            vocabulary_digest: None,
         }
     }
 

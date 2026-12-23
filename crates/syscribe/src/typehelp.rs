@@ -407,6 +407,26 @@ fn value_ref_notes(ty: &str) -> Option<&'static str> {
 /// The `help tasks` page: intents mapped to commands.
 pub const TASKS: &str = include_str!("../../../prompts/help/tasks.md");
 
+/// The `help tasks` lines for the declared project element types of the model given with -m
+/// (ADR-SYS-USERTYPE-001); empty without any.
+pub fn user_type_tasks(reg: &syscribe_model::user_types::UserTypeRegistry) -> String {
+    if reg.is_empty() {
+        return String::new();
+    }
+    let mut o = String::from("
+## Project element types (declared in .syscribe.toml)
+
+");
+    for t in reg.types() {
+        let _ = writeln!(o, "author a {n}:  syscribe -m <root> template {n}{id}", n = t.name, id = t.id_prefix.as_ref().map(|p| format!("   (id: syscribe -m <root> next-id {p}-<AREA>)")).unwrap_or_default());
+        let _ = writeln!(o, "list {n}s:     syscribe -m <root> list {n} [--where custom.<field>…]", n = t.name);
+    }
+    let _ = writeln!(o, "describe one: syscribe -m <root> help <Type>;  all of them: syscribe -m <root> types");
+    let _ = writeln!(o, "set a field:  syscribe -m <root> set <element> custom.<field>=<value>   (checked against the declaration)");
+    let _ = writeln!(o, "after a rename in [types]: syscribe -m <root> types migrate [--dry-run]");
+    o
+}
+
 /// One search result.
 pub struct Hit {
     pub kind: &'static str,
@@ -471,6 +491,19 @@ pub fn search(keyword: &str) -> Vec<Hit> {
         if all(t) {
             let score = if t.eq_ignore_ascii_case(keyword) { 90 } else { 50 };
             hits.push(Hit { kind: "type", name: t.to_string(), line: format!("element type — `syscribe help {t}`"), score });
+        }
+    }
+    // Declared project element types of the model given with -m (ADR-SYS-USERTYPE-001).
+    for t in crate::help::user_types().types() {
+        let text = format!("{} {}", t.name, t.description.as_deref().unwrap_or(""));
+        if all(&text) || t.fields.iter().any(|f| all(&f.name)) {
+            let score = if t.name.eq_ignore_ascii_case(keyword) { 90 } else { 50 };
+            hits.push(Hit {
+                kind: "type",
+                name: t.name.clone(),
+                line: format!("project element type — {} `syscribe help {}`", t.description.as_deref().unwrap_or(""), t.name),
+                score,
+            });
         }
     }
     for (sec, text) in crate::spec::SECTIONS {

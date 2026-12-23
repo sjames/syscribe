@@ -9,7 +9,7 @@
 | `E002` | YAML frontmatter is not valid YAML 1.2 |
 | `E003` | **RETIRED** — never emitted. There is no strict mode; an unrecognised top-level frontmatter key is the warning `W047`. |
 | `E004` | A required field is absent |
-| `E005` | `type:` value is not in the element type inventory |
+| `E005` | `type:` value is not in the element type inventory nor a type declared in `[types]` of `.syscribe.toml`; the message lists the declared types (or says none are declared and how to declare one) |
 | `E006` | `id:` present but does not match the required pattern for the element type |
 | `E007` | `status:` value is not in the allowed enum for the element type |
 | `E008` | `testLevel:` is not in `L1`–`L5` |
@@ -868,6 +868,20 @@ Dormant unless `[results] transfer` is set; see `docs/model-guide/evidence-trans
 | `W618` | warning | two Configurations hold direct records for the same key (test, scenario, environment) of a TestCase whose stored slices are identical (`ADR-SYS-EVXFER-001`, `[results] transfer` on), and one records `pass` while the other records `fail`: the model misses a difference between the products, or the test is not deterministic. Also a global (config-less) record and a Configuration's direct record of the same key that disagree when the TestCase's slice is the same in every complete Configuration (`ADR-SYS-EVXFER-002` rule 9; named `global`). One finding per key, on the TestCase, naming both. Not raised with transfer `off`, for a `transferable: false` TestCase (between Configurations), or for a staged Configuration (REQ-TRS-EVXFER-006, REQ-TRS-EVXFER-009) |
 | `W619` | warning | a malformed `[results] transfer` / `transfer_max_asil` / `transfer_max_sil` / `transfer_max_dal` entry in `.syscribe.toml` (the default applies), or a `transferable:` on a TestCase that is not `true`/`false` (read as false) (REQ-TRS-EVXFER-006) |
 | `W620` | warning | with `[results] transfer` on, a non-draft TestCase's global (config-less, `ingest-results` without `--config`) `pass` or `waived` verdict is withheld from at least one Configuration because its verification slice is not the same in every complete Configuration that contains it (`ADR-SYS-EVXFER-002`): a result that names no product counts only on an invariant slice. One finding per TestCase, naming the Configurations and the first differing slice member. Failure-class verdicts always count and raise nothing. Fix: ingest per Configuration (`ingest-results --config`, or `results attach --config <CONF>` for stored evidence), or make the slice the same. Not raised with transfer `off` (REQ-TRS-EVXFER-009) |
+
+## User-defined element types (E770, E771, W770–W772, ADR-SYS-USERTYPE-001)
+
+Dormant unless `.syscribe.toml` declares `[types]`. `syscribe -m <root> types` lists the declared vocabulary.
+
+| Code | Condition |
+|---|---|
+| `W770` | A `[types.<Name>]` declaration in `.syscribe.toml` is malformed — a name that is not UpperCamel, reuses a built-in element type, a declared link type or another declared name (case-insensitively, `renamedFrom` included); an `idPrefix` that is malformed or already a built-in, declared or `[ids.prefixes]` prefix; bad `statuses`, `links` (an undeclared link type), `traceLinks` (only `satisfies`, `refines`, `allocatedTo`, `dependsOn`), `sysmlKind`, `home`, `renamedFrom` or `renamed`; or a field with an unknown `type`, a `values` list on a non-enum, a bad `unit`/`range`/`pattern`/`default` — the declaration is ignored as a whole, so its elements raise `E005`. An unknown key (in the declaration or a field) is also `W770` (key ignored, declaration kept) |
+| `E770` | A `custom_fields:` value on an element of a declared type is not of its declared field type: not a string/integer/number/boolean, not a `YYYY-MM-DD` date or RFC 3339 date-time, not one of an enum's `values`, not a username (and with a `[users]` roster, not on it), a number whose unit is not convertible to the declared unit, out of `range`, not matching `pattern`, or a list on a non-list field |
+| `E771` | An element of a declared type holds a `links:` key its declaration's `links` does not admit, or a built-in relationship field (`satisfies`, `refines`, `allocatedTo`, `dependsOn`, `verifies`, `derivedFrom`, …) its `traceLinks` does not admit |
+| `W771` | An element of a declared type carries a `custom_fields:` key its declaration does not declare (unless `openFields = true`; `mg_*` keys are exempt), or a top-level field that is neither a common field (`id`, `name`, `status`, `tags`, `extRef`, `metadata`, `links`, `custom_fields`, …) nor admitted — instead of `W047` |
+| `W772` | An element uses a former name: a type in the declaration's `renamedFrom`, a field or status in its `renamed` table. Accepted under the new name; `types migrate` rewrites it |
+
+The built-in codes apply to declared types as to built-in ones: `E005` lists the declared types; `E004` an absent `id`/`name` on an id-identified type or a `required` field with no `default`; `E006` an id not matching `^<idPrefix>(-[A-Z0-9]{2,12})*-[0-9]{3,8}$` (or an `[ids.prefixes]` extra); `E101` a duplicate id; `E007` a status outside the declared `statuses` (any status on a type with `statuses = []`); `W046` accepts a declared id-identified type as an `[ids.prefixes]` key; `E318` and `[linkTypes]` `sourceTypes`/`targetTypes` accept declared type names.
 
 ## User-defined link types (E630–E636, W630, W631, ADR-SYS-LINKTYPE-001)
 

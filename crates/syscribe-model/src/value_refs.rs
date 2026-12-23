@@ -191,6 +191,18 @@ pub fn own_attributes(elements: &[RawElement], resolver: &Resolver, e: &RawEleme
             out.push(Attr { path: k.into(), value: Some(v), unit: None, kind: AttrKind::Field, file: file.into(), own_path: k.into(), when: None, bound: None, pos: Vec::new() });
         }
     }
+    // A declared field of a project element type (ADR-SYS-USERTYPE-001 D6): `{{HAB-001.target}}`,
+    // its default included, a unit value converted to the declared unit.
+    if let Some(ElementType::User(r)) = &fm.element_type {
+        let reg = crate::user_types::active();
+        if let Some(decl) = reg.get(r.name()) {
+            for f in &decl.fields {
+                if let Some((value, unit)) = crate::user_types::field_scalar(e, decl, &f.name) {
+                    out.push(Attr { path: f.name.clone(), value: Some(value), unit, kind: AttrKind::Field, file: file.into(), own_path: f.name.clone(), when: None, bound: None, pos: Vec::new() });
+                }
+            }
+        }
+    }
     if fm.metadata.as_ref().is_some_and(|m| !m.is_empty()) {
         for app in crate::tagged_values::effective_applications(elements, resolver, e) {
             let label = app.def.rsplit("::").next().unwrap_or(&app.def).to_string();

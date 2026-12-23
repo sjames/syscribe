@@ -227,6 +227,23 @@ pub const REGISTRY: &[Capability] = &[
         uses_element: Some(|e| matches!(e.frontmatter.element_type, Some(ElementType::Package | ElementType::LibraryPackage)) && e.frontmatter.exports.is_some()),
         ..cap("featureExports", "0.67.0", &["Package.exports", "LibraryPackage.exports"], "GH #618, ADR-SYS-HPLE-002")
     },
+    // A model that declares element types needs a release that reads `[types]`; an older one reports E005 on
+    // every element of them (ADR-SYS-USERTYPE-001 D6).
+    Capability {
+        uses_config: Some(|t| t.contains_key("types")),
+        ..cap(
+            "userTypes",
+            "0.67.0",
+            &[
+                "config:[types]",
+                "type:<declared type>",
+                "value:custom_fields typed by [types.<Name>.fields]",
+                "value:[linkTypes].sourceTypes|targetTypes naming a declared type",
+                "value:[ids.prefixes] keyed by a declared type",
+            ],
+            "GH #637, ADR-SYS-USERTYPE-001",
+        )
+    },
 ];
 
 /// The capability called `name`.

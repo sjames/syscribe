@@ -28,5 +28,5 @@ tags:
 
 **Acceptance criteria:** `template Habit -m <life model>` validates after filling the placeholders;
 `set HAB-001 custom.cadence=daly` exits 1 and leaves the file unchanged; `list Habit --where
-custom.target>20` returns `HAB-001`; MCP `create_element` of an `Asset` without `name` is refused
-with `E004`.
+custom.target>20` returns `HAB-001`; MCP `create_element` of a `Possession` without `name` reports
+`E004` in its validation delta.

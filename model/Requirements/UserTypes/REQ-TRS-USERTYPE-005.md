@@ -22,7 +22,7 @@ field **shall** keep every built-in rule and reverse index it has on a built-in 
 - `[linkTypes]` `sourceTypes`/`targetTypes`, `MetadataDef` `annotates:` and a reference-typed
   `MetadataDef` feature **shall** accept a declared type name without `W630`, `E318` or `E326`.
 
-**Acceptance criteria:** an `Asset` with `links: { ownedBy: People::Ana }` and `[linkTypes.ownedBy]
-targetTypes = ["Person"]` validates; `keptBy` on that `Asset` raises `E771`; a `Control` with
+**Acceptance criteria:** a `Possession` with `links: { ownedBy: People::Ana }` and `[linkTypes.ownedBy]
+targetTypes = ["Person"]` validates; `keptBy` on that `Possession` raises `E771`; a `Control` with
 `traceLinks = ["satisfies"]` that satisfies an approved leaf requirement clears its `W300`;
 `verifies:` on any declared type raises `E771`.

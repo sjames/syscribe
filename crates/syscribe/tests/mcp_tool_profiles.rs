@@ -40,7 +40,7 @@ fn tools_core_advertises_the_core_group_plus_tool_help_and_reload() {
     let mut mcp = Mcp::start_with_args(&model, &["--tools", "core"]);
     let init = mcp.initialize();
     let got = names(&mcp.tools_list());
-    assert_eq!(got.len(), 28, "{got:?}");
+    assert_eq!(got.len(), 29, "{got:?}");
     for t in ["search", "get_element", "validate", "create_element", "apply_changes", "owners", "tool_help", "reload"] {
         assert!(got.contains(t), "{t} in core: {got:?}");
     }
@@ -63,7 +63,7 @@ fn standard_adds_planning_and_a_mixed_spec_adds_groups_and_single_tools() {
     let mut std = Mcp::start_with_args(&model, &["--tools", "standard"]);
     std.initialize();
     let got = names(&std.tools_list());
-    assert_eq!(got.len(), 35, "{got:?}");
+    assert_eq!(got.len(), 36, "{got:?}");
     assert!(got.contains("next_item") && got.contains("done_check") && !got.contains("features"));
 
     let mut mix = Mcp::start_with_args(&model, &["--tools=core,variability,trace_export"]);
@@ -107,7 +107,7 @@ fn mcp_tools_in_the_config_applies_and_the_flag_wins() {
     std::fs::write(&cfg, text).unwrap();
     let mut from_cfg = Mcp::start(&model);
     from_cfg.initialize();
-    assert_eq!(names(&from_cfg.tools_list()).len(), 35);
+    assert_eq!(names(&from_cfg.tools_list()).len(), 36);
     let mut flag = Mcp::start_with_args(&model, &["--tools", "all"]);
     flag.initialize();
     assert!(names(&flag.tools_list()).len() >= 86);

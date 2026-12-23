@@ -31,7 +31,12 @@ pub fn split_frontmatter(content: &str) -> (Option<&str>, &str) {
 
 /// Parse YAML frontmatter string into `RawFrontmatter`.
 pub fn parse_frontmatter(yaml: &str) -> Result<RawFrontmatter> {
-    parse_frontmatter_inner(yaml).map(retire_fields)
+    parse_frontmatter_inner(yaml).map(retire_fields).map(|mut fm| {
+        // A `type:` the built-in inventory does not know may be a declared project type
+        // (ADR-SYS-USERTYPE-001); a no-op unless the model declares `[types]`.
+        crate::user_types::classify(&mut fm, yaml);
+        fm
+    })
 }
 
 /// `satisfies:` on a `Configuration` is the retired two-level link of spec §9.9

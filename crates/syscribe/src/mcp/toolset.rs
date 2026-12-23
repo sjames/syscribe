@@ -39,7 +39,7 @@ pub(crate) const GROUPS: &[(&str, &[&str])] = &[
         "core",
         &[
             "search", "get_element", "list_by_type", "tree", "children", "neighbors", "follow", "trace", "impact",
-            "context", "check_ref", "next_id", "template", "describe_type", "explain_finding", "validate",
+            "context", "check_ref", "next_id", "template", "describe_type", "element_types", "explain_finding", "validate",
             "validate_element", "gates", "coverage", "health", "owners", "create_element", "update_element",
             "move_element", "delete_element", "apply_changes",
         ],
@@ -456,7 +456,7 @@ mod tests {
                 assert!(names.iter().any(|n| n == m), "group {g} names {m}, which is not a tool");
             }
         }
-        assert_eq!(group_members("core").unwrap().len(), 26);
+        assert_eq!(group_members("core").unwrap().len(), 27);
     }
 
     #[test]

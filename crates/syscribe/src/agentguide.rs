@@ -134,6 +134,28 @@ pub fn build(model_root: &Path, elements: &[RawElement]) -> Guide {
         types.push(TypeRow { ty: ty.to_string(), statuses, required, commands });
     }
 
+    // The project's declared element types (ADR-SYS-USERTYPE-001, REQ-TRS-USERTYPE-006).
+    let declared = syscribe_model::user_types::UserTypeRegistry::load(model_root);
+    for t in declared.types() {
+        if let Some(prefix) = &t.id_prefix {
+            let mut ex = t.extra_prefixes.clone();
+            ex.sort();
+            ids.push(IdRow { ty: t.name.clone(), prefix: prefix.clone(), extras: ex, next_id: format!("syscribe -m {root} next-id {prefix}-<AREA>") });
+        }
+        let mut required: Vec<String> = Vec::new();
+        if t.is_id_identified() {
+            required.extend(["id".to_string(), "name".to_string()]);
+        }
+        required.extend(t.fields.iter().filter(|f| f.required && f.default.is_none()).map(|f| format!("custom_fields.{}", f.name)));
+        let mut commands = vec!["template".to_string(), "set".to_string(), "types".to_string()];
+        if t.is_id_identified() {
+            commands.insert(0, "next-id".to_string());
+        }
+        // An empty `statuses` declares no lifecycle (a `status:` there is E007), not free text.
+        let statuses = if t.statuses.is_empty() { vec!["none (no lifecycle)".to_string()] } else { t.statuses.clone() };
+        types.push(TypeRow { ty: t.name.clone(), statuses, required, commands });
+    }
+
     // Gates: `validate` already trips on [gates] deny_meta and [[gates.coverage]] (exit 2), so the
     // one command covers them; profiles are checked separately by name.
     let mut gates: Vec<String> = Vec::new();
@@ -351,7 +373,7 @@ pub fn markdown(g: &Guide, sections: &[String]) -> String {
                 "- **{}** — status: {}; required: {}; commands: {}\n",
                 t.ty,
                 statuses,
-                t.required.iter().map(|r| format!("`{r}`")).collect::<Vec<_>>().join(", "),
+                if t.required.is_empty() { "—".to_string() } else { t.required.iter().map(|r| format!("`{r}`")).collect::<Vec<_>>().join(", ") },
                 t.commands.iter().map(|c| format!("`{c}`")).collect::<Vec<_>>().join(", ")
             ));
         }

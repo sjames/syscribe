@@ -320,6 +320,26 @@ fn extra_matches(builtin: &str, s: &str) -> bool {
     map.get(builtin).is_some_and(|res| res.iter().any(|re| re.is_match(s)))
 }
 
+/// Id prefixes of the declared id-identified project types (`[types.<Name>] idPrefix` and their
+/// `[ids.prefixes]` extras, ADR-SYS-USERTYPE-001 D5). Installed by `ValidateConfig::with_model_root`;
+/// empty (the default) means none.
+static USER_ID_PREFIXES: std::sync::OnceLock<RwLock<Vec<String>>> = std::sync::OnceLock::new();
+
+/// Install the declared project types' id prefixes, replacing any previous set.
+pub fn set_user_id_prefixes(prefixes: Vec<String>) {
+    let lock = USER_ID_PREFIXES.get_or_init(|| RwLock::new(Vec::new()));
+    if let Ok(mut w) = lock.write() {
+        *w = prefixes;
+    }
+}
+
+/// True when `s` is an id of a declared project type (`^P(-[A-Z0-9]{2,12})*-[0-9]{3,}$`).
+pub fn is_user_type_id(s: &str) -> bool {
+    let Some(lock) = USER_ID_PREFIXES.get() else { return false };
+    let Ok(list) = lock.read() else { return false };
+    list.iter().any(|p| crate::user_types::id_matches_prefix(p, s))
+}
+
 /// True when `s` matches any configured additional prefix for any type.
 fn any_extra_matches(s: &str) -> bool {
     let Ok(map) = extra_registry().read() else { return false };
@@ -442,6 +462,7 @@ pub fn is_stable_id(s: &str) -> bool {
         || pi_re().is_match(s)
         || term_re().is_match(s)
         || any_extra_matches(s)
+        || is_user_type_id(s)
 }
 
 /// Returns true for HE-* IDs (HazardousEvent).

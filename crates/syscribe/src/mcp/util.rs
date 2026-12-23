@@ -53,6 +53,14 @@ pub fn elem_detail(e: &RawElement) -> Value {
     if let Some(h) = syscribe_model::overlay::content_hash(e) {
         obj.insert("contentHash".into(), Value::String(h));
     }
+    // An element of a declared project type (ADR-SYS-USERTYPE-001): its declared fields, typed, in
+    // the declared unit, defaults marked. Absent for every other element.
+    if let Some(syscribe_model::element::ElementType::User(r)) = &e.frontmatter.element_type {
+        let reg = syscribe_model::user_types::active();
+        if let Some(decl) = reg.get(r.name()) {
+            obj.insert("declaredFields".into(), serde_json::to_value(syscribe_model::user_types::field_rows(e, decl)).unwrap_or(Value::Null));
+        }
+    }
     v
 }
 

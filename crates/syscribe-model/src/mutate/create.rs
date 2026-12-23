@@ -108,8 +108,25 @@ pub fn plan_create_in(
     fields: Option<&Value>,
     doc: Option<&str>,
 ) -> Result<CreatePlan, CreateError> {
-    let etype: ElementType = serde_yaml::from_value(serde_yaml::Value::String(type_name.to_string()))
+    let mut etype: ElementType = serde_yaml::from_value(serde_yaml::Value::String(type_name.to_string()))
         .unwrap_or(ElementType::Unknown);
+    // A type the project declares in `[types]` (ADR-SYS-USERTYPE-001): its identity and id prefix.
+    let mut user_prefix: Option<String> = None;
+    let mut user_home: Option<String> = None;
+    if etype == ElementType::Unknown {
+        let reg = crate::user_types::active();
+        if let Some(d) = reg.get(type_name) {
+            etype = ElementType::User(crate::user_types::UserTypeRef::new(&d.name, &d.name, d.is_id_identified()));
+            user_prefix = d.id_prefix.clone();
+            user_home = d.home.clone();
+        }
+    }
+    // With no location given, a declared type's `home` package is the parent.
+    let parent_raw = match (parent_raw, qname_raw) {
+        (None, None) => user_home.as_deref(),
+        _ => parent_raw,
+    };
+    let prefix_of = |et: &ElementType| builtin_prefix(et).map(str::to_string).or_else(|| user_prefix.clone());
     let fields_obj = fields.and_then(|v| v.as_object());
     let explicit_id = fields_obj
         .and_then(|o| o.get("id"))
@@ -143,9 +160,9 @@ pub fn plan_create_in(
                 let the_id = match &explicit_id {
                     Some(i) => i.clone(),
                     None => {
-                        let prefix = builtin_prefix(&etype).ok_or(CreateError::MissingTarget)?;
+                        let prefix = prefix_of(&etype).ok_or(CreateError::MissingTarget)?;
                         allocated = true;
-                        alloc_stable_id(elements, prefix)
+                        alloc_stable_id(elements, &prefix)
                     }
                 };
                 if !is_stable_id(&the_id) {
@@ -182,8 +199,8 @@ pub fn plan_create_in(
                             return Err(CreateError::InvalidId(f.clone()));
                         }
                         id = Some(f.clone());
-                    } else if let Some(prefix) = builtin_prefix(&etype) {
-                        id = Some(alloc_stable_id(elements, prefix));
+                    } else if let Some(prefix) = prefix_of(&etype) {
+                        id = Some(alloc_stable_id(elements, &prefix));
                         allocated = true;
                     }
                     qname = q.clone();

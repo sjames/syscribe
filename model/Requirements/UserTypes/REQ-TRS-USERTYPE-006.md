@@ -24,6 +24,6 @@ tags:
 - The generated model guide's ids table **shall** list each id-identified declared type and its
   `next-id` command.
 
-**Acceptance criteria:** `type: Habbit` raises `E005` naming `Asset, Habit, Person`; `types --json`
+**Acceptance criteria:** `type: Habbit` raises `E005` naming `Habit, Person, Possession`; `types --json`
 is valid JSON with one object per declared type; `--agent-instructions -m <life model>` contains
 the section with 3 types; the section is absent for a model with no `[types]` table.

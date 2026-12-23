@@ -15,7 +15,7 @@ This page groups every finding code by feature area, with context. The same code
 | <a id="e002"></a>E002 | Any | Frontmatter is not valid YAML 1.2 (parse error) |
 | <a id="e003"></a>E003 | — | **RETIRED.** Never emitted — there is no strict mode. An unrecognised top-level frontmatter key is the warning `W047`. |
 | <a id="e004"></a>E004 | TestCase | `id`, `name`, `status`, or `testLevel` absent |
-| <a id="e005"></a>E005 | Any | `type:` value is present but is not in the element type inventory (unrecognised type) |
+| <a id="e005"></a>E005 | Any | `type:` value is present but is not in the element type inventory (unrecognised type) nor declared in `[types]` of `.syscribe.toml`; the message lists the declared types (ADR-SYS-USERTYPE-001) |
 | E004 | Requirement | `name` or `status` absent on native Requirement |
 | <a id="e006"></a>E006 | Requirement | `id` present but matches neither the built-in `REQ-*` pattern nor any prefix configured for `Requirement` in `[ids.prefixes]` (see W046) |
 | E006 | TestCase | `id` present but matches neither the built-in `TC-*` pattern nor any prefix configured for `TestCase` in `[ids.prefixes]` |
@@ -591,6 +591,20 @@ clears both regardless of `status:`. Both are visible in `show <PI-id>` and
 anything was ever actually claimed, since `status: in_progress` alone already signals active work.
 
 No dedicated CLI subcommand or MCP tool — queried via the generic `list`/`show`/`ls`/`find`/`refs` commands; written via the generic MCP element tools. See `examples/planning-item/` for a worked example.
+
+## User-defined element types (E770, E771, W770–W772, §12.10a, ADR-SYS-USERTYPE-001)
+
+A project declares its own element types in `[types.<Name>]` tables of the model-root `.syscribe.toml`: identity (`idPrefix`), lifecycle (`statuses`), typed fields under `custom_fields:`, admitted `links` and `traceLinks`. **Active only when `[types]` is declared.** See the [User Types guide](../model-guide/user-types.md); `syscribe -m <root> types` lists the vocabulary.
+
+| Code | Condition |
+|---|---|
+| <a id="w770"></a>W770 | A `[types.<Name>]` declaration is malformed — name not UpperCamel or reusing a built-in type, link type or another declared name; `idPrefix` malformed or already taken; bad `statuses`, `links`, `traceLinks` (only `satisfies`, `refines`, `allocatedTo`, `dependsOn`), `sysmlKind`, `home`, `renamedFrom`, `renamed`, or a field's `type`/`values`/`unit`/`range`/`pattern`/`default`. The whole declaration is ignored (its elements then raise `E005`). An unknown key is also `W770` (key ignored). |
+| <a id="e770"></a>E770 | A `custom_fields:` value is not of the declared field type (string, integer, number in a convertible unit, boolean, `YYYY-MM-DD` date, RFC 3339 date-time, enum value, username), is out of `range`, does not match `pattern`, or is a list on a non-list field. |
+| <a id="e771"></a>E771 | A `links:` key the declaration's `links` does not admit, or a built-in relationship field its `traceLinks` does not admit. |
+| <a id="w771"></a>W771 | An undeclared `custom_fields:` key (unless `openFields = true`; `mg_*` exempt), or a top-level field that is neither common nor admitted. Replaces `W047` on these elements. |
+| <a id="w772"></a>W772 | A former type, field or status name (`renamedFrom`, `renamed`); accepted, rewritten by `types migrate`. |
+
+Built-in codes widened for declared types: `E005` lists the declared types; `E004` (absent `id`/`name` on an id-identified type, absent `required` field without `default`); `E006`/`E101` (id grammar and uniqueness for `idPrefix` and its `[ids.prefixes]` extras); `E007` (status outside `statuses`); `W046` (a declared id-identified type is a valid `[ids.prefixes]` key); `E318`, `[linkTypes]` `sourceTypes`/`targetTypes` (declared names accepted).
 
 ## User-defined link types (E630–E636, W630, W631, §12.10, ADR-SYS-LINKTYPE-001)
 

@@ -136,6 +136,9 @@ pub struct ElementDetailTemplate {
     /// Each value is pre-rendered (scalars inline, lists comma-joined). Empty when
     /// the element declares no `custom_fields`. Not editable via the PUT editor.
     pub custom_fields: Vec<(String, String)>,
+    /// The custom-field section's heading: `Custom Fields`, or `<Type> fields` for an element of a
+    /// declared project type (ADR-SYS-USERTYPE-001), whose declared fields come first, typed.
+    pub custom_fields_label: String,
     /// REQ-TRS-LINK-005 — the element's resolved hosted source URL, or `None`.
     /// `Some` only when `[links]` is configured and the element is file-backed;
     /// drives the conditional "view source" icon in the detail panel header.
@@ -279,6 +282,30 @@ fn custom_field_display(v: &serde_yaml::Value) -> String {
 #[derive(Deserialize)]
 pub struct TreeQuery {
     pub parent: Option<String>,
+}
+
+/// The heading of the detail panel's field section (ADR-SYS-USERTYPE-001).
+fn custom_fields_label(config: &syscribe_model::config::ValidateConfig, e: &syscribe_model::element::RawElement) -> String {
+    match config.user_types.of(e.frontmatter.element_type.as_ref()) {
+        Some(d) => format!("{} fields", d.name),
+        None => "Custom Fields".to_string(),
+    }
+}
+
+/// The detail panel's field rows: for an element of a declared type its declared fields (value in the
+/// declared unit, `(default)` marked) then any undeclared key; otherwise every `custom_fields` entry.
+fn custom_fields_rows(config: &syscribe_model::config::ValidateConfig, e: &syscribe_model::element::RawElement) -> Vec<(String, String)> {
+    let Some(d) = config.user_types.of(e.frontmatter.element_type.as_ref()) else {
+        return e.frontmatter.custom_fields.iter().map(|(k, v)| (k.clone(), custom_field_display(v))).collect();
+    };
+    let mut rows: Vec<(String, String)> = syscribe_model::user_types::field_rows(e, d)
+        .into_iter()
+        .map(|r| (r.name, if r.is_default { format!("{} (default)", r.value) } else { r.value }))
+        .collect();
+    rows.extend(
+        e.frontmatter.custom_fields.iter().filter(|(k, _)| d.field_for_key(k).is_none()).map(|(k, v)| (k.clone(), custom_field_display(v))),
+    );
+    rows
 }
 
 fn badge_class_for(element_type: &str) -> String {
@@ -434,12 +461,8 @@ pub async fn element_detail(
                 doc_html: markdown_to_html(syscribe_model::value_refs::render(&store.elements, &store.resolver, &syscribe_model::req_items::strip_anchors(&e.doc)).trim()),
                 doc_raw: e.doc.trim().to_string(),
                 badge_class,
-                custom_fields: e
-                    .frontmatter
-                    .custom_fields
-                    .iter()
-                    .map(|(k, v)| (k.clone(), custom_field_display(v)))
-                    .collect(),
+                custom_fields_label: custom_fields_label(&store.config, e),
+                custom_fields: custom_fields_rows(&store.config, e),
                 source_url,
                 extra_yaml: extra_frontmatter_yaml(&e.file_path),
                 show_members: syscribe_model::members::is_package(e) || !members.is_empty(),
@@ -494,6 +517,7 @@ fn peer_detail_html(
         ),
         doc_raw: String::new(),
         custom_fields: e.frontmatter.custom_fields.iter().map(|(k, v)| (k.clone(), custom_field_display(v))).collect(),
+        custom_fields_label: "Custom Fields".to_string(),
         source_url: None,
         extra_yaml: String::new(),
         show_members: false,

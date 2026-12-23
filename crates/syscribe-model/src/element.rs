@@ -192,7 +192,12 @@ mod features_de {
 }
 
 /// All recognized SysML element types.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+///
+/// `Debug` and `Serialize` write the type's canonical [`ElementType::name`] (for a built-in type
+/// exactly what the derives wrote); a declared project type ([`ElementType::User`],
+/// ADR-SYS-USERTYPE-001) is never produced by the derived deserializer — it is classified from
+/// `Unknown` by [`crate::user_types::classify`] when the model declares it.
+#[derive(Clone, PartialEq, Eq, Deserialize)]
 pub enum ElementType {
     // Definitions (§2.1)
     PartDef,
@@ -315,9 +320,24 @@ pub enum ElementType {
     // Relationship
     Dependency,
     Diagram,
+    // A project-declared element type (`[types.<Name>]`, ADR-SYS-USERTYPE-001).
+    #[serde(skip_deserializing)]
+    User(crate::user_types::UserTypeRef),
     // Fallback
     #[serde(other)]
     Unknown,
+}
+
+impl std::fmt::Debug for ElementType {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.name())
+    }
+}
+
+impl Serialize for ElementType {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(self.name())
+    }
 }
 
 impl ElementType {
@@ -536,6 +556,7 @@ impl ElementType {
             ElementType::Namespace => "Namespace",
             ElementType::Dependency => "Dependency",
             ElementType::Diagram => "Diagram",
+            ElementType::User(r) => r.name(),
             ElementType::Unknown => "Unknown",
         }
     }
@@ -555,6 +576,9 @@ impl ElementType {
     /// carry an optional `FEAT-*` `id` (REQ-TRS-ID-006). The `id` axis (shortName) and
     /// the label axis (always `name`) are independent.
     pub fn is_id_identified(&self) -> bool {
+        if let ElementType::User(r) = self {
+            return r.is_id_identified();
+        }
         matches!(
             self,
             ElementType::Requirement
@@ -1529,6 +1553,11 @@ pub struct ColdFrontmatter2 {
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ColdFrontmatter3 {
+    /// On an element of a declared project type (ADR-SYS-USERTYPE-001): its top-level frontmatter
+    /// keys as written, recorded by `user_types::classify` for `W771`/`E771`. Never authored or
+    /// serialised.
+    #[serde(skip)]
+    pub user_type_keys: Vec<String>,
     /// On a `PartDef`/`Part`: the kind of deployment node it is (REQ-TRS-DEPL-001).
     pub deployment_kind: Option<String>,
     /// On a `PartDef`/`Part`: `component` or `unit` (REQ-TRS-UNIT-001).
@@ -2942,6 +2971,7 @@ impl ColdWire {
                     avoid: w.avoid,
                     replaced_by: w.replaced_by,
                     terms: w.terms,
+                    user_type_keys: Vec::new(),
                 }),
             }),
         }

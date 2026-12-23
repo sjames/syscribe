@@ -320,7 +320,7 @@ All fields are **optional unless marked Required**. Defaults listed apply when t
 
 | Field | YAML type | Required | Default | SysML mapping |
 |---|---|---|---|---|
-| `type` | string | **Required** | — | Kind of element (Section 2) |
+| `type` | string | **Required** | — | Kind of element (Section 2), or a type the project declares in `[types]` of `.syscribe.toml` (§12.10a) |
 | `name` | string | optional | filename stem | Element label (display name). Does **not** contribute to the qualified name — the qname segment is always the file/directory stem; a name-identified element whose `name:` differs from the stem raises `W058` |
 | `shortName` | string | optional | absent | Short name (written `<shortName>` in SysML textual notation); abbreviated identifier |
 | `qualifiedName` | string | optional | absent | **Not an identity override.** The qualified name is always derived from the path (§4.2, §4.5, §11.3). `qualifiedName:` is meaningful only on a §3.10 locale documentation variant (a file that also sets `locale:`), where it names the element the variant documents. Anywhere else a value that differs from the path-derived name is warning `W049` and is ignored. |
@@ -693,7 +693,7 @@ recognised: preserved, queryable (`custom.<key>`), shape-checked, and exempt fro
 
 | Field | YAML type | Required | Default | Description |
 |---|---|---|---|---|
-| `custom_fields` | map | optional | `{}` | Flat map of `string -> scalar \| list-of-scalars`. Keys are freeform (no registration or name validation). Accepted on **every** element type. |
+| `custom_fields` | map | optional | `{}` | Flat map of `string -> scalar \| list-of-scalars`. Keys are freeform (no registration or name validation). Accepted on **every** element type. On an element of a declared project type (§12.10a) the keys are its declared fields, typed (`E770`/`W771`). |
 
 ```yaml
 custom_fields:
@@ -7949,6 +7949,20 @@ Active only when the model uses `[linkTypes]` in `.syscribe.toml` or a `links:` 
 | `W631` | A non-`draft` element whose `type:` is in a link type's `sourceTypes` holds fewer targets than the `cardinality` lower bound (opt-in; `--deny W631`) |
 | `W632` | A malformed `[traceability]` entry in `.syscribe.toml` (unknown key; `require_breakdown_adr`/`require_amendments`/`require_reviewed_links` that is not `true`/`false`; `unattributed_links` that is not `"counted"`/`"uncounted"`, or `"uncounted"` without `require_reviewed_links`); the entry is ignored and the default kept (`E310` stays in force, `W324` stays off) |
 
+#### User-defined element types (E770, E771, W770–W772, §12.10a)
+
+Active only when `.syscribe.toml` declares `[types]`.
+
+| Code | Condition |
+|---|---|
+| `W770` | A `[types.<Name>]` declaration is malformed (name not UpperCamel or reusing a built-in type, link type or declared name; `idPrefix` malformed or taken; bad `statuses`, `links`, `traceLinks`, `sysmlKind`, `home`, `renamedFrom`, `renamed`, or field `type`/`values`/`unit`/`range`/`pattern`/`default`) — ignored as a whole; or an unknown key (key ignored). Attached to `.syscribe.toml` |
+| `E770` | A declared field's value is not of its declared type, out of `range`, not matching `pattern`, or a list on a non-list field |
+| `E771` | A `links:` key or built-in relationship field the declaration does not admit (`links`, `traceLinks`) |
+| `W771` | An undeclared `custom_fields:` key (unless `openFields = true`; `mg_*` exempt) or a top-level field that is neither common nor admitted — replaces `W047` on these elements |
+| `W772` | A former type, field or status name (`renamedFrom`, `renamed`) — accepted; `types migrate` rewrites it |
+
+Widened: `E005` (lists the declared types), `E004`, `E006`, `E101`, `E007`, `W046`, `E318` and `[linkTypes]` `sourceTypes`/`targetTypes` apply to declared types (§12.10a.4).
+
 #### Binding times (E750–E764, W750–W757, I750, §9.7)
 
 Active only when `.syscribe.toml` declares `[bindingTimes]`; the built-in vocabulary is `compile < load < runtime`.
@@ -9158,6 +9172,96 @@ Because the vocabulary is per-project, the generic authoring prompt cannot enume
 - The authoring prompt (`--agent-instructions`) documents `links:`, instructs the agent to discover the project's types with `link-types` (or the MCP `link_types` tool) **before** authoring any link, and forbids inventing undeclared types.
 - `syscribe -m <root> --agent-instructions` appends a **"Project link types"** section listing each declared type (name, description, direction/inverse, source → target types, cardinality, extends/relax) when the model declares any; nothing is appended when it declares none.
 - `E630` names the declared types, so a wrong guess self-corrects on the next validation pass.
+
+---
+
+### 12.10a User-Defined Element Types (`[types]`)
+
+The element types of Sections 2 and 8 are **built in**: each has a dedicated handler, a field schema and the rules written for it. Projects need kinds the format does not name — `ChangeRequest`, `Supplier`, `Risk`, `Inspection`, or, outside engineering, `Person`, `Habit`, `Possession`. Bending a built-in type to carry them inherits rules that do not fit (a "requirement" that is a habit raises `W300`). **User-defined element types** let a project declare such a kind once, in project configuration, with an identity, a lifecycle, typed fields and the links it may hold, and then author, check, query and discover its elements like built-in ones. (`ADR-SYS-USERTYPE-001`; `REQ-TRS-USERTYPE-000`..`009`; GH #637.)
+
+The feature is **opt-in and purely additive**: a model with no `[types]` table produces no new finding and no output change. A declared type is **standalone** — it inherits no built-in type's rules. To specialise a built-in type (a stricter `Requirement`), use a `MetadataDef` stereotype (§8.15) instead.
+
+**SysML v2 mapping.** A declared type is a *user-defined keyword* backed by semantic metadata (SysML v2 §7.27.3–4): `metadata def Habit :> SemanticMetadata { :>> baseType = occurrences meta SysML::Usage; }`, so `type: Habit` is the Markdown spelling of `#Habit occurrence`. The base kind is the declaration's `sysmlKind` (§12.10a.6). The declaration lives in configuration, like `[linkTypes]`, because the vocabulary must be known before any element is classified.
+
+#### 12.10a.1 Declaration — `[types.<Name>]` in `.syscribe.toml`
+
+```toml
+[types.Habit]
+description = "A recurring practice, tracked over time."
+idPrefix    = "HAB"                       # id-identified: HAB-001, HAB-RUN-002
+statuses    = ["active", "paused", "retired"]
+links       = ["keptBy"]                  # declared [linkTypes] it may hold
+traceLinks  = ["satisfies"]               # built-in relationship fields it may hold
+home        = "Habits"                    # where new elements go
+sysmlKind   = "occurrence"                # SysML v2 base kind (export only)
+
+[types.Habit.fields.cadence]
+type     = "enum"
+values   = ["daily", "weekly", "monthly"]
+required = true
+
+[types.Habit.fields.target]
+type  = "number"
+unit  = "min"
+range = "1.."
+```
+
+| Key | Value | Default | Meaning |
+|---|---|---|---|
+| `description` | string | absent | Shown by `types`, `help <Type>`, templates and the agent instructions |
+| `idPrefix` | `^[A-Z][A-Z0-9]{1,11}$` | absent | Present → id-identified (§12.10a.2); absent → name-identified |
+| `statuses` | list of single words | `["draft", "active", "retired"]` | The lifecycle; the first is the initial status; `[]` declares none |
+| `fields` | sub-tables `[types.<Name>.fields.<field>]` | none | Typed fields (§12.10a.3) |
+| `openFields` | boolean | `false` | Accept undeclared `custom_fields:` keys without `W771` |
+| `links` | list of `[linkTypes]` names | `[]` | The user-defined link types the type may hold |
+| `traceLinks` | subset of `satisfies`, `refines`, `allocatedTo`, `dependsOn` | `[]` | The built-in relationship fields the type may hold; their own rules apply. `verifies` and `derivedFrom` are not admissible (their rules are TestCase- and Requirement-specific) |
+| `sysmlKind` | `item`, `part`, `occurrence`, `action`, `attribute`, `requirement`, `constraint`, `concern` | `item` | SysML v2 base kind used by `export-sysml`; no rule depends on it |
+| `home` | package qualified name | absent | Where `template`, MCP `create_element` (with no location) put a new element |
+| `renamedFrom` | list of type names | `[]` | Former names (§12.10a.5) |
+| `renamed` | `{ fields = {old = "new"}, statuses = {old = "new"} }` | none | Former field and status names (§12.10a.5) |
+
+Keys are accepted in camelCase or snake_case. A type name is UpperCamel (`^[A-Z][A-Za-z0-9]*$`) and must not equal, case-insensitively, a built-in element type name, `Unknown`, a declared link type, or another declared type or `renamedFrom` entry; an `idPrefix` must not be a built-in prefix, another declared type's or an `[ids.prefixes]` prefix. A malformed declaration raises `W770` on `.syscribe.toml` and is **ignored as a whole** (its elements then raise `E005`); an unknown key is `W770` and ignored.
+
+#### 12.10a.2 Identity
+
+With `idPrefix`, the type is id-identified like `Requirement`: `id:` and `name:` are required (`E004`), the file is `<id>.md`, the id matches `^<P>(-[A-Z0-9]{2,12})*-[0-9]{3,8}$` for its prefix or an `[ids.prefixes]` extra keyed by the type name (`E006`), is unique (`E101`), is allocated by `next-id <P>-<AREA>`, and resolves as a cross-reference. Without `idPrefix`, the type is name-identified: the file stem is its identity, and `W042` applies to it.
+
+#### 12.10a.3 Fields
+
+Declared fields are authored under `custom_fields:` and carry a type:
+
+| `type` | Accepts | Extra keys |
+|---|---|---|
+| `string` | a string | `pattern` (regex) |
+| `integer` | a whole number | `range` (`"0.."`, `"1..10"`, `"..5"`) |
+| `number` | a number, or `"<n> <unit>"` | `unit` (values in another convertible unit are converted; shown in the declared unit), `range` |
+| `boolean` | `true`/`false` | — |
+| `date` | `YYYY-MM-DD` | — |
+| `datetime` | RFC 3339 | — |
+| `enum` | one of `values` | `values` (required) |
+| `user` | a Unix-style username; with a `[users]` roster, one on it | — |
+
+Every field may set `list = true` (a list of such values), `required = true`, `default` (used when absent; shown as "(default)"), and `description`. An absent required field without a default is `E004`; an ill-typed value `E770`; an undeclared key `W771` (unless `openFields`; `mg_*` exempt). A top-level field that is neither a common field (`type`, `id`, `name`, `status`, `tags`, `extRef`, `displayOrder`, `custom_fields`, `links`, `metadata`, `appliesWhen`, `traceBaselines`, `linkProvenance`) nor an admitted relationship field is `W771` (instead of `W047`), and a relationship field outside `traceLinks` is `E771`.
+
+Declared field values are first-class attributes: `show` and `show --json` (`declaredFields`) print them typed, `{{HAB-001.target}}` value references (§5.8) render them with their unit, and `list --where custom.<field><op><value>` compares numbers (in the field's unit) and dates by value with `<`, `<=`, `>`, `>=`.
+
+#### 12.10a.4 Lifecycle, links and reused rules
+
+`status:` must be one of the declared statuses (`E007`); on a type with `statuses = []` any status is `E007`. `links:` keys must be in the declaration's `links` (`E771`), and the link type's own rules (§12.10) apply; `[linkTypes]` `sourceTypes`/`targetTypes` and a `MetadataDef`'s `annotates:` (`E318`) accept declared type names, and a reference-typed tagged value may name one. `E005` on an unknown `type:` lists the declared types.
+
+#### 12.10a.5 Renames
+
+A type renamed in configuration lists its former names in `renamedFrom`; renamed fields and statuses go in `renamed`. An element using a former name is accepted under the new one with `W772`. `syscribe types migrate [<Type>] [--drop <field>]... [--dry-run]` rewrites former names in the files (and drops named undeclared fields) through the guarded-write engine.
+
+#### 12.10a.6 Tooling
+
+- `types [--json]` and the read-only MCP `element_types` tool list the declared vocabulary with instance counts and every ignored declaration with its `W770` reason; `describe_type` describes one.
+- `template <Type>` prints a skeleton from the declaration; `help <Type>`, `help --search` and `help tasks` include declared types given a model; `syscribe -m <root> --agent-instructions` appends a **"Project element types"** section; `agent-guide` lists their ids and types.
+- `set <id> custom.<field>=<value>` (also `.add`/`.remove` on a list field) and `set <id> status=` check the value against the declaration before writing; MCP `create_element`/`update_element` go through the guarded write.
+- `list <Type>`, `find`, `show`, `export-html` and the web UI detail panel show the type and its declared fields.
+- `export-sysml` emits one `metadata def <Name> :> SemanticMetadata` per used type (with `baseType` bound to `sysmlKind`'s base usage — `items`, `parts`, `occurrences`, `actions`, `attributeValues`, `requirementChecks`, `constraintChecks`, `concernChecks`) in a `SyscribeUserTypes` package, and each element as `#<Name> <kind> '<id>' { attribute <field> = <value>; … }`, numbers as literals with their unit.
+- A baseline manifest records `vocabularyDigest` (blake3 over `[types]` and `[linkTypes]`); `baseline verify` warns when it changed since the seal.
+- The model-format capability is `userTypes` (since 0.67.0).
 
 ---
 

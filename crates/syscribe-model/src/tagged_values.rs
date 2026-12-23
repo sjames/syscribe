@@ -45,7 +45,7 @@ impl FeatureSpec {
             "Real" | "Number" | "Rational" => Kind::Real,
             "Boolean" => Kind::Boolean,
             "String" => Kind::Text,
-            other if other.chars().next().is_some_and(|c| c.is_ascii_uppercase()) && !other.contains("::") && crate::element::ElementType::ALL.iter().any(|t| format!("{t:?}") == other) => {
+            other if other.chars().next().is_some_and(|c| c.is_ascii_uppercase()) && !other.contains("::") && (crate::element::ElementType::ALL.iter().any(|t| format!("{t:?}") == other) || crate::user_types::active().get(other).is_some()) => {
                 Kind::Element(other.to_string())
             }
             _ => Kind::Unchecked,

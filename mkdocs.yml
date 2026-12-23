@@ -78,6 +78,7 @@ nav:
       - Imported Requirements & Overlays: model-guide/imported-requirements.md
       - Build System Integration: model-guide/build-export.md
       - User-Defined Link Types: model-guide/link-types.md
+      - User-Defined Element Types: model-guide/user-types.md
       - Multi-Repository Composition: model-guide/multi-repo.md
       - Code in Other Git Repositories: model-guide/code-in-other-repositories.md
       - Native SysMLv2 Submodels: model-guide/sysmlv2-submodel.md

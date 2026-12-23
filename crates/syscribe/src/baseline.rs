@@ -318,6 +318,7 @@ fn cmd_create(elems: &[RawElement], resolver: &Resolver, model_root: &Path, rest
     );
 
     manifest.readiness.evidence_transfer = disclosure;
+    manifest.vocabulary_digest = syscribe_model::user_types::vocabulary_digest(model_root);
     if let Some(gr) = &git_root {
         manifest.relativize(gr);
     }
@@ -421,6 +422,13 @@ fn cmd_verify(elems: &[RawElement], resolver: &Resolver, model_root: &Path, rest
         if let Some(m) = Manifest::from_file(&manifest_path(model_root, seal)) {
             if m.aggregate_hash != seal.aggregate_hash {
                 msgs.push("manifest aggregate ≠ seal".to_string());
+            }
+            // ADR-SYS-USERTYPE-001: the declared vocabulary is configuration, not content: a change is a
+            // warning, not a failure.
+            if let Some(sealed) = &m.vocabulary_digest {
+                if syscribe_model::user_types::vocabulary_digest(model_root).as_ref() != Some(sealed) {
+                    println!("{id}: warning — the [types]/[linkTypes] vocabulary in .syscribe.toml changed since the seal");
+                }
             }
         }
         // Git consistency: gitTag must resolve to gitCommit when the tag exists.

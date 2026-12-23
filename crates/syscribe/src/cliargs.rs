@@ -59,7 +59,8 @@ fn spec_for(cmd: &str) -> Option<Spec> {
             ("--all-configs", Switch),
         ],
         "audit" => &[("--json", Switch), ("--profile", Value), LENS, ("--plan", Value), ("--all-configs", Switch)],
-        "types" | "untyped" | "check-ref" | "path-for" => &[],
+        "types" => &[("--json", Switch), ("--drop", Value)],
+        "untyped" | "check-ref" | "path-for" => &[],
         "next-id" => &[("--reserve", Switch), ("--count", Value), ("--release", Value), ("--list-reserved", Switch), ("--json", Switch)],
         "residual" => &[("--config", Value), ("--json", Switch)],
         "params" => &[("--json", Switch), ("--config", Value), ("--stage", Value), ("--out", Value), ("--schema", Value), ("--allow-open", Switch), ("--deny", ValueOrEq)],
@@ -165,7 +166,7 @@ fn spec_for(cmd: &str) -> Option<Spec> {
             ("--current", Switch),
             ("--detail", Switch),
         ],
-        "template" => &[("--prefix", Value)],
+        "template" => &[("--prefix", Value), ("--stereotype", Value)],
         "list" => &[
             ("--tag", Value),
             LENS,

@@ -22,6 +22,7 @@ const INTERNAL: &[&str] = &[
     "view", // the parsed mapping form of `include:`
     "variantRetained", // set on a clone by a staged projection (REQ-TRS-BT-031)
     "gatedRefs", // set on a projected PlanningItem: references to gated-out elements (GH #493)
+    "userTypeKeys", // set by classification: the top-level keys of an element of a declared type (ADR-SYS-USERTYPE-001)
 ];
 
 fn root() -> &'static Path {

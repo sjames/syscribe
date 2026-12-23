@@ -1185,7 +1185,9 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
         let mut types: Vec<&String> = config.id_extra_prefixes.keys().collect();
         types.sort();
         for type_name in types {
-            if !crate::resolver::is_stable_id_type_name(type_name) {
+            // A declared id-identified project type is a key too (ADR-SYS-USERTYPE-001 D5).
+            let user_id_type = config.user_types.get(type_name).is_some_and(|t| t.is_id_identified());
+            if !crate::resolver::is_stable_id_type_name(type_name) && !user_id_type {
                 findings.push(warning(
                     "W046",
                     &cfg_file,
@@ -1209,6 +1211,17 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
                 }
             }
         }
+    }
+
+    // W770: a malformed `[types]` declaration (ADR-SYS-USERTYPE-001), reported once on the config
+    // file; the declaration is ignored as a whole, so its elements are E005.
+    if config.user_types.is_declared() {
+        let cfg_file = config
+            .model_root
+            .as_ref()
+            .map(|r| r.join(".syscribe.toml").display().to_string())
+            .unwrap_or_else(|| ".syscribe.toml".to_string());
+        findings.extend(crate::user_types::declaration_findings(&config.user_types, &cfg_file));
     }
 
     // W046 for a malformed `[ids] reservation_ttl`, and I012 for a reservation that expired with
@@ -1732,6 +1745,12 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
         if elem.imported.is_some() {
             unknown_keys.retain(|k| *k != "sourceStatus" && *k != "origin");
         }
+        // An element of a declared project type reports undeclared keys as W771 instead
+        // (ADR-SYS-USERTYPE-001 D4), from `user_types::element_findings`.
+        let user_typed = matches!(fm.element_type, Some(ElementType::User(_)));
+        if user_typed {
+            unknown_keys.clear();
+        }
         unknown_keys.sort_unstable();
         for key in unknown_keys {
             // `defaultValue:` was once documented for a FeatureDef and never part of the format
@@ -1803,8 +1822,14 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
         }
 
         // W047 (REQ-TRS-SCHEMA-003, GH #553): an unrecognised key inside a `features:` entry.
-        for u in crate::feature_keys::unknown(fm) {
+        for u in crate::feature_keys::unknown(fm).into_iter().filter(|_| !user_typed) {
             findings.push(warning("W047", &file, &crate::feature_keys::message(&u)));
+        }
+
+        // ADR-SYS-USERTYPE-001: an element of a declared project type — identity (E004/E006),
+        // lifecycle (E007), typed fields (E004/E770/W771), admissible links (E771), former names (W772).
+        if user_typed {
+            findings.extend(crate::user_types::element_findings(elem, &config.user_types, &config.link_types, &config.users));
         }
 
         // E004: required fields for native elements
@@ -7496,12 +7521,15 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
             None => {
                 // E005: type: value present but not in the element type inventory
                 if matches!(elem.frontmatter.element_type, Some(ElementType::Unknown)) {
+                    // ADR-SYS-USERTYPE-001: name the declared project types (or how to declare
+                    // one), so a wrong guess self-corrects.
                     findings.push(error(
                         "E005",
                         &elem.file_path,
                         &format!(
-                            "'{}' has an unrecognised `type:` value — not in the element type inventory",
-                            elem.qualified_name
+                            "'{}' has an unrecognised `type:` value — not in the element type inventory; {}",
+                            elem.qualified_name,
+                            config.user_types.declared_names_hint()
                         ),
                     ));
                 } else if elem.frontmatter.element_type.is_none() {

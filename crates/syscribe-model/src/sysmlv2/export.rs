@@ -382,6 +382,9 @@ fn type_name(e: &RawElement) -> String {
 }
 
 struct Writer {
+    /// Declared project element types an exported element belongs to (ADR-SYS-USERTYPE-001 D7): each
+    /// gets one `metadata def <Name> :> SemanticMetadata`.
+    user_types_used: std::collections::BTreeSet<String>,
     /// stable id -> qname, for turning `REQ-*` references into qualified names.
     ids: HashMap<String, String>,
     /// qname -> element type, for inferring the usage keyword of an untyped inline feature.
@@ -457,6 +460,7 @@ pub fn export_sysml(elements: &[RawElement], scope: Option<&str>) -> Result<Sysm
         redefs,
         known_names,
         report: ExportReport::default(),
+        user_types_used: std::collections::BTreeSet::new(),
     };
 
     let tops: Vec<(String, String, &Node)> = match scope.map(str::trim).filter(|s| !s.is_empty()) {
@@ -485,6 +489,30 @@ pub fn export_sysml(elements: &[RawElement], scope: Option<&str>) -> Result<Sysm
         part.push('\n');
         part.push_str(&buf);
         parts.push((name, part));
+        text.push('\n');
+        text.push_str(&buf);
+    }
+
+    // ADR-SYS-USERTYPE-001 D7: the keyword of every declared type used above, once.
+    if !w.user_types_used.is_empty() {
+        let reg = crate::user_types::active();
+        let mut buf = String::from("package SyscribeUserTypes {\n    private import Metaobjects::SemanticMetadata;\n");
+        for n in &w.user_types_used {
+            let Some(d) = reg.get(n) else { continue };
+            if let Some(desc) = d.description.as_deref().filter(|d| !d.contains("*/")) {
+                buf.push_str(&format!("    /* {desc} */\n"));
+            }
+            buf.push_str(&format!(
+                "    metadata def {} :> SemanticMetadata {{\n        :>> baseType = {} meta SysML::Usage;\n    }}\n",
+                sysml_ident(n),
+                d.sysml_base()
+            ));
+        }
+        buf.push_str("}\n");
+        let mut part = String::from(HEADER);
+        part.push('\n');
+        part.push_str(&buf);
+        parts.push(("SyscribeUserTypes".to_string(), part));
         text.push('\n');
         text.push_str(&buf);
     }
@@ -653,6 +681,45 @@ impl Writer {
                 out.push_str(&format!("{head} {{\n{}{pad}}}\n", render_doc(doc, &format!("{pad}    "))));
             }
             return;
+        }
+        // ADR-SYS-USERTYPE-001 D7: an element of a declared project type is a usage of its `sysmlKind`
+        // under the type's semantic-metadata keyword: `#Habit occurrence 'HAB-001' { attribute … }`.
+        if let Some(ElementType::User(r)) = &elem.frontmatter.element_type {
+            let reg = crate::user_types::active();
+            if let Some(decl) = reg.get(r.name()) {
+                *self.report.exported.entry(tname.clone()).or_insert(0) += 1;
+                self.user_types_used.insert(decl.name.clone());
+                let inner = "    ".repeat(depth + 1);
+                if let Some(label) = elem.frontmatter.name.as_deref() {
+                    if label != name && !label.contains('\n') {
+                        out.push_str(&format!("{pad}// {name}: {label}\n"));
+                    }
+                }
+                let mut body = String::new();
+                let doc = elem.doc.trim();
+                if !doc.is_empty() {
+                    body.push_str(&render_doc(doc, &inner));
+                }
+                for f in &decl.fields {
+                    let Some((v, _)) = crate::user_types::effective_value(&elem.frontmatter, decl, f) else { continue };
+                    match user_field_literal(f, v) {
+                        Some(lit) => body.push_str(&format!("{inner}attribute {} = {lit};\n", sysml_ident(&f.name))),
+                        None => self.drop_field(qname, &format!("custom_fields.{}", f.name), &inner, &mut body),
+                    }
+                }
+                let mut own = Vec::new();
+                self.render_children(qname, node, depth + 1, &mut body, &mut own);
+                for line in own {
+                    body.push_str(&line);
+                }
+                let head = format!("{pad}#{} {} {}", decl.name, decl.sysml_kind, sysml_ident(name));
+                if body.is_empty() {
+                    out.push_str(&format!("{head};\n"));
+                } else {
+                    out.push_str(&format!("{head} {{\n{body}{pad}}}\n"));
+                }
+                return;
+            }
         }
         let Some((kw, is_def)) = elem.frontmatter.element_type.as_ref().and_then(kind_of) else {
             self.skip_subtree(qname, node, &pad, out);
@@ -2082,6 +2149,38 @@ pub(super) fn sysml_unit(u: &str) -> String {
 
 /// The body of a single-quoted SysML name (`'…'`): `\` and `'` escaped. The `@Syscribe…` annotation
 /// channels carry their values in this spelling, which ingestion reads as written.
+/// A declared field value as a SysML literal (ADR-SYS-USERTYPE-001 D7): a number with its declared
+/// unit as a literal-with-unit, booleans and integers bare, everything else a string; a list as a
+/// sequence `(a, b)`. `None` for a value that is not of the declared type (E770 reports it).
+fn user_field_literal(f: &crate::user_types::FieldDecl, v: &serde_yaml::Value) -> Option<String> {
+    use crate::user_types::FieldType;
+    let one = |v: &serde_yaml::Value| -> Option<String> {
+        match f.ty {
+            FieldType::Number => {
+                let n = crate::user_types::number_in_unit(f, v).ok()?;
+                let lit = crate::expr::format_number(n);
+                Some(match f.unit.as_deref() {
+                    Some(u) => format!("{lit} [{}]", sysml_unit(u)),
+                    None => lit,
+                })
+            }
+            FieldType::Integer => v.as_i64().map(|i| i.to_string()).or_else(|| v.as_str().and_then(|s| s.trim().parse::<i64>().ok()).map(|i| i.to_string())),
+            FieldType::Boolean => v.as_bool().map(|b| b.to_string()),
+            _ => match v {
+                serde_yaml::Value::Sequence(_) | serde_yaml::Value::Mapping(_) | serde_yaml::Value::Null => None,
+                other => Some(sysml_string(&crate::user_types::render_scalar(other))),
+            },
+        }
+    };
+    match v {
+        serde_yaml::Value::Sequence(items) if f.list => {
+            let parts: Option<Vec<String>> = items.iter().map(one).collect();
+            parts.map(|p| format!("({})", p.join(", ")))
+        }
+        other => one(other),
+    }
+}
+
 pub(super) fn esc_single(s: &str) -> String {
     s.replace('\\', "\\\\").replace('\'', "\\'")
 }

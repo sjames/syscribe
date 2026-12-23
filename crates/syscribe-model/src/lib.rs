@@ -59,6 +59,7 @@ pub mod late_bound;
 pub mod late_safety;
 pub mod link_provenance;
 pub mod link_types;
+pub mod user_types;
 pub mod matchers;
 pub mod members;
 pub mod fault;

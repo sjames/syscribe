@@ -426,6 +426,39 @@ custom_fields:
   partNumbers: [A-1001, A-1002]
 ```
 
+## Project element types (ADR-SYS-USERTYPE-001)
+
+A `type:` may also name a type the project declares in `[types.<Name>]` of `.syscribe.toml`
+(`syscribe -m <root> types`, MCP `element_types`; never invent one — an unknown type is `E005`,
+which lists the declared types). Such an element takes the common fields (`type`, `id`, `name`,
+`status`, `tags`, `extRef`, `displayOrder`, `custom_fields`, `links`, `metadata`, `appliesWhen`,
+`traceBaselines`, `linkProvenance`), its declared fields under `custom_fields:`, the `links:` its
+declaration admits and the built-in relationship fields in its `traceLinks`.
+
+| Field | Applies to | Type | Notes |
+|---|---|---|---|
+| `id` | Any declared type with `idPrefix` | string | Required; `<idPrefix>(-<SEG>)*-<digits>` (`E006`), from `next-id <idPrefix>-<AREA>`; file `<id>.md`. Without `idPrefix` the type is name-identified |
+| `status` | Any declared type | enum | One of its `statuses` (default `draft`, `active`, `retired`; `E007`) |
+| `custom_fields.<field>` | Any declared type | per declaration | `string`, `integer`, `number` (with `unit`; `"0.5 h"` converts to a declared `min`), `boolean`, `date` (`YYYY-MM-DD`), `datetime` (RFC 3339), `enum` (`values`), `user`; `list`, `required` (`E004` without a `default`), `range`, `pattern`. Ill-typed `E770`; undeclared key `W771`; a former name `W772`. Set with `set <id> custom.<field>=<value>` (checked before writing) |
+| `links.<type>` | Any declared type | ref or list | Only the link types in the declaration's `links` (`E771`) |
+| `satisfies`, `refines`, `allocatedTo`, `dependsOn` | Any declared type | as built in | Only those in its `traceLinks` (`E771`); any other top-level field is `W771` |
+
+<!-- syscribe-example: skip reason="needs the [types] and [linkTypes] of examples/life/model and its People/Goals elements; that model is validated by TC-TRS-USERTYPE-010" -->
+```yaml
+---
+type: Habit
+id: HAB-001
+name: Morning run
+status: active
+custom_fields:
+  cadence: daily
+  target: 30          # number in min
+links:
+  keptBy: People::Ana
+satisfies: [REQ-LIFE-001]
+---
+```
+
 ## User-defined links (ADR-SYS-LINKTYPE-001)
 
 | Field | Applies to | Type | Notes |

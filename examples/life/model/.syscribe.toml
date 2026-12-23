@@ -1,0 +1,106 @@
+# A household model in Syscribe: five project element types and two link types
+# (ADR-SYS-USERTYPE-001, ADR-SYS-LINKTYPE-001). Goals use the native Requirement and
+# PlanningItem types. Run `syscribe -m examples/life/model types` to list the vocabulary.
+
+[types.Person]
+description = "Someone in the household or a contact."
+statuses = []
+home = "People"
+[types.Person.fields.birthday]
+type = "date"
+[types.Person.fields.email]
+type = "string"
+pattern = '^[^@\s]+@[^@\s]+$'
+
+[types.Habit]
+description = "A recurring practice, tracked over time."
+idPrefix = "HAB"
+statuses = ["active", "paused", "retired"]
+links = ["keptBy"]
+traceLinks = ["satisfies"]
+home = "Habits"
+sysmlKind = "occurrence"
+[types.Habit.fields.cadence]
+type = "enum"
+values = ["daily", "weekly", "monthly"]
+required = true
+description = "How often the habit is practised."
+[types.Habit.fields.target]
+type = "number"
+unit = "min"
+range = "1.."
+description = "Minutes per session that count as done."
+[types.Habit.fields.startedOn]
+type = "date"
+[types.Habit.fields.streak]
+type = "integer"
+range = "0.."
+default = 0
+description = "Sessions in a row, as last counted."
+
+[types.Possession]
+description = "Something owned that has a value, a warranty or a service schedule."
+idPrefix = "POS"
+statuses = ["owned", "lent", "sold", "disposed"]
+links = ["ownedBy"]
+home = "Possessions"
+[types.Possession.fields.purchased]
+type = "date"
+[types.Possession.fields.price]
+type = "number"
+unit = "EUR"
+[types.Possession.fields.warrantyUntil]
+type = "date"
+[types.Possession.fields.serial]
+type = "string"
+[types.Possession.fields.insured]
+type = "boolean"
+default = false
+
+[types.Paperwork]
+description = "A document kept on paper or as a scan: a policy, an identity document, a warranty, a contract."
+idPrefix = "DOC"
+statuses = ["valid", "expired", "archived"]
+links = ["ownedBy"]
+home = "Paperwork"
+[types.Paperwork.fields.kind]
+type = "enum"
+values = ["insurance", "identity", "warranty", "contract", "certificate", "receipt"]
+required = true
+[types.Paperwork.fields.issuedOn]
+type = "date"
+[types.Paperwork.fields.expiresOn]
+type = "date"
+[types.Paperwork.fields.keptIn]
+type = "string"
+description = "Where the original is: a folder, a drawer, a scan path."
+
+[types.JournalEntry]
+description = "A dated note: what happened, what was decided, how it felt."
+idPrefix = "JRN"
+statuses = []
+links = []
+home = "Journal"
+[types.JournalEntry.fields.date]
+type = "date"
+required = true
+[types.JournalEntry.fields.mood]
+type = "enum"
+values = ["great", "good", "ok", "low"]
+[types.JournalEntry.fields.people]
+type = "string"
+list = true
+description = "Who was there (names)."
+
+[linkTypes.keptBy]
+description = "The person who keeps this habit."
+sourceTypes = ["Habit"]
+targetTypes = ["Person"]
+cardinality = "1"
+
+[linkTypes.ownedBy]
+description = "The owner of this possession or document."
+inverse = "owns"
+sourceTypes = ["Possession", "Paperwork"]
+targetTypes = ["Person"]
+cardinality = "0..1"

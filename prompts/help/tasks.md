@@ -14,6 +14,10 @@ or `syscribe help --search <keyword>` to find a command by what it does.
     Find the next free id            syscribe -m model/ next-id REQ-FX
     Reserve ids (concurrent agents)  syscribe -m <root> next-id REQ-FX --reserve [--count 3] --by <agent>   (--release <id>, --list-reserved)
     Start from a skeleton            syscribe template Requirement          (no model needed)
+    The project's own element types syscribe -m <root> types [--json]       (declared in [types] of .syscribe.toml; then help <Type>, template <Type>)
+    Set a field of a project type    syscribe -m <root> set <id> custom.<field>=<value>   (checked against the declaration; E770 refused)
+    Rewrite renamed type/field names syscribe -m <root> types migrate [--dry-run]
+    Apply a stereotype               syscribe -m <root> template <Type> --stereotype <MetadataDef>   (help <MetadataDef> describes it)
     Check a reference resolves       syscribe -m model/ check-ref <ref>
     Change status / one field        syscribe -m model/ set <id> status=approved [--dry-run]
     Add evidence to a planning item  syscribe -m model/ set <PI-id> evidence.add ref=<TC-id>

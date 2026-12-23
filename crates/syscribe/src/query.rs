@@ -142,6 +142,10 @@ pub enum CustomWhere {
     /// `meta.<Def>[.<key>]…` — a stereotype application and its tagged values
     /// (REQ-TRS-META-020). `key: None` asks whether the stereotype is applied.
     Meta { def: String, key: Option<String>, op: MetaOp },
+    /// `custom.<key><|<=|>|>=<value>` on a field a declared project element type declares as a
+    /// number, integer, date or date-time (ADR-SYS-USERTYPE-001): compared by value, a number in
+    /// the field's unit (`20`, `"2 h"`), a date as `YYYY-MM-DD`.
+    Cmp { key: String, op: &'static str, val: String },
 }
 
 /// The test of a `meta.` predicate against a tagged value.
@@ -259,8 +263,15 @@ pub fn parse_custom_where(arg: &str) -> Result<CustomWhere, String> {
         }
     }
     let op: String = rest.chars().take_while(|c| OP_CHARS.contains(c)).collect();
+    // An ordering operator on a field some declared project type makes numeric or a date.
+    if let Some(cmp) = [">=", "<=", ">", "<"].into_iter().find(|c| *c == op) {
+        if syscribe_model::user_types::is_ordered_field(&syscribe_model::user_types::active(), k) {
+            return Ok(CustomWhere::Cmp { key: mk_key(k)?, op: cmp, val: rest[op.len()..].to_string() });
+        }
+    }
     Err(format!(
-        "unsupported --where operator '{op}' in '{arg}'; supported: {WHERE_SUPPORTED_FORMS}"
+        "unsupported --where operator '{op}' in '{arg}'; supported: {WHERE_SUPPORTED_FORMS} \
+         (and <, <=, >, >= on a number or date field a project element type declares)"
     ))
 }
 
@@ -270,7 +281,8 @@ fn custom_where_key(pred: &CustomWhere) -> &str {
         CustomWhere::Present { key }
         | CustomWhere::Eq { key, .. }
         | CustomWhere::Regex { key, .. }
-        | CustomWhere::Member { key, .. } => key,
+        | CustomWhere::Member { key, .. }
+        | CustomWhere::Cmp { key, .. } => key,
         // A `meta.` predicate addresses stereotypes, not custom fields; it never matches here.
         CustomWhere::Meta { .. } => "",
     }
@@ -279,7 +291,7 @@ fn custom_where_key(pred: &CustomWhere) -> &str {
 /// Evaluate a predicate against a concrete YAML value (the field is present).
 fn custom_where_value_matches(value: &serde_yaml::Value, pred: &CustomWhere) -> bool {
     match pred {
-        CustomWhere::Meta { .. } => false,
+        CustomWhere::Meta { .. } | CustomWhere::Cmp { .. } => false,
         CustomWhere::Present { .. } => true,
         CustomWhere::Eq { val, .. } => match value {
             serde_yaml::Value::Sequence(items) => {
@@ -407,6 +419,40 @@ pub fn meta_gate_hits<'a>(
 /// True when `elem`'s `custom_fields` satisfy the predicate. An element without the
 /// named field never matches (including the presence form).
 pub fn custom_field_matches(elem: &RawElement, pred: &CustomWhere) -> bool {
+    // An element of a declared project type: the declared field's value, its default and a
+    // former key included, compared by value for an ordering operator (ADR-SYS-USERTYPE-001 D6).
+    if let Some(syscribe_model::element::ElementType::User(r)) = &elem.frontmatter.element_type {
+        use syscribe_model::user_types as ut;
+        let reg = ut::active();
+        if let Some(decl) = reg.get(r.name()) {
+            let key = custom_where_key(pred);
+            if let Some(f) = decl.field(key) {
+                if let CustomWhere::Cmp { op, val, .. } = pred {
+                    let Some(have) = ut::typed_value(elem, decl, key) else { return false };
+                    let ord = match have {
+                        ut::Typed::Num(n) => match ut::number_in_unit(f, &serde_yaml::Value::String(val.trim().to_string())) {
+                            Ok(want) => n.partial_cmp(&want),
+                            Err(_) => None,
+                        },
+                        ut::Typed::Date(d) => Some(d.as_str().cmp(val.trim())),
+                    };
+                    return ord.is_some_and(|o| match *op {
+                        ">=" => o.is_ge(),
+                        "<=" => o.is_le(),
+                        ">" => o.is_gt(),
+                        _ => o.is_lt(),
+                    });
+                }
+                return match ut::effective_value(&elem.frontmatter, decl, f) {
+                    Some((v, _)) => custom_where_value_matches(v, pred),
+                    None => false,
+                };
+            }
+        }
+    }
+    if matches!(pred, CustomWhere::Cmp { .. }) {
+        return false;
+    }
     match elem.frontmatter.custom_fields.get(custom_where_key(pred)) {
         Some(value) => custom_where_value_matches(value, pred),
         None => false,
@@ -1377,15 +1423,39 @@ pub fn cmd_show(
         }
     }
 
+    // A declared project element type (ADR-SYS-USERTYPE-001 D6): its declared fields as a labelled
+    // table, numbers in the declared unit, defaults marked; undeclared keys stay below.
+    let declared = config.user_types.of(fm.element_type.as_ref());
+    if let Some(decl) = declared {
+        let rows = syscribe_model::user_types::field_rows(elem, decl);
+        println!();
+        println!("## {} fields", decl.name);
+        println!();
+        if fm.status.is_none() {
+            if let Some(s) = decl.initial_status() {
+                println!("status: {s} (default)");
+                println!();
+            }
+        }
+        println!("| Field | Value | Type |");
+        println!("|---|---|---|");
+        for r in &rows {
+            println!("| {} | {}{} | {} |", r.name, r.value.replace('|', "\\|"), if r.is_default { " (default)" } else { "" }, r.value_type.replace('|', "\\|"));
+        }
+    }
     // Custom fields (GH #39) — read-only labelled section; scalars inline, lists
     // comma-joined. Absent → no section. Keys render in sorted order (BTreeMap).
-    if !fm.custom_fields.is_empty() {
+    let undeclared: Vec<(&String, &serde_yaml::Value)> = match declared {
+        Some(d) => fm.custom_fields.iter().filter(|(k, _)| d.field_for_key(k).is_none()).collect(),
+        None => fm.custom_fields.iter().collect(),
+    };
+    if !undeclared.is_empty() {
         println!();
         println!("## Custom Fields");
         println!();
         println!("| Field | Value |");
         println!("|---|---|");
-        for (key, value) in &fm.custom_fields {
+        for (key, value) in undeclared {
             println!("| {} | {} |", key, custom_field_display(value));
         }
     }
@@ -6260,7 +6330,15 @@ pub fn template_for_model(
     model_root: &std::path::Path,
     prefix: Option<&str>,
 ) -> Result<Option<String>, String> {
-    let Some(base) = template_str(type_name) else { return Ok(None) };
+    let Some(base) = template_str(type_name) else {
+        // A declared project element type (ADR-SYS-USERTYPE-001, REQ-TRS-USERTYPE-007).
+        let reg = syscribe_model::user_types::UserTypeRegistry::load(model_root);
+        return match reg.get_ignore_case(type_name) {
+            Some(t) if prefix.is_some() => Err(format!("--prefix applies only to the Requirement template, not {}", t.name)),
+            Some(t) => Ok(Some(syscribe_model::user_types::template(t, &syscribe_model::link_types::LinkTypeRegistry::load(model_root)))),
+            None => Ok(None),
+        };
+    };
     if !type_name.eq_ignore_ascii_case("requirement") {
         if prefix.is_some() {
             return Err(format!("--prefix applies only to the Requirement template, not {type_name}"));

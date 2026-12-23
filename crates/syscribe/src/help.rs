@@ -383,6 +383,37 @@ Examples (against the bundled model/ demo):
 Detailed help: `syscribe help <command>` or `syscribe <command> --help` (e.g. `syscribe help audit`).
 ";
 
+static MODEL_ROOT: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+
+/// The model `help` describes, when one is given (`-m`, `SYSCRIBE_MODEL` or discovery): its declared
+/// element types (ADR-SYS-USERTYPE-001) join `help <Type>`, `help --search` and `help tasks`.
+pub fn set_model_root(root: &std::path::Path) {
+    if root.is_dir() {
+        let _ = MODEL_ROOT.set(root.to_path_buf());
+    }
+}
+
+/// The declared element types of the model `help` describes (empty without one).
+pub fn user_types() -> syscribe_model::user_types::UserTypeRegistry {
+    MODEL_ROOT.get().map(|r| syscribe_model::user_types::UserTypeRegistry::load(r)).unwrap_or_default()
+}
+
+/// The `[linkTypes]` of the model `help` describes.
+pub fn link_types() -> syscribe_model::link_types::LinkTypeRegistry {
+    MODEL_ROOT.get().map(|r| syscribe_model::link_types::LinkTypeRegistry::load(r)).unwrap_or_default()
+}
+
+/// `help <MetadataDef>`: a stereotype of the model given with -m (ADR-SYS-USERTYPE-001 owner decision 2).
+fn stereotype_page(name: &str) -> Option<String> {
+    let root = MODEL_ROOT.get()?;
+    // A validation code or a lower-case word is never a stereotype name: skip the model walk.
+    if crate::explain::looks_like_code(name) || !name.chars().next().is_some_and(|c| c.is_ascii_uppercase()) {
+        return None;
+    }
+    let elements = syscribe_model::walker::walk_model(root).ok()?;
+    crate::usertypes::stereotype_help(&elements, name)
+}
+
 /// `syscribe help [<command> | <Type> | tasks | <code> | --search <keyword>]`.
 pub fn cmd_help(rest: &[String]) {
     let Some(first) = rest.first().map(String::as_str) else {
@@ -402,8 +433,13 @@ pub fn cmd_help(rest: &[String]) {
         print!("{}", body);
     } else if first == "tasks" {
         print!("{}", crate::typehelp::TASKS);
+        print!("{}", crate::typehelp::user_type_tasks(&user_types()));
     } else if let Some(ty) = crate::typehelp::resolve_type(first) {
         print!("{}", crate::typehelp::type_page(ty));
+    } else if let Some(t) = user_types().get_ignore_case(first) {
+        print!("{}", syscribe_model::user_types::help_text(t, &link_types()));
+    } else if let Some(page) = stereotype_page(first) {
+        print!("{page}");
     } else if crate::explain::looks_like_code(first) {
         std::process::exit(crate::explain::cmd_explain(first));
     } else {

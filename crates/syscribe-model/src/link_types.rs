@@ -261,7 +261,7 @@ fn permits(list: &Option<Vec<String>>, et: Option<&ElementType>) -> bool {
 /// The `type:` name of an element type, as authored (`PartDef`, `Requirement`, …).
 pub fn element_type_name(et: Option<&ElementType>) -> String {
     match et {
-        Some(t) => format!("{:?}", t),
+        Some(t) => t.name().to_string(),
         None => "(untyped)".to_string(),
     }
 }
@@ -272,6 +272,21 @@ pub fn is_known_element_type(name: &str) -> bool {
     match serde_yaml::from_value::<ElementType>(serde_yaml::Value::String(name.to_string())) {
         Ok(ElementType::Unknown) | Err(_) => false,
         Ok(_) => true,
+    }
+}
+
+/// The `[types.<Name>]` keys of a `.syscribe.toml` root table that could name a declared project
+/// type (ADR-SYS-USERTYPE-001 D3): `sourceTypes`/`targetTypes` accept them. Read raw, not through
+/// `user_types::UserTypeRegistry` (whose own checks read `[linkTypes]`), so the two loaders do not
+/// recurse; a name whose declaration is ignored still permits, and its elements are `E005`.
+fn declared_type_names(root: &toml::Table) -> Vec<String> {
+    match root.get("types") {
+        Some(toml::Value::Table(t)) => t
+            .keys()
+            .filter(|k| crate::user_types::is_valid_type_name(k) && !is_known_element_type(k))
+            .cloned()
+            .collect(),
+        _ => Vec::new(),
     }
 }
 
@@ -338,7 +353,7 @@ impl LinkTypeRegistry {
             return Self::default();
         };
         match root.get("linkTypes").or_else(|| root.get("link_types")) {
-            Some(toml::Value::Table(t)) => Self::from_table(t),
+            Some(toml::Value::Table(t)) => Self::from_table_with_types(t, &declared_type_names(&root)),
             Some(_) => Self {
                 types: Vec::new(),
                 defects: vec!["[linkTypes] must be a table of `[linkTypes.<name>]` entries — ignored".to_string()],
@@ -350,6 +365,12 @@ impl LinkTypeRegistry {
 
     /// Parse and check a `[linkTypes]` table.
     pub fn from_table(table: &toml::Table) -> Self {
+        Self::from_table_with_types(table, &[])
+    }
+
+    /// [`Self::from_table`], with the project's declared element-type names accepted in
+    /// `sourceTypes`/`targetTypes` (ADR-SYS-USERTYPE-001 D3).
+    pub fn from_table_with_types(table: &toml::Table, user_types: &[String]) -> Self {
         let mut defects: Vec<String> = Vec::new();
         let mut entries: Vec<RawEntry> = Vec::new();
 
@@ -378,7 +399,7 @@ impl LinkTypeRegistry {
                 entries.push(entry);
                 continue;
             };
-            parse_entry(name, t, &mut entry, &mut defects);
+            parse_entry(name, t, &mut entry, &mut defects, user_types);
             entries.push(entry);
         }
 
@@ -502,7 +523,7 @@ impl LinkTypeRegistry {
 
 /// Parse one `[linkTypes.<name>]` table's keys into `entry`; defects go on the
 /// entry (ignoring it), unknown-key warnings straight to `warnings` (entry kept).
-fn parse_entry(name: &str, t: &toml::Table, entry: &mut RawEntry, warnings: &mut Vec<String>) {
+fn parse_entry(name: &str, t: &toml::Table, entry: &mut RawEntry, warnings: &mut Vec<String>, user_types: &[String]) {
     if !is_valid_link_type_name(name) {
         entry.defects.push(format!(
             "name '{name}' is not a valid link-type name (expected lowerCamel `^[a-z][A-Za-z0-9]*$`)"
@@ -555,7 +576,7 @@ fn parse_entry(name: &str, t: &toml::Table, entry: &mut RawEntry, warnings: &mut
                             ));
                         }
                         for ty in &list {
-                            if !is_known_element_type(ty) {
+                            if !is_known_element_type(ty) && !user_types.contains(ty) {
                                 entry.defects.push(format!("`{key}` names unknown element type '{ty}'"));
                             }
                         }

@@ -120,6 +120,42 @@
         }
       }
     },
+    "declaredFields": {
+      "type": "array",
+      "description": "An element of a project-declared type only (ADR-SYS-USERTYPE-001): its present or defaulted declared fields, in declaration order.",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "value",
+          "valueType",
+          "isDefault"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string",
+            "description": "The value as shown, a number in the declared unit (30 min), a list comma-joined."
+          },
+          "valueType": {
+            "type": "string",
+            "description": "The declared type as a reader sees it (enum (daily | weekly), number in min, list of date)."
+          },
+          "isDefault": {
+            "type": "boolean",
+            "description": "The value is the declared default (the field is absent)."
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    },
     "config": {
       "type": "string",
       "description": "With --config only: the Configuration as given."

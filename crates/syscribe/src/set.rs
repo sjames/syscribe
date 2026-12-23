@@ -208,6 +208,24 @@ fn cmd_set_status(
     value: &str,
     dry_run: bool,
 ) {
+    // A declared project type's own lifecycle (ADR-SYS-USERTYPE-001, E007).
+    if let Some(ElementType::User(r)) = &elem.frontmatter.element_type {
+        let vcfg = ValidateConfig::with_model_root(model_root);
+        if let Some(decl) = vcfg.user_types.get(r.name()) {
+            if !decl.statuses.iter().any(|s| s == value) {
+                let allowed: Vec<&str> = decl.statuses.iter().map(String::as_str).collect();
+                eprintln!(
+                    "Refusing to set status='{}' on {} — not a status of {} (E007). Allowed: {}.{}",
+                    value,
+                    elem.qualified_name,
+                    decl.name,
+                    if allowed.is_empty() { "none (the type declares no lifecycle)".to_string() } else { allowed.join(", ") },
+                    crate::suggest::did_you_mean(value, allowed.iter().copied())
+                );
+                std::process::exit(1);
+            }
+        }
+    }
     if let Some(et) = &elem.frontmatter.element_type {
         if let Some(allowed) = status_enum_for(et) {
             if !allowed.contains(&value) {
@@ -277,6 +295,182 @@ fn cmd_set_status(
     if committed {
         crate::say!("Set status: {value} on {}", elem.qualified_name);
     }
+}
+
+/// `custom.<field>=<value>` / `custom.<field>.add <value>` / `custom.<field>.remove <value>` on an
+/// element of a declared project type (ADR-SYS-USERTYPE-001 D6, REQ-TRS-USERTYPE-007): the value is
+/// checked against the field's declaration (`E770`) before anything is written; the edit replaces
+/// only that key's lines under `custom_fields:`.
+fn cmd_set_custom(model_root: &Path, elements: &[RawElement], elem: &RawElement, rest: &str, op_args: &[&str], dry_run: bool) {
+    use syscribe_model::user_types as ut;
+    let (field, op) = if let Some((f, v)) = rest.split_once('=') {
+        refuse_extra(op_args, 1);
+        (f, (ListOp::None, v.to_string()))
+    } else if let Some(f) = rest.strip_suffix(".add").or_else(|| rest.strip_suffix(".remove")) {
+        let Some(&v) = op_args.get(1) else {
+            eprintln!("Usage: syscribe set <element> custom.{f}.add|remove <value>");
+            std::process::exit(1);
+        };
+        refuse_extra(op_args, 2);
+        (f, (if rest.ends_with(".add") { ListOp::Add } else { ListOp::Remove }, v.to_string()))
+    } else {
+        eprintln!("Usage: syscribe set <element> custom.<field>=<value> | custom.<field>.add <value> | custom.<field>.remove <value>");
+        std::process::exit(1);
+    };
+    let vcfg = ValidateConfig::with_model_root(model_root);
+    let Some(decl) = vcfg.user_types.of(elem.frontmatter.element_type.as_ref()) else {
+        eprintln!(
+            "Refusing: `custom_fields:` of {} is read-only through `set` — only a field declared by a project element type (`[types.<Name>.fields.<field>]`) is writable, because only a declared field can be checked.",
+            elem.qualified_name
+        );
+        std::process::exit(1);
+    };
+    let Some(f) = decl.field(field) else {
+        let names: Vec<&str> = decl.fields.iter().map(|f| f.name.as_str()).collect();
+        eprintln!(
+            "Refusing: {} declares no field '{field}'.{} Declared fields: {}.",
+            decl.name,
+            crate::suggest::did_you_mean(field, names.iter().copied()),
+            if names.is_empty() { "none".to_string() } else { names.join(", ") }
+        );
+        std::process::exit(1);
+    };
+    let (list_op, raw) = op;
+    if list_op != ListOp::None && !f.list {
+        eprintln!("Refusing: {}.{field} is a single {} value, not a list — use custom.{field}=<value>.", decl.name, f.ty.name());
+        std::process::exit(1);
+    }
+    let parse = |s: &str| -> serde_yaml::Value {
+        match serde_yaml::from_str::<serde_yaml::Value>(s) {
+            Ok(v @ (serde_yaml::Value::Number(_) | serde_yaml::Value::Bool(_) | serde_yaml::Value::Sequence(_))) => v,
+            _ => serde_yaml::Value::String(s.to_string()),
+        }
+    };
+    let current: Vec<serde_yaml::Value> = match ut::effective_value(&elem.frontmatter, decl, f) {
+        Some((serde_yaml::Value::Sequence(v), false)) => v.clone(),
+        Some((v, false)) => vec![v.clone()],
+        _ => Vec::new(),
+    };
+    let new_value = match list_op {
+        ListOp::None => parse(&raw),
+        ListOp::Add => {
+            let v = parse(&raw);
+            if current.contains(&v) {
+                crate::say!("{} already has custom.{field} '{raw}' — nothing to do.", elem.qualified_name);
+                return;
+            }
+            let mut l = current.clone();
+            l.push(v);
+            serde_yaml::Value::Sequence(l)
+        }
+        ListOp::Remove => {
+            let v = parse(&raw);
+            if !current.contains(&v) {
+                crate::say!("{} has no custom.{field} '{raw}' — nothing to do.", elem.qualified_name);
+                return;
+            }
+            serde_yaml::Value::Sequence(current.iter().filter(|x| **x != v).cloned().collect())
+        }
+    };
+    if let Some(p) = ut::check_value(f, &new_value, &vcfg.users) {
+        eprintln!(
+            "Refusing to set custom.{field} on {} — E770: the value {} {p} (declared: {}). Nothing was written.",
+            elem.qualified_name,
+            ut::render_scalar(&new_value),
+            f.type_label()
+        );
+        std::process::exit(1);
+    }
+    let render = |v: &serde_yaml::Value| -> String {
+        match v {
+            serde_yaml::Value::String(s) => line_scalar(s),
+            serde_yaml::Value::Sequence(items) => format!("[{}]", items.iter().map(|i| match i {
+                serde_yaml::Value::String(s) => line_scalar(s),
+                other => ut::render_scalar(other),
+            }).collect::<Vec<_>>().join(", ")),
+            other => ut::render_scalar(other),
+        }
+    };
+    let content = read_doc(elem);
+    let (yaml_opt, _) = split_frontmatter(&content);
+    let Some(yaml) = yaml_opt else {
+        eprintln!("{} has no YAML frontmatter to edit.", elem.file_path);
+        std::process::exit(1);
+    };
+    let new_fm = set_custom_field_lines(yaml, field, &render(&new_value), &decl.renamed_fields);
+    let new_content = splice_frontmatter(&content, yaml, &new_fm);
+    match validate_candidate(model_root, elements, elem, &new_content) {
+        Err(errs) => {
+            eprintln!("Refusing to edit custom.{field} on {} — it would introduce:", elem.qualified_name);
+            for e in errs {
+                eprintln!("  {e}");
+            }
+            std::process::exit(1);
+        }
+        Ok(notes) => {
+            for n in notes {
+                eprintln!("note: {n}");
+            }
+        }
+    }
+    if preview_or_write(model_root, elem, &new_content, dry_run) {
+        crate::say!("Set custom.{field} on {}", elem.qualified_name);
+    }
+}
+
+/// The frontmatter `yaml` with `custom_fields.<field>` set to the one-line `value`: the key's own
+/// lines (and those of a former name of it) replaced in place, else appended to the block, else a
+/// new `custom_fields:` block at the end. Every other line is left as it was.
+fn set_custom_field_lines(yaml: &str, field: &str, value: &str, renamed: &std::collections::BTreeMap<String, String>) -> String {
+    let lines: Vec<&str> = yaml.lines().collect();
+    let Some(start) = lines.iter().position(|l| l.strip_prefix("custom_fields:").is_some_and(|r| r.trim().is_empty() || r.trim_start().starts_with('#'))) else {
+        let mut out: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
+        out.push("custom_fields:".to_string());
+        out.push(format!("  {field}: {value}"));
+        return out.join("\n");
+    };
+    let mut end = start + 1;
+    while end < lines.len() && (lines[end].trim().is_empty() || lines[end].starts_with([' ', '\t']) || lines[end].trim_start().starts_with('#')) {
+        end += 1;
+    }
+    let ind = lines[start + 1..end]
+        .iter()
+        .find(|l| !l.trim().is_empty() && !l.trim_start().starts_with('#'))
+        .map(|l| l.len() - l.trim_start().len())
+        .unwrap_or(2);
+    let is_key = |l: &str, k: &str| {
+        l.len() - l.trim_start().len() == ind && l.trim_start().strip_prefix(k).is_some_and(|r| r.starts_with(':'))
+    };
+    let mut out: Vec<String> = lines[..=start].iter().map(|l| l.to_string()).collect();
+    let mut done = false;
+    let mut i = start + 1;
+    while i < end {
+        let l = lines[i];
+        let old_name = renamed.iter().any(|(o, n)| n == field && is_key(l, o));
+        if is_key(l, field) || old_name {
+            if !done {
+                out.push(format!("{}{field}: {value}", " ".repeat(ind)));
+                done = true;
+            }
+            i += 1;
+            while i < end && (lines[i].len() - lines[i].trim_start().len() > ind || lines[i].trim_start().starts_with("- ")) && !lines[i].trim().is_empty() {
+                i += 1;
+            }
+            continue;
+        }
+        out.push(l.to_string());
+        i += 1;
+    }
+    if !done {
+        // After the block's last non-blank line.
+        let mut at = out.len();
+        while at > start + 1 && out[at - 1].trim().is_empty() {
+            at -= 1;
+        }
+        out.insert(at, format!("{}{field}: {value}", " ".repeat(ind)));
+    }
+    out.extend(lines[end..].iter().map(|l| l.to_string()));
+    out.join("\n")
 }
 
 /// `achieves.add <ref>` — the target must resolve to a native `Requirement` or another
@@ -1441,6 +1635,12 @@ pub fn cmd_set(
     if let Some(value) = op.strip_prefix("status=") {
         refuse_extra(op_args, 1);
         cmd_set_status(model_root, elements, elem, value, dry_run);
+        return;
+    }
+    // ADR-SYS-USERTYPE-001 D6: a declared field of a project element type, checked against its
+    // declaration before anything is written. Undeclared custom fields stay read-only.
+    if let Some(rest) = op.strip_prefix("custom.") {
+        cmd_set_custom(model_root, elements, elem, rest, op_args, dry_run);
         return;
     }
     if op.starts_with("question.") {

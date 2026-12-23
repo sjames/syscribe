@@ -47,7 +47,7 @@
   {% endif %}
   {% if !custom_fields.is_empty() %}
   <div class="detail-custom-fields">
-    <div class="detail-section-label">Custom Fields</div>
+    <div class="detail-section-label">{{ custom_fields_label }}</div>
     <table class="custom-fields-table">
       {% for kv in custom_fields %}
       <tr><th>{{ kv.0 }}</th><td>{{ kv.1 }}</td></tr>

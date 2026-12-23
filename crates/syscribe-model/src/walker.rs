@@ -117,6 +117,13 @@ pub fn walk_model(model_root: &Path) -> Result<Vec<RawElement>> {
 /// GH #382) instead of the file; an overlay path with no file yet is added as a new file when it
 /// is a model file (an `.md` under `model_root`, not `.sysmlignore`d). Nothing is written.
 pub fn walk_model_with_overlay(model_root: &Path, overlay: &HashMap<PathBuf, String>) -> Result<Vec<RawElement>> {
+    // Declared project types (`[types]`, ADR-SYS-USERTYPE-001) must be known before any element is
+    // classified: parse this model's files against its own vocabulary.
+    let user_types = std::sync::Arc::new(crate::user_types::UserTypeRegistry::load(model_root));
+    crate::user_types::with_registry(user_types, || walk_model_inner(model_root, overlay))
+}
+
+fn walk_model_inner(model_root: &Path, overlay: &HashMap<PathBuf, String>) -> Result<Vec<RawElement>> {
     let mut elements = Vec::new();
     let ignore_patterns = load_sysmlignore(model_root);
 
@@ -291,7 +298,8 @@ pub fn parse_document(model_root: &Path, path: &Path, text: &str) -> Option<Pars
     if collector.inspect(path, fm_str, body, 0) {
         return Some(ParsedDocument { elements: Vec::new(), needs_walk: true });
     }
-    let elem = parse_file(derive_qname(rel), path.display().to_string(), fm_str, body);
+    let user_types = std::sync::Arc::new(crate::user_types::UserTypeRegistry::load(model_root));
+    let elem = crate::user_types::with_registry(user_types, || parse_file(derive_qname(rel), path.display().to_string(), fm_str, body));
     let fm = &elem.frontmatter;
     let needs_walk = !collector.is_trivial()
         || fm.locale.is_some()

@@ -152,6 +152,10 @@ pub struct ValidateConfig {
     /// installs it as the process-wide active vocabulary
     /// (`crate::link_types::install`) for graph building and suspect scanning.
     pub link_types: crate::link_types::LinkTypeRegistry,
+    /// ADR-SYS-USERTYPE-001 — the declared project element types (`[types]` of
+    /// `.syscribe.toml`), also installed process-wide (`crate::user_types::install`) for
+    /// parsing outside a walk; empty (the feature dormant) without a `[types]` table.
+    pub user_types: crate::user_types::UserTypeRegistry,
 
     /// REQ-TRS-BT-002 — the binding-time stage vocabulary: the built-in
     /// `compile < load < runtime`, refined by the `[bindingTimes.<name>]` tables of
@@ -900,6 +904,11 @@ impl ValidateConfig {
         // vocabulary (an absent table installs the empty one, clearing any prior).
         let link_types = crate::link_types::LinkTypeRegistry::load(&root);
         crate::link_types::install(&link_types);
+        // ADR-SYS-USERTYPE-001 — the declared element types, and their id prefixes for every
+        // `is_stable_id` check (an absent table installs the empty set).
+        let user_types = crate::user_types::UserTypeRegistry::load(&root);
+        crate::user_types::install(&user_types);
+        crate::resolver::set_user_id_prefixes(user_types.types().iter().flat_map(|t| t.prefixes()).map(str::to_string).collect());
         // REQ-TRS-BT-002 — likewise the binding-time vocabulary (an absent table
         // installs the built-in one, clearing any prior).
         let binding_times = crate::binding_time::BindingTimeVocab::load(&root);
@@ -946,6 +955,7 @@ impl ValidateConfig {
             users,
             units,
             link_types,
+            user_types,
             binding_times,
             audit,
             coverage: CoveragePolicy::load(&root_for_cyber),

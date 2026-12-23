@@ -42,7 +42,7 @@ what `tools/list` advertises. `<spec>` is a comma-separated list of:
 
 | Group | Tools |
 |---|---|
-| `core` | `search`, `get_element`, `list_by_type`, `tree`, `children`, `neighbors`, `follow`, `trace`, `impact`, `context`, `check_ref`, `next_id`, `template`, `describe_type`, `explain_finding`, `validate`, `validate_element`, `gates`, `coverage`, `health`, `owners`, `create_element`, `update_element`, `move_element`, `delete_element`, `apply_changes` |
+| `core` | `search`, `get_element`, `list_by_type`, `tree`, `children`, `neighbors`, `follow`, `trace`, `impact`, `context`, `check_ref`, `next_id`, `template`, `describe_type`, `element_types`, `explain_finding`, `validate`, `validate_element`, `gates`, `coverage`, `health`, `owners`, `create_element`, `update_element`, `move_element`, `delete_element`, `apply_changes` |
 | `planning` | `next_item`, `steps`, `questions`, `question`, `done_check`, `log`, `changes` |
 | `evidence` | `coverage_matrix`, `coverage_gaps`, `evidence`, `requirement_coverage`, `exec_coverage`, `knockout`, `trace_export`, `results_transfer`, `ingest_results`, `suspect_list`, `suspect_accept`, `link_review_list`, `link_types`, `req_lint`, `glossary`, `trace_code` |
 | `variability` | `features`, `feature_check`, `configure`, `project`, `diff_configs`, `why_active`, `explain_feature`, `edit_feature`, `bind`, `scaffold`, `binding_times`, `change_impact`, `propagate`, `residual`, `timeline` |
@@ -172,6 +172,14 @@ local elements reference, judged by local test cases and derivations only). With
   linking to it and continues through the local graph.
 - `trace {ref, kind?}` — a requirement's verification/derivation slice.
 - `impact {ref, direction?, depth?, edges?}` — change-impact reachability.
+- `element_types {}` — the project's declared element types (`[types]` in `.syscribe.toml`,
+  ADR-SYS-USERTYPE-001): `{types: [{name, description, identity: id|name, idPrefix,
+  extraPrefixes, statuses, fields: [{name, type, values, unit, range, pattern, list, required,
+  default, description}], openFields, links, traceLinks, sysmlKind, home, renamedFrom, renamed,
+  elements}], ignored: [<W770 message>]}`; same data as `types --json` without `inventory`. Call it
+  before authoring an element of a project type; never invent one (E005). `describe_type
+  {type: <declared>}` returns one declaration as `declared`; `describe_type {}` adds
+  `declaredTypes`.
 - `link_types {}` — the project's user-defined link types (`[linkTypes]` in
   `.syscribe.toml`) with their rules and instance counts; same data as
   `link-types --json`. Call it before authoring a `links:` field.

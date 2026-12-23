@@ -86,6 +86,7 @@ This prompt covers the core authoring workflow. Syscribe has more commands, elem
 | Format rules: directories, cross-references, multiplicity | `syscribe spec namespace`, `syscribe spec traceability`, `syscribe spec safety` |
 | A topic beyond those: executable models, evidence, plants, diagrams, placeholders | `syscribe spec behaviour`, `spec evidence`, `spec diagrams`, `spec variability` |
 | Which link types the project declares | `syscribe -m model/ link-types` |
+| Which element types the project declares (`[types]`) | `syscribe -m model/ types` |
 | Which binding-time stages a `bindingTime:` may name | `syscribe -m model/ timing` | Time load, validate and per-Configuration validation on this model (is it slow enough to need incremental revalidation?) |
 | `syscribe -m model/ new feature\|configuration\|parameter …` | Scaffold a FeatureDef (derived FEAT id), a derived Configuration at a stage, or a parameter with window/range/unit — previewed, refused if it adds an error |
 | `syscribe -m model/ health` | One cheap project summary: error/warning counts, orphan and unverified requirements, failing Configurations, with the command for each |
@@ -170,6 +171,7 @@ Use these commands throughout the workflow. Run them in the project root.
 | `syscribe -m model/ design-report <part> [--json]` | The detailed design of one software part: interface, behaviour, data, resources, code, requirements and tests |
 | `syscribe -m model/ meta [--def <Def>] [--group-by <key>] [--json]` | Stereotype report: who applies a `MetadataDef`, grouped by a tagged value (the compliance worklist) |
 | `syscribe -m model/ link-types [--json]` | The project's declared link types for `links:` (run **before** authoring any link — see §12.10 in Part 10) |
+| `syscribe -m model/ types [--json]` | The project's declared element types (`[types]`): identity, statuses, typed fields, admitted links (run **before** authoring an element of a project type — see §12.10a in Part 10) |
 | `syscribe -m model/ binding-times [--json]` | The project's binding-time stages for a parameter's `bindingTime:` (run **before** authoring one — the built-in `compile < load < runtime` may be refined in `.syscribe.toml`; an unknown stage is `E230`) |
 | `syscribe -m model/ residual --config <Configuration> [--json]` | What a Configuration leaves open, grouped by the stage each item can next be bound at (and that stage's binder), with the three-valued state of each `parameterConstraints:` entry and the constraints the open choices can break (each with an example combination, or `unknown`); use it to see what a later stage must still decide and what the running system must enforce |
 | `syscribe -m model/ params export --config <Configuration> [--stage <stage>] [--out FILE] [--schema FILE] [--allow-open]` / `params check <FILE> --config <Configuration>` | Generate the YAML file of late-bound parameter values (and its JSON Schema) from a Configuration, or validate such a file against the model — `check` also judges the file as a product: a feature rule its toggles break is `E763`, a `parameterConstraints:` entry its values break `E764` (`W755` for `severity: warning`); give a parameter a `fallback:` (safe value) and `consumedBy:` (who reads it) |
@@ -1348,6 +1350,29 @@ links:
 - **`extends` types are variants of a built-in link** (`satisfies`/`verifies`/`derivedFrom`/`refines`): every base rule applies except the codes in `relax`. A `partiallySatisfies` that relaxes `E313` does **not** make a plain `satisfies:` cross-domain assignment legal. With `coverage = false` the link earns no coverage credit, so the target still needs a real `satisfies:`/`verifies:`.
 - Malformed `[linkTypes]` entries are `W630` and ignored — do not edit `.syscribe.toml` unless asked.
 
+### §12.10a — Project element types (`[types]`)
+Some projects declare their own element types (`Habit`, `Supplier`, `ChangeRequest`, …) as `[types.<Name>]` tables in `.syscribe.toml`. An element of one is an ordinary `.md` file with that `type:`:
+
+<!-- syscribe-example: skip reason="needs the [types] and [linkTypes] of examples/life/model and its People/Goals elements; that model is validated by TC-TRS-USERTYPE-010" -->
+```yaml
+---
+type: Habit
+id: HAB-001            # only when the type declares an idPrefix: next-id HAB-<AREA>
+name: Morning run
+status: active         # one of the type's statuses
+custom_fields:         # the type's declared fields, typed
+  cadence: daily
+  target: 30           # a number in the declared unit (min); "0.5 h" converts
+links:
+  keptBy: People::Ana  # only link types the declaration admits
+---
+```
+
+- **Types are project-specific — you MUST discover them first.** Run `syscribe -m <root> types` (or call the MCP `element_types` tool), or read the **"Project element types"** section that `syscribe -m <root> --agent-instructions` appends; `syscribe -m <root> help <Type>` and `template <Type>` describe one. **Use only a listed type and never invent one** — an unknown `type:` is `E005`, and its message lists the declared types.
+- Put the type's data under `custom_fields:` with the declared names and types (`E770` ill-typed, `E004` a required field missing, `W771` an undeclared key or a top-level field the type does not take). Change a value with `set <id> custom.<field>=<value>`, which checks it first.
+- Use only the declared statuses (`E007`), the `links:` the declaration admits and the relationship fields in its `traceLinks` (`E771`). A declared type inherits no built-in rule: to make a stricter `Requirement`, apply a stereotype (`metadata:`) instead.
+- A former type, field or status name is `W772`; `types migrate` rewrites it. Malformed `[types]` entries are `W770` and ignored — do not edit `.syscribe.toml` unless asked.
+
 ---
 
 ## Part 10b — Safety and Security Analysis Workflow
@@ -1529,6 +1554,8 @@ When you add a `satisfies:`, `verifies:`, `derivedFrom:` or `refines:`, it is yo
 | E630 | `links:` key is not a declared link type | Use a type listed in the message / by `link-types`; never invent one |
 | E631 | `links:` not a map, or a value not a ref / list of refs | `links: { <type>: <ref> }` or `<type>: [<ref>, …]` |
 | E632 | `links:` ref does not resolve | `check-ref` the id or qname |
+| E770 | A declared field's value is not of its declared type | Use the type, unit, values or range `help <Type>` shows |
+| E771 | A link or relationship field the project type does not admit | Use one its declaration lists (`types`) |
 | W092 | Body cites a missing item/question (`REQ-X#slug`, `REQ-X#5`, `PI-X#Q3`) or a requirement repeats an anchor | Fix the citation (`check-ref REQ-X#slug`) or add/rename the `{#slug}` anchor |
 | W093 | A non-draft element cites a question that is still `open` | Answer the question (`set PI-X question.answer Q3 text=…`) or keep the element `draft` |
 | W094 | An answered question is cited with "to confirm"-style wording | Rewrite the sentence to state the answer |

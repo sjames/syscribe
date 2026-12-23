@@ -54,6 +54,7 @@ mod propagate;
 mod residual;
 mod linkreview;
 mod linktypes;
+mod usertypes;
 mod lsp;
 mod matrix;
 mod mcp;
@@ -297,7 +298,7 @@ fn run_template(model_root: &std::path::Path, subcommand_args: &[String]) {
     let mut ty = "";
     let mut it = subcommand_args.iter().skip(1);
     while let Some(a) = it.next() {
-        if a == "--prefix" {
+        if a == "--prefix" || a == "--stereotype" {
             it.next();
         } else if !a.starts_with("--") {
             ty = a.as_str();
@@ -305,7 +306,7 @@ fn run_template(model_root: &std::path::Path, subcommand_args: &[String]) {
         }
     }
     if ty.is_empty() {
-        eprintln!("Usage: syscribe [--model <root>] template <type> [--prefix <id-prefix>]");
+        eprintln!("Usage: syscribe [--model <root>] template <type> [--prefix <id-prefix>] [--stereotype <MetadataDef>]");
         std::process::exit(1);
     }
     let prefix = subcommand_args
@@ -313,6 +314,37 @@ fn run_template(model_root: &std::path::Path, subcommand_args: &[String]) {
         .position(|a| a == "--prefix")
         .and_then(|i| subcommand_args.get(i + 1))
         .map(|s| s.as_str());
+    // `--stereotype <Def>` (ADR-SYS-USERTYPE-001 owner decision 2): the skeleton with an application
+    // of one of the model's MetadataDefs, its tagged values listed.
+    if let Some(def) = subcommand_args.iter().position(|a| a == "--stereotype").and_then(|i| subcommand_args.get(i + 1)) {
+        let base = match query::template_for_model(ty, model_root, prefix) {
+            Ok(Some(b)) => b,
+            Ok(None) => {
+                eprintln!("Unknown type '{ty}'. `syscribe template` lists the known types.");
+                std::process::exit(1);
+            }
+            Err(m) => {
+                eprintln!("{m}");
+                std::process::exit(1);
+            }
+        };
+        let elements = match syscribe_model::walker::walk_model(model_root) {
+            Ok(e) => e,
+            Err(e) => {
+                eprintln!("--stereotype needs the model: {e}");
+                std::process::exit(1);
+            }
+        };
+        let canonical = crate::typehelp::resolve_type(ty).map(str::to_string).unwrap_or_else(|| ty.to_string());
+        match usertypes::stereotype_template(&elements, &base, &canonical, def) {
+            Ok(t) => print!("{t}"),
+            Err(m) => {
+                eprintln!("{m}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     query::cmd_template(ty, model_root, prefix);
 }
 
@@ -769,6 +801,11 @@ fn main() {
                     if let Some(section) = bt.agent_instructions_section() {
                         print!("{}", section);
                     }
+                    // REQ-TRS-USERTYPE-006 — and the declared project element types.
+                    let ut = syscribe_model::user_types::UserTypeRegistry::load(std::path::Path::new(&root));
+                    if let Some(section) = syscribe_model::user_types::agent_instructions_section(&ut) {
+                        print!("\n{}", section);
+                    }
                 }
             }
             Some("magicgrid") => print!("{}", MAGICGRID_INSTRUCTIONS),
@@ -926,6 +963,7 @@ fn main() {
             }
         },
         Some("help") => {
+            help::set_model_root(std::path::Path::new(&model_root_arg));
             help::cmd_help(subcommand_args.get(1..).unwrap_or(&[]));
             return;
         }
@@ -1919,7 +1957,11 @@ fn main() {
                 trace_export::cmd_trace_export(model_root, &elems, &vcfg, rest);
             }
             "types" => {
-                query::cmd_types(&elems);
+                // ADR-SYS-USERTYPE-001 — the inventory, plus the declared element types and `types migrate`.
+                let code = usertypes::cmd_types(model_root, &elems, &vcfg, subcommand_args.get(1..).unwrap_or(&[]));
+                if code != 0 {
+                    std::process::exit(code);
+                }
             }
             "untyped" => {
                 query::cmd_untyped(&elems);

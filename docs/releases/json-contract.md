@@ -50,6 +50,13 @@ parse the response (`ADR-SYS-GEN-002`, GH #592), so they cannot drift from the c
 
 ## Additive changes within 1.0
 
+- GH #637 (`ADR-SYS-USERTYPE-001`): elements of a type the project declares in `[types]` of `.syscribe.toml` carry
+  that type name in every `type` field (`list --json`, `show --json`, `export`, MCP), as any built-in name does.
+  `show --json` (and MCP `get_element` with detail) gained `declaredFields` — `[{name, value, valueType, isDefault,
+  description}]`, absent for any other element. New: `types --json` (`{types, ignored, inventory}`) and the MCP
+  `element_types` tool (`{types, ignored}`); MCP `describe_type` gained `declaredTypes` (no `type`) and `declared` (a
+  declared `type`). A baseline manifest gained `vocabularyDigest` (absent when the model declares neither `[types]`
+  nor `[linkTypes]`). `capabilities` gained `userTypes` (since 0.67.0).
 - GH #618 (`ADR-SYS-HPLE-002`, `REQ-TRS-HPLE-008`): a provenance `source` may have `kind: "drives"`, with `from` the
   driving parameter (`<FeatureDef qname>.<param>`) — a value a parameter takes from the parameter whose `drives:` names
   it. It appears wherever `bindTo` does: `configure --json` and `show --json` provenance, `timeline`, `diff`, `export`

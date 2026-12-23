@@ -443,6 +443,9 @@ struct CoverageArgs {
 struct LinkTypesArgs {}
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
+struct ElementTypesArgs {}
+
+#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 struct OverlayListArgs {}
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -3279,8 +3282,15 @@ impl SyscribeMcp {
         &self,
         Parameters(args): Parameters<DescribeTypeArgs>,
     ) -> Result<CallToolResult, ErrorData> {
+        let declared = self.store.read().await.config.user_types.clone();
         match args.r#type.as_deref().filter(|t| !t.is_empty()) {
-            None => ok(json!({ "types": known_type_names() })),
+            None if declared.is_empty() => ok(json!({ "types": known_type_names() })),
+            // The project's declared types (ADR-SYS-USERTYPE-001) are listed apart, additively.
+            None => ok(json!({ "types": known_type_names(), "declaredTypes": declared.types().iter().map(|t| t.name.clone()).collect::<Vec<_>>() })),
+            Some(t) if crate::typehelp::resolve_type(t).is_none() && declared.get_ignore_case(t).is_some() => {
+                let d = declared.get_ignore_case(t).expect("checked");
+                ok(json!({ "type": d.name, "declared": syscribe_model::user_types::type_json(d, None) }))
+            }
             Some(t) => {
                 // The same discovery data `syscribe help <Type>` prints (GH #438).
                 let canonical = crate::typehelp::resolve_type(t).unwrap_or(t);
@@ -4813,6 +4823,20 @@ impl SyscribeMcp {
     ) -> Result<CallToolResult, ErrorData> {
         let store = self.store.read().await;
         ok(syscribe_model::link_types::link_types_json(&store.elements, &store.config.link_types))
+    }
+
+    #[tool(
+        description = "List the project's declared element types ([types] in .syscribe.toml): identity, statuses, typed \
+        fields, admitted links and trace fields, instance counts. Call before authoring an element of a project type; \
+        an undeclared type is E005.",
+        annotations(read_only_hint = true)
+    )]
+    async fn element_types(
+        &self,
+        Parameters(_args): Parameters<ElementTypesArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let store = self.store.read().await;
+        ok(syscribe_model::user_types::types_json(&store.elements, &store.config.user_types))
     }
 
     #[tool(
