@@ -34,4 +34,22 @@ Feature: action steps in state-machine scenarios
 
   Scenario: capability
     Then actionRanSteps is listed by capabilities and detected by W329 in a model that uses the steps
+
+  Scenario: composite, part-qualified steps
+    Then in a composite of a controller and two doors of one machine, `<part> ran action`, `did not run action`, `ran action <A> <n> times` and `ran the actions … in this order` judge that part's actions in the window opened by the latest When group, or since the start
+
+  Scenario: composite failures
+    Then a part-qualified step that does not hold fails, names the part and lists what that part ran
+
+  Scenario: composite names and parts
+    Then an action the part's machine does not run, an unknown part, an unqualified action run by two parts, an unqualified unknown action and an unqualified order across parts are errors naming the candidates
+
+  Scenario: composite vocabulary
+    Then a Given or When form, a negative count, a missing name, a count after did not run, a one-action order, an order without in this order and two actions in a single-action form are E886, and the unqualified forms are accepted
+
+  Scenario: composite mutants
+    Then a remove-action mutant of the controller's machine survives scenarios without action steps and every remove-action mutant of every part is killed with them
+
+  Scenario: composite capability
+    Then a part-qualified action step is detected as actionRanSteps by W329
 ```

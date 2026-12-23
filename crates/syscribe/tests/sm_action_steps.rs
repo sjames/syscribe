@@ -250,3 +250,204 @@ fn the_capability_is_registered_and_detected() {
     let (_, t) = run(&root, &["validate"]);
     assert!(!t.contains("actionRanSteps"), "{t}");
 }
+
+// ── composites: a part-qualified action step (GH #635 follow-up) ──────────────
+
+/// Two doors of the same machine and a controller that opens the front door: `ctl` runs `Beep` and sends `Open` to
+/// `front`, whose machine runs `UnlockBolt` (exit) then `RingBell` (effect); `LockBolt` is the entry of `Closed`.
+const SYS_DOOR_M: &str = "---
+type: StateDef
+name: DoorM
+variables:
+  - {name: n, value: \"0\"}
+subStates:
+  - name: Closed
+    isInitial: true
+    entryAction: LockBolt
+    exitAction: UnlockBolt
+    transitions:
+      - {target: Open, accept: Open, effect: RingBell}
+  - name: Open
+    transitions:
+      - {target: Closed, accept: Close, effect: RingBell}
+---
+";
+const SYS_CTL_M: &str = "---
+type: StateDef
+name: CtlM
+variables:
+  - {name: n, value: \"0\"}
+subStates:
+  - name: Idle
+    isInitial: true
+    transitions:
+      - {target: Armed, accept: Go, effect: Beep}
+  - name: Armed
+    entryAction: {send: Open, via: out}
+---
+";
+const SYS_DOOR_P: &str = "---\ntype: PartDef\nname: DoorP\nexhibitsStates: [DoorM]\nfeatures:\n  - {name: inp, type: Port, direction: in}\n---\nA door.\n";
+const SYS_CTL_P: &str = "---\ntype: PartDef\nname: CtlP\nexhibitsStates: [CtlM]\nfeatures:\n  - {name: out, type: Port, direction: out}\n---\nThe controller.\n";
+const SYS: &str = "---\ntype: PartDef\nname: Sys\nfeatures:\n  - {name: ctl, typedBy: CtlP}\n  - {name: front, typedBy: DoorP}\n  - {name: back, typedBy: DoorP}\nconnections:\n  - {from: ctl.out, to: front.inp}\n---\nTwo doors and a controller.\n";
+
+fn sys(scenarios: &str) -> PathBuf {
+    let plain = |n: &str| format!("---\ntype: ActionDef\nname: {n}\n---\n\nThe {n} action.\n");
+    let (lock, unlock, ring, beep) = (plain("LockBolt"), plain("UnlockBolt"), plain("RingBell"), plain("Beep"));
+    model(&[
+        ("DoorM.md", SYS_DOOR_M),
+        ("CtlM.md", SYS_CTL_M),
+        ("DoorP.md", SYS_DOOR_P),
+        ("CtlP.md", SYS_CTL_P),
+        ("Sys.md", SYS),
+        ("Actions/LockBolt.md", &lock),
+        ("Actions/UnlockBolt.md", &unlock),
+        ("Actions/RingBell.md", &ring),
+        ("Actions/Beep.md", &beep),
+        ("TC-DOOR-001.md", &tc("Sys", scenarios).replace("testLevel: L2", "testLevel: L3")),
+    ])
+}
+
+const SYS_PASSING: &str = "  Scenario: at start
+    Then front ran action LockBolt
+    And back ran action LockBolt once
+    And front did not run action RingBell
+    And ctl did not run action Beep
+
+  Scenario: the controller opens the front door
+    When ctl receives Go
+    Then front is in state Open
+    And ctl ran action Beep
+    And front ran action RingBell
+    And front ran action Actions::RingBell 1 time
+    And back did not run action RingBell
+    And front did not run action LockBolt
+    And front ran action LockBolt since the start
+    And front ran the actions UnlockBolt, RingBell in this order
+    And front ran the actions LockBolt, UnlockBolt and RingBell in this order since the start
+    And action Beep ran
+    And action Beep ran once since the start
+
+  Scenario: each part's window opens at the latest group of When steps
+    When front receives Open
+    And front receives Close
+    Then front ran action RingBell 2 times
+    And front ran the actions UnlockBolt, RingBell, RingBell, LockBolt in this order
+    When back receives Open
+    Then front did not run action RingBell
+    And back ran action RingBell once
+    And back ran the actions UnlockBolt, RingBell in this order
+    And front ran action RingBell twice since the start
+    When back receives Close
+    Then back ran the actions RingBell, LockBolt in this order
+    And back ran action LockBolt 2 times since the start
+";
+
+#[test]
+fn a_part_qualified_action_step_judges_that_parts_actions_in_the_window() {
+    let root = sys(SYS_PASSING);
+    let (c, v) = run(&root, &["validate"]);
+    assert!(!v.contains("E886"), "{c}: {v}");
+    let (c, t) = run(&root, &["simulate", "TC-DOOR-001"]);
+    assert_eq!(c, 0, "{t}");
+    assert!(t.contains("3/3 scenario(s) pass"), "{t}");
+}
+
+fn sys_verdict(then: &str) -> (i32, String) {
+    let root = sys(&format!("  Scenario: s\n    When ctl receives Go\n{then}"));
+    run(&root, &["simulate", "TC-DOOR-001"])
+}
+
+#[test]
+fn a_false_part_qualified_step_fails_and_says_what_that_part_ran() {
+    for (then, expect) in [
+        ("    Then back ran action RingBell\n", &["FAIL", "back", "RingBell", "did not run", "no action ran"][..]),
+        ("    Then front did not run action RingBell\n", &["FAIL", "front", "RingBell", "ran 1 time"][..]),
+        ("    Then front ran action RingBell 2 times\n", &["FAIL", "front", "ran 1 time"][..]),
+        ("    Then front ran the actions RingBell, UnlockBolt in this order\n", &["FAIL", "front", "in this order", "UnlockBolt, RingBell"][..]),
+        ("    Then ctl ran action Beep twice since the start\n", &["FAIL", "ctl", "since the start", "ran 1 time"][..]),
+        ("    Then action Beep did not run\n", &["FAIL", "ctl", "Beep", "ran 1 time"][..]),
+    ] {
+        let (c, t) = sys_verdict(then);
+        assert_eq!(c, 2, "{then}: {t}");
+        for e in expect {
+            assert!(t.contains(e), "{then}: expected `{e}` in {t}");
+        }
+    }
+}
+
+#[test]
+fn an_unknown_action_part_or_ambiguous_part_is_an_error_listing_candidates() {
+    for (then, expect) in [
+        // a typo never passes `did not run`: the error names what the part's machine runs
+        ("    Then front did not run action RingBel\n", &["ERROR", "RingBel", "RingBell", "LockBolt"][..]),
+        // an action of another part's machine is not one of this part's
+        ("    Then ctl did not run action RingBell\n", &["ERROR", "ctl", "Beep"][..]),
+        ("    Then door ran action RingBell\n", &["ERROR", "door", "front", "back", "ctl"][..]),
+        // unqualified: resolved across every part; one run by two parts is ambiguous
+        ("    Then action RingBell ran\n", &["ERROR", "RingBell", "front", "back", "<part> ran action"][..]),
+        ("    Then action Bep ran\n", &["ERROR", "Bep", "Beep", "RingBell"][..]),
+        // an order is judged within one part
+        ("    Then the actions Beep, LockBolt ran in this order since the start\n", &["ERROR", "Beep", "LockBolt", "one part"][..]),
+    ] {
+        let (c, t) = sys_verdict(then);
+        assert_eq!(c, 2, "{then}: {t}");
+        for e in expect {
+            assert!(t.contains(e), "{then}: expected `{e}` in {t}");
+        }
+    }
+}
+
+#[test]
+fn malformed_part_qualified_steps_are_e886_and_the_unqualified_form_is_accepted() {
+    for bad in [
+        "    When front ran action RingBell\n",
+        "    Given front ran action RingBell\n",
+        "    Then front ran action RingBell -1 times\n",
+        "    Then front ran action\n",
+        "    Then front did not run action RingBell 2 times\n",
+        "    Then front ran the actions RingBell in this order\n",
+        "    Then front ran the actions RingBell, LockBolt\n",
+        "    Then front ran action RingBell, LockBolt\n",
+    ] {
+        let root = sys(&format!("  Scenario: s\n    When ctl receives Go\n{bad}"));
+        let (_, v) = run(&root, &["validate"]);
+        assert!(v.contains("E886"), "{bad}: {v}");
+    }
+    let root = sys("  Scenario: s\n    When ctl receives Go\n    Then action Beep ran\n    And the actions UnlockBolt, RingBell ran in this order\n");
+    let (_, v) = run(&root, &["validate"]);
+    assert!(!v.contains("E886"), "{v}");
+}
+
+#[test]
+fn remove_action_mutants_of_a_parts_machine_are_killed_by_the_part_qualified_step() {
+    // without action steps, removing the controller's `Beep` changes nothing a scenario observes
+    let weak = "  Scenario: opens\n    When ctl receives Go\n    Then front is in state Open\n";
+    let (c, t, j) = run_json(&sys(weak), &["mutate", "Sys", "--json", "--part", "ctl"]);
+    let j: serde_json::Value = j.unwrap_or_else(|e| panic!("{c} {e}: {t}"));
+    let beep = |j: &serde_json::Value| -> serde_json::Value {
+        j["parts"][0]["mutants"].as_array().unwrap().iter().find(|m| m["operator"] == "remove-action" && m["description"].as_str().unwrap().contains("Beep")).cloned().unwrap_or_else(|| panic!("a remove-action Beep mutant: {j}"))
+    };
+    assert_eq!(beep(&j)["fate"], "survived", "{t}");
+    // with them, every remove-action mutant of every part is killed
+    let (c, t, j) = run_json(&sys(SYS_PASSING), &["mutate", "Sys", "--json"]);
+    let j: serde_json::Value = j.unwrap_or_else(|e| panic!("{c} {e}: {t}"));
+    let mut n = 0;
+    for p in j["parts"].as_array().unwrap() {
+        for m in p["mutants"].as_array().unwrap().iter().filter(|m| m["operator"] == "remove-action") {
+            assert_eq!(m["fate"], "killed", "{}: {m}", p["part"]);
+            n += 1;
+        }
+    }
+    assert!(n >= 7, "remove-action mutants on ctl, front and back: {t}");
+    let (_, t, j) = run_json(&sys(SYS_PASSING), &["mutate", "Sys", "--json", "--part", "ctl"]);
+    let j: serde_json::Value = j.unwrap_or_else(|e| panic!("{e}: {t}"));
+    assert_eq!(beep(&j)["fate"], "killed", "{t}");
+}
+
+#[test]
+fn the_capability_detects_the_part_qualified_step() {
+    let root = sys("  Scenario: s\n    When ctl receives Go\n    Then ctl ran action Beep\n");
+    std::fs::write(root.join(".syscribe.toml"), "[syscribe]\nminVersion = \"0.59.0\"\n").unwrap();
+    let (_, t) = run(&root, &["validate"]);
+    assert!(t.contains("W329") && t.contains("actionRanSteps"), "{t}");
+}

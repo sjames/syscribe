@@ -194,7 +194,12 @@ pub const REGISTRY: &[Capability] = &[
         ..cap(
             "actionRanSteps",
             "0.67.0",
-            &["step:Then action <A> ran|did not run|ran <n> times", "step:Then the actions <A>, <B> ran in this order"],
+            &[
+                "step:Then action <A> ran|did not run|ran <n> times",
+                "step:Then the actions <A>, <B> ran in this order",
+                "step:Then <part> ran action <A>|did not run action <A>|ran action <A> <n> times",
+                "step:Then <part> ran the actions <A>, <B> in this order",
+            ],
             "GH #635",
         )
     },

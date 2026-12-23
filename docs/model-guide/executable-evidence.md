@@ -83,6 +83,8 @@ variables and pulls the score down. Kill it with an action step, `Then action <A
 times`, `the actions <A>, <B> ran in this order`; see
 [State machines](state-machines.md#asserting-that-an-action-ran), GH #635) rather than with a variable that counts the
 calls, which puts something for the test into the machine.
+In a composite scenario name the part whose machine runs the action, `Then <part> ran action <A>`; the composite's
+`remove-action` mutants are per part, and each is killed by a step on its own part.
 
 ## exec-coverage
 

@@ -252,6 +252,32 @@ the machine never runs is an `error` that lists the actions it runs, so a misspe
 basic name two actions share is an `error` that names both qualified names. A failing step lists the actions run in the
 window with their counts. These steps are what kills a `remove-action` mutant of a behaviour reference in `mutate`.
 
+**In a composite scenario** (a `TestCase` whose `subject:` is a composite part) the step names the part whose machine
+ran the action:
+
+```gherkin
+Scenario: the controller opens the front door
+  When ctl receives Go
+  Then front is in state Open
+  And ctl ran action Beep
+  And front ran the actions UnlockBolt, RingBell in this order
+  And back did not run action RingBell
+  And front ran action LockBolt 2 times since the start
+```
+
+| Step | Holds when |
+|---|---|
+| `Then <part> ran action <A>` (`once`, `twice`, `<n> time[s]`) | that part's machine ran `<A>` in the window (exactly `n` times) |
+| `Then <part> did not run action <A>` | that part's machine did not run `<A>` in the window |
+| `Then <part> ran the actions <A>, <B>[, …] in this order` | each ran in that part's machine, in that sequence |
+
+The window, `since the start`, names and failure messages are those above, for that part's machine; the window opens at
+the same `When` step for every part. `<A>` resolves within the part's machine, so an action only another part runs is
+an `error` listing the actions this part runs. Without a part, `Then action <A> ran` is judged on the one part whose
+machine runs `<A>` (every named action, for an order); when two parts run it, which is the case for two parts of the
+same definition, or no one part runs every action of an order, the scenario is an `error` that names the parts: write
+the part. The composite keeps no order between the actions of different parts, so an order is always within one part.
+
 ### Strict mode
 
 `simulate --strict` turns silent tie-breaking into errors, so a run that depends on document order cannot pass unnoticed:

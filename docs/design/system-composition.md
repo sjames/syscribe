@@ -61,7 +61,7 @@ Determinism: no threads, no wall clock; every ordering is a total order (declara
 
 ## Scenarios
 
-Same Gherkin, closed vocabulary, with instance qualification (`REQ-TRS-SYSCOMP-001`): `When ctl receives Start`, `Then ctl is in state Running`, `Then ctl.height < 0.5 m`, `Then ctl sent Brake via cmdOut`, `When 50 ms elapses`. "Sent" is satisfied by any message the part emitted earlier in the same scenario (the log is per scenario, not windowed); `did not send` is its negation. A part variable is written `<part>.<variable>` in expressions. Plant variables are read through bindings into a machine variable; they are not addressable in expressions.
+Same Gherkin, closed vocabulary, with instance qualification (`REQ-TRS-SYSCOMP-001`): `When ctl receives Start`, `Then ctl is in state Running`, `Then ctl.height < 0.5 m`, `Then ctl sent Brake via cmdOut`, `When 50 ms elapses`. "Sent" is satisfied by any message the part emitted earlier in the same scenario (the log is per scenario, not windowed); `did not send` is its negation. `Then ctl ran action Beep` (also `did not run action`, `ran action <A> <n> times`, `ran the actions <A>, <B> in this order`) judges the actions that part's machine ran, windowed like the single-machine action steps (GH #635, `REQ-TRS-SMSCEN-002` item `composite`). A part variable is written `<part>.<variable>` in expressions. Plant variables are read through bindings into a machine variable; they are not addressable in expressions.
 
 ## Evidence and trace
 

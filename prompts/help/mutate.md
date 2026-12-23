@@ -22,7 +22,8 @@ A `remove-action` mutant of a behaviour reference (an `effect:`, `entryAction:`,
 or `doAction:` naming an `ActionDef`) changes no state or variable when the `ActionDef` has no
 executable body, so only an action step can kill it: `Then action <A> ran` (see `syscribe help
 simulate`, GH #635). To catch an action that must run again after a timeout or a retry, count
-it: `Then action <A> ran 2 times since the start`.
+it: `Then action <A> ran 2 times since the start`. In a composite scenario name the part whose
+machine runs it: `Then <part> ran action <A>`.
 
 A mutant is **killed** when any scenario then fails or errors, **survived** when none does,
 and **not exercised** when its traces are identical to the original's and no scenario ever

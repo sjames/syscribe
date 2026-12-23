@@ -5,6 +5,9 @@
 //! * `When <part> receives <Event> [via <port>] [with <field> = <expression>, …]` · `When <part>.<variable> becomes <expression>` · `When <duration> elapses`
 //! * `Then <part> is in state <State>` · `Then <expression over <part>.<variable>>` · `Then <part> sent <Event> [via <port>]` · `Then <part> did not send <Event> [via <port>]`
 //! * `Given|When fault <id> is injected` · `When fault <id> is cleared` (REQ-TRS-FAULT-001: an `FMEAEntry` or `FaultTreeEvent` with an `injection:`)
+//! * `Then <part> ran action <A> [once | twice | <n> time[s]]` · `Then <part> did not run action <A>` ·
+//!   `Then <part> ran the actions <A>, <B> in this order`, each `[since the start]`, and the unqualified forms of
+//!   [`crate::sm_scen`], whose action is looked up in every part (GH #635)
 //! * `Then <name> holds` · `Then within <duration>: <property>` · `Then always <property>` · `Then from now on <property>` ·
 //!   `Then never <property>` (GH #342), where a property is an expression or `<name> holds` for a `Where <name> is …`
 
@@ -12,7 +15,7 @@ use std::collections::BTreeSet;
 
 use crate::expr::{self, Value};
 use crate::sm_run::Options;
-use crate::sm_scen::{find_unquoted, split_top, Clause, GStep, Kw, Scenario, Status, Verdict};
+use crate::sm_scen::{find_unquoted, split_top, Clause, GStep, Kw, RanCheck, Scenario, Status, Verdict};
 use crate::system_run::{System, SystemModel};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -28,6 +31,9 @@ pub enum SCmd {
     Fault { id: String, inject: bool },
     /// A property checked now or over the rest of the run (GH #342).
     Holds { when: Temporal, prop: PropRef },
+    /// An action step (GH #635): over the actions `part`'s machine ran, or, with no part, the one part whose machine
+    /// runs the named actions.
+    Ran { part: Option<String>, names: Vec<String>, check: RanCheck, since_start: bool },
 }
 
 /// When a property must hold (GH #342).
@@ -93,6 +99,82 @@ fn qualified(s: &str) -> Option<(String, String)> {
     (word(p) && word(v)).then(|| (p.to_string(), v.to_string()))
 }
 
+/// A part-qualified action step (GH #635): `<part> ran action <A> [<count>]`, `<part> did not run action <A>` or
+/// `<part> ran the actions <A>, <B> in this order`, each `[since the start]`. `None` when `t` is not one, `Err` when it
+/// is one but malformed.
+pub(crate) fn parse_part_ran(kw: Kw, t: &str) -> Option<Result<SCmd, String>> {
+    use crate::sm_scen::{action_name_ok, parse_action_list, parse_ran_count, strip_since_start};
+    let lower = t.to_ascii_lowercase();
+    // `ran action` is a word of its own (`ran actions A, B` is not the single form)
+    let ends_word = |i: usize, f: &str| f.ends_with(' ') || lower[i + f.len()..].chars().next().is_none_or(char::is_whitespace);
+    let (i, form) = [" did not run action", " ran the actions ", " ran action"].iter().find_map(|f| find_unquoted(&lower, f).filter(|i| ends_word(*i, f)).map(|i| (i, *f)))?;
+    Some((|| {
+        if kw != Kw::Then {
+            return Err("`<part> ran action <A>` / `did not run action` / `ran the actions <A>, <B> in this order` are Then steps".to_string());
+        }
+        let part = t[..i].trim();
+        if !word(part) {
+            return Err(format!("'{part}' is not a part name"));
+        }
+        let (body, since_start) = strip_since_start(&t[i + form.len()..]);
+        let body = body.trim();
+        let part = Some(part.to_string());
+        match form {
+            " ran the actions " => {
+                let Some(rest) = body.to_ascii_lowercase().strip_suffix(" in this order").map(|r| &body[..r.len()]) else {
+                    return Err("`<part> ran the actions <A>, <B>[, …] in this order [since the start]`".into());
+                };
+                Ok(SCmd::Ran { part, names: parse_action_list(rest, "<part> ran the actions … in this order", "<part> ran action <A>")?, check: RanCheck::InOrder, since_start })
+            }
+            _ => {
+                let (n, tail) = body.split_once(char::is_whitespace).unwrap_or((body, ""));
+                if n.contains(',') {
+                    return Err("one action per step; for an order write `<part> ran the actions <A>, <B> in this order`".into());
+                }
+                if !action_name_ok(n) {
+                    return Err("`<part> ran action <A>` needs an action name".into());
+                }
+                if form == " did not run action" {
+                    if !tail.trim().is_empty() {
+                        return Err(format!("`<part> did not run action <A> [since the start]`: unexpected `{}`", tail.trim()));
+                    }
+                    return Ok(SCmd::Ran { part, names: vec![n.to_string()], check: RanCheck::NotRun, since_start });
+                }
+                Ok(SCmd::Ran { part, names: vec![n.to_string()], check: parse_ran_count(tail)?, since_start })
+            }
+        }
+    })())
+}
+
+/// The one part whose machine runs every action of `names` (an action step with no part, GH #635), or why there is
+/// none: no part runs one of them, they are run by different parts, or more than one part runs them all.
+fn part_running(model: &SystemModel, names: &[String]) -> Result<usize, String> {
+    use crate::sm_scen::{action_catalog, action_hits, short_name};
+    let parts: Vec<(usize, Vec<(String, Vec<String>)>)> = model.machines.iter().enumerate().filter_map(|(i, m)| m.as_ref().map(|m| (i, action_catalog(m)))).collect();
+    let name_of = |i: usize| model.spec.instances[i].name.as_str();
+    let runs = |n: &str| -> Vec<&str> { parts.iter().filter(|(_, c)| !action_hits(c, n).is_empty()).map(|(i, _)| name_of(*i)).collect() };
+    let all: Vec<usize> = parts.iter().filter(|(_, c)| names.iter().all(|n| !action_hits(c, n).is_empty())).map(|(i, _)| *i).collect();
+    let (what, form) = if names.len() == 1 { (format!("'{}'", names[0]), format!("<part> ran action {}", names[0])) } else { (format!("the actions {}", names.join(", ")), format!("<part> ran the actions {} in this order", names.join(", "))) };
+    match all.as_slice() {
+        [one] => Ok(*one),
+        [] => match names.iter().find(|n| runs(n).is_empty()) {
+            Some(n) => Err(format!(
+                "no part runs action '{n}'; {}",
+                if parts.is_empty() {
+                    "no part has a state machine".to_string()
+                } else {
+                    parts.iter().map(|(i, c)| format!("{} runs {}", name_of(*i), if c.is_empty() { "no action".to_string() } else { c.iter().map(|(id, _)| short_name(c, id)).collect::<Vec<_>>().join(", ") })).collect::<Vec<_>>().join("; ")
+                }
+            )),
+            None => Err(format!(
+                "{what} are not run by one part ({}); an order is judged within one part: write `{form}`",
+                names.iter().map(|n| format!("{n}: {}", runs(n).join(", "))).collect::<Vec<_>>().join("; ")
+            )),
+        },
+        many => Err(format!("{what} {} run by {} parts: {}; write `{form}`", if names.len() == 1 { "is" } else { "are" }, many.len(), many.iter().map(|i| name_of(*i)).collect::<Vec<_>>().join(", "))),
+    }
+}
+
 /// Parse one step; `Err` is the reason it is outside the vocabulary (`E886`).
 pub fn parse_step(kw: Kw, text: &str) -> Result<SCmd, String> {
     let t = text.trim();
@@ -125,6 +207,14 @@ pub fn parse_step(kw: Kw, text: &str) -> Result<SCmd, String> {
                 Some(when) => Ok(SCmd::Holds { when, prop: PropRef::parse(rest)? }),
             };
         }
+    }
+    if let Some(r) = parse_part_ran(kw, t) {
+        return r;
+    }
+    match crate::sm_scen::parse_ran(kw, t) {
+        Some(Ok(crate::sm_scen::Cmd::Ran { names, check, since_start })) => return Ok(SCmd::Ran { part: None, names, check, since_start }),
+        Some(Err(e)) => return Err(e),
+        _ => {}
     }
     if kw == Kw::Then && lower.ends_with(" holds") {
         return Ok(SCmd::Holds { when: Temporal::Now, prop: PropRef::parse(t)? });
@@ -410,8 +500,16 @@ pub fn run_system_scenario_faulted(model: &SystemModel, sc: &Scenario, opts: &Op
     if sc.steps.is_empty() {
         return done(&sys, &used, Status::Error, Some("the scenario has no steps".into()));
     }
+    // the actions an action step judges (GH #635), per part: those run since the first of the latest consecutive When
+    // steps (the whole run before the first When)
+    let (mut window, mut opened_by, mut prev_kw): (Vec<usize>, Option<usize>, Option<Kw>) = (Vec::new(), None, None);
     for (i, st) in sc.steps.iter().enumerate() {
         let label = format!("step {} (`{}`)", i + 1, steps[i]);
+        if st.kw == Kw::When && prev_kw != Some(Kw::When) {
+            window = (0..model.spec.instances.len()).map(|p| sys.ran_of(p).len()).collect();
+            opened_by = Some(i);
+        }
+        prev_kw = Some(st.kw);
         let cmd = match parse_step(st.kw, &st.text) {
             Ok(c) => c,
             Err(e) => return done(&sys, &used, Status::Error, Some(format!("{label}: {e}"))),
@@ -473,6 +571,27 @@ pub fn run_system_scenario_faulted(model: &SystemModel, sc: &Scenario, opts: &Op
             SCmd::Holds { when, prop } => {
                 monitors.push(Monitor { prop: prop.clone(), kind: if *when == Temporal::Never { MKind::Never } else { MKind::Always } });
                 Ok(())
+            }
+            SCmd::Ran { part, names, check, since_start } => {
+                let pi = match part {
+                    Some(p) => sys.part(p),
+                    None => part_running(model, names),
+                };
+                match pi.and_then(|pi| model.machines[pi].as_ref().map(|m| (pi, m)).ok_or_else(|| format!("part '{}' has no state machine", model.spec.instances[pi].name))) {
+                    Err(e) => Err(e),
+                    Ok((pi, m)) => {
+                        let pname = &model.spec.instances[pi].name;
+                        let (log, what) = match (since_start, opened_by) {
+                            (false, Some(w)) => (&sys.ran_of(pi)[window.get(pi).copied().unwrap_or(0)..], format!("since `{}`", steps[w])),
+                            _ => (sys.ran_of(pi), "since the start".to_string()),
+                        };
+                        match crate::sm_scen::judge_ran(m, log, &what, names, *check) {
+                            Ok(None) => Ok(()),
+                            Ok(Some(why)) => return done(&sys, &used, Status::Fail, Some(format!("{label}: {pname}: {why}"))),
+                            Err(e) => Err(format!("part '{pname}': {e}")),
+                        }
+                    }
+                }
             }
             SCmd::Sent { part, event, via, negate } => match model.spec.instance(part) {
                 None => Err(format!("no part '{part}'")),

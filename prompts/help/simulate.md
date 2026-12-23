@@ -86,6 +86,9 @@ part; `--coverage` reports each part as `<composite>.<part>` plus an aggregate (
     Then  <boolean expression over <part>.<variable> names>
     Then  <part> sent <event> [via <port>]
     Then  <part> did not send <event> [via <port>]
+    Then  <part> ran action <A>                  (also `ran once`, `ran twice`, `ran <n> time[s]`)
+    Then  <part> did not run action <A>
+    Then  <part> ran the actions <A>, <B>[, ...] in this order
     Given|When fault <id> is injected      (an FMEAEntry or FaultTreeEvent with an `injection:`)
     When  fault <id> is cleared            (a part that failed silent cannot be cleared)
     Then  <name> holds                     (a property named with `Where <name> is <expression>`)
@@ -95,6 +98,13 @@ part; `--coverage` reports each part as `<composite>.<part>` plus an aggregate (
 
 `within` runs the clock forward to its deadline, so later steps start from there. `always` and `never` are
 checked from the step to the end of the scenario.
+
+A part's action step judges the actions that part's machine ran, with the window, `since the start`, names and
+messages of the single-machine action steps above; `<A>` resolves within that part's machine, so an action only
+another part runs is an `error` listing the ones this part runs. Without a part (`Then action <A> ran`, `Then the
+actions <A>, <B> ran in this order`) the step is judged on the one part whose machine runs every named action; when
+two parts run it (two parts of the same definition, say) or no one part runs them all, the scenario is an `error`
+naming the parts: write the part (GH #635). These steps kill `mutate`'s `remove-action` mutants of a part's machine.
 
 A composite scenario may name a property under `Feature:`/`Background:` (every scenario), under `Rule:` (the
 scenarios of that rule) or in a scenario: `Where <name> is <expression>`, followed by `Except under <fault>

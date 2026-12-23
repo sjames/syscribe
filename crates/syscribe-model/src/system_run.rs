@@ -547,13 +547,18 @@ impl<'m> System<'m> {
         })
     }
 
-    fn part(&self, name: &str) -> Result<usize, String> {
+    pub(crate) fn part(&self, name: &str) -> Result<usize, String> {
         self.model.spec.instance(name).ok_or_else(|| format!("no part '{name}' (parts: {})", self.model.spec.instances.iter().map(|i| i.name.as_str()).collect::<Vec<_>>().join(", ")))
     }
 
     fn run(&self, name: &str) -> Result<&Run<'m>, String> {
         let i = self.part(name)?;
         self.runs[i].as_ref().ok_or_else(|| format!("part '{name}' has no state machine"))
+    }
+
+    /// The actions the machine of part `i` has run so far, oldest first (GH #635; none for a part with no machine).
+    pub fn ran_of(&self, i: usize) -> &[String] {
+        self.runs.get(i).and_then(|r| r.as_ref()).map(|r| r.ran()).unwrap_or_default()
     }
 
     pub fn active(&self, part: &str) -> Result<Vec<String>, String> {
