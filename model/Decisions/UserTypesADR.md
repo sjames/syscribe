@@ -2,7 +2,7 @@
 type: ADR
 id: ADR-SYS-USERTYPE-001
 name: "User-defined element types: declared in .syscribe.toml as [types.<Name>], standalone (no inherited built-in rules), fields typed under custom_fields:, relationships through [linkTypes], exported to SysML v2 as semantic-metadata keywords"
-status: proposed
+status: accepted
 tags:
   - user-types
   - config
@@ -400,48 +400,19 @@ depends on it.
 - **Do nothing; use `type: Package` + `custom_fields:`**. No identity, lifecycle, typing or
   discovery; an agent cannot learn the vocabulary. Rejected.
 
-## Open questions
+## Owner decisions (2026-12-23)
 
-1. **Where do declared field values live?**
-   - (a) under `custom_fields:` — no collision with future built-in fields, existing query and
-     shape machinery reused. **Recommended.**
-   - (b) as top-level keys — terser, closer to Obsidian/Notion properties; needs a collision
-     policy for future built-in fields and per-type `W047` exemptions.
-   - (c) under a new `fields:` map — clean name, but a second home for author-defined data next
-     to `custom_fields:`.
-2. **May a declared type behave as a built-in for coverage and rules?**
-   - (a) No; a declared type is standalone, and specialising a built-in is a stereotype on the
-     built-in type plus `[ids.prefixes]`. Close the remaining gaps there (a per-stereotype
-     template, `help` for a `MetadataDef`). **Recommended.**
-   - (b) `basedOn: <built-in>` with full inheritance of schema, rules and coverage role.
-   - (c) `basedOn:` limited to the SysML export kind (already covered by `sysmlKind`).
-3. **Reference-valued fields.**
-   - (a) None; relationships are `[linkTypes]` with `targetTypes` naming the user type.
-     **Recommended.**
-   - (b) A `type = "ref"`, `to = "<Type>"` field that desugars to an implicit link type (one
-     table instead of two, at the cost of a second spelling of a relationship).
-   - (c) Both, with (b) documented as sugar.
-4. **Undeclared `custom_fields:` keys on a declared type.**
-   - (a) `W771` by default, `openFields = true` to allow them. **Recommended** (typo detection is
-     the main value for an agent author).
-   - (b) Silent by default, `strictFields = true` to warn.
-   - (c) An error.
-5. **Default lifecycle when `statuses` is omitted.**
-   - (a) `draft, active, retired`, giving draft suppression for free. **Recommended.**
-   - (b) No lifecycle unless declared.
-   - (c) The `Requirement` lifecycle.
-6. **Sharing one type vocabulary across models and repositories.**
-   - (a) Not in this ADR; each repository declares its own, peers validated against their own.
-     **Recommended** for the first release.
-   - (b) `[types] include = ["<path>.toml"]` now.
-   - (c) Model-file `TypeDef` elements importable through `repoImports:` (reopens the
-     declaration-location decision).
-7. **Is the declaration part of a release baseline?**
-   - (a) The baseline manifest records a digest of the `[types]` and `[linkTypes]` tables, and
-     `baseline verify` warns when they changed. **Recommended.**
-   - (b) No; the vocabulary is policy outside the seal.
-8. **How the life profile ships.**
-   - (a) `examples/life/` first, then `init --profile life` from an embedded TOML.
-     **Recommended.**
-   - (b) `init --profile life` only.
-   - (c) A separate repository of profiles.
+The owner chose the recommended option on every question on 2026-12-23.
+
+1. **Field values** live under `custom_fields:`.
+2. **Behaving as a built-in:** no. A declared type is standalone; "a kind of Requirement" is
+   `type: Requirement` plus a `MetadataDef` stereotype plus `[ids.prefixes]`, and the gaps are closed
+   (a template per stereotype, `help` for a `MetadataDef`).
+3. **Reference fields:** none; relationships go through `[linkTypes]`, whose `targetTypes` accept
+   declared type names.
+4. **Undeclared `custom_fields` keys:** `W771` by default; `openFields = true` switches it off.
+5. **Omitted `statuses`:** the lifecycle is draft/active/retired.
+6. **Sharing types across repos:** not in this ADR; each repo declares its own.
+7. **Baselines:** the manifest records a digest of `[types]` and `[linkTypes]`; `baseline verify`
+   warns when it changed.
+8. **Life profile:** ships first as `examples/life/`, then as `init --profile life`.
