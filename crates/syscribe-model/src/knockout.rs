@@ -1840,7 +1840,7 @@ fn design_subject(lens: &[RawElement], resolver: &Resolver, owner: &RawElement, 
 /// Build the subject of feature parameter `param` of `fd` in the lens (`None` when derived or bound to another).
 fn param_subject(full: &[RawElement], resolver: &Resolver, fd: &RawElement, param: &str, cfg: Option<&Cfg>) -> Option<Subject> {
     let decl = fd.frontmatter.parameters.iter().flatten().filter_map(Y::as_mapping).find(|m| m.get("name").and_then(Y::as_str) == Some(param))?;
-    if decl.contains_key("derivedFrom") || decl.contains_key("bindTo") {
+    if crate::drives::takes_value_elsewhere(&crate::drives::DriveGraph::new(full), &fd.qualified_name, param, decl) {
         return None;
     }
     let key = format!("{}.{param}", fd.qualified_name);
@@ -2007,7 +2007,7 @@ pub fn screen(full: &[RawElement], req: &Request<'_>) -> Result<Report, String> 
                             subjects.push((s, true, inactive));
                         }
                         None => {
-                            return Err(format!("{feature}.{param} is derived (derivedFrom:) or bound to another parameter (bindTo:): it is recomputed from its source, so it is not a knockout subject"));
+                            return Err(format!("{feature}.{param} is derived (derivedFrom:) or driven by another parameter (drives:, or a deprecated bindTo:): it is recomputed from its source, so it is not a knockout subject"));
                         }
                     }
                 }

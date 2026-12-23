@@ -16,8 +16,8 @@
 //! feature that is a real choice, a parameter when its feature is `selected` or `undecided`
 //! (`REQ-TRS-GENVAR-004`; an undecided toggle is written `false  # undecided`). A parameter that is `derivedFrom:` an
 //! expression is the system's to compute and is not in the file. A value resolves, in
-//! order, from the Configuration chain's binding, the fixed `value:`, `bindTo:`
-//! propagation, the `default:`, then the `fallback:`.
+//! order, from the Configuration chain's binding, the fixed `value:`, the driver's value
+//! (`drives:`, or a deprecated `bindTo:`), the `default:`, then the `fallback:`.
 
 use serde_yaml::Value;
 

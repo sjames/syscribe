@@ -12,8 +12,8 @@ does the same for the scenarios of a state machine, this does it for the specifi
 **Subjects.** Every scalar that can be written as `{{X.y}}`: a design value (a `features:`
 entry's `value:`/`default:`, an `Attribute` child, a tagged value `Stereotype.key`, a budget
 field such as `ram` or `period`) and every feature parameter `<Feature>.<param>` (its binding
-under `--config`, else its fixed value, else its default; a `derivedFrom:`/`bindTo:` parameter
-is recomputed from its source and is not a subject). Numbers, `true`/`false` and enumeration
+under `--config`, else its fixed value, else its default; a `derivedFrom:` or driven (`drives:`,
+`bindTo:`) parameter is recomputed from its source and is not a subject). Numbers, `true`/`false` and enumeration
 literals are screened; anything else is `not-screened` with the reason. With no argument the
 whole lens is screened (non-draft holders; `--under` restricts them to a package). The score
 counts only values cited as `{{X.y}}` and feature parameters; the others are reported.

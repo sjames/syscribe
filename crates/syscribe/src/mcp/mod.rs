@@ -4174,7 +4174,7 @@ impl SyscribeMcp {
         Parameters(args): Parameters<FeatureCheckArgs>,
     ) -> Result<CallToolResult, ErrorData> {
         let store = self.store.read().await;
-        ok(variability::feature_check(&store.elements, args.deep, &store.model_root))
+        ok(variability::feature_check(&store.elements, &store.config, args.deep, &store.model_root))
     }
 
     #[tool(

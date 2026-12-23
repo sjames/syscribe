@@ -19,7 +19,7 @@ In `--json` they are `usages:[{element, onlyInA, onlyInB, changed?:[{entry, a:{v
 
 The **parameters** section lists each parameter whose effective value differs between the two
 (`~ <FeatureDef>.<param>: A = <value> <unit> (<source>); B = …`), with where each value came from — `own`,
-`inherited from <CONF>`, `default`, `fixed`, `derived`, `bindTo` — and `(not set)` for a variant that has
+`inherited from <CONF>`, `default`, `fixed`, `derived`, `drives`, `bindTo` — and `(not set)` for a variant that has
 none. Two variants that select the same features but bind different values differ only here. `--all` lists
 every parameter, equal ones marked `=`. In `--json` the same rows are `parameters:[{key, unit, differs,
 a:{value, source, stage}, b:{…}}]` (always present; `[]` when none differ), and the MCP `diff_configs` tool

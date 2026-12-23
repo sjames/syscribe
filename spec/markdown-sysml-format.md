@@ -1291,7 +1291,7 @@ A **knockout screen** (`syscribe knockout`) changes one value at a time, in memo
 in-process checks change their outcome; the model files are never written. Its subjects are the
 scalars a value reference can name — every attribute of §5.8 — and every feature parameter
 `<Feature>.<param>` (its binding under a Configuration, else its fixed value, else its default; a
-`derivedFrom:` or `bindTo:` parameter is not a subject). Numbers, booleans and enumeration literals are
+`derivedFrom:` or driven (`drives:`, `bindTo:`) parameter is not a subject). Numbers, booleans and enumeration literals are
 screened; any other value is `not-screened` with the reason.
 
 Each subject is probed on a fixed ladder computed in decimal on the written text: *near* ×1.1 and ×0.9
@@ -6124,11 +6124,11 @@ A variant part (`isVariant: true`) is typically *selected* by a `FeatureDef` —
 
 ### Design principles
 
-1. **Problem space / solution space separation.** The feature model (`FeatureDef` hierarchy under `SystemFeatures/`) is the problem space — it describes what varies from a customer perspective. Architecture, requirements, code, and tests are the solution space. The connection between them is `appliesWhen:` (solution → feature) and `satisfies:` (component configuration → system feature).
+1. **Problem space / solution space separation.** The feature model (`FeatureDef` hierarchy under `SystemFeatures/`) is the problem space — it describes what varies from a customer perspective. Architecture, requirements, code, and tests are the solution space. The connection between them is `appliesWhen:` (solution → feature).
 2. **Single binding direction.** The solution space points at features; features do not point at the solution space. This keeps the feature model implementation-agnostic.
 3. **`appliesWhen:` operands are always cross-references.** A condition is a single `FeatureDef` reference, an AND-list of references, or a boolean `and`/`or`/`not` expression whose every operand is a `FeatureDef` qualified name or `FEAT-*` id (§9.10). Operands are therefore typed, resolvable, and graph-traversable; an unresolved operand or malformed expression is `E209`. No other expression language (arithmetic, parameters, comparisons) is permitted in `appliesWhen:`.
 4. **Parametrization lives on features, not on configurations.** A `FeatureDef` declares what parameters it carries; a `Configuration` assigns values to them. This separates schema from data.
-5. **Two-level feature models reduce complexity.** A system-level feature model captures product-visible variability; component-level feature models capture implementation variability. A system `Configuration` selects system features; a component `Configuration` implements them.
+5. **Levels point from the user to the used** (`ADR-SYS-HPLE-002`). A catalogue may have levels — system features above component features, or a product line consolidating another through `subConfigurations:` (§14.7). Every link between levels is held by the upper level and names the lower: `requires:`/`excludes:` between features, `drives:` between parameters (§9.7), `parameterBindings:` across a `subConfigurations:` boundary. A lower level never names an upper one, so it is reused unchanged. One `Configuration` selects the features of every level of its catalogue.
 
 ---
 
@@ -6147,11 +6147,12 @@ A `FeatureDef` represents one node in a feature model tree. It may be a leaf fea
 | `mandatory` | bool | optional | `false` | **Membership** of this feature relative to its parent, orthogonal to `groupKind`: `true` means the feature is selected whenever its parent is (parent ⇒ feature), or always selected when top-level. A node may be both `mandatory: true` and `groupKind: alternative` — a mandatory XOR group (every product selects exactly one child). The legacy `groupKind: mandatory` is a shorthand for `mandatory: true` on a feature that sets no `mandatory:` field. |
 | `cardinality` | string | optional | see groupKind | For `or` and `alternative` groups: how many children may be selected simultaneously, as a multiplicity string (§6). |
 | `parentFeature` | string | optional | derived from directory | Qualified name of the parent `FeatureDef`. Normally inferred from the directory hierarchy; set explicitly only when the file cannot be placed at the canonical path. |
-| `requires` | list of strings | optional | absent | Qualified names of other `FeatureDef` elements that must also be selected when this feature is selected (cross-tree implication). |
-| `excludes` | list of strings | optional | absent | Qualified names of `FeatureDef` elements that must NOT be selected when this feature is selected (mutual exclusion). |
+| `requires` | list of strings | optional | absent | Qualified names (or `FEAT-*` ids) of other `FeatureDef` elements that must also be selected when this feature is selected (cross-tree implication). May name a `FeatureDef` of a lower tier consolidated through `subConfigurations:` (a cross-tier constraint, §14.7). |
+| `excludes` | list of strings | optional | absent | Qualified names (or `FEAT-*` ids) of `FeatureDef` elements that must NOT be selected when this feature is selected (mutual exclusion). May name a lower-tier `FeatureDef` like `requires`. |
 | `parameters` | list of parameter maps | optional | absent | Typed parameters carried by this feature (see §9.7). |
-| `contributesTo` | string | optional | absent | Qualified name of a system-level `FeatureDef` that this component-level feature partially realises. For fine-grained two-level traceability (optional; the primary binding is `satisfies:` on `Configuration`). |
 | `tags` | list of strings | optional | absent | Free labels. |
+
+`contributesTo:` is retired (`ADR-SYS-HPLE-002`): it pointed from a component feature up to a system feature. It raises `W047`, whose message says to state the dependency on the upper feature with `requires:` instead.
 
 A feature has **no default selection**: a feature a `Configuration` does not name takes its value from the Configuration's *effective selection* (§9.8). `defaultValue:` is not a field (`ADR-SYS-CFGVAL-002`); on a `FeatureDef` or a `featureTree:` entry it raises `W047`, whose message names the replacements — `mandatory: true` for a feature that is in every product its parent is, an explicit entry in each Configuration's `features:`, or one shared base Configuration named in `derivedFrom:`.
 
@@ -6236,7 +6237,7 @@ A `FeatureDef`-per-file layout is heavyweight for a large or fast-iterating feat
 
 #### 9.6a.1 `featureTree:` — the flat, dot-named structural list
 
-Each `featureTree:` entry is shaped exactly like a `FeatureDef`'s own frontmatter (`id`, `mandatory`, `groupKind`, `cardinality`, `parentFeature`, `contributesTo`, `requires`, `excludes`, `parameters`, `buildExports`), plus an optional `doc:` string — **except** that its `name:` is a **dot-separated path relative to the sheet**, not a single basic name. Splitting that path on `.` and joining with `::` under the sheet's own qualified name reproduces exactly the qname a directory-per-feature layout would produce; the synthesized `FeatureDef`'s own `name:` is then rewritten to just the last path segment (the same leaf label a real file would carry). There is no `children:`/nesting in the YAML shape and no recursion — the list is flat — and an ancestor path prefix needs no entry of its own (it simply implies no parent membership/grouping is enforced, exactly as an ancestor directory that is not itself a `FeatureDef` does today).
+Each `featureTree:` entry is shaped exactly like a `FeatureDef`'s own frontmatter (`id`, `mandatory`, `groupKind`, `cardinality`, `parentFeature`, `requires`, `excludes`, `parameters`, `buildExports`), plus an optional `doc:` string — **except** that its `name:` is a **dot-separated path relative to the sheet**, not a single basic name. Splitting that path on `.` and joining with `::` under the sheet's own qualified name reproduces exactly the qname a directory-per-feature layout would produce; the synthesized `FeatureDef`'s own `name:` is then rewritten to just the last path segment (the same leaf label a real file would carry). There is no `children:`/nesting in the YAML shape and no recursion — the list is flat — and an ancestor path prefix needs no entry of its own (it simply implies no parent membership/grouping is enforced, exactly as an ancestor directory that is not itself a `FeatureDef` does today).
 
 ```yaml
 # SystemFeatures/_index.md
@@ -6301,7 +6302,8 @@ Each entry in a `FeatureDef`'s `parameters:` list is a map with the following fi
 | `isRequired` | bool | optional | `false` | If `true` and `isFixed: false`, every `Configuration` that selects this feature must explicitly bind this parameter. Validation warning `W017` if absent. |
 | `value` | scalar | optional | absent | The fixed value, used when `isFixed: true`. Equivalent to `default` + `isFixed: true`. |
 | `derivedFrom` | string | optional | absent | An expression (bare names are parameters of the same feature; `<feature>.<param>` names another feature's, see *Derived parameter evaluation*) whose value is computed rather than bound. When present, the parameter is automatically `isFixed: true` and may not be bound in a `Configuration`. |
-| `bindTo` | string | optional | absent | For component-level `FeatureDef` only: qualified path `SystemFeatures::<Feature>::<paramName>` of a system-level parameter to which this parameter is **propagated**. When a system `Configuration` binds the system parameter, the resolved component parameter inherits the same value. The component parameter may still specify its own `range:` as a narrowing constraint; validation error `E202` if the propagated value falls outside the narrower range. |
+| `drives` | string or list | optional | absent | The parameters that take this parameter's value: dotted `<FeatureDef>.<param>` references (the feature by qualified name or `FEAT-*` id) in the same model. See *Parameter propagation — `drives:`* below. A malformed or unresolved entry is `E256`; a conflict, cycle, fixed or derived target, self-drive or duplicate driver is `E257`. |
+| `bindTo` | string | optional | absent | **Deprecated** (`ADR-SYS-HPLE-002`): the dotted parameter this one takes its value from — the same edge as a `drives:` on that parameter, pointing upwards. Still honoured exactly like `drives:`, and `W256`, naming the `drives:` entry to write instead. |
 | `isArray` | bool | optional | `false` | If `true`, the parameter value is a YAML list of the declared `type`. Used for multi-valued parameters (e.g., a list of rotor positions in degrees). |
 | `bindingTime` | enum | optional | absent | **When** the parameter's value is resolved, from the product-line-engineering binding-time triad, ordered earliest→latest: `compile` (build / code generation) · `load` (deployment / installation / startup) · `runtime` (dynamically, while the system runs). See *Binding time* below. An unrecognised value is `E230`. |
 | `latestBindingTime` | enum | optional | absent | The **latest** stage at which the value may still be bound; with `bindingTime:` (the earliest) it forms the parameter's *binding window*. Earlier than `bindingTime:` is `E750`; an unrecognised value is `E230`. A `FeatureDef` carries both keys at the top level of its frontmatter for the binding window of its *selection*. |
@@ -6315,12 +6317,12 @@ Each entry in a `FeatureDef`'s `parameters:` list is a map with the following fi
 | **Configurable** | `isFixed: false`, no `derivedFrom` | Must be bound (if `isRequired: true`) or uses `default` in each selecting `Configuration`. |
 | **Fixed** | `isFixed: true` or `value:` present | Value is part of the feature definition. `Configuration` must not bind it. |
 | **Derived** | `derivedFrom: "<expr>"` | Value is computed from sibling (or other features') parameters. Implicitly fixed. |
-| **Propagated** | `bindTo: "<system param path>"` | Component parameter inherits value from its bound system-level parameter. |
+| **Driven** | named by another parameter's `drives:` (or a deprecated `bindTo:`) | Takes the driver's value when it has no binding or fixed value of its own; its `range:` narrows it. |
 | **Array** | `isArray: true` | Value is a YAML list. `range:` applies per element. |
 
 ### Parameter binding in `Configuration`
 
-In a `Configuration` file, parameter values are declared under `parameterBindings:` as a flat map. The key is the **canonical dotted parameter reference**: `<FeatureDef qualified name>.<parameter name>` — `::` separates the feature's namespace/qname segments, and a single `.` separates the parameter (member) from its owning feature, so the feature/parameter boundary is unambiguous. This same dotted form is used everywhere a feature parameter is referenced: `parameterBindings:` keys, `parameterConstraints` expressions, and `bindTo:` targets. A key written in the legacy all-`::` member form is malformed (`E222`).
+In a `Configuration` file, parameter values are declared under `parameterBindings:` as a flat map. The key is the **canonical dotted parameter reference**: `<FeatureDef qualified name>.<parameter name>` — `::` separates the feature's namespace/qname segments, and a single `.` separates the parameter (member) from its owning feature, so the feature/parameter boundary is unambiguous. This same dotted form is used everywhere a feature parameter is referenced: `parameterBindings:` keys, `parameterConstraints` expressions, and `drives:` (and deprecated `bindTo:`) entries. A key written in the legacy all-`::` member form is malformed (`E222`).
 
 ```yaml
 parameterBindings:
@@ -6354,7 +6356,7 @@ A parameter may declare an optional **`bindingTime:`** stating *when* in the pro
 **Binding window.** A parameter — and a `FeatureDef`, for the selection of the feature itself — declares `bindingTime:` (the earliest stage at which it may be bound) and optionally `latestBindingTime:` (the latest); together they are its *binding window*. A single `bindingTime:` is the one-stage window `[t, t]`, which is what a plain `bindingTime: load` has always meant. `bindingTime: compile` with `latestBindingTime: load` says the value may be fixed at build time or deferred to deployment. `latestBindingTime:` alone means "no later than this", with the window opening at the first stage of the vocabulary. Rules:
 
 - An unrecognised `bindingTime:` or `latestBindingTime:` value (not a stage of the effective vocabulary), on a `FeatureDef` or a parameter, is `E230`; the bad key is dropped and the window is read from what is left. A `latestBindingTime:` earlier than `bindingTime:` is `E750`, and the item is treated as unspecified for the ordering rule below. Both are reported by `validate` and `feature-check`.
-- A dependent must **not** be bound earlier than a value it depends on: a parameter against a sibling named in its `derivedFrom:` expression or its `bindTo:` target, and a feature against a feature it `requires:`. When both ends declare a window and the dependent's window **closes before** the dependency's window **opens** (`latest(dependent) < earliest(dependency)`), no choice of stage can satisfy the dependency, and it is reported `E229` (`validate` and `feature-check`). Overlapping windows are feasible and silent; an end with no window opts the edge out.
+- A dependent must **not** be bound earlier than a value it depends on: a parameter against a sibling named in its `derivedFrom:` expression or its driver (the parameter whose `drives:` names it, or its deprecated `bindTo:` target), and a feature against a feature it `requires:`. When both ends declare a window and the dependent's window **closes before** the dependency's window **opens** (`latest(dependent) < earliest(dependency)`), no choice of stage can satisfy the dependency, and it is reported `E229` (`validate` and `feature-check`). Overlapping windows are feasible and silent; an end with no window opts the edge out.
 - A `Configuration` that binds a `bindingTime: runtime` parameter is warned `W027` (`validate`): a runtime value is supplied by the running system, not at configuration time. For the same reason, the `W017` "required parameter unbound" warning is **suppressed** for a `runtime` parameter left unbound by a `Configuration`.
 
 ```yaml
@@ -6399,43 +6401,57 @@ parameterConstraints:
 | `appliesWhen` | string or list | optional | Boolean predicate over `FeatureDef` qualified names (`and` / `or` / `not` / parentheses; a bare name or list = AND). The constraint is evaluated only against configurations whose selections satisfy it. Absent = always checked. |
 | `rationale` | string | optional | Human-readable explanation. |
 
-### Two-level parameter propagation
+### Parameter propagation — `drives:`
 
-A component-level `FeatureDef` parameter may declare `bindTo:` to receive its value from a system-level parameter:
+A parameter may pass its value to parameters of other features of the same model — typically a system-level parameter to the component parameters that realise it. The link is held by the **driver**, the parameter whose value is passed, and names the **driven** parameters (`ADR-SYS-HPLE-002`: every link points from the user to the used, so a component feature names nothing above it):
 
 ```yaml
-# UAV/Propulsion/Features/SixMotorLayout.md
+# Features/Propulsion/HexRotor.md — the system level
 ---
 type: FeatureDef
-id: FEAT-SIXMOTOR
-name: SixMotorLayout
-contributesTo: SystemFeatures::Propulsion::HexRotorPropulsion
+id: FEAT-HEXROTOR
+name: HexRotor
+requires: [FEAT-SIXMOTOR]
 parameters:
   - name: motorKV
     type: ScalarValues::Real
     unit: SI::rpm_per_volt
-    range: "900..1200"
-    bindTo: SystemFeatures::Propulsion::HexRotorPropulsion.motorKV
-    # When the product-line configuration sets motorKV: 1050.0,
-    # this component parameter is automatically resolved to 1050.0.
-    # The range here is a narrowing constraint — validation error if the
-    # inherited value falls outside 900..1200.
+    range: "800..1400"
+    drives: [Features::Propulsion::SixMotorLayout.motorKV]
+---
+```
+
+```yaml
+# Features/Propulsion/SixMotorLayout.md — the component level, unaware of HexRotor
+---
+type: FeatureDef
+id: FEAT-SIXMOTOR
+name: SixMotorLayout
+parameters:
+  - name: motorKV
+    type: ScalarValues::Real
+    unit: SI::rpm_per_volt
+    range: "900..1200"         # a narrowing constraint on the driven value (E202)
   - name: internalCoolingRequired
     type: ScalarValues::Boolean
     derivedFrom: "motorKV > 1100"
-    # Derived: automatically true when motorKV exceeds 1100 rpm/V.
-    # Not bindable in any Configuration.
   - name: rotorPositionsDeg
     type: ScalarValues::Real
     isArray: true
     value: [0.0, 60.0, 120.0, 180.0, 240.0, 300.0]
     isFixed: true
-    # Fixed array parameter: six equally-spaced rotor positions.
 ---
-
-Six-motor layout for hex-rotor propulsion. Motor KV is propagated from
-the system-level feature parameter.
 ```
+
+Rules:
+
+- **Precedence.** A driven parameter's effective value is its own `Configuration` binding (own or inherited), else its fixed `value:`, else the driver's effective value, else its `default:`, else its `fallback:`. Provenance reads `drives <driver>` (JSON `kind: "drives"`, `from` the driver), and the value takes the `decidedBy`/stage of the driver's binding, so a driver bound before `runtime` closes the driven parameter.
+- **Range.** The driven parameter's own `range:` narrows the value: a driver value outside it is `E202` (`feature-check`). Binding-time ordering (`E229`) treats the driver as a value the driven parameter depends on.
+- **Entries** (`E256`). Each entry is a dotted `<FeatureDef>.<param>` (a string or a list of strings) naming a `FeatureDef` of the same model and a parameter it declares. A malformed entry, a feature not in the model, or an undeclared parameter is `E256`; the message lists the declared parameters. `drives:` does not cross a `subConfigurations:` boundary — a lower tier's parameter is bound with `parameterBindings:` (§14.7).
+- **Conflicts** (`E257`). A parameter driven by two different parameters; a driven parameter that is fixed (`isFixed:`/`value:`) or derived (`derivedFrom:`); a parameter that drives itself; parameters that drive each other in a cycle. A `drives:` and a `bindTo:` stating the same edge count once.
+- **Chains** are not transitive: a driven parameter that itself drives another passes on its own effective value.
+
+**Deprecated `bindTo:`.** A parameter may still declare `bindTo: <FeatureDef>.<param>`, naming its driver — the same edge pointing upwards. It is honoured exactly like the `drives:` entry it stands for (precedence, provenance kind `bindTo`, `E202`, `E229`) and raises `W256`, which names the `drives:` entry to write on the driver. A `bindTo:` whose target resolves to no declared parameter is inert, as before: the parameter never takes a value from it. `E257` applies to a `bindTo:` edge only for two drivers; its fixed/derived/self/cycle checks are for `drives:`.
 
 ### Derived parameter evaluation
 
@@ -6456,8 +6472,7 @@ A `Configuration` is a complete, named feature selection with parameter bindings
 ### ID scheme
 
 Configuration IDs follow the pattern `^CONF(-[A-Z0-9]{2,12})+$`. Like `FEAT-*` and `BL-*` ids they need not end in a number, since a variant is often best named descriptively; the numeric form remains valid (a numeric last segment is still subject to the `E023` digit cap):
-- System-level: `CONF-UAV-STD-001`, `CONF-UAV-HVY-001`, `CONF-GTI-US-M3`
-- Component-level: `CONF-PROP-HEX-001`, `CONF-AVI-DUAL-001`
+- `CONF-UAV-STD-001`, `CONF-UAV-HVY-001`, `CONF-GTI-US-M3`, `CONF-PROP-HEX-001`
 
 ### Frontmatter schema
 
@@ -6467,17 +6482,18 @@ Configuration IDs follow the pattern `^CONF(-[A-Z0-9]{2,12})+$`. Like `FEAT-*` a
 | `id` | string | **Required** | — | Stable ID matching `CONF-*` pattern. |
 | `name` | string | **Required** | — | One-line human-readable label — free prose (spaces/punctuation allowed). |
 | `status` | enum | **Required** | — | `draft`, `review`, `approved`, `released`, `retired`. |
-| `featureModel` | string | **Required** | — | Qualified name of the feature model package this configuration selects from. |
+| `featureModel` | string | **Required** | — | Qualified name of the catalogue root this configuration selects from (normally the package of the features). Missing is `E201`. It is read by `new` and the browser and names where a lower tier's `exports:` (§14.7) normally sit; it does not scope validity — every Configuration is judged against the whole feature tree, all levels included (`ADR-SYS-HPLE-002`). |
 | `features` | map | optional | — | Feature selection: `FeatureDef qualified name: true/false`. A feature that does not appear takes its value from the *effective selection* (see *Effective selection* below): selected when the feature tree implies it, open when the Configuration leaves it open (see *Validity against the feature model* below), otherwise not selected; an absent or empty `features:` map selects nothing and raises `W016`. A configuration with a `derivedFrom:` base declares only the entries it adds or changes (see *Configuration inheritance* below). |
 | `parameterBindings` | map | optional | absent | Parameter value assignments keyed by the canonical dotted reference: `<FeatureDef qname>.<paramName>: <value>`. Resolves transitively through `subConfigurations:` (§14.7) at any depth, using the parameter's ordinary, already-mounted qname. |
 | `subConfigurations` | string or list | optional | absent | One or more other `Configuration` elements this one consolidates — reachable locally or via a `[repos]`-mounted peer repo (§14.7, `ADR-SYS-HPLE-001`). |
-| `satisfies` | list of strings | optional | absent | For component `Configuration` only: qualified names of system-level `FeatureDef` elements this configuration realises. This is the sole top-down binding in the two-level model. |
 | `bindingStage` | string | optional | absent | The binding-time stage at which this Configuration binds (see *Staged configuration* below). An unknown stage is `E751`. |
 | `parameterNarrowing` | map | optional | absent | `<FeatureDef qname>.<param>` → a narrower `range:` string or `enumValues` list (see *Staged configuration* below). |
 | `derivedFrom` | string | optional | absent | Qualified name or `CONF-*` id of **one** base `Configuration` in the same model that this one extends. Inherits the base's effective `features:` and `parameterBindings:`; entries in this file win over the inherited ones (see *Configuration inheritance* below). |
 | `overrides` | list of strings | optional | absent | The inherited decisions this Configuration changes on purpose: each entry a feature reference or a `<feature>.<param>` key, in a form `features:`/`parameterBindings:` accepts. An override not listed is `W234`; a stale entry `W235`; a malformed list or an entry naming no feature or parameter `E245`. Not inherited. A staged ancestor's decision cannot be overridden (`E754`). See *Configuration inheritance* below (GH #626, `ADR-SYS-CFGVAL-003`). |
 | `baselineRef` | string | optional | absent | Opaque external baseline reference (e.g., a Git tag, CM baseline ID). |
 | `tags` | list of strings | optional | absent | Free labels. |
+
+`satisfies:` on a `Configuration` is retired (`ADR-SYS-HPLE-002`, §9.9): it raises `W047`, whose message says to consolidate another Configuration with `subConfigurations:` and state feature dependencies with `requires:`. (`satisfies:` on architecture elements, §12, is unaffected.)
 
 ### Status lifecycle
 
@@ -6697,7 +6713,7 @@ parameters:
 ```
 
 - **Which entries.** A feature appears under `features:` as a toggle when it is a real choice (not abstract or mandatory) and its binding window contains the stage — a feature no stage has decided yet (`undecided`, §12.8.3) is written `false  # undecided`, distinct from a deselected one; a parameter appears under `parameters:` when its feature is selected or `undecided` (a later stage can still select it, `REQ-TRS-GENVAR-004`) and its window contains the stage. A parameter that is `derivedFrom:` an expression is the system's to compute and is not in the file. Keys are stable `FEAT-*` ids (the qualified name when a feature has none), sorted.
-- **Which value.** The Configuration chain's binding (its own or inherited), then the fixed `value:`, a `bindTo:` propagation, the `default:`, then the `fallback:`. A trailing comment carries unit, range, source and fallback.
+- **Which value.** The Configuration chain's binding (its own or inherited), then the fixed `value:`, the driver's value (`drives:`, or a deprecated `bindTo:`, §9.7), the `default:`, then the `fallback:`. A trailing comment carries unit, range, source and fallback.
 - **Strict by default.** A required parameter nothing supplies a value for fails the export, naming each; `--allow-open` writes `null` marked `OPEN` instead.
 - **Deterministic and stamped.** Two exports of the same model are byte-identical. The header's `projection-hash` is the blake3 digest of the whole contract — Configuration, stage, every toggle's state and openness, and every entry's type, unit, range, enum, requiredness, fixedness, default, fallback, window, value and openness — independent of the generator version and of comments. (A file exported by syscribe 0.66 or earlier, before state and openness were hashed, reports `W751` until it is regenerated.)
 - **One contract.** The file is the stage-filtered view of the resolved variability contract (§12.8.3) that generator plugins receive as `variability`; `params export`, `params check`, `residual` and the generator request read one computation, so they never disagree about a value, a state or what is open.
@@ -6709,93 +6725,18 @@ The effective value of every feature selection and parameter, with where it came
 
 ---
 
-## 9.9 Two-Level Feature Models
+## 9.9 Two-Level Feature Models (retired)
 
-### Motivation
+This section number is kept so references to it still resolve. The two-level binding it specified — a component `Configuration` naming the system features it realises with `satisfies:`, a component `FeatureDef` naming its system feature with `contributesTo:`, and the completeness checks between them — is **retired** (`ADR-SYS-HPLE-002`). It pointed from the lower level up to the upper one, and was never implemented beyond parsing. The governing principle that replaces it: **a lower level is never aware of an upper level; every link points from the user to the used.**
 
-A single flat feature model for a large product line becomes unmanageable. The two-level model partitions variability:
+| Was | Now |
+|---|---|
+| A component `Configuration`'s `satisfies:` naming system features | One `Configuration` selects the features of every level of its catalogue; a product line consolidating another names its Configuration in `subConfigurations:` (§14.7). `satisfies:` on a `Configuration` is `W047`. |
+| A component `FeatureDef`'s `contributesTo:` naming a system feature | The system feature names the component feature it needs with `requires:` (§9.6), within one model or, across a `subConfigurations:` boundary, as a **cross-tier constraint** (§14.7). `contributesTo:` is `W047`. |
+| A component parameter's `bindTo:` naming a system parameter | The system parameter names the component parameters it drives with `drives:` (§9.7, *Parameter propagation — `drives:`*). `bindTo:` is still honoured and is `W256`. |
+| — | A lower tier may declare which features and parameters an upper tier may name with `exports:` on its catalogue package (§14.7, *The lower tier's interface*). |
 
-- **Level 1 — System Feature Model** (`SystemFeatures/`): customer-visible, implementation-agnostic. Describes *what* the product does differently between variants.
-- **Level 2 — Component Feature Models** (`<Package>/Features/`): implementation-level variability within one subsystem. Describes *how* a component realises a system feature.
-
-### Structural convention
-
-```
-model/
-  SystemFeatures/          # Level 1 — one per product line
-    _index.md              # type: Package
-    Propulsion/
-      QuadRotorPropulsion.md   # type: FeatureDef
-      HexRotorPropulsion.md    # type: FeatureDef
-    Safety/
-      DualIMU.md
-      ASIL_D_FC.md
-
-  Configurations/          # System-level configurations (select Level 1 features)
-    _index.md              # type: Package
-                           # parameterConstraints: [...] declared here
-    StandardSurveyUAV.md   # type: Configuration, featureModel: SystemFeatures
-    HeavyLiftUAV.md        # type: Configuration, featureModel: SystemFeatures
-
-  UAV/
-    Propulsion/
-      Features/            # Level 2 — one per contributing package
-        _index.md          # type: Package
-        SixMotorLayout.md  # type: FeatureDef, contributesTo: SystemFeatures::Propulsion::HexRotorPropulsion
-        FourMotorLayout.md # type: FeatureDef, contributesTo: SystemFeatures::Propulsion::QuadRotorPropulsion
-        ESCProtocol/
-          DSHOT.md         # type: FeatureDef, groupKind: alternative (internal — no contributesTo)
-          PWM.md           # type: FeatureDef, groupKind: alternative (internal)
-      Configurations/      # Component-level configurations
-        _index.md          # type: Package
-        HexConfig.md       # type: Configuration, satisfies: [SystemFeatures::Propulsion::HexRotorPropulsion]
-        QuadConfig.md      # type: Configuration, satisfies: [SystemFeatures::Propulsion::QuadRotorPropulsion]
-```
-
-### Binding rules
-
-1. **A system `Configuration` selects system features.** It does not reference component configurations directly.
-2. **A component `Configuration` declares `satisfies:`** listing the system-level `FeatureDef` elements it realises.
-3. **Resolution:** when a system `Configuration` is evaluated, the resolver scans all component `Configuration` files across all packages, collects those whose `satisfies:` intersects the set of selected system features, and includes them in the resolved product description.
-4. **Uniqueness constraint:** for any given system feature that is selected, exactly one component `Configuration` per package may satisfy it. If zero component configurations satisfy a selected system feature, validation error `E210`. If more than one in the same package satisfy it, validation error `E211`.
-5. **Internal component features** (no `contributesTo:`) are invisible to the system level. They are resolved entirely within the component's own feature model.
-6. **Cross-package feature dependencies are forbidden at Level 2.** A component `FeatureDef` must not reference `FeatureDef` elements from another component's feature model. All cross-component constraints live in the Level 1 feature model via `requires:` and `excludes:`.
-
-### Parameter propagation in the two-level model
-
-When a system `Configuration` binds a system parameter, and a component `FeatureDef` parameter declares `bindTo:` pointing to that system parameter:
-
-1. The resolver reads the system parameter value from the system `Configuration.parameterBindings`.
-2. It writes that value into the component parameter binding as if it were explicitly declared in the component `Configuration`.
-3. The component's `range:` constraint is checked against the propagated value (error `E202` on violation).
-4. The component's `derivedFrom:` expressions are evaluated after propagation.
-
-The component `Configuration` does not need to redeclare propagated parameter values — they flow automatically.
-
-### Component-level configuration example
-
-```yaml
----
-type: Configuration
-id: CONF-PROP-HEX-001
-name: "Six-rotor hex propulsion — DSHOT ESC protocol"
-status: approved
-featureModel: UAV::Propulsion::Features
-features:
-  UAV::Propulsion::Features::SixMotorLayout: true
-  UAV::Propulsion::Features::FourMotorLayout: false
-  UAV::Propulsion::Features::ESCProtocol::DSHOT: true
-  UAV::Propulsion::Features::ESCProtocol::PWM: false
-# motorKV is NOT bound here — it is propagated from SystemFeatures::Propulsion::HexRotorPropulsion.motorKV
-# via SixMotorLayout.motorKV.bindTo
-parameterBindings: {}
-satisfies:
-  - SystemFeatures::Propulsion::HexRotorPropulsion
----
-
-Hex-rotor configuration using DSHOT ESC protocol. Motor KV is propagated
-from the system-level configuration.
-```
+`E210`, `E211`, `E214` and `W013` are never emitted; they stay in the catalogue (§9.11) marked retired. `featureModel:` stays a required field of a `Configuration` (§9.8).
 
 ---
 
@@ -6963,7 +6904,7 @@ sourceFile: "src/flight/mixing_hex.rs"
 |---|---|
 | `E200` | `Configuration.id` does not match `CONF-*` pattern |
 | `E201` | A PLE element is missing a required field: a `Configuration` missing `id`, `name`, `status`, or `featureModel`; or a `FeatureDef` missing its mandatory `FEAT-*` `id`. (A `FeatureDef` carries `name` as its label; a stray `title:` on it is `E025`.) |
-| `E202` | A propagated parameter value (via `bindTo:`) falls outside the component parameter's `range:` |
+| `E202` | (`feature-check`) A driven parameter's value — its driver's, through `drives:` or a deprecated `bindTo:` — falls outside the driven parameter's own `range:` |
 | `E203` | `Configuration.parameterBindings` binds a parameter for a feature not selected in this configuration (a staged Configuration may bind one of an `undecided` feature, §12.8.3) |
 | `E204` | `Configuration.parameterBindings` binds a parameter declared `isFixed: true` |
 | `E205` | Bound parameter value violates `range:` constraint |
@@ -6976,11 +6917,11 @@ sourceFile: "src/flight/mixing_hex.rs"
 |---|---|
 | `E208` | *Not emitted* — a duplicate `Configuration.id` is reported by the generic duplicate-id error `E101` |
 | `E209` | `appliesWhen:` is malformed, or an operand references a qualified name that does not resolve to a `FeatureDef` |
-| `E210` | *Not yet implemented* — a selected system feature has no component `Configuration` in some package satisfying it |
-| `E211` | *Not yet implemented* — a selected system feature is satisfied by more than one component `Configuration` in the same package |
-| `E212` | A `FeatureDef.requires:` or `excludes:` entry does not resolve to another `FeatureDef` (on a `featureTree:` entry, a dotted path relative to the sheet resolves as in `crossTreeConstraints:`) |
+| `E210` | **Retired** (`ADR-SYS-HPLE-002`, §9.9) — never emitted (was: a selected system feature satisfied by no component `Configuration`) |
+| `E211` | **Retired** (`ADR-SYS-HPLE-002`, §9.9) — never emitted (was: a selected system feature satisfied by more than one component `Configuration` of a package) |
+| `E212` | A `FeatureDef.requires:` or `excludes:` entry does not resolve to another `FeatureDef` (on a `featureTree:` entry, a dotted path relative to the sheet resolves as in `crossTreeConstraints:`). A `FeatureDef` of a lower tier consolidated through `subConfigurations:` resolves (§14.7) |
 | `E213` | A cross-feature `parameterConstraints` expression references a parameter path that does not resolve |
-| `E214` | *Not yet implemented* — a `FeatureDef.contributesTo:` does not resolve to a `FeatureDef` in a system feature model |
+| `E214` | **Retired** (`ADR-SYS-HPLE-002`, §9.9) — never emitted (was: an unresolved `contributesTo:`; the field is now `W047`) |
 | `E215` | A `Configuration.derivedFrom:` base configuration is not in `approved` or `released` status |
 | `E234` | A `Configuration.derivedFrom:` base does not resolve to any element of the model (§9.8; the base must be local) |
 | `E235` | A `Configuration.derivedFrom:` base resolves to an element that is not a `Configuration` |
@@ -6993,11 +6934,11 @@ sourceFile: "src/flight/mixing_hex.rs"
 | `E217` | (`validate`, `feature-check`) A `Configuration` selects an `alternative` group with a number of selected children outside its cardinality (default exactly one) |
 | `E218` | (`validate`, `feature-check`) A `Configuration` selects an `or` group with a number of selected children outside its cardinality (default `1..*`; `cardinality: "2"` means `2..2`) |
 | `E244` | (`validate`, `feature-check`) A `Configuration` selects a feature while setting its parent feature to `false` |
-| `E219` | (`validate`, `feature-check`) A `FeatureDef.requires:` constraint is violated by the selected features in a `Configuration` |
-| `E220` | (`validate`, `feature-check`) A `FeatureDef.excludes:` constraint is violated by the selected features in a `Configuration` |
+| `E219` | (`validate`, `feature-check`) A `FeatureDef.requires:` constraint is violated by the selected features in a `Configuration`. A lower-tier target (§14.7) is met when any `Configuration` of the consolidated subtree selects it; the message names the Configurations judged |
+| `E220` | (`validate`, `feature-check`) A `FeatureDef.excludes:` constraint is violated by the selected features in a `Configuration`. A lower-tier target (§14.7) is violated when any `Configuration` of the consolidated subtree selects it |
 | `E221` | A cross-feature `parameterConstraints` expression evaluates to `false` for a `Configuration` whose `appliesWhen:` predicate holds (default severity). Emitted by `validate` (so `bind` refuses it) and `feature-check`. |
 | `E228` | Invalid `appliesWhen:` placement (§9.10): a declaration nested under a package that already declares `appliesWhen:`; or on a `FeatureDef`/`Configuration`, a package whose subtree contains one, or the model-root package. |
-| `E229` | A dependent's `bindingTime:` window closes **before** the window of a value it depends on opens — a parameter against the sibling in its `derivedFrom:` expression or its `bindTo:` target, a feature against a feature it `requires:` (§9.7). Checked only when both ends declare a window. Emitted by `validate` and `feature-check` (once per command). |
+| `E229` | A dependent's `bindingTime:` window closes **before** the window of a value it depends on opens — a parameter against the sibling in its `derivedFrom:` expression or its driver (`drives:`, `bindTo:`), a feature against a feature it `requires:` (§9.7). Checked only when both ends declare a window. Emitted by `validate` and `feature-check` (once per command). |
 | `E230` | A `FeatureDef` or parameter declares a `bindingTime:`/`latestBindingTime:` value that is not a stage of the effective vocabulary — `compile`/`load`/`runtime` plus any declared in `[bindingTimes]` (§9.7). Emitted by `validate` and `feature-check`. |
 | `E231` | (§9.6a) A `featureTree:` entry is not a mapping, has no `name:`, or its dot-separated path has an empty segment — the entry is dropped. |
 | `E232` | (§9.6a) Two `featureTree:` entries resolve to the same qualified name. |
@@ -7014,9 +6955,11 @@ sourceFile: "src/flight/mixing_hex.rs"
 | `E222` | A `parameterBindings` key does not resolve to a declared `FeatureDef` parameter (bad path — including the legacy all-`::` member form, which must be the dotted `Features::Feature.param` — unknown feature, or undeclared parameter). Emitted by `validate` and `feature-check`. |
 | `E223` | (`feature-check --deep`) The feature model is **void** — no valid configuration exists (reported once, with a conflict-set explanation). |
 | `E224` | (`feature-check --deep`) A **dead feature** — selectable in no valid configuration. |
-| `E225` | (`feature-check --deep`) An authored `Configuration` is not a valid model of the feature model's structural constraints (mandatory/group/cardinality/parent selection; `requires`/`excludes` violations stay `E219`/`E220`), found by the solver. Listed for every such Configuration, raised only where none of `E216`/`E217`/`E218`/`E244` is; a staged Configuration with open features is judged by `E758`, a `draft` one only when no value of the features it does not name fits. |
+| `E225` | (`feature-check --deep`) An authored `Configuration` is not a valid model of the feature model's structural constraints (mandatory/group/cardinality/parent selection; `requires`/`excludes` violations stay `E219`/`E220`), found by the solver. With `subConfigurations:`, the consolidated lower tiers' selections are fixed facts, so a cross-tier `requires:`/`excludes:` (§14.7) it breaks is also `E225`. Listed for every such Configuration, raised only where none of `E216`/`E217`/`E218`/`E244` is; a staged Configuration with open features is judged by `E758`, a `draft` one only when no value of the features it does not name fits. |
 | `E226` | (`validate --config`) An active element's **structural** reference (`typedBy`/`supertype`/`subsets`/`redefines`/allocation) targets an element inactive in the projected variant. |
 | `E227` | (`feature-check --deep`) A structural reference is provably violable: some valid configuration activates the source without its target (includes a witness). |
+| `E256` | A parameter's `drives:` is malformed (not a string or list of strings, not a dotted `<FeatureDef>.<param>`) or names no declared parameter of a `FeatureDef` of the same model (§9.7) |
+| `E257` | A `drives:` conflict: a parameter driven by two different parameters, a fixed (`isFixed:`/`value:`) or derived (`derivedFrom:`) driven parameter, a parameter that drives itself, or a cycle of `drives:` (§9.7). A `drives:` and a `bindTo:` stating the same edge count once |
 
 ### Warnings
 
@@ -7024,7 +6967,7 @@ sourceFile: "src/flight/mixing_hex.rs"
 |---|---|
 | `W011` | A `FeatureDef` with `groupKind: optional` is selected in zero `Configuration` files (possibly dead feature) |
 | `W012` | A `FeatureDef` with `groupKind: optional` and no `mandatory: true` is selected in every `Configuration` (should be `mandatory: true`) |
-| `W013` | *Not yet implemented* — a component `FeatureDef` has no `contributesTo:` and no `excludes:` referencing any system feature — internal feature not visible from system level (informational) |
+| `W013` | **Retired** (`ADR-SYS-HPLE-002`, §9.9) — never emitted (was: a component feature with no `contributesTo:`) |
 | `W014` | A `parameterConstraint` has `appliesWhen:` that references a feature not in any `Configuration` |
 | `W015` | A requirement is **active** in a `Configuration` (its `appliesWhen:` holds for that configuration's `features:`) but no non-draft `TestCase` that runs in that `Configuration` (§9.10) verifies it. Reported **once per requirement**, listing every such configuration; in the `--config` lens only the selected configuration is judged. Emitted only when the variability dimension is active (§9.10.1); draft requirements/tests are suppressed; gate with `--deny W015`. For a parent requirement the message adds whether the live leaves below it are all verified in those configurations (covered through its children only — it still needs a direct test), not all verified, or none is active there. |
 | `W016` | A `Configuration` parsed **zero** feature selections while a `FeatureDef` exists in the model — e.g. it used an unrecognized `selections:` key instead of the `features:` map (§9.8). Surfaces the otherwise-silent failure that yields an all-N/A coverage matrix. |
@@ -7040,6 +6983,7 @@ sourceFile: "src/flight/mixing_hex.rs"
 | `W245` | As `E243`, for a draft or review element |
 | `W246` | A placeholder's parameter is bound by the running system (its window contains `runtime`) and a `Configuration` that activates the placeholder gives it no initial value where only `runtime` is left: unstaged, its window starts at `runtime`; staged, no stage before `runtime` follows its own. Silent where a `runtime`-stage Configuration binds it, and for a Configuration a staged one derives from (GH #612). Names the Configurations |
 | `W248` | A feature parameter used in a state-machine expression has no `value:` or `default:`, so `validate` checks those expressions in the base model with a stand-in of the parameter's type; one finding per parameter, on its FeatureDef, naming the machines, and the TestCases whose executable scenario steps use it (GH #609) (not for a `runtime` or derived/`bindTo:` parameter, nor in the `--config` lens, where `W017` covers it). `validate --config` checks them at the bound value |
+| `W256` | A parameter uses the deprecated `bindTo:` (§9.7). It still takes effect; the message names the `drives:` entry to write on the driver. Gate with `--deny W256`. |
 | `W027` | A `Configuration` binds a parameter whose `bindingTime: runtime` — resolved by the running system, not at configuration time (§9.7). Gate with `--deny W027`. |
 | `W234` | (§9.8) A `Configuration` overrides an inherited decision — an own `features:` or `parameterBindings:` entry differs from the nearest `derivedFrom:` ancestor that authors the key — and its own `overrides:` does not list the key. Every status; gate with `--deny W234`. An override of a staged ancestor's decision is `E754` instead |
 | `W235` | (§9.8) An `overrides:` entry overrides nothing: no own entry for the key, the same value as the nearest ancestor authoring it, no ancestor authoring it, or no `derivedFrom:` |
@@ -7047,14 +6991,14 @@ sourceFile: "src/flight/mixing_hex.rs"
 | `W239` | (§9) an abstract feature has no children: it groups nothing |
 | `W240` | (§9) more features than the deep-analysis limit (5000): abstract features' derived values are not computed |
 | `W028` | The same `extRef` external reference is declared by two or more elements (§3). One finding per duplicated value. Gate with `--deny W028`. |
-| `W048` | (§9.6a) `featureTree:`/`crossTreeConstraints:` is declared on an element whose `type:` is not `FeatureModel`, or `parameterConstraints:` on anything other than `Package`/`LibraryPackage`/`Namespace`/`FeatureModel` — inert, ignored. |
+| `W048` | (§9.6a) `featureTree:`/`crossTreeConstraints:` is declared on an element whose `type:` is not `FeatureModel`, or `parameterConstraints:` on anything other than `Package`/`LibraryPackage`/`Namespace`/`FeatureModel`, or `exports:` on anything other than `Package`/`LibraryPackage` (§14.7) — inert, ignored. |
 
 > **Implementation note.** Rules split across commands/modes:
 > - **`validate`** (per-element, always on) enforces the single-level parameter binding rules `E203`–`E206`, the unresolved-path error `E222`, `W017`, the binding-time rules `E230` (invalid stage), `E750` (inverted window), `E229` (a dependent's window closes before its dependency's opens) and `W027` (Configuration binds a `runtime` parameter; `W017` is suppressed for `runtime`), the Configuration-inheritance rules `E215`/`E234`–`E237` (§9.8), and configuration validity `E216`–`E220`/`E244` (§9.8 *Validity against the feature model*; shared with `feature-check`). Every per-Configuration rule reads the **effective** (inherited + own) selection and bindings.
-> - **`feature-check`** (explicit, holistic) enforces the feature-model-wide rules: `E212` (requires/excludes resolution), `E216`–`E220`/`E244` (configuration validity, shared with `validate`), `E207` (circular `derivedFrom:`), `E202` (`bindTo:` propagation range), `E229` (shared with `validate`, which reports it too), `E213` (unresolved **or `::`-member** `parameterConstraints` path), `E221`/`W025` (`parameterConstraints` expression evaluation — shared with `validate`, which reports it too), `W011`/`W012`/`W014`, and `W024` (orphan feature). It **also** re-runs the parameter-binding rules (`E203`–`E206`/`E222`/`W017`) so a product line checked holistically gets the same range/binding enforcement as `validate`.
+> - **`feature-check`** (explicit, holistic) enforces the feature-model-wide rules: `E212` (requires/excludes resolution), `E216`–`E220`/`E244` (configuration validity, shared with `validate`), `E207` (circular `derivedFrom:`), `E202` (driven-parameter range, `drives:`/`bindTo:` range), `E229` (shared with `validate`, which reports it too), `E213` (unresolved **or `::`-member** `parameterConstraints` path), `E221`/`W025` (`parameterConstraints` expression evaluation — shared with `validate`, which reports it too), `W011`/`W012`/`W014`, and `W024` (orphan feature). It **also** re-runs the parameter-binding rules (`E203`–`E206`/`E222`/`W017`) so a product line checked holistically gets the same range/binding enforcement as `validate`.
 > - **`feature-check --deep`** (SAT-backed, over a propositional encoding of the Boolean layer; deterministic; engine is batsat (pure-Rust CDCL) — see `ADR-FM-002`, in the tool-qualification model under `qual/ADRs/`) adds whole-configuration-space analysis: `E223` void model, `E224` dead feature, `E225` invalid configuration (full group/cardinality semantics, for what the direct checks do not report), `W018` false-optional, plus a reported set of *core* features and a conflict-set explanation for each unsatisfiability.
 >
-> Not yet implemented (never emitted): two-level satisfies completeness (`E210`/`E211`), `contributesTo:` resolution (`E214`), the internal-feature notice (`W013`), and general numeric/parameter (SMT) reasoning beyond the comparison/arithmetic grammar `E221` evaluates. `E208` is never emitted: a duplicate `Configuration` id is `E101`. Configuration inheritance (`derivedFrom:`, §9.8) with `E215`/`E234`–`E237` and declared overrides (`overrides:`, `W234`/`W235`/`E245`) is implemented.
+> Retired (never emitted, `ADR-SYS-HPLE-002`, §9.9): two-level satisfies completeness (`E210`/`E211`), `contributesTo:` resolution (`E214`), the internal-feature notice (`W013`). Not implemented: general numeric/parameter (SMT) reasoning beyond the comparison/arithmetic grammar `E221` evaluates. `E208` is never emitted: a duplicate `Configuration` id is `E101`. Configuration inheritance (`derivedFrom:`, §9.8) with `E215`/`E234`–`E237` and declared overrides (`overrides:`, `W234`/`W235`/`E245`) is implemented.
 
 ---
 
@@ -7068,11 +7012,9 @@ After all files are loaded, the model graph (§11.8) is extended with the follow
 | `Selects` | `Configuration` | `FeatureDef` (selected=true) | Configuration selects this feature |
 | `Deselects` | `Configuration` | `FeatureDef` (selected=false) | Configuration explicitly deselects this feature |
 | `BindsParameter` | `Configuration` | `FeatureDef` | Configuration binds at least one parameter of this feature |
-| `Satisfies` | Component `Configuration` | System `FeatureDef` | Component configuration realises this system feature |
-| `ContributesTo` | Component `FeatureDef` | System `FeatureDef` | Fine-grained realization link between feature levels |
-| `FeatureRequires` | `FeatureDef` | `FeatureDef` | Cross-tree implication (requires:) |
+| `FeatureRequires` | `FeatureDef` | `FeatureDef` | Cross-tree implication (requires:), possibly a lower-tier feature (§14.7) |
 | `FeatureExcludes` | `FeatureDef` | `FeatureDef` | Mutual exclusion (excludes:) |
-| `ParameterBoundTo` | Component param | System param | Parameter propagation via bindTo: |
+| `Drives` | Driving parameter | Driven parameter | Parameter propagation (`drives:`, or the deprecated `bindTo:` read in reverse; §9.7) |
 | `DerivedFrom` | `Configuration` | Base `Configuration` | Configuration inheritance |
 
 These edges enable the following standard queries without full model traversal:
@@ -7630,7 +7572,7 @@ A finding code's first letter is its severity: `E` = error, `W` = warning, `I` =
 | Codes | Family | Specified in |
 |---|---|---|
 | `E050`, `W050` | Build-system integration (`buildExports:`) | §9.6–§9.9 fields; catalogue |
-| `E200`–`E252`, `E254`, `W011`–`W027`, `W048`, `W234`–`W235`, `W239`–`W240`, `W245`–`W246`, `W248`, `W252`–`W253` | Product-line engineering, `feature-check`, the `--config` lens, single-file feature models, Configuration inheritance, gated alternative entries and bound values | §9.6a.3, §9.8, §9.10, §9.11 |
+| `E200`–`E252`, `E254`, `E256`–`E257`, `W011`–`W027`, `W048`, `W234`–`W235`, `W239`–`W240`, `W245`–`W246`, `W248`, `W252`–`W253`, `W256` | Product-line engineering, `feature-check`, the `--config` lens, single-file feature models, Configuration inheritance, gated alternative entries and bound values | §9.6a.3, §9.8, §9.10, §9.11 |
 | `W090`, `W097` | Suspect links (trace links and `implementedBy:` code symbols); `elementBaselines:`/`elementLinkProvenance:` entries of an anchor package (`W097`) | §3.19, §12.8, §12.10.6; `ADR-SYS-SUSLINK-001` |
 | `W092`–`W094` | Item and question references in prose (`REQ-X#slug`, `PI-Y#Qn`) | §5.7, §8.11.6 |
 | `E331`, `W095`, `W096`, `W098` | Value references in prose and scenarios (`{{Elem.attr}}`, `[references] copied_values`), and in external documents (`W098`, `[documents]`) | §5.8 |
@@ -7646,7 +7588,7 @@ A finding code's first letter is its severity: `E` = error, `W` = warning, `I` =
 | `W099`–`W103` | Documentation linting (`lint-docs`) | §4.3 (`W103`); catalogue |
 | `W308`–`W311`, `W317`–`W323`, `W334`, `W335`, `E706`–`E729`, `E734`–`E737` | Native `PlanningItem` (`E718` is a non-scalar `Argument.evidence` entry; `E728` is commit evidence, `W334` a commit evidence `repo:` that is not checked out; `W319`–`W322` are the opt-in `[planning]` gates; `E729` a bad `priority:`; `E734`–`E737`, `W335` acceptance criteria) | §23.4, §23.7–§23.13; §8.18.6 for `E718` |
 | `E400`–`E405`, `W400`–`W422` | Diagram elements | §8.16.2, §8.16.7, §8.16.8.2, §8.16.8.13, §8.16.9, §8.16.10 |
-| `E516`–`E519`, `E523`, `W513` | Hierarchical product-line composition | §14.7 |
+| `E516`–`E519`, `E523`–`E525`, `W513` | Hierarchical product-line composition, cross-tier constraints, `exports:` | §14.7 |
 | `E520`–`E522`, `W520` | Release baselines | §8.19 |
 | `E530`–`E532`, `W530`–`W534` | **Reserved** for the parked sandboxed-WASM plugin design (`ADR-SYS-PLUGIN-001`); never emitted | — |
 | `W540`–`W544` | Native SysML v2 submodel ingestion (`sysmlSubmodel:`) | `ADR-SYS-SYSMLV2-001`; catalogue |
@@ -9648,7 +9590,17 @@ shared    ../shared-library      main     ✓         behind (3 commits)
 
 **Open-parameter completeness (`W513`).** For a `Configuration` with `subConfigurations:`, the transitive closure of every `isRequired: true`, no-`default:` parameter — of every `FeatureDef` actually selected anywhere in the consolidated subtree, at any depth — that remains unbound after applying every `parameterBindings:` entry from that `Configuration` down through every tier already resolved beneath it is reported as `W513`: opt-in, silent by default, gateable via `--deny W513`, following the same posture as `W510`/`W511`/`W512`/`W023`/`W090`. It is **never** escalated to a hard error purely because one tier's own isolated validation run still finds it open — a tier being validated on its own has no way to know whether it is the actual top of the hierarchy (where "still open" now means incomplete) or will itself be consolidated further by something it has never seen (where "still open" is the intended, deliberate deferral). Only whichever repo is actually positioned as the point of final assembly can correctly decide which case applies, by choosing in its own CI whether to gate on this warning. A parameter a tier author deliberately supplied a `default:` for never appears in this closure — it is self-sufficient by construction.
 
-**Lower-tier isolation.** A lower tier carries zero awareness of, or reference to, anything above it — no authoring change, field, or foreknowledge of eventual consolidation is required for a product-line model to function as a lower tier. A descendant `FeatureDef` parameter needing an externally-supplied value declares this exactly as it already would in a single-model `Configuration` — `isRequired: true`, no `default`, `isFixed: false` — with no field naming, or capable of naming, whoever eventually supplies that value. `bindTo:` (the existing component→system parameter-propagation mechanism, §9.7) is explicitly **not** the mechanism for this and must not be repurposed for it: a `bindTo:` target continues to resolve purely within its own model, never across a `subConfigurations:` boundary, and this feature does not change `bindTo:`'s existing behavior in any way. Independent, parallel development is the entire point: a lower-tier product line is developed once and must be consolidatable by any number of higher-tier integrators — zero, one, or many — without modification.
+**Lower-tier isolation.** A lower tier carries zero awareness of, or reference to, anything above it — no authoring change, field, or foreknowledge of eventual consolidation is required for a product-line model to function as a lower tier. A descendant `FeatureDef` parameter needing an externally-supplied value declares this exactly as it already would in a single-model `Configuration` — `isRequired: true`, no `default`, `isFixed: false` — with no field naming, or capable of naming, whoever eventually supplies that value. `drives:` (parameter propagation within one model, §9.7, and its deprecated inverse `bindTo:`) is **not** the mechanism for this: a `drives:` entry resolves purely within its own model, never across a `subConfigurations:` boundary (`E256` otherwise). Independent, parallel development is the entire point: a lower-tier product line is developed once and must be consolidatable by any number of higher-tier integrators — zero, one, or many — without modification.
+
+**Cross-tier constraints** (`ADR-SYS-HPLE-002`, `REQ-TRS-HPLE-006`). The upper tier may constrain the lower one; never the reverse. A `requires:`/`excludes:` of an upper `FeatureDef` — or an entry of a `crossTreeConstraints:` list (§9.6a) — may name a `FeatureDef` of a lower tier the model consolidates, by its peer-native qualified name, its `FEAT-*` id, or a `repoImports:` mount path. Such a target is not `E212`. For each `Configuration` of the upper tier that selects the constraining feature, the constraint is judged against the *effective selections* (§9.8) of every `Configuration` reached through its `subConfigurations:`, at any depth:
+
+- `requires:` is met when **at least one** consolidated `Configuration` selects the target; otherwise `E219`, naming the Configurations judged (or saying the Configuration consolidates none).
+- `excludes:` is violated when **any** consolidated `Configuration` selects the target; `E220`, naming it.
+- `feature-check --deep` adds, for each `Configuration`, the consolidated selections as fixed facts, so its `E225` also reports a cross-tier violation. The lower feature trees are not explored.
+
+Only the consolidating repository reports: the lower tier's own validation does not change, and a lower tier never names an upper-tier feature.
+
+**The lower tier's interface — `exports:`** (`REQ-TRS-HPLE-009`). A `Package` or `LibraryPackage` `_index.md` may declare `exports:`, a list of the `FeatureDef`s (qualified name or `FEAT-*` id) and the dotted `<FeatureDef>.<param>` parameters of its subtree that an upper tier may name. Features and parameters are exported separately. The nearest enclosing package declaring `exports:` governs an element; with none, everything is visible. An upper tier's cross-tier constraint naming an unexported feature, or a `parameterBindings:` key binding an unexported parameter, is `E524`, whose message lists the exports. A malformed entry, one that resolves to nothing, or one outside the declaring package's subtree is `E525`, raised in the declaring (lower-tier) model; `exports:` on another type is `W048`. `exports:` does not apply to `drives:` (which stays within one model), to references within one model, or to `subConfigurations:` entries (a Configuration is always nameable).
 
 **Validation rules:**
 
@@ -9660,8 +9612,11 @@ shared    ../shared-library      main     ✓         behind (3 commits)
 | `E519` | A transitively-resolved `parameterBindings:` entry targets a `FeatureDef` the owning peer `Configuration` does not itself select |
 | `E523` | A transitively-resolved `parameterBindings:` entry double-binds a parameter some nearer tier on the path already supplies |
 | `W513` | A selected, required, no-default parameter anywhere in the consolidated subtree remains unbound after every tier's own `parameterBindings:` (opt-in; gateable with `--deny W513`) |
+| `E219` / `E220` | A cross-tier `requires:` met by no consolidated `Configuration` / `excludes:` target selected by one (see *Cross-tier constraints*) |
+| `E524` | An upper tier names a lower-tier feature or parameter that the lower tier's `exports:` does not list (see *The lower tier's interface*) |
+| `E525` | (the lower tier) A malformed, unresolved or outside-the-subtree `exports:` entry |
 
-**Out of scope** (tracked as follow-on only if a concrete need arises): cross-tier `appliesWhen:`/feature-model constraint expressions (a parent's feature gate referencing an individual descendant `FeatureDef` directly, rather than treating a consolidated `Configuration` as a fixed, already-resolved unit); any dedicated browsing/reporting UI for a consolidated hierarchy's full parameter surface beyond what already falls out of existing `show`/`export` once the qnames are mounted; and baseline/release-freezing awareness of a multi-tier consolidation beyond what already exists per-repo. See `examples/hple-multitier/` for a complete 3-tier worked example (vehicle ← battery-pack ← battery-cell).
+**Out of scope** (tracked as follow-on only if a concrete need arises): cross-tier `appliesWhen:` (an upper-tier element's gate naming a lower-tier `FeatureDef`) and cross-tier `parameterConstraints:` (cross-tier constraints are `requires:`/`excludes:` only); any dedicated browsing/reporting UI for a consolidated hierarchy's full parameter surface beyond what already falls out of existing `show`/`export` once the qnames are mounted; and baseline/release-freezing awareness of a multi-tier consolidation beyond what already exists per-repo. See `examples/hple-multitier/` for a complete 3-tier worked example (vehicle ← battery-pack ← battery-cell).
 
 ---
 
@@ -10930,7 +10885,7 @@ A criterion is a deliverable of the work ("each service has an L1 TestCase"), no
 | FTA / FMEA / attack trees | `topEvent`, `missionTime`, `gateType`, `inputs`, `eventKind`, `failureRate`, `diagnosticCoverage`, `latentDiagnosticCoverage`, `probability`, `fmeaRef`, `entries`, `failureMode`, `effect`, `cause`, `fmeaSeverity`, `occurrence`, `detection`, `rpn`, `recommendedAction`, `ftaRef`, `threatRef`, `ccfGroup`, `ccfBeta`, `rateSource`, `rateStatus`, `injection` | 8.18.3–8.18.5, 8.8.6 |
 | Executable models and plants | `plant`, `fmu`, `plants`, `plantStep`, `plantConnections` (parts and TestCases); on a `PlantDef`: `parameters`, `inputs`, `outputs`, `states`, `equations`, `method`, `maxStep` | 8.8.6; `docs/model-guide/plant-models.md`, `fmi-plants.md` |
 | `Baseline` | `date`, `approver`, `gitTag`, `gitCommit`, `frozenScope`, `seal`, `supersedes` | 8.19 |
-| Product-line engineering | `groupKind`, `mandatory`, `cardinality`, `parentFeature`, `excludes`, `contributesTo`, `featureModel`, `parameterBindings`, `parameterConstraints`, `subConfigurations`, `baselineRef`, `buildExports`, `buildOverrides`, `featureTree`, `crossTreeConstraints` | 9.6–9.10, 14.7 |
+| Product-line engineering | `groupKind`, `mandatory`, `cardinality`, `parentFeature`, `requires`, `excludes`, `featureModel`, `parameterBindings`, `parameterConstraints`, `subConfigurations`, `baselineRef`, `buildExports`, `buildOverrides`, `featureTree`, `crossTreeConstraints`, `exports`, `drives` (parameter entry) | 9.6–9.10, 14.7 |
 | IEC 62443 | `targetSL`, `achievedSL`, `members`, `inZone`, `fromZone`, `toZone`, `protocols` | 13 |
 | Imported packages and overlays | `importedFrom` (package), `sourceStatus`, `origin` (base files), `overlays`, `baseHash` (`type: Overlay` files) | 8.24 |
 | Multi-repo, plugins, annotated source, SysMLv2 ingestion | `repoImports`, `foreignFormat`, `annotationFormat`, `marker`, `include`, `exclude`, `sysmlSubmodel` | 14.3; `docs/model-guide/stdio-plugins.md`, `annotated-source.md`, `sysmlv2-submodel.md` |

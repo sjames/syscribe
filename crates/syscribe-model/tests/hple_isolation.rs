@@ -191,3 +191,30 @@ fn the_higher_tiers_binding_never_leaks_down_into_the_lower_tiers_own_validation
         findings
     );
 }
+
+/// GH #618 (`ADR-SYS-HPLE-002`): `drives:` — the replacement for `bindTo:` — is held by the
+/// upper tier, so the isolation question becomes "can an upper tier's `drives:` reach down into
+/// a consolidated lower tier?". It cannot: the entry names a `FeatureDef` that is not in the
+/// upper tier's own model, so it is `E256` (pointing at `parameterBindings:`), the lower tier's
+/// parameter takes no value from it, and the lower tier's own validation sees nothing.
+#[test]
+fn an_upper_tiers_drives_never_reaches_into_a_lower_tier() {
+    let lower_dir = write_lower_tier(None);
+    let higher_dir = write_higher_tier(&lower_dir, "CONF-ISO-BATTERY-001", Some(999.0));
+    write(
+        &higher_dir,
+        "Features/TopSecret.md",
+        "---\ntype: FeatureDef\nid: FEAT-TOPSECRET\nname: TopSecret\ngroupKind: mandatory\nparameters:\n  - name: forbidden\n    type: ScalarValues::Real\n    drives: [\"Features::Cell.voltage\"]\n---\n",
+    );
+    let higher = walk_model(&higher_dir).unwrap();
+    let d = syscribe_model::drives::findings(&higher);
+    assert!(
+        d.iter().any(|f| f.code == "E256" && f.message.contains("parameterBindings")),
+        "a drives: naming a FeatureDef outside its own model is E256: {d:#?}"
+    );
+    assert!(!check_feature_model(&higher).iter().any(|f| f.code == "E202"));
+
+    let lower = walk_model(&lower_dir).unwrap();
+    assert!(!check_feature_model(&lower).iter().any(|f| f.code == "E202"));
+    assert!(!syscribe_model::drives::findings(&lower).iter().any(|f| f.code == "E256" || f.code == "E257"));
+}

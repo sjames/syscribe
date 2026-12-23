@@ -21,7 +21,7 @@ Selection state for a feature is read from each `Configuration.features:` map (a
 
 The group-tree rules — `E216` mandatory feature not selected, `E217` alternative group out of bounds, `E218` `or` group or explicit `cardinality:` out of bounds, `E244` feature selected while its parent is set to `false` — are implemented for every `Configuration` by `validate` and reported by `feature-check` as well (`REQ-TRS-CFGVAL-001`, `REQ-TRS-CFGVAL-002`, `ADR-SYS-CFGVAL-001`). A `draft` or staged Configuration with features still open is reported only for violations no completion can repair.
 
-**Out of scope (not yet implemented):** two-level satisfies completeness (`E210`/`E211`).
+`E210`/`E211` (two-level satisfies completeness) are retired and never emitted (`ADR-SYS-HPLE-002`).
 
 **Source:** §9.6, §9.11.
 

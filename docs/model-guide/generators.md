@@ -310,11 +310,11 @@ The same model gives a byte-identical object. `gates` and `consumedByEntries` ar
 a model with no gated or bound entry has the `contractHash` it had before they were added; a model
 that has such entries gets a new hash once, and `generate --check` reports that drift once.
 
-`value` is the effective value — the chain's binding, the fixed value, the derived value, `bindTo:`,
-the `default:`, then the `fallback:` — with its `source` (`own`, `override`, `inherited`,
-`subConfiguration`, `bindTo`, `derived`, `fixed`, `default`, `fallback`), the Configuration that
-bound it (`decidedBy`) and that Configuration's `stage`; for `bindTo`, the Configuration and stage
-that bound the source parameter. It is `null` when nothing supplies one, and for a parameter of a
+`value` is the effective value — the chain's binding, the fixed value, the derived value, the driver's value
+(`drives:`, or a deprecated `bindTo:`), the `default:`, then the `fallback:` — with its `source` (`own`,
+`override`, `inherited`, `subConfiguration`, `drives`, `bindTo`, `derived`, `fixed`, `default`,
+`fallback`), the Configuration that bound it (`decidedBy`) and that Configuration's `stage`; for
+`drives` and `bindTo`, the Configuration and stage that bound the driver. It is `null` when nothing supplies one, and for a parameter of a
 deselected feature that is closed. A feature's `source` is `own`, `override`, `inherited`,
 `abstract`, `mandatory` (named by no Configuration, it takes its parent's state) or `implied`
 (selected because a selected child is below it; `decidedBy` and `stage` are the child's).
@@ -346,9 +346,9 @@ override was reported as `own`; a generator that matches `source` exhaustively m
   closed — consistent with `E754`. A fixed or derived parameter and an item with no window are never
   open; a `default:` or `fallback:` alone decides nothing. A parameter of a deselected, closed
   feature is not open.
-- Openness follows **`bindTo:`**: a parameter whose `bindTo:` source is bound takes that binding's
-  Configuration and stage, so binding the source before `runtime` closes it; a source bound at
-  `runtime` is an initial value and leaves it open.
+- Openness follows the **driver** (`drives:`, or a deprecated `bindTo:`): a driven parameter whose
+  driver is bound takes that binding's Configuration and stage, so binding the driver before `runtime`
+  closes it; a driver bound at `runtime` is an initial value and leaves it open.
 - "Before `runtime`" is read in the effective stage order, so a stage a project declares between
   `load` and `runtime` closes what it decides.
 - Without a stage (an unstaged Configuration and no `--stage`) nothing is undecided and nothing is

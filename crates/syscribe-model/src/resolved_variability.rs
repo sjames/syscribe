@@ -27,7 +27,7 @@
 //! `runtime`-stage Configuration is an initial value: the item stays open. A fixed or derived
 //! parameter and an item with no window are never open; a default or fallback decides nothing. A
 //! parameter of a deselected feature that is closed is not open either (nothing can bind it any
-//! more, `E203`). A parameter whose `bindTo:` source is bound is decided by that binding: it is
+//! more, `E203`). A parameter whose driver (`drives:`, or a deprecated `bindTo:`) is bound is decided by that binding: it is
 //! closed when the source was bound before `runtime` (GH #606). A parent implied by a selected
 //! child is closed when that child is. A mandatory feature is never open: it changes only with its
 //! parent. Without a stage nothing is undecided and nothing is open.
@@ -64,7 +64,7 @@ impl FeatureState {
 /// Where a feature's state or a parameter's value comes from.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Decision {
-    /// `own`, `override`, `inherited`, `subConfiguration`, `bindTo`, `derived`, `fixed`, `default`,
+    /// `own`, `override`, `inherited`, `subConfiguration`, `drives`, `bindTo`, `derived`, `fixed`, `default`,
     /// `fallback` or `abstract`.
     pub source: String,
     /// The Configuration that decided it, for `own`, `override` and `inherited`.
@@ -465,6 +465,7 @@ pub fn resolve(elements: &[RawElement], cfg_idx: usize, stage: Option<BindingTim
     // still open (a runtime-stage initial `false`), get their model-level values too.
     let live: HashSet<String> = features.iter().filter(|f| f.state != FeatureState::Deselected || f.open).map(|f| f.qname.clone()).collect();
     let prov = provenance_including(elements, cfg_idx, &live);
+    let drives = crate::drives::DriveGraph::new(elements);
     // A parameter is decided only by a binding the Configuration effectively has: inheritance drops
     // the binding of a feature a descendant switches off (§9.8).
     let effective: HashSet<String> = match cfg.frontmatter.effective_parameter_bindings() {
@@ -497,10 +498,11 @@ pub fn resolve(elements: &[RawElement], cfg_idx: usize, stage: Option<BindingTim
             };
             let bound_by = |k: &str| chain.iter().copied().filter(|_| effective.contains(k)).find(|&c| ctx.own_bindings(c).contains_key(k));
             let mut by = bound_by(&key);
-            // Openness follows `bindTo:`: the binding of the source parameter decides this one
-            // (GH #606), so it closes it when made before `runtime`.
-            if by.is_none() && decision.as_ref().is_some_and(|d| d.source == Source::BindTo { from: String::new() }.kind()) {
-                if let Some(t) = get("bindTo").and_then(|v| v.as_str()).map(|t| ctx.canon_key(t)) {
+            // Openness follows the driver (`drives:`, or a deprecated `bindTo:`): its binding decides
+            // this one (GH #606), so it closes it when made before `runtime`.
+            let driven_kinds = [Source::Drives { from: String::new() }.kind(), Source::BindTo { from: String::new() }.kind()];
+            if by.is_none() && decision.as_ref().is_some_and(|d| driven_kinds.contains(&d.source.as_str())) {
+                if let Some(t) = drives.driver_of(&key).map(|e| e.driver.clone()) {
                     by = bound_by(&t);
                     if let (Some(d), Some(b)) = (decision.as_mut(), by) {
                         d.by = Some(label(&elements[b]));

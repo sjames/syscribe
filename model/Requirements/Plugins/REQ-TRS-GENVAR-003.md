@@ -25,7 +25,7 @@ The resolved contract shall state for each feature whether it is `selected`, `de
 - **Initial value.** A value set by a `runtime`-stage Configuration is an initial value: the item keeps its state or value and stays open.
 - **Closed.** A value decided at a stage before `runtime` is closed, consistent with `E754`. A fixed or derived parameter and an item with no window are never open.
 - **Defaults do not decide.** A parameter that has only a `default:` or `fallback:` is not decided by it.
-- **`bindTo:`.** A parameter that takes its value through `bindTo:` from a bound source parameter is decided by that binding: it has the stage and Configuration of the binding, and is closed when the source was bound before `runtime`. A source bound at `runtime` gives an initial value and the parameter stays open. Until the source is bound, the parameter's own window decides whether it is open.
+- **`drives:` and `bindTo:`.** A parameter that takes its value from a bound driver (the parameter whose `drives:` names it, or the target of its deprecated `bindTo:`) is decided by that binding: it has the stage and Configuration of the binding, and is closed when the source was bound before `runtime`. A source bound at `runtime` gives an initial value and the parameter stays open. Until the source is bound, the parameter's own window decides whether it is open.
 - **Refined vocabularies.** "Before `runtime`" is read in the effective stage order, so a stage a project adds before `runtime` closes an item.
 
 ## Acceptance

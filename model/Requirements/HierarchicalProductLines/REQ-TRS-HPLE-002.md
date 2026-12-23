@@ -38,6 +38,6 @@ resolution path composes correctly end to end.
 - This requirement does not itself define which bindings are *permitted* (a parameter must
   actually be open — required, unbound, and belonging to a selected feature — to legally accept an
   injected value) — that is `REQ-TRS-HPLE-003`.
-- `bindTo:`'s existing single-model component/system parameter propagation is unaffected and does
-  not participate in this resolution path — a `bindTo:` target still resolves purely within its own
-  model (`ADR-SYS-HPLE-001`'s explicit non-goal).
+- Single-model parameter propagation (`drives:`, and its deprecated inverse `bindTo:`) does not
+  participate in this resolution path — a `drives:` entry resolves purely within its own model
+  (`ADR-SYS-HPLE-001`'s explicit non-goal; `ADR-SYS-HPLE-002`).

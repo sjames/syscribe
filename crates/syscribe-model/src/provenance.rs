@@ -5,8 +5,8 @@
 //! The *source* of a value is one of: the Configuration's own binding; an own binding that
 //! overrides a `derivedFrom:` ancestor's different value (naming it and the value it replaced,
 //! `ADR-SYS-CFGVAL-003` decision 7); a `derivedFrom:` ancestor's (naming it); a `subConfigurations:` tier (a binding that reaches a
-//! parameter of a consolidated lower tier); `bindTo:` propagation from a system
-//! parameter; a `derivedFrom:` expression on the parameter; its fixed `value:`; or its
+//! parameter of a consolidated lower tier); propagation from the parameter that `drives:` it
+//! (or that a deprecated `bindTo:` names); a `derivedFrom:` expression on the parameter; its fixed `value:`; or its
 //! `default:`. The *stage* is the `bindingStage:` of the Configuration that bound it,
 //! when that Configuration is staged; a model-level source (fixed, derived, default)
 //! has none.
@@ -30,7 +30,9 @@ pub enum Source {
     Inherited { from: String },
     /// Reaches a parameter of a `subConfigurations:` tier.
     SubConfiguration { tiers: Vec<String> },
-    /// Propagated from the system parameter named by `bindTo:`.
+    /// Propagated from the parameter whose `drives:` names this one (`ADR-SYS-HPLE-002`).
+    Drives { from: String },
+    /// Propagated from the parameter named by the deprecated `bindTo:`.
     BindTo { from: String },
     /// Computed by the parameter's own `derivedFrom:` expression.
     Derived { expr: String },
@@ -53,6 +55,7 @@ impl Source {
             Source::Override { .. } => "override",
             Source::Inherited { .. } => "inherited",
             Source::SubConfiguration { .. } => "subConfiguration",
+            Source::Drives { .. } => "drives",
             Source::BindTo { .. } => "bindTo",
             Source::Derived { .. } => "derived",
             Source::Fixed => "fixed",
@@ -70,6 +73,7 @@ impl Source {
             Source::Override { from, was } => format!("overrides {from}: {}", show(was)),
             Source::Inherited { from } => format!("inherited from {from}"),
             Source::SubConfiguration { tiers } => format!("subConfiguration {}", tiers.join(", ")),
+            Source::Drives { from } => format!("drives {from}"),
             Source::BindTo { from } => format!("bindTo {from}"),
             Source::Derived { expr } => format!("derived: {expr}"),
             Source::Fixed => "fixed".into(),
@@ -84,7 +88,7 @@ impl Source {
         let mut m = serde_json::Map::new();
         m.insert("kind".into(), self.kind().into());
         match self {
-            Source::Inherited { from } | Source::BindTo { from } => {
+            Source::Inherited { from } | Source::Drives { from } | Source::BindTo { from } => {
                 m.insert("from".into(), from.clone().into());
             }
             Source::Override { from, was } => {
@@ -147,7 +151,6 @@ pub struct ConfigProvenance {
 struct ParamDef {
     fixed: Option<Value>,
     derived: Option<String>,
-    bind_to: Option<String>,
     default: Option<Value>,
 }
 
@@ -163,7 +166,6 @@ fn local_params(elements: &[RawElement]) -> BTreeMap<String, ParamDef> {
                 ParamDef {
                     fixed: get("value"),
                     derived: get("derivedFrom").and_then(|v| v.as_str().map(str::to_string)),
-                    bind_to: get("bindTo").and_then(|v| v.as_str().map(str::to_string)),
                     default: get("default"),
                 },
             );
@@ -177,7 +179,7 @@ pub fn provenance(elements: &[RawElement], cfg_idx: usize) -> ConfigProvenance {
     provenance_including(elements, cfg_idx, &std::collections::HashSet::new())
 }
 
-/// As [`provenance`], with the model-level values (fixed, derived, `bindTo:`, default) of the
+/// As [`provenance`], with the model-level values (fixed, derived, driven, default) of the
 /// parameters of the features in `also` as well as those of the selected features: the resolved
 /// contract gives values to the parameters of a feature that is still undecided
 /// (`REQ-TRS-GENVAR-003`).
@@ -231,6 +233,7 @@ pub fn provenance_including(elements: &[RawElement], cfg_idx: usize, also: &std:
 
     // Parameters bound by a Configuration in the chain (local or reaching a lower tier).
     let params = local_params(elements);
+    let drives = crate::drives::DriveGraph::new(elements);
     let resolver = crate::resolver::Resolver::new(elements);
     let tiers: Vec<String> = cfg.frontmatter.sub_configurations.clone().unwrap_or_default();
     let mut bound: HashMap<String, Value> = HashMap::new();
@@ -279,10 +282,14 @@ pub fn provenance_including(elements: &[RawElement], cfg_idx: usize, also: &std:
                 }))
                 .unwrap_or_else(|| Value::String(e.clone()));
             (value, Source::Derived { expr: e.clone() })
-        } else if let Some((t, v)) = def.bind_to.as_ref().map(|t| ctx.canon_key(t)).and_then(|t| bound.get(&t).map(|v| (t, v))) {
-            // The stage is the one the source parameter was bound at (`REQ-TRS-GENVAR-003`).
-            stage = origin(&|i| ctx.own_bindings(i).contains_key(&t)).and_then(|(_, s)| s);
-            (v.clone(), Source::BindTo { from: def.bind_to.clone().unwrap_or_default() })
+        } else if let Some((e, v)) = drives.driver_of(key).and_then(|e| bound.get(&e.driver).map(|v| (e, v))) {
+            // The stage is the one the driver was bound at (`REQ-TRS-GENVAR-003`).
+            stage = origin(&|i| ctx.own_bindings(i).contains_key(&e.driver)).and_then(|(_, s)| s);
+            let source = match e.via {
+                crate::drives::Via::Drives => Source::Drives { from: e.from.clone() },
+                crate::drives::Via::BindTo => Source::BindTo { from: e.from.clone() },
+            };
+            (v.clone(), source)
         } else if let Some(v) = &def.default {
             (v.clone(), Source::Default)
         } else {
@@ -319,6 +326,7 @@ mod tests {
         assert_eq!(Source::Inherited { from: "CONF-A".into() }.describe(), "inherited from CONF-A");
         assert_eq!(Source::Default.describe(), "default");
         assert_eq!(Source::BindTo { from: "S::P.x".into() }.kind(), "bindTo");
+        assert_eq!(Source::Drives { from: "S::P.x".into() }.describe(), "drives S::P.x");
         assert_eq!(Source::Derived { expr: "a > 1".into() }.describe(), "derived: a > 1");
         let o = Source::Override { from: "CONF-A".into(), was: Value::from(100) };
         assert_eq!((o.kind(), o.describe().as_str()), ("override", "overrides CONF-A: 100"));

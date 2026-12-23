@@ -6,7 +6,7 @@
 ## DESCRIPTION
 For a staged Configuration, the chain of Configurations it is derived from (root first), what each one decided itself
 (its own `features:` selections and `parameterBindings:` values) and the stage it is bound at, then the effective
-values with their provenance — the source (`own`, `inherited from …`, `default`, `fixed`, `bindTo`, …) and the stage
+values with their provenance — the source (`own`, `inherited from …`, `default`, `fixed`, `drives`, `bindTo`, …) and the stage
 that bound them — and what is **still open**, grouped by the stage it can still be bound at (the `residual` groups).
 
 Use it to answer "who decided this, and when?" and to choose what to `bind` next. The JSON (schema `timeline`) is the

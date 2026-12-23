@@ -190,3 +190,5 @@ parameterBindings:
 ```
 
 A mount path that names nothing in its peer is `E516`. Each tier's keys resolve through **that tier's own** mounts, so a higher tier sees a parameter the pack tier closed through `Vendor::CellFeatures` as already bound (`E523` if it binds it again; not reported open by `W513`).
+
+The consolidating tier may also **constrain** a lower tier's selections (`ADR-SYS-HPLE-002`): an upper `FeatureDef`'s `requires:`/`excludes:` (or a `crossTreeConstraints:` entry) may name a lower-tier `FeatureDef` by its peer qualified name, `FEAT-*` id or mount path (`Vendor::CellFeatures::Chemistry::Nmc`). It is judged against what the consolidated Configurations selected — `requires:` is met when any of them selects it (`E219` otherwise), `excludes:` violated when any does (`E220`); `feature-check --deep` reports it as `E225`. Only the consolidating repo reports it. The lower tier may publish its interface with `exports:` on its catalogue `Package` `_index.md` — the features and dotted parameters an upper tier may name; naming anything else is `E524`, a bad entry `E525`. See [Variability §5](variability.md#hierarchical-composition).

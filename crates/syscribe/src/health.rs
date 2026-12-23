@@ -40,7 +40,7 @@ pub fn compute(elements: &[RawElement], config: &ValidateConfig, results: Option
 
     // Configurations whose variant has an error.
     let configs: Vec<&RawElement> = elements.iter().filter(|e| e.frontmatter.element_type == Some(ElementType::Configuration)).collect();
-    let fm = syscribe_model::feature_model::check_feature_model(elements);
+    let fm = syscribe_model::feature_model::check_feature_model_with(elements, &syscribe_model::cross_tier::CrossTier::build(elements, config));
     let prev = syscribe_model::projection::current_config();
     let failing = configs
         .iter()

@@ -7,7 +7,7 @@ reqDomain: software
 verificationMethod: test
 ---
 
-A typed feature `parameter:` may declare a numeric `range:` as a string, against which a `Configuration`'s bound value is checked (`E205`, see [[REQ-TRS-PARAM-001]]) and to which two-level `bindTo:` propagation is constrained (`E202`). The range string **shall** be parsed for both of these accepted spellings, with identical inclusive `[min, max]` semantics:
+A typed feature `parameter:` may declare a numeric `range:` as a string, against which a `Configuration`'s bound value is checked (`E205`, see [[REQ-TRS-PARAM-001]]) and to which a driven value (`drives:`, or a deprecated `bindTo:`) is constrained (`E202`). The range string **shall** be parsed for both of these accepted spellings, with identical inclusive `[min, max]` semantics:
 
 - `"min..max"` — e.g. `"1..8"`, `"900..1200"`;
 - `"min..=max"` — Rust-style inclusive form, e.g. `"1..=8"`.
@@ -22,4 +22,4 @@ Whitespace around the bounds and the operator (e.g. `"1 ..= 8"`) **shall** be to
 
 1. A parameter declared `range: "1..=8"` whose `Configuration` binds `99` produces `E205`; binding `8` produces none.
 2. A parameter declared `range: "1..8"` behaves identically (regression — the existing dot-dot form is unchanged).
-3. The same parsing applies to `bindTo:` propagation range checks (`E202`).
+3. The same parsing applies to driven-parameter range checks (`E202`).

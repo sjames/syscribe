@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 use syscribe_model::config::ValidateConfig;
 use syscribe_model::element::{ElementType, RawElement};
 use syscribe_model::feature_model::{
-    check_feature_model, check_feature_model_deep, configure, has_feature_model, ConfigureOutcome,
+    configure, has_feature_model, ConfigureOutcome,
 };
 use syscribe_model::projection::{project, resolve_config_flag, validate_projected, SelectionOutcome};
 use syscribe_model::validator::{Finding, Severity};
@@ -93,11 +93,13 @@ pub fn features(elements: &[RawElement], feature: Option<&str>) -> Value {
 }
 
 /// `feature_check {deep?}` — feature-model validation, optionally SAT-backed.
-pub fn feature_check(elements: &[RawElement], deep: bool, root: &std::path::Path) -> Value {
-    let findings = findings_json(&check_feature_model(elements), root);
+pub fn feature_check(elements: &[RawElement], config: &syscribe_model::config::ValidateConfig, deep: bool, root: &std::path::Path) -> Value {
+    // A lower-tier constraint target is judged against the consolidated selections (ADR-SYS-HPLE-002).
+    let cross = syscribe_model::cross_tier::CrossTier::build(elements, config);
+    let findings = findings_json(&syscribe_model::feature_model::check_feature_model_with(elements, &cross), root);
     let mut out = json!({ "findings": findings });
     if deep {
-        let d = check_feature_model_deep(elements);
+        let d = syscribe_model::feature_model::check_feature_model_deep_with(elements, &cross);
         out.as_object_mut().unwrap().insert(
             "deep".into(),
             json!({

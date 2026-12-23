@@ -63,7 +63,6 @@ featureTree:
   - name: DataLink
     mandatory: true
     groupKind: alternative
-    contributesTo: SystemFeatures::Comms
   - name: DataLink.Lora
     groupKind: optional
   - name: DataLink.Wifi

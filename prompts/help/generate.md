@@ -49,15 +49,16 @@ filtered: compile-only items and the parameters of a feature that is off are sen
   names is `selected` when a selected child is below it (`source: implied`), and a mandatory one
   takes its parent's state (`source: mandatory`).
 - `source` is where the decision came from: `own`, `override`, `inherited`, `subConfiguration`,
-  `bindTo`, `derived`, `fixed`, `default`, `fallback`, `abstract`, `mandatory` or `implied`. An
+  `drives`, `bindTo`, `derived`, `fixed`, `default`, `fallback`, `abstract`, `mandatory` or `implied`. An
   `override` is the Configuration's own entry that replaced a different decision of a
   `derivedFrom:` ancestor; it carries `overrides: {from, was}` (the ancestor and its value), which
   every other entry omits (GH #626; schema 2.0 — 1.0 reported an override as `own`).
 - `open` is true when the item's window reaches a later stage or contains `runtime` and no
   Configuration of a stage before `runtime` decided it. A value set by a `runtime`-stage
   Configuration is an initial value and stays open; a fixed or derived parameter, an item with no
-  window, and a default or fallback alone never close or open anything. A `bindTo:` parameter whose
-  source is bound takes that binding's Configuration and stage, so it closes with it. Without a
+  window, and a default or fallback alone never close or open anything. A driven parameter (named by
+  a `drives:`, or with a deprecated `bindTo:`) whose driver is bound takes that binding's
+  Configuration and stage, so it closes with it. Without a
   stage nothing is undecided or open.
 
 **Response** (one JSON object on its stdout):

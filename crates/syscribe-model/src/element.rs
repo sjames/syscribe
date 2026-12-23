@@ -1187,6 +1187,11 @@ pub struct ColdFrontmatter {
     /// longer falsely raises `W047` on the very element type that hosts it.
     #[serde(rename = "parameterConstraints")]
     pub parameter_constraints: Option<Vec<serde_yaml::Value>>,
+    /// `exports:` (`ADR-SYS-HPLE-002` decision 6, `REQ-TRS-HPLE-009`) — on a `Package`/
+    /// `LibraryPackage` `_index.md`: the features and parameters of its subtree an upper tier may
+    /// name. Raw YAML so a malformed value is reported (`E525`); `W048` on any other type.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub exports: Option<serde_yaml::Value>,
     pub parameter_bindings: Option<serde_yaml::Value>,
 
     /// `subConfigurations:` (REQ-TRS-HPLE-001, ADR-SYS-HPLE-001) — on a
@@ -1653,7 +1658,6 @@ pub struct ColdFrontmatter3 {
     // §9.4 — variant reference
     pub variant_of: Option<String>,
     pub cardinality: Option<String>,
-    pub contributes_to: Option<String>,
 
     // §9.9 — Build-system integration (build-config command)
     /// `buildExports:` — on a `FeatureDef`: a list of `{var, whenSelected, whenDeselected}`
@@ -2089,6 +2093,11 @@ struct ColdWire {
     /// longer falsely raises `W047` on the very element type that hosts it.
     #[serde(rename = "parameterConstraints")]
     pub parameter_constraints: Option<Vec<serde_yaml::Value>>,
+    /// `exports:` (`ADR-SYS-HPLE-002` decision 6, `REQ-TRS-HPLE-009`) — on a `Package`/
+    /// `LibraryPackage` `_index.md`: the features and parameters of its subtree an upper tier may
+    /// name. Raw YAML so a malformed value is reported (`E525`); `W048` on any other type.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub exports: Option<serde_yaml::Value>,
     pub parameter_bindings: Option<serde_yaml::Value>,
 
     /// `subConfigurations:` (REQ-TRS-HPLE-001, ADR-SYS-HPLE-001) — on a
@@ -2480,7 +2489,6 @@ struct ColdWire {
     // §9.4 — variant reference
     pub variant_of: Option<String>,
     pub cardinality: Option<String>,
-    pub contributes_to: Option<String>,
 
     // §9.9 — Build-system integration (build-config command)
     /// `buildExports:` — on a `FeatureDef`: a list of `{var, whenSelected, whenDeselected}`
@@ -2671,6 +2679,7 @@ impl ColdWire {
             feature_tree: w.feature_tree,
             cross_tree_constraints: w.cross_tree_constraints,
             parameter_constraints: w.parameter_constraints,
+            exports: w.exports,
             parameter_bindings: w.parameter_bindings,
             sub_configurations: w.sub_configurations,
             is_deployment_package: w.is_deployment_package,
@@ -2888,7 +2897,6 @@ impl ColdWire {
                     snapshots: w.snapshots,
                     variant_of: w.variant_of,
                     cardinality: w.cardinality,
-                    contributes_to: w.contributes_to,
                     build_exports: w.build_exports,
                     baseline_ref: w.baseline_ref,
                     damage_table: w.damage_table,

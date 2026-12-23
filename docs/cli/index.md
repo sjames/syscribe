@@ -1277,7 +1277,7 @@ With no feature model present, `matrix` prints a notice and falls back to a flat
 
 ### Feature-model check
 
-`feature-check` runs holistic feature-model validation that is deliberately kept out of the per-element `validate` pass — `requires`/`excludes` resolution and satisfaction, dead/always-on optional features, `derivedFrom:` cycles, `bindTo:` propagation ranges, `parameterConstraints` path resolution **and numeric evaluation** (`E221`/`W025` — a constraint violated by a configuration whose `appliesWhen:` holds), and orphan features (`W024`) (see the [validation rules](../validation/rules.md)):
+`feature-check` runs holistic feature-model validation that is deliberately kept out of the per-element `validate` pass — `requires`/`excludes` resolution and satisfaction, dead/always-on optional features, `derivedFrom:` cycles, driven-parameter ranges (`drives:`, or a deprecated `bindTo:`; `E202`), cross-tier `requires:`/`excludes:` against the consolidated `subConfigurations:` selections (`ADR-SYS-HPLE-002`), `parameterConstraints` path resolution **and numeric evaluation** (`E221`/`W025` — a constraint violated by a configuration whose `appliesWhen:` holds), and orphan features (`W024`) (see the [validation rules](../validation/rules.md)):
 
 ```
 $ syscribe -m model/ feature-check
@@ -1357,7 +1357,7 @@ $ syscribe -m model/ diff --config CONF-MPS2-WDT --config CONF-M0-BASE
 $ syscribe -m model/ diff --config CONF-MPS2-WDT --config CONF-M0-BASE --all   # every parameter, not only those that differ
 ```
 
-`diff` also lists the **parameters** whose effective value differs (GH #466): the value in each Configuration, where it came from (`own`, `inherited from …`, `default`, `fixed`, `derived`, `bindTo`) and its unit, with `(not set)` for a variant that has none. Variants that select the same features but bind different values differ only there. `--json` adds `parameters:[{key, unit, differs, a, b}]` and the MCP `diff_configs` tool returns the same rows.
+`diff` also lists the **parameters** whose effective value differs (GH #466): the value in each Configuration, where it came from (`own`, `inherited from …`, `default`, `fixed`, `derived`, `drives`, `bindTo`) and its unit, with `(not set)` for a variant that has none. Variants that select the same features but bind different values differ only there. `--json` adds `parameters:[{key, unit, differs, a, b}]` and the MCP `diff_configs` tool returns the same rows.
 
 `validate --config` re-runs the full validation in the lens (coverage, traceability, safety; for a stored Configuration, its own findings and none of another Configuration's, even one with the same selection) **and** flags **escaping references** — an active element pointing at one inactive in the variant: structural → `E226` (error), traceability → `W019` (warning). The complementary `feature-check --deep` rules prove this can't happen in *any* valid configuration (`E227`/`W020`), and report dead elements (`W021`) and family-wide coverage gaps (`W022`).
 

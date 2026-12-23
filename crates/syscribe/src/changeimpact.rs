@@ -38,7 +38,7 @@ fn variants(elements: &[RawElement], config: &ValidateConfig) -> BTreeMap<String
     let mut out = BTreeMap::new();
     // A Configuration is also valid or not as a selection of the feature model (a required feature left out, an
     // exclusion violated, a group's cardinality broken): those findings belong to its file.
-    let fm = syscribe_model::feature_model::check_feature_model(elements);
+    let fm = syscribe_model::feature_model::check_feature_model_with(elements, &syscribe_model::cross_tier::CrossTier::build(elements, config));
     let prev = syscribe_model::projection::current_config();
     for cfg in elements.iter().filter(|e| e.frontmatter.element_type == Some(ElementType::Configuration)) {
         let sel = syscribe_model::projection::canonical_selection(elements, cfg);

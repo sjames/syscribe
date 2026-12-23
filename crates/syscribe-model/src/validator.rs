@@ -1516,6 +1516,14 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
         // getting the old, if confusingly-worded, W047. `feature_model.rs`
         // only ever reads it off Package/LibraryPackage/Namespace/
         // FeatureModel; flag it here on any other type.
+        // `exports:` is the lower-tier interface of a package (ADR-SYS-HPLE-002 decision 6).
+        if fm.exports.is_some() && !matches!(fm.element_type, Some(ElementType::Package) | Some(ElementType::LibraryPackage)) {
+            findings.push(warning(
+                "W048",
+                &file,
+                "'exports:' is only recognized on a Package/LibraryPackage `_index.md` (the lower-tier interface, ADR-SYS-HPLE-002); ignored here",
+            ));
+        }
         if fm.parameter_constraints.is_some()
             && !matches!(
                 fm.element_type,
@@ -1738,6 +1746,35 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
                          effective selection (§9.10). To have it in every product whose parent is, declare it \
                          `mandatory: true`; otherwise write it in each Configuration's `features:` map, or once in a \
                          shared base Configuration that the others name in `derivedFrom:`",
+                        elem.qualified_name
+                    ),
+                ));
+                continue;
+            }
+            // The retired two-level links of spec §9.9 (ADR-SYS-HPLE-002, REQ-TRS-HPLE-007) point from
+            // the lower level to the upper one: name the downward link that replaces each.
+            if key == "contributesTo" {
+                findings.push(warning(
+                    "W047",
+                    &file,
+                    &format!(
+                        "unrecognized frontmatter field 'contributesTo' on '{}' — the two-level feature model (§9.9) is \
+                         retired and the field creates no link (ADR-SYS-HPLE-002): a lower level names nothing above it. \
+                         Delete it, and if the upper feature needs this one, add this feature to the upper feature's `requires:`",
+                        elem.qualified_name
+                    ),
+                ));
+                continue;
+            }
+            if key == "satisfies" && matches!(fm.element_type, Some(ElementType::Configuration)) {
+                findings.push(warning(
+                    "W047",
+                    &file,
+                    &format!(
+                        "unrecognized frontmatter field 'satisfies' on Configuration '{}' — the two-level feature model \
+                         (§9.9) is retired and the field creates no link (ADR-SYS-HPLE-002): the upper Configuration names \
+                         this one in its `subConfigurations:` (or, in one model, selects these features itself), and an \
+                         upper feature that needs a lower one states it with `requires:`",
                         elem.qualified_name
                     ),
                 ));
@@ -7558,7 +7595,15 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
     // E216–E220/E244: every Configuration (bill-of-features) against its feature model by direct,
     // three-valued evaluation, no solver (ADR-SYS-CFGVAL-001, REQ-TRS-CFGVAL-000..005). Before the
     // `subConfigurations:` pass, so E518 sees them on a target.
-    findings.extend(crate::feature_model::configuration_validity_findings(elements));
+    // A lower-tier `requires:`/`excludes:` target is judged against the consolidated selections
+    // (ADR-SYS-HPLE-002 decision 5, REQ-TRS-HPLE-006); E524 for one the lower tier does not export.
+    let cross = crate::cross_tier::CrossTier::build(elements, config);
+    findings.extend(crate::feature_model::configuration_validity_findings_with(elements, &cross));
+    findings.extend(cross.export_findings(elements));
+    // E525: this model's own `exports:` (REQ-TRS-HPLE-009).
+    findings.extend(crate::exports::findings(elements));
+    // E256/E257/W256: `drives:` and the deprecated `bindTo:` (ADR-SYS-HPLE-002, REQ-TRS-HPLE-008).
+    findings.extend(crate::drives::findings(elements));
 
     // E238: an abstract feature is not a choice (`isAbstract: true`). It has no realisation of
     // its own and follows from the concrete features, so a Configuration that names one,
@@ -11299,7 +11344,7 @@ fn is_type_def(elem: &RawElement) -> bool {
 /// an actual cycle across repos degrades to a reported `E518` rather than
 /// recursing forever, matching this codebase's standing "report, never panic"
 /// rule for circular references.
-const HPLE_MAX_DEPTH: u32 = 16;
+pub(crate) const HPLE_MAX_DEPTH: u32 = 16;
 
 /// Stack size for the dedicated thread each peer-validity recursion runs on
 /// (below). `validate_with_config` is a large function; re-entering it
@@ -11332,7 +11377,7 @@ fn element_type_label(t: &Option<ElementType>) -> String {
 /// [`parameter_binding_findings`] without going through `validate_with_config`)
 /// and for each peer tier they recurse into (GH #146). Borrows `config`
 /// unchanged when no repo is configured or the mounts already match `elements`.
-fn with_repo_mounts<'a>(elements: &[RawElement], config: &'a ValidateConfig) -> std::borrow::Cow<'a, ValidateConfig> {
+pub(crate) fn with_repo_mounts<'a>(elements: &[RawElement], config: &'a ValidateConfig) -> std::borrow::Cow<'a, ValidateConfig> {
     if config.has_repos() {
         let mounts = crate::config::repo_mounts(elements, &config.repos);
         if mounts != config.repo_mounts {
@@ -11351,7 +11396,7 @@ fn with_repo_mounts<'a>(elements: &[RawElement], config: &'a ValidateConfig) -> 
 /// peer's native qualified name (GH #146); otherwise the first loaded repo
 /// whose qname/stable-id index knows `sc` (exact, or as a trailing `::`
 /// segment) is used with `sc` itself. `None` when no loaded repo can hold it.
-fn sub_configuration_peer<'a>(config: &'a ValidateConfig, sc: &str) -> Option<(&'a crate::config::LoadedRepo, String)> {
+pub(crate) fn sub_configuration_peer<'a>(config: &'a ValidateConfig, sc: &str) -> Option<(&'a crate::config::LoadedRepo, String)> {
     if let Some((repo, native)) = config.unmount(sc) {
         return repo.exists.then_some((repo, native));
     }
@@ -11404,7 +11449,8 @@ fn run_peer_validation_on_dedicated_thread(
                 HPLE_DEPTH.with(|d| d.set(next_depth));
                 let peer_result = validate_with_config(peer_elements, peer_config);
                 let errors: Vec<Finding> = peer_result.errors().cloned().collect();
-                let peer_deep = crate::feature_model::check_feature_model_deep(peer_elements);
+                let peer_cross = crate::cross_tier::CrossTier::build(peer_elements, peer_config);
+                let peer_deep = crate::feature_model::check_feature_model_deep_with(peer_elements, &peer_cross);
                 (errors, peer_deep.void, peer_deep.invalid_configs)
             });
         let handle = spawned.map_err(|_| ())?;
@@ -11652,7 +11698,7 @@ pub fn sub_configuration_findings(
                 // directly here (on this same, already-in-hand `elements`
                 // slice — no recursion).
                 let rep = local_deep
-                    .get_or_insert_with(|| crate::feature_model::check_feature_model_deep(elements));
+                    .get_or_insert_with(|| crate::feature_model::check_feature_model_deep_with(elements, &crate::cross_tier::CrossTier::build(elements, config)));
                 if rep.void {
                     let f = error(
                         "E518",
@@ -11916,6 +11962,9 @@ struct TransitiveParamStatus {
     /// if any. `E523` fires when this is `Some` — double-binding something a
     /// nearer tier already closed.
     already_bound_by: Option<String>,
+    /// When the owning tier's governing `exports:` does not list this parameter
+    /// (`ADR-SYS-HPLE-002` decision 6, `E524`): what that `exports:` offers, and where.
+    not_exported: Option<String>,
 }
 
 /// A parameter resolved by [`parameter_binding_findings`]'s dotted-key
@@ -11999,7 +12048,7 @@ fn build_feature_params(elements: &[RawElement]) -> BTreeMap<String, BTreeMap<St
 /// Human-readable label for a `Configuration` reached by the walk below, used
 /// in `E519`/`E523` messages — its `id` (or qname, if unset), suffixed with
 /// the owning repo alias for a peer target.
-fn config_label(cfg: &RawElement, repo_alias: Option<&str>) -> String {
+pub(crate) fn config_label(cfg: &RawElement, repo_alias: Option<&str>) -> String {
     let name = cfg.frontmatter.id.clone().unwrap_or_else(|| cfg.qualified_name.clone());
     match repo_alias {
         Some(alias) => format!("{name} (in repo '{alias}')"),
@@ -12129,6 +12178,8 @@ fn collect_reachable_feature_params(
                 continue; // already on the walk stack — cross-repo cycle, skip.
             }
             let peer_params = build_feature_params(peer_elements);
+            // The owning tier's lower-tier interface (E524, REQ-TRS-HPLE-009).
+            let peer_exports = crate::exports::Exports::read(peer_elements);
             let peer_sel = crate::variability::canon_selection(
                 &target.frontmatter.feature_selections(),
                 &crate::variability::feature_id_to_qname(peer_elements),
@@ -12141,12 +12192,17 @@ fn collect_reachable_feature_params(
                 .unwrap_or_default();
             for (fname, pmap) in peer_params {
                 let selected_by_owner = peer_sel.get(&fname).copied().unwrap_or(false) || peer_undecided.contains(&fname);
-                let entry = out.entry(fname).or_default();
+                let entry = out.entry(fname.clone()).or_default();
                 for (pname, meta) in pmap {
+                    let not_exported = peer_exports.check_param(&format!("{fname}.{pname}")).err().map(|d| {
+                        let pkg = if d.package.is_empty() { "the model root".to_string() } else { format!("package '{}'", d.package) };
+                        format!("{pkg} of repo '{}' exports: {}", repo.alias, d.listing())
+                    });
                     entry.entry(pname).or_insert(TransitiveParamStatus {
                         meta,
                         selected_by_owner,
                         already_bound_by: None,
+                        not_exported,
                     });
                 }
             }
@@ -12335,6 +12391,10 @@ pub fn parameter_binding_findings(
                     if !status.selected_by_owner {
                         findings.push(error("E519", file, &format!(
                             "parameterBindings binds '{}' but feature '{}' is not selected by the Configuration that owns it — a cross-tier binding must target a feature the owning tier actually selects", path, feat)));
+                    }
+                    if let Some(offer) = &status.not_exported {
+                        findings.push(error("E524", file, &format!(
+                            "parameterBindings binds '{}', a parameter of a consolidated lower tier that its interface does not export — {} (ADR-SYS-HPLE-002)", path, offer)));
                     }
                     if let Some(who) = &status.already_bound_by {
                         findings.push(error("E523", file, &format!(

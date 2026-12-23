@@ -18,7 +18,7 @@
 //! child is below it, unless that is still open. A parameter takes part only when its feature
 //! is selected (a mandatory or implied one included) — or still `undecided`, so a later stage
 //! can select it (`REQ-TRS-GENVAR-005`) — and the parameter is not fixed or derived, not
-//! bound, and not decided through `bindTo:` by a bound source parameter. An item with no window
+//! bound, and not decided by a bound driver (`drives:`, or a deprecated `bindTo:`). An item with no window
 //! is outside binding-time analysis and is not listed.
 //!
 //! For a staged Configuration it also lists the feature rules and `parameterConstraints:` entries
@@ -125,7 +125,7 @@ pub fn residual(elements: &[RawElement], cfg_idx: usize) -> Residual {
             let fixed = get("isFixed").and_then(|v| v.as_bool()).unwrap_or(false) || get("value").is_some() || get("derivedFrom").is_some();
             let (window, _) = BindingWindow::read(get("bindingTime").and_then(|v| v.as_str()), get("latestBindingTime").and_then(|v| v.as_str()));
             let Some(window) = window else { continue };
-            let by_bind_to = rparam(q, name).and_then(|p| p.decision.as_ref()).is_some_and(|d| d.source == "bindTo");
+            let by_bind_to = rparam(q, name).and_then(|p| p.decision.as_ref()).is_some_and(|d| d.source == "bindTo" || d.source == "drives");
             if fixed || bound.contains(&key) || by_bind_to {
                 continue;
             }

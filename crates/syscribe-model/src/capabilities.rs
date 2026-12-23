@@ -209,6 +209,24 @@ pub const REGISTRY: &[Capability] = &[
     },
     // A change of meaning, not a key: nothing in a model shows it, so it is only ever named in `requires`.
     cap("effectiveSelection", "0.67.0", &["value:Configuration.features implied ancestors and mandatory members"], "GH #623"),
+    Capability {
+        uses_element: Some(|e| {
+            e.frontmatter.element_type == Some(ElementType::FeatureDef)
+                && e.frontmatter.parameters.iter().flatten().any(|p| p.as_mapping().is_some_and(|m| m.contains_key("drives")))
+        }),
+        ..cap("parameterDrives", "0.67.0", &["FeatureDef.parameters[].drives"], "GH #618, ADR-SYS-HPLE-002")
+    },
+    // Only a peer model shows it, so it is only ever named in `requires`.
+    cap(
+        "crossTierConstraints",
+        "0.67.0",
+        &["value:FeatureDef.requires|excludes naming a FeatureDef of a subConfigurations: lower tier", "value:FeatureModel.crossTreeConstraints[] naming a FeatureDef of a subConfigurations: lower tier"],
+        "GH #618, ADR-SYS-HPLE-002",
+    ),
+    Capability {
+        uses_element: Some(|e| matches!(e.frontmatter.element_type, Some(ElementType::Package | ElementType::LibraryPackage)) && e.frontmatter.exports.is_some()),
+        ..cap("featureExports", "0.67.0", &["Package.exports", "LibraryPackage.exports"], "GH #618, ADR-SYS-HPLE-002")
+    },
 ];
 
 /// The capability called `name`.

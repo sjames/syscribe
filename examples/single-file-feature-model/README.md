@@ -20,7 +20,6 @@ dot-named `featureTree:`, plus `crossTreeConstraints:` and a sheet-level
 | Typed `parameters:` — `range`, `default`, `isRequired`, `bindingTime`, `buildVar`, `enumValues`, `isFixed` | `Wdt.timeoutMs`, `Wdt.mode` |
 | `buildExports:` | `Platform.CortexM` |
 | `parentFeature:` override (logical parent ≠ dotted-path parent) | `OrphanRelocated` (relocated under `Wdt`) |
-| `contributesTo:` (two-level feature models, informational) | `DataLink` |
 | Inline `requires:`/`excludes:` — dotted, absolute-qname, **and** stable-id forms | `crossTreeConstraints:` entries |
 | A per-file `FeatureDef` referenced from the sheet by stable id — the two authoring forms interoperating in one model | `Features/Legacy/SafeMode.md` |
 | `parameterConstraints:` declared directly on the `FeatureModel` sheet (not a `Package`) | `PC-WDT-TIMEOUT` |

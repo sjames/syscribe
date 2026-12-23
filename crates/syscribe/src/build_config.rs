@@ -241,7 +241,7 @@ struct Gate {
 }
 
 impl Gate {
-    fn new(elements: &[RawElement]) -> Gate {
+    fn new(elements: &[RawElement], config: &syscribe_model::config::ValidateConfig) -> Gate {
         let config_files: std::collections::HashSet<&str> = elements
             .iter()
             .filter(|e| matches!(e.frontmatter.element_type, Some(ElementType::Configuration)))
@@ -251,7 +251,9 @@ impl Gate {
         if !syscribe_model::feature_model::has_feature_model(elements) {
             return gate;
         }
-        for f in syscribe_model::feature_model::check_feature_model(elements) {
+        // A lower-tier constraint target is judged against the consolidated selections (ADR-SYS-HPLE-002).
+        let cross = syscribe_model::cross_tier::CrossTier::build(elements, config);
+        for f in syscribe_model::feature_model::check_feature_model_with(elements, &cross) {
             if f.severity != Severity::Error {
                 continue;
             }
@@ -305,6 +307,7 @@ const GATE_FAILED: &str = "Feature model validation failed. Fix the errors above
 /// `syscribe build-config --config <id> --format <fmt> [--prefix <p>] [--no-validate]`
 pub fn cmd_build_config(
     elements: &[RawElement],
+    config: &syscribe_model::config::ValidateConfig,
     conf: &str,
     format: &str,
     prefix: &str,
@@ -313,7 +316,7 @@ pub fn cmd_build_config(
     // Step 1: optional validation gate — the feature model's own errors, and those of this
     // Configuration and of what it consolidates; never another Configuration's (GH #631).
     if !no_validate {
-        let gate = Gate::new(elements);
+        let gate = Gate::new(elements, config);
         let mut errors: Vec<&Finding> = gate.model.iter().collect();
         if let Some(cfg) = find_config(elements, conf) {
             errors.extend(gate.of_config(elements, &Resolver::new(elements), cfg));
@@ -364,6 +367,7 @@ pub fn cmd_build_config(
 /// into the `error` field rather than aborting.
 pub fn cmd_build_config_all(
     elements: &[RawElement],
+    config: &syscribe_model::config::ValidateConfig,
     format: &str,
     prefix: &str,
     no_validate: bool,
@@ -371,7 +375,7 @@ pub fn cmd_build_config_all(
     // Optional validation gate. An error of the feature model itself stops every build; an error of
     // one Configuration (or of one it consolidates) is reported in that Configuration's entry and
     // makes the command exit 1 after the array is written (GH #631, REQ-TRS-BUILD-018).
-    let gate = if no_validate { None } else { Some(Gate::new(elements)) };
+    let gate = if no_validate { None } else { Some(Gate::new(elements, config)) };
     if let Some(g) = &gate {
         if !g.model.is_empty() {
             for e in &g.model {

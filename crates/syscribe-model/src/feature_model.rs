@@ -7,10 +7,10 @@
 //! `ADR-SYS-CFGVAL-001`) is [`configuration_validity_findings`], which plain `validate` runs too.
 //!
 //! Parameter-integrity rules (REQ-TRS-FM-003): `E207` `derivedFrom:` cycles,
-//! `E202` `bindTo:` propagation range, `E213` unresolved `parameterConstraints`
+//! `E202` driven-value range (`drives:`, or the deprecated `bindTo:`), `E213` unresolved `parameterConstraints`
 //! paths, `W014` constraint `appliesWhen:` features absent from every
 //! Configuration. Binding-time ordering `E229` (REQ-TRS-PARAM-004): a parameter
-//! whose `bindingTime:` is earlier than a `derivedFrom`/`bindTo` source it depends on.
+//! whose `bindingTime:` is earlier than a `derivedFrom`/`drives`/`bindTo` source it depends on.
 
 use std::collections::{HashMap, HashSet};
 
@@ -52,7 +52,6 @@ struct Param {
     name: String,
     range: Option<(f64, f64)>,
     derived_from: Option<String>,
-    bind_to: Option<String>,
     /// Fixed `value:` or `default:` as a number, used as the fallback value when a
     /// parameter reference is not bound by a `Configuration` (E221 evaluation).
     fallback: Option<f64>,
@@ -76,7 +75,6 @@ fn parse_params(fd: &RawElement) -> Vec<Param> {
                 name: name.to_string(),
                 range: get("range").and_then(|v| v.as_str()).and_then(parse_range),
                 derived_from: get("derivedFrom").and_then(|v| v.as_str()).map(|s| s.to_string()),
-                bind_to: get("bindTo").and_then(|v| v.as_str()).map(|s| s.to_string()),
                 fallback: get("value").and_then(num).or_else(|| get("default").and_then(num)),
                 fixed: get("value").and_then(num),
                 window: read_window(get("bindingTime"), get("latestBindingTime")).0,
@@ -790,7 +788,7 @@ pub fn parameter_contract_findings(elements: &[RawElement]) -> Vec<Finding> {
 /// * `E750` — `latestBindingTime:` is earlier than `bindingTime:`;
 /// * `E229` — a dependent closes its window before what it depends on opens: a
 ///   parameter against the sibling parameters named in its `derivedFrom:` expression
-///   and its `bindTo:` target, and a feature against the features it `requires:`.
+///   and its driver (`drives:`, or a deprecated `bindTo:`), and a feature against the features it `requires:`.
 ///
 /// Only items that declare a window take part; an unspecified end opts the edge out.
 pub fn binding_window_findings(elements: &[RawElement]) -> Vec<Finding> {
@@ -835,6 +833,7 @@ pub fn binding_window_findings(elements: &[RawElement]) -> Vec<Finding> {
 
     // A dependent that closes before its dependency opens could only ever be bound
     // earlier than a value it needs.
+    let drives = crate::drives::DriveGraph::new(elements);
     let later = "which binds later — it cannot be bound earlier than a value it depends on";
     for fd in &fdefs {
         for p in parse_params(fd) {
@@ -854,12 +853,17 @@ pub fn binding_window_findings(elements: &[RawElement]) -> Vec<Finding> {
                     }
                 }
             }
-            if let Some(target) = &p.bind_to {
-                if let Some(tw) = param_win.get(target.as_str()) {
+            // The driver of a `drives:`/`bindTo:` edge (ADR-SYS-HPLE-002): the driven parameter is the dependent.
+            if let Some(edge) = drives.driver_of(&format!("{}.{}", fd.qualified_name, p.name)) {
+                if let Some(tw) = param_win.get(edge.driver.as_str()) {
                     if pw.closes_before_opens(*tw) {
+                        let how = match edge.via {
+                            crate::drives::Via::Drives => "is driven by",
+                            crate::drives::Via::BindTo => "is bound to",
+                        };
                         f.push(err("E229", &fd.file_path, format!(
-                            "parameter '{}.{}' (bindingTime {}) is bound to '{}' (bindingTime {}), {later}",
-                            fd.qualified_name, p.name, pw.describe(), target, tw.describe())));
+                            "parameter '{}.{}' (bindingTime {}) {how} '{}' (bindingTime {}), {later}",
+                            fd.qualified_name, p.name, pw.describe(), edge.from, tw.describe())));
                     }
                 }
             }
@@ -1052,6 +1056,13 @@ pub fn parameter_constraint_findings(elements: &[RawElement]) -> Vec<Finding> {
 /// Run all feature-model validation rules. Returns an empty vector when no
 /// feature model is present (the command treats that as a dormant no-op).
 pub fn check_feature_model(elements: &[RawElement]) -> Vec<Finding> {
+    check_feature_model_with(elements, &crate::cross_tier::CrossTier::none())
+}
+
+/// [`check_feature_model`] with the lower tiers the model consolidates (`ADR-SYS-HPLE-002`
+/// decision 5): a `requires:`/`excludes:` target that resolves in a lower tier is not `E212`, and
+/// is judged against the consolidated selections ([`configuration_validity_findings_with`]).
+pub fn check_feature_model_with(elements: &[RawElement], cross: &crate::cross_tier::CrossTier) -> Vec<Finding> {
     let mut f = Vec::new();
     if !has_feature_model(elements) {
         return f;
@@ -1082,7 +1093,7 @@ pub fn check_feature_model(elements: &[RawElement]) -> Vec<Finding> {
         let excludes: Vec<String> = fd.frontmatter.excludes.clone().unwrap_or_default()
             .into_iter().map(|x| crate::variability::canon_feature_ref(&x, &feat_alias)).collect();
         for r in requires.iter().chain(excludes.iter()) {
-            if !fnames.contains(r.as_str()) {
+            if !fnames.contains(r.as_str()) && !cross.resolves(r) {
                 f.push(err("E212", &fd.file_path,
                     format!("requires/excludes entry '{}' on '{}' does not resolve to a FeatureDef ({}){}",
                         r, fd.qualified_name, crate::variability::FORMS_TREE_REF,
@@ -1114,7 +1125,7 @@ pub fn check_feature_model(elements: &[RawElement]) -> Vec<Finding> {
     }
 
     // ── E216–E220/E244 (per Configuration), shared with `validate` (REQ-TRS-CFGVAL-005) ──
-    f.extend(configuration_validity_findings(elements));
+    f.extend(configuration_validity_findings_with(elements, cross));
     // ── selection counts for W011/W012/W024 ──────────────────────────────────
     let mut sel_count: HashMap<&str, usize> = HashMap::new();
     for cfg in &configs {
@@ -1172,36 +1183,31 @@ pub fn check_feature_model(elements: &[RawElement]) -> Vec<Finding> {
     f.extend(binding_window_findings(elements));
     f.extend(parameter_contract_findings(elements));
 
-    // ── E202: two-level bindTo propagation range ─────────────────────────────
-    struct Bind<'a> {
-        feature: &'a str,
-        name: String,
-        bind_to: String,
-        range: (f64, f64),
-    }
-    let mut binds: Vec<Bind> = Vec::new();
-    for fd in &fdefs {
-        for p in parse_params(fd) {
-            if let (Some(bt), Some(range)) = (p.bind_to, p.range) {
-                binds.push(Bind { feature: fd.qualified_name.as_str(), name: p.name, bind_to: bt, range });
-            }
-        }
-    }
-    if !binds.is_empty() {
+    // ── E202: a driven value outside the driven parameter's range (drives:/bindTo:) ──
+    let drives = crate::drives::DriveGraph::new(elements);
+    let ranges: HashMap<String, (f64, f64)> = fdefs
+        .iter()
+        .flat_map(|fd| parse_params(fd).into_iter().filter_map(move |p| p.range.map(|r| (format!("{}.{}", fd.qualified_name, p.name), r))))
+        .collect();
+    let edges: Vec<(&crate::drives::Edge, (f64, f64))> = drives.edges().filter_map(|e| ranges.get(&e.driven).map(|r| (e, *r))).collect();
+    if !edges.is_empty() {
+        let canon_key = |k: &str| match k.rsplit_once('.') {
+            Some((f, p)) => format!("{}.{}", crate::variability::canon_feature_ref(f, &feat_alias), p),
+            None => k.to_string(),
+        };
         for cfg in &configs {
             let Some(serde_yaml::Value::Mapping(b)) = cfg.frontmatter.effective_parameter_bindings() else {
                 continue;
             };
-            for bp in &binds {
-                let Some(v) = b.get(serde_yaml::Value::String(bp.bind_to.clone())) else {
-                    continue;
-                };
-                let Some(n) = num(v) else { continue };
-                let (lo, hi) = bp.range;
-                if n < lo || n > hi {
+            let bound: HashMap<String, &serde_yaml::Value> =
+                b.iter().filter_map(|(k, v)| k.as_str().map(|k| (canon_key(k), v))).collect();
+            for (e, (lo, hi)) in &edges {
+                let Some(n) = bound.get(&e.driver).and_then(|v| num(v)) else { continue };
+                if n < *lo || n > *hi {
                     f.push(err("E202", &cfg.file_path, format!(
-                        "value {} bound to '{}' propagates to component parameter '{}.{}', outside its range {}..{}",
-                        n, bp.bind_to, bp.feature, bp.name, lo, hi)));
+                        "value {} bound to '{}' propagates to parameter '{}' ({}), outside its range {}..{}",
+                        n, e.driver, e.driven,
+                        if e.via == crate::drives::Via::Drives { "drives:" } else { "bindTo:" }, lo, hi)));
                 }
             }
         }
@@ -1282,6 +1288,13 @@ fn open_set(
 /// Configuration with no selection (`W016`) is skipped. A violation the Configuration inherits
 /// through `derivedFrom:` names the ancestor that decided it. Run by `validate` and `feature-check`.
 pub fn configuration_validity_findings(elements: &[RawElement]) -> Vec<Finding> {
+    configuration_validity_findings_with(elements, &crate::cross_tier::CrossTier::none())
+}
+
+/// [`configuration_validity_findings`] with the lower tiers the model consolidates
+/// (`REQ-TRS-HPLE-006`): a `requires:`/`excludes:` target in a lower tier is judged against the
+/// selections of the Configuration's consolidated subtree, not its own.
+pub fn configuration_validity_findings_with(elements: &[RawElement], cross: &crate::cross_tier::CrossTier) -> Vec<Finding> {
     let mut f = Vec::new();
     if !elements.iter().any(|e| is(e, ElementType::Configuration)) {
         return f;
@@ -1329,7 +1342,13 @@ pub fn configuration_validity_findings(elements: &[RawElement]) -> Vec<Finding> 
             }
         };
         for v in rules.configuration_violations(elements, &ctx, i) {
+            if matches!(v.code, "E219" | "E220") && v.features.get(1).is_some_and(|t| cross.resolves(t)) {
+                continue; // a lower-tier target: judged against the consolidated selections below
+            }
             f.push(err(v.code, &cfg.file_path, format!("configuration '{id}': {}{}", v.message, inherited_from(&v.features))));
+        }
+        for v in cross.violations(elements, i) {
+            f.push(err(v.code, &cfg.file_path, format!("configuration '{id}': {}", v.message)));
         }
     }
     f
@@ -2420,6 +2439,14 @@ pub fn analysis_json(elements: &[RawElement]) -> serde_json::Value {
 /// Run the solver-backed deep analysis. Empty report when no feature model;
 /// `skipped` set when the size guard trips.
 pub fn check_feature_model_deep(elements: &[RawElement]) -> DeepReport {
+    check_feature_model_deep_with(elements, &crate::cross_tier::CrossTier::none())
+}
+
+/// [`check_feature_model_deep`] with the lower tiers the model consolidates (`REQ-TRS-HPLE-006`):
+/// each Configuration's consolidated selections are fixed facts, so `E225` also reports a
+/// cross-tier `requires:`/`excludes:` it breaks. The lower trees are not explored: void, dead and
+/// false-optional analysis covers the model's own features only.
+pub fn check_feature_model_deep_with(elements: &[RawElement], cross: &crate::cross_tier::CrossTier) -> DeepReport {
     let mut rep = DeepReport::empty();
     let fdefs: Vec<&RawElement> =
         elements.iter().filter(|e| is(e, ElementType::FeatureDef)).collect();
@@ -2514,7 +2541,14 @@ pub fn check_feature_model_deep(elements: &[RawElement]) -> DeepReport {
         .filter(|f| matches!(f.code, "E216" | "E217" | "E218" | "E244"))
         .map(|f| f.file)
         .collect();
-    for (i, violated) in invalid_configurations(&enc, elements) {
+    let mut invalid: std::collections::BTreeMap<usize, Vec<String>> = invalid_configurations(&enc, elements).into_iter().collect();
+    for (i, _) in elements.iter().enumerate().filter(|(_, e)| is(e, ElementType::Configuration)) {
+        let crossed: Vec<String> = cross.violations(elements, i).into_iter().map(|v| v.label).collect();
+        if !crossed.is_empty() {
+            invalid.entry(i).or_default().extend(crossed);
+        }
+    }
+    for (i, violated) in invalid {
         let cfg = &elements[i];
         let id = crate::staging::label(cfg);
         rep.invalid_configs.push(id.clone());

@@ -31,6 +31,25 @@ pub fn split_frontmatter(content: &str) -> (Option<&str>, &str) {
 
 /// Parse YAML frontmatter string into `RawFrontmatter`.
 pub fn parse_frontmatter(yaml: &str) -> Result<RawFrontmatter> {
+    parse_frontmatter_inner(yaml).map(retire_fields)
+}
+
+/// `satisfies:` on a `Configuration` is the retired two-level link of spec §9.9
+/// (`ADR-SYS-HPLE-002`, `REQ-TRS-HPLE-007`): it creates no link and is reported as an
+/// unrecognized field (`W047`) naming its replacement, so it is moved to the catch-all here.
+fn retire_fields(mut fm: RawFrontmatter) -> RawFrontmatter {
+    if fm.element_type == Some(crate::element::ElementType::Configuration) {
+        if let Some(sat) = fm.satisfies.take() {
+            fm.extra.insert(
+                "satisfies".to_string(),
+                serde_yaml::Value::Sequence(sat.into_iter().map(serde_yaml::Value::String).collect()),
+            );
+        }
+    }
+    fm
+}
+
+fn parse_frontmatter_inner(yaml: &str) -> Result<RawFrontmatter> {
     // The common case — no `{{` anywhere — is parsed exactly as before (string-typed fields keep the
     // source text of an unquoted number such as `id: 2024`).
     if !yaml.contains("{{") {

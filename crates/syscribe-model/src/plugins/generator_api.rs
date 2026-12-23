@@ -136,7 +136,9 @@ pub enum SourceKind {
     Inherited,
     /// A `subConfigurations:` tier.
     SubConfiguration,
-    /// Propagated from the system parameter named by `bindTo:`; `decidedBy` and `stage` are those of the binding of that parameter, which closes this one when made before `runtime`.
+    /// Propagated from the parameter whose `drives:` names this one (ADR-SYS-HPLE-002); `decidedBy` and `stage` are those of the binding of the driver, which closes this one when made before `runtime`.
+    Drives,
+    /// Propagated from the parameter named by the deprecated `bindTo:`; `decidedBy` and `stage` are those of the binding of that parameter, which closes this one when made before `runtime`.
     BindTo,
     /// Computed from the parameter's `derivedFrom:` expression.
     Derived,
@@ -161,6 +163,7 @@ impl SourceKind {
             "override" => Self::Override,
             "inherited" => Self::Inherited,
             "subConfiguration" => Self::SubConfiguration,
+            "drives" => Self::Drives,
             "bindTo" => Self::BindTo,
             "derived" => Self::Derived,
             "fixed" => Self::Fixed,
@@ -265,13 +268,13 @@ pub struct VariabilityParameter {
     pub derived_from: Option<String>,
     /// The binding window; null when the parameter declares none.
     pub window: Option<Window>,
-    /// The effective value: a binding of the chain, the fixed value, the derived value, `bindTo:`, the default, then the fallback. Null when nothing supplies one, and for a parameter of a deselected feature that is not open.
+    /// The effective value: a binding of the chain, the fixed value, the derived value, the driver's value (`drives:`, or a deprecated `bindTo:`), the default, then the fallback. Null when nothing supplies one, and for a parameter of a deselected feature that is not open.
     pub value: Option<serde_json::Value>,
     /// A later stage, or the running system, may still change the value.
     pub open: bool,
     /// Where the value came from; null when there is none.
     pub source: Option<SourceKind>,
-    /// The Configuration that bound it (`own`, `override` and `inherited`; for `bindTo`, the one that bound the source parameter).
+    /// The Configuration that bound it (`own`, `override` and `inherited`; for `drives` and `bindTo`, the one that bound the driver).
     pub decided_by: Option<String>,
     /// The `bindingStage:` of that Configuration.
     pub stage: Option<String>,

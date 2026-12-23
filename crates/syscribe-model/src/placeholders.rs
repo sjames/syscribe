@@ -953,7 +953,7 @@ pub fn machines_at_defaults(elements: &[RawElement], cfg: Option<&RawElement>) -
         value_for(elements, &resolver, cfg, ph).or_else(|| {
             let d = decl(elements, &resolver, &ph.feature, &ph.param).ok()?;
             // W248 is the base model's finding: in the `--config` lens an unbound required parameter is already W017;
-            // a runtime parameter cannot be bound (W027), and a derived/`bindTo:` one takes its value elsewhere.
+            // a runtime parameter cannot be bound (W027), and a derived or driven one takes its value elsewhere.
             let runtime = BindingTime::from_yaml(d.entry.get("bindingTime")).is_some_and(BindingTime::is_runtime);
             if cfg.is_none() && !runtime && !is_derived(elements, &resolver, &d.feature_qname, &ph.param) {
                 let file = resolver.resolve_ref(elements, &d.feature_qname).map(|e| e.file_path.clone()).unwrap_or_default();
@@ -1104,6 +1104,7 @@ pub fn findings(elements: &[RawElement], resolver: &Resolver) -> Vec<(bool, &'st
     };
     let partial = crate::staging::partial_config_names(elements);
     let feature_windows = crate::staging::feature_windows(elements);
+    let drives = crate::drives::DriveGraph::new(elements);
     for e in elements {
         // A `{{Elem.attr}}` whose element resolves to a non-FeatureDef is a value reference (GH #452).
         let ours = |ph: &Placeholder| !crate::value_refs::is_value_target(elements, resolver, &ph.feature);
@@ -1190,7 +1191,7 @@ pub fn findings(elements: &[RawElement], resolver: &Resolver) -> Vec<(bool, &'st
             let mut undecided: Vec<String> = Vec::new();
             let mut unbound: Vec<String> = Vec::new();
             let mut no_initial: Vec<String> = Vec::new();
-            let derived = d.entry.get("derivedFrom").is_some() || d.entry.get("bindTo").is_some();
+            let derived = crate::drives::takes_value_elsewhere(&drives, &d.feature_qname, &ph.param, d.entry);
             for ((c, sel), st) in configs.iter().zip(&sels).zip(&stages) {
                 if !active(sel) {
                     continue;
@@ -1483,10 +1484,10 @@ pub fn value_in_config(elements: &[RawElement], resolver: &Resolver, cfg: &RawEl
     value_for(elements, resolver, Some(cfg), &ph)
 }
 
-/// Whether the parameter takes its value from another parameter (`derivedFrom:`/`bindTo:`)
+/// Whether the parameter takes its value from another parameter (`derivedFrom:`, a driver's `drives:`, a deprecated `bindTo:`)
 /// rather than from a binding, so "unbound" would be the wrong thing to report.
 pub fn is_derived(elements: &[RawElement], resolver: &Resolver, feature_qname: &str, param: &str) -> bool {
     decl(elements, resolver, feature_qname, param)
-        .map(|d| d.entry.get("derivedFrom").is_some() || d.entry.get("bindTo").is_some())
+        .map(|d| crate::drives::takes_value_elsewhere(&crate::drives::DriveGraph::new(elements), &d.feature_qname, param, d.entry))
         .unwrap_or(false)
 }

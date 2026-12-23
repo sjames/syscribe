@@ -28,7 +28,8 @@ inherited from a named ancestor, abstract (follows the concrete features), impli
 selected child, or mandatory — and every effective parameter value with its provenance — own,
 an override (`kind: "override"`, with `from`, the nearest `derivedFrom:` ancestor that names the
 key, and `was`, the value it gave; ADR-SYS-CFGVAL-003), inherited from a named
-`derivedFrom:` ancestor, a `subConfigurations:` tier, `bindTo:`, a derived expression,
+`derivedFrom:` ancestor, a `subConfigurations:` tier, `drives <driver>` (the parameter whose
+`drives:` names it; `bindTo <driver>` for a deprecated `bindTo:`), a derived expression,
 fixed, or default — and the stage it was bound at (`bindingStage:`, ADR-SYS-BT-001).
 `--json` carries them as a `provenance` object (`bindingStage`, `selections`,
 `parameters`).

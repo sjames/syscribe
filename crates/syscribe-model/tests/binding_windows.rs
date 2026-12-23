@@ -104,6 +104,18 @@ fn feature_requires_and_bind_to_edges_are_checked() {
     assert!(f.iter().any(|(_, m)| m.contains("'Features::Comp.kv'") && m.contains("bound to 'Features::Sys.kv'")), "{f:?}");
 }
 
+/// GH #618: a `drives:` edge is ordered exactly like the `bindTo:` edge it replaces.
+#[test]
+fn drives_edges_are_checked_like_bind_to() {
+    let r = model(&[
+        ("Features/Sys.md", feature("FEAT-BW-09", "Sys", "", &param("kv", "bindingTime: load\ndrives: [\"Features::Comp.kv\"]"))),
+        ("Features/Comp.md", feature("FEAT-BW-10", "Comp", "", &param("kv", "bindingTime: compile"))),
+    ]);
+    let f = codes(&r);
+    assert_eq!(count(&f, "E229"), 1, "{f:?}");
+    assert!(f.iter().any(|(_, m)| m.contains("'Features::Comp.kv'") && m.contains("driven by 'Features::Sys.kv'")), "{f:?}");
+}
+
 #[test]
 fn validate_and_feature_check_each_report_a_finding_once() {
     let r = model(&[(

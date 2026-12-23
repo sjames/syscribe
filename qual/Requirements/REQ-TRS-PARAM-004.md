@@ -20,7 +20,7 @@ A `FeatureDef` parameter ([[REQ-TRS-PARAM-001]], §9.7) **may** declare an optio
 | Code | Severity | Command | Condition |
 |---|---|---|---|
 | `E230` | error | `validate` | A parameter declares `bindingTime:` whose value is not one of `compile`, `load`, `runtime`. |
-| `E229` | error | `feature-check` | A parameter `P` is computed from a source `S` it depends on — a sibling named in `P`'s `derivedFrom:` expression, or the `bindTo:` target of `P` — and `rank(P) < rank(S)`, i.e. `P` would be bound **earlier** than a value it depends on. Checked only when **both** `P` and `S` declare a `bindingTime:`. |
+| `E229` | error | `feature-check` | A parameter `P` is computed from a source `S` it depends on — a sibling named in `P`'s `derivedFrom:` expression, or the driver of `P` (the parameter whose `drives:` names it, or its deprecated `bindTo:` target) — and `rank(P) < rank(S)`, i.e. `P` would be bound **earlier** than a value it depends on. Checked only when **both** `P` and `S` declare a `bindingTime:`. |
 | `W027` | warning | `validate` | A `Configuration`'s `parameterBindings` binds a parameter whose `bindingTime: runtime` — such a parameter is resolved by the running system, not at configuration time. Gateable (`--deny W027`). |
 
 In addition, the `W017` "required parameter unbound" warning of [[REQ-TRS-PARAM-001]] **shall be suppressed** for a parameter whose `bindingTime: runtime`: a runtime parameter is legitimately left unbound by a `Configuration` because the running system supplies its value.

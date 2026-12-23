@@ -268,7 +268,7 @@ parameters:
 
 A `parameterConstraints` expression is evaluated by the same language, so `max(…)`, `ceil(…)` and `if … then … else …` work; an expression that has no truth value although every parameter has one is `E250`, never a silent pass.
 
-Rules: an unrecognised value is `E230` (`validate`); a parameter that binds **earlier** than a `derivedFrom`/`bindTo` source it depends on is `E229` (`feature-check`, checked only when both ends declare a `bindingTime:`); binding a `runtime` parameter in a `Configuration` warns `W027` (`validate`), and `W017` is suppressed for an unbound `runtime` parameter.
+Rules: an unrecognised value is `E230` (`validate`); a parameter that binds **earlier** than a `derivedFrom` source or driver (`drives:`, `bindTo:`) it depends on is `E229` (`feature-check`, checked only when both ends declare a `bindingTime:`); binding a `runtime` parameter in a `Configuration` warns `W027` (`validate`), and `W017` is suppressed for an unbound `runtime` parameter.
 
 **Cross-feature constraints.** A package `_index.md` may declare `parameterConstraints:` — numeric couplings evaluated by `feature-check` against every applicable `Configuration`:
 
@@ -296,6 +296,54 @@ parameters:
 A bare name (`slotMiB` above) is a parameter of the same feature (§9.7). It is computed per Configuration exactly like the dotted form, by every command that reads a derived value, and `residual` follows it to the open parameter it depends on. A bare name that is not a parameter of the feature is read as a calculation or an enumeration literal.
 
 The value is computed from the Configuration's effective values (its binding, else the fixed `value:`, else a derived value, else the `default:`) and then used wherever a bound value is: `show` and `configure` print it with source `derived`, `build-config` exports it through its `buildVar` (a derived value that cannot be computed is an error, not an omission), `parameterConstraints` and `{{Features::Disk.superMiB}}` placeholders read it, and `range:` checks it. Binding a derived parameter in a Configuration is `E204`. `E207` is a cycle among the parameters of one feature, `E248` an expression that does not parse or fails for a Configuration whose inputs all have values (a circular reference across features, a dimension or domain error), and `E249` a derived value outside `range:` or not a whole number for an `Integer` parameter. A parameter whose inputs are still open is simply not derivable yet and raises nothing.
+
+### Levels of variability — `drives:` { #levels-of-variability }
+
+A catalogue often has levels: system features (a vehicle `Range`) above component features (a
+battery `Pack`). Every link between the levels points **from the user to the used**
+(`ADR-SYS-HPLE-002`): the system feature names the component feature it needs, and the system
+parameter names the component parameters that take its value. A component package names nothing
+above it, so it can be reused under another system unchanged.
+
+<!-- syscribe-example: path="Features/Range/Long.md" -->
+```yaml
+# Features/Range/Long.md — the system level
+type: FeatureDef
+id: FEAT-RANGE-LONG
+name: Long
+requires: [FEAT-PACK]                          # the component feature this one needs
+parameters:
+  - name: capacityKwh
+    type: ScalarValues::Real
+    range: "40..=120"
+    drives: [Features::Battery::Pack.capacityKwh]  # the parameters that take this value
+```
+
+<!-- syscribe-example: path="Features/Battery/Pack.md" -->
+```yaml
+# Features/Battery/Pack.md — the component level, unaware of Range
+type: FeatureDef
+id: FEAT-PACK
+name: Pack
+parameters:
+  - { name: capacityKwh, type: ScalarValues::Real, range: "40..=100" }
+```
+
+A driven parameter takes the driver's value after its own binding and fixed `value:`, before its
+`default:`. Its own `range:` narrows the value: a driver value outside it is `E202`
+(`feature-check`), and `E229` checks that the driven parameter is not bound earlier than its
+driver. `show`, `configure` and `params export` give the source as `drives <driver>`. An entry is the
+dotted `<FeatureDef>.<param>` of the same model (qualified name or `FEAT-*` id): `E256` is a
+malformed or unresolved one — a lower tier consolidated through `subConfigurations:` is bound with
+`parameterBindings:`, not driven — and `E257` a parameter with two drivers, a fixed or derived
+driven parameter, a parameter that drives itself, or a cycle.
+
+The older `bindTo:` on the driven parameter states the same edge pointing upwards. It still works
+and is `W256`, which names the `drives:` entry to write; a `bindTo:` and a `drives:` stating the same
+edge count once. `contributesTo:` (a component feature naming its system feature) and `satisfies:` on a
+Configuration are retired: both are `W047`, and E210/E211/E214/W013 are never raised. One
+Configuration selects the features of every level; `featureModel:` stays required and names the
+catalogue root, but does not scope validity.
 
 ### Configuration inheritance — `derivedFrom:`
 
@@ -392,8 +440,8 @@ syscribe -m model/ feature-check
 | `E216`–`E220`, `E244` | configuration validity, as `validate` reports it (above) |
 | `W011` / `W012` | `groupKind: optional` feature selected in no `Configuration` / `groupKind: optional` feature (not `mandatory: true`) selected in every `Configuration` |
 | `E207` | circular `derivedFrom:` among a feature's parameters |
-| `E202` | a `bindTo:`-propagated value is outside the component parameter's `range:` |
-| `E229` | a parameter's `bindingTime:` is earlier than a `derivedFrom`/`bindTo` source it depends on |
+| `E202` | a driven value (`drives:`, or a deprecated `bindTo:`) is outside the driven parameter's `range:` |
+| `E229` | a parameter's `bindingTime:` is earlier than a `derivedFrom` source or driver it depends on |
 | `E213` / `W014` | `parameterConstraints` unresolved path / `appliesWhen` feature used in no config |
 | `E221` / `W025` | `parameterConstraints` expression evaluates false for an applicable `Configuration` (`W025` when `severity: warning`) |
 | `W024` | **orphan feature** — referenced by no `appliesWhen:` and selected by no `Configuration` (gates nothing, ships in nothing); gate with `--deny W024` |
@@ -460,7 +508,7 @@ parameterNarrowing: { Features::Propulsion.motorKV: "950..1100" }   # shrink wha
 
 - **Stages** are `compile < load < runtime`, refinable per project (`[bindingTimes]` in `.syscribe.toml`; list them with `binding-times`). A window is checked (`E230`, `E750`), a dependent may not close before what it depends on opens (`E229`), and a staged Configuration may bind only what its stage can (`E752`), not earlier than its base (`E753`), and only narrow (`E755`, `E756`); no descendant, staged or not, may rebind what a staged ancestor closed (`E754`).
 - **What is left.** `residual --config CONF-X` lists the features and parameters still open, grouped by the stage each can next be bound at and that stage's binder, with the three-valued state of each `parameterConstraints:` entry (a constraint the bound values already break is `E221`/`W025` now, whatever the open parameters become). `configure CONF-X --stage load` restricts the forced/free report to what that stage can decide. `feature-check --deep` reports the Configuration that closed the last valid completion (`E758`). `validate` checks a staged Configuration's selection three-valued: a feature still open at its stage is unknown, so only what no later stage can repair is reported (`E216`–`E220`, `E244`; *Configuration validity* above).
-- **Where a value came from.** `show` and `configure` give every effective value its source (own, inherited from a named ancestor, `bindTo:`, derived, fixed, default) and the stage it was bound at.
+- **Where a value came from.** `show` and `configure` give every effective value its source (own, inherited from a named ancestor, `drives <driver>`, derived, fixed, default) and the stage it was bound at.
 - **Entries take their binding time from what they depend on** (GH #612, `ADR-SYS-BT-002`). A `features:` usage entry, an inline connection, an `Attribute` or an `AttributeDef` has no `bindingTime:` of its own (one written on an entry is `W047`). Its value is decided when the feature parameter it is bound to is, its presence when the PLE features in its `appliesWhen:` gate are. `show <Elem>` follows a bound value with its parameter's window and a gating PLE feature with its window (`{{Features::Propulsion.maxCurrentA}} A [load..runtime]`, `Features::Telemetry [load..runtime]`); `show <Elem> --config CONF-X` marks only what is still open at that stage — `40 A (default; open, load..runtime)` at the `compile` Configuration, `20 Hz (initial; open at runtime)` at the `runtime` one, `(undecided)` for a gate whose feature no stage has decided yet. `show --json --config` and MCP `get_element` with `config` carry each entry's derived `binding` (`open`, `presence`, the value's `source`/`stage`, `dependsOn` with windows); `refs Elem.attr` prints the window and, with `--config`, the mark; `feature <F>` lists consumers per entry; the generator request adds `consumedByEntries` per parameter and `gates` per feature.
 - **Placeholders at a stage.** A placeholder (in an entry, a body, a field, a machine or a step) whose parameter is still open at a staged Configuration's stage is open, not unbound: no `E243`/`W245` there (as `W017`). A parameter whose window closed without a value still is. `E242` says *undecided* when a later stage can still deselect the feature, naming the stage and window. `W246` warns only where only the running system can still give the value and the Configuration gives no initial value (a `runtime`-stage Configuration that binds it silences it).
 - **Projecting at a stage.** `appliesWhen:` is evaluated three-valued: an element whose condition depends on a feature still open at the Configuration's stage is **retained** and marked variant-retained (`I750`, listed by `validate --config` and `residual`), not dropped; a test that applies only where a retained requirement is absent is `W752`. `matrix --stage S` shows the grid as it can be known at stage `S` (`?` where a feature is still undecided).
@@ -536,7 +584,32 @@ Each `subConfigurations:` entry resolves like any other cross-reference — loca
 
 **Open-parameter completeness.** A selected, required, no-`default:` parameter left unbound anywhere in the consolidated subtree is `W513` — opt-in, silent by default, `--deny`-gateable, following the same posture as `W510`/`W023`/`W090`. It's **never** a hard error just because one tier's own isolated `validate` run still finds it open: an intermediate tier can't know whether it's the actual top of the hierarchy or will itself be consolidated further by something it's never seen. Only whichever repo is actually the point of final assembly can decide, via its own CI's `--deny W513`.
 
-**Zero upward awareness.** A lower tier requires no authoring change, field, or foreknowledge to be consolidated — a descendant parameter that needs an external value just declares `isRequired: true`, no `default:`, exactly as it would in an ordinary single-model `Configuration`. `bindTo:` (component→system propagation) is explicitly not this mechanism and never crosses a `subConfigurations:` boundary.
+**Zero upward awareness.** A lower tier requires no authoring change, field, or foreknowledge to be consolidated — a descendant parameter that needs an external value just declares `isRequired: true`, no `default:`, exactly as it would in an ordinary single-model `Configuration`. `drives:` stays within one model and never crosses a `subConfigurations:` boundary.
+
+**Cross-tier constraints** (`ADR-SYS-HPLE-002`, `REQ-TRS-HPLE-006`). The upper tier may constrain the lower one, never the reverse. An upper `FeatureDef`'s `requires:`/`excludes:` — or a `crossTreeConstraints:` entry — may name a `FeatureDef` of a lower tier consolidated through `subConfigurations:`, by its peer qualified name, `FEAT-*` id, or `repoImports:` mount path:
+
+<!-- syscribe-example: skip reason="names a FeatureDef of a [repos] peer, which a scratch model does not have" -->
+```yaml
+# vehicle: Features/Range/Long.md
+type: FeatureDef
+id: FEAT-RANGE-LONG
+name: Long
+requires: [FEAT-PACK-NMC]      # a FeatureDef of [repos.battery]
+```
+
+It is not `E212`, and it is judged against the effective selections of the consolidated subtree, every tier reached through `subConfigurations:` from the Configuration: `requires:` is met when **any** consolidated Configuration selects the target, else `E219` (naming the Configurations judged, or saying it consolidates none); `excludes:` is violated when **any** selects it, `E220`. `feature-check --deep` takes the consolidated selections as fixed facts, so its `E225` also reports a cross-tier violation; the lower feature trees are not explored. Only the consolidating repository reports: the lower tier's own `validate` is unchanged.
+
+**The lower tier's interface — `exports:`.** A lower tier may declare what an upper tier may name, on its catalogue `Package` (or `LibraryPackage`) `_index.md`:
+
+<!-- syscribe-example: skip reason="a lower-tier package fragment: its entries name features of the battery repo" -->
+```yaml
+# battery: Features/_index.md
+type: Package
+name: Features
+exports: [FEAT-PACK-NMC, FEAT-PACK-LFP, Features::Pack.capacityKwh]
+```
+
+Features (qualified name or `FEAT-*` id) and parameters (dotted `<FeatureDef>.<param>`) are exported separately; the nearest enclosing package that declares `exports:` governs. An upper tier's constraint naming an unexported feature, or a `parameterBindings:` key binding an unexported parameter, is `E524`, whose message lists the exports. A malformed entry, one that resolves to nothing, or one outside the package's subtree is `E525`, raised in the lower tier itself; `exports:` on any other type is `W048`. With no `exports:` everything is visible. `exports:` does not apply to `drives:`, to references within one model, or to `subConfigurations:` entries.
 
 See `examples/hple-multitier/` for a complete 3-tier worked example (vehicle ← battery-pack ← battery-cell), including the fully-closed and deliberately-incomplete (`W513`-demonstrating) cases.
 
@@ -581,7 +654,7 @@ ISO/IEC 26580 deliberately does not call a feature a variation point (3.20, note
 Czarnecki, Helsen and Eisenecker (2005) name two ways to configure in stages:
 
 - **Specialization** — each stage takes the previous stage's result and removes choices from the *same* feature model, so every stage is a specialised (more decided) version of the one before. A staged `derivedFrom:` chain (`bindingStage:`) is this: a staged ancestor's decisions are closed for every descendant (`E754`). An unstaged `derivedFrom:` child may also change an inherited decision — *inheritance with override*, declared in `overrides:` (`W234` otherwise) — which a specialization never does.
-- **Multilevel configuration** — each level configures a *different* feature model, and a choice at one level constrains the next. Syscribe has no constraint propagation between feature models. Its nearest construct is `subConfigurations:` (§5): each tier selects from its own feature model, and the consolidating tier may bind the lower tiers' open parameters, but a lower tier knows nothing of the tier above.
+- **Multilevel configuration** — each level configures a *different* feature model, and a choice at one level constrains the next. Syscribe's construct is `subConfigurations:` (§5): each tier selects from its own feature model; the consolidating tier may bind the lower tiers' open parameters and constrain their selections with cross-tier `requires:`/`excludes:` (checked against what they selected, not propagated into their feature models), but a lower tier knows nothing of the tier above. Within one model, levels of a catalogue are linked by `requires:` and `drives:` (§2).
 
 ### What a Configuration leaves undecided
 

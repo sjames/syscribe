@@ -3551,13 +3551,15 @@ pub fn cmd_feature_check(
         return;
     }
 
-    let mut findings = feature_model::check_feature_model(elements);
+    // A lower-tier constraint target is judged against the consolidated selections (ADR-SYS-HPLE-002).
+    let cross = syscribe_model::cross_tier::CrossTier::build(elements, config);
+    let mut findings = feature_model::check_feature_model_with(elements, &cross);
     // Parameter-binding validation (E203–E206/E222/W017) is shared with `validate`
     // so a product line checked holistically also gets range/binding enforcement
     // (GH #14), including the HPLE transitive-lookup extension (REQ-TRS-HPLE-002).
     findings.extend(syscribe_model::validator::parameter_binding_findings(elements, config, resolver));
     let deep_rep = if deep {
-        Some(feature_model::check_feature_model_deep(elements))
+        Some(feature_model::check_feature_model_deep_with(elements, &cross))
     } else {
         None
     };
@@ -5266,12 +5268,15 @@ groupKind: optional
 # parentFeature: Features::ParentFeatureDef
 # excludes:
 #   - Features::ConflictingFeatureDef
+# requires:               # a feature this one needs (also a FeatureDef of a subConfigurations: lower tier)
+#   - Features::NeededFeatureDef
 # parameters:
 #   - name: myParam
 #     type: integer
 #     range: "1..100"
 #     default: 10
 #     buildVar: MY_PARAM   # emitted by build-config when feature is selected
+#     drives: [Features::OtherFeatureDef.otherParam]   # parameters that take this one's value
 # buildExports:            # optional: build variables driven by this feature
 #   - var: ENABLE_MYFEATURE
 #     whenSelected: 1      # value when selected (default: 1)

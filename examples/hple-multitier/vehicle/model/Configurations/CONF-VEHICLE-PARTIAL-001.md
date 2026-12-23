@@ -6,6 +6,7 @@ status: draft
 featureModel: Features
 features:
   Features: true
+  Features::Towing: false
 subConfigurations: CONF-PACK-STD-001
 parameterBindings:
   Features::Pack.packCapacityKwh: 100.0

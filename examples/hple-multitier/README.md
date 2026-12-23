@@ -1,7 +1,7 @@
 # Hierarchical Product-Line Example: Vehicle ← Battery Pack ← Battery Cell
 
 A realistic multi-repo example demonstrating hierarchical product-line composition
-(`ADR-SYS-HPLE-001`, `REQ-TRS-HPLE-000..005`): a `Configuration` consolidated from
+(`ADR-SYS-HPLE-001`, `REQ-TRS-HPLE-000..005`; cross-tier constraints and `exports:`, `ADR-SYS-HPLE-002`, `REQ-TRS-HPLE-006`/`009`): a `Configuration` consolidated from
 already-configured lower-tier product-line models, at three independently-developed,
 independently-versioned tiers — mirroring the ADR's own illustrative scenario (an OEM vehicle line
 built from a battery-pack line, itself built from a cell-chemistry line).
@@ -38,8 +38,9 @@ cargo build --workspace   # once, if you haven't already
 ./target/debug/syscribe -m examples/hple-multitier/vehicle/model validate --deny W513
 ```
 
-Current output: `battery-cell` is **0 errors, 2 warnings**; `battery-pack` is **0 errors, 3
-warnings**; `vehicle` is **0 errors, 2 warnings** — all expected and documented below.
+Current output: `battery-cell` is **0 errors, 3 warnings**; `battery-pack` is **0 errors, 4
+warnings**; `vehicle` is **0 errors, 3 warnings** — all expected and documented below (the third,
+`W058` on each `Features/_index.md`, says the root feature's `name:` differs from its file name).
 `feature-check --deep` on the vehicle tier reports `void model: false`, no dead/false-optional
 features, no invalid configurations.
 
@@ -75,6 +76,21 @@ This spans every case `REQ-TRS-HPLE-000..005` describes in one coherent scenario
   `battery-pack` names, or is capable of naming, whoever consolidates it. Confirmed architecturally
   and by dedicated regression test in `PI-HPLE-ISOLATION-001`
   (`crates/syscribe-model/tests/hple_isolation.rs`), not repeated here.
+
+## A cross-tier constraint and the lower tier's interface (`ADR-SYS-HPLE-002`)
+
+- **The upper tier constrains the lower one.** `vehicle`'s `Features::Towing` (`FEAT-VEHICLE-TOWING`)
+  says `requires: [FEAT-PACK-ACTIVE-COOLING]`, a `FeatureDef` of the `battery-pack` tier. It is judged
+  against what the consolidated Configurations selected: `CONF-VEHICLE-STD-001` selects `Towing` and
+  consolidates `CONF-PACK-STD-001`, which selects `ActiveCooling`, so it is met.
+  `CONF-VEHICLE-PARTIAL-001` does not select `Towing`. Set `Features::ActiveCooling: false` in
+  `CONF-PACK-STD-001` and the vehicle reports `E219` naming the Configurations it judged
+  (`feature-check --deep` adds `E225`); the `battery-pack` tier's own validation is unchanged.
+- **The lower tier publishes an interface.** `battery-pack`'s root `_index.md` declares
+  `exports: [FEAT-PACK-ACTIVE-COOLING, Features::Pack.packCapacityKwh]`: the vehicle may constrain
+  `ActiveCooling` and bind `packCapacityKwh`, nothing else of that package. Change the `requires:` to
+  `FEAT-PACK` and the vehicle reports `E524`, listing the exports. `battery-cell` declares no
+  `exports:`, so the vehicle may bind any of its parameters.
 
 ## The two vehicle `Configuration`s
 

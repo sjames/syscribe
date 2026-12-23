@@ -48,7 +48,7 @@ With `--ndjson` the first line is a header (`kind: "header"`, and every document
 ## Parameter row
 
 One row per parameter that has a value in the Configuration: bound by it or an ancestor, fixed,
-derived, propagated by `bindTo:` or defaulted. The value and the unit are separate members, so a
+derived, propagated from its driver (`drives:`, or a deprecated `bindTo:`) or defaulted. The value and the unit are separate members, so a
 generator formats the quantity for its target.
 
 | Member | Contents |
@@ -59,8 +59,8 @@ generator formats the quantity for its target.
 | `unit`, `type`, `description` | From the parameter declaration, when declared |
 | `range` | `{min, max}` from the declared `range:` |
 | `bindingTime`, `latestBindingTime` | From the declaration, when declared |
-| `source` | `own`, `inherited`, `subConfiguration`, `bindTo`, `derived`, `fixed` or `default` |
-| `from` | The Configuration (`inherited`) or system parameter (`bindTo`) the value came from |
+| `source` | `own`, `override`, `inherited`, `subConfiguration`, `drives`, `bindTo`, `derived`, `fixed` or `default` |
+| `from` | The Configuration (`inherited`, `override`) or the driving parameter (`drives`, `bindTo`) the value came from |
 | `expression` | The `derivedFrom:` expression of a derived parameter |
 | `stage` | The binding stage of the Configuration that bound it, when it has one |
 

@@ -937,3 +937,39 @@ fn binding_the_bind_to_source_closes_the_parameters_it_spreads_to() {
     let d = param(&v, "Features::Telemetry.downlinkA");
     assert_eq!((d["value"].as_i64(), d["stage"].as_str(), d["open"].as_bool()), (Some(50), Some("runtime"), Some(true)), "{d}");
 }
+
+/// GH #618 (`REQ-TRS-HPLE-008`): the same edge written the new way — `drives:` on
+/// `Features::Propulsion.maxCurrentA` — decides `downlinkA` exactly like `bindTo:`, with source `drives`.
+#[test]
+fn binding_the_driver_closes_the_parameters_it_drives() {
+    for target in ["Features::Telemetry.downlinkA", "FEAT-UAV-TELEM.downlinkA"] {
+        let root = staged();
+        edit(
+            &root,
+            "Features/Telemetry.md",
+            "parameters:\n",
+            "parameters:\n  - name: downlinkA\n    type: ScalarValues::Real\n    unit: A\n    range: \"0..60\"\n    bindingTime: load\n    latestBindingTime: runtime\n",
+        );
+        edit(&root, "Features/Propulsion.md", "    fallback: 30\n", &format!("    fallback: 30\n    drives: [{target}]\n"));
+        let out = codes(&root);
+        assert!(!out.contains("E202") && !out.contains("E229") && !out.contains("E256") && !out.contains("E257") && !out.contains("W256"), "{out}");
+        for conf in ["CONF-UAV-DEPLOY-001", "CONF-UAV-FLIGHT-001"] {
+            let v = variability(&root, conf, &[]);
+            let d = param(&v, "Features::Telemetry.downlinkA");
+            assert_eq!(
+                (d["value"].as_i64(), d["source"].as_str(), d["decidedBy"].as_str(), d["stage"].as_str(), d["open"].as_bool()),
+                (Some(45), Some("drives"), Some("CONF-UAV-DEPLOY-001"), Some("load"), Some(false)),
+                "{target} {conf}: {d}"
+            );
+        }
+        assert!(!residual_keys(&root, "CONF-UAV-DEPLOY-001").contains(&"Features::Telemetry.downlinkA".to_string()));
+        assert_agrees_with_residual(&root, "CONF-UAV-DEPLOY-001");
+        let prov = configure_provenance(&root, "CONF-UAV-DEPLOY-001");
+        let p = prov["parameters"].as_array().unwrap().iter().find(|p| p["key"] == "Features::Telemetry.downlinkA").unwrap_or_else(|| panic!("{prov}"));
+        assert_eq!((p["value"].as_i64(), p["source"]["kind"].as_str(), p["stage"].as_str()), (Some(45), Some("drives"), Some("load")));
+        let (o, e, c) = export(&root, "CONF-UAV-FLIGHT-001", &[]);
+        assert_eq!(c, 0, "{e}");
+        assert!(o.contains("    downlinkA: 45  # unit: A; range: 0..60; source: drives Features::Propulsion.maxCurrentA (load)"), "{o}");
+        assert!(schema_errors("generator-request", &request(&root, "probe", &["--config", "CONF-UAV-DEPLOY-001"])).is_none());
+    }
+}

@@ -19,7 +19,7 @@ part only when it is a real choice (not abstract or mandatory); a parent the fea
 tree selects through a selected child is listed only while it is still open. A
 parameter takes part only when its feature is selected (a mandatory or implied one
 included) or still undecided, and it is not fixed, derived, bound, or given its value
-through `bindTo:` by a bound source parameter. Items with no window are not listed.
+by a bound driver (`drives:`, or a deprecated `bindTo:`). Items with no window are not listed.
 
 Also shows the state of each applicable `parameterConstraints:` entry on the
 partial binding: `satisfied` or `violated` whatever the open parameters become, or

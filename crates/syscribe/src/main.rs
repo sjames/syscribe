@@ -2647,14 +2647,14 @@ fn main() {
                     .unwrap_or("");
                 let no_validate = subcommand_args.iter().any(|a| a == "--no-validate");
                 if all {
-                    build_config::cmd_build_config_all(&elems, format, prefix, no_validate);
+                    build_config::cmd_build_config_all(&elems, &vcfg, format, prefix, no_validate);
                 } else {
                     if conf.is_empty() || conf.starts_with("--") {
                         eprintln!("Usage: syscribe -m <root> build-config --config <id> --format <fmt> [--prefix <p>] [--no-validate]");
                         eprintln!("       syscribe -m <root> build-config --all-configs [--format json] [--prefix <p>] [--no-validate]");
                         std::process::exit(1);
                     }
-                    build_config::cmd_build_config(&elems, conf, format, prefix, no_validate);
+                    build_config::cmd_build_config(&elems, &vcfg, conf, format, prefix, no_validate);
                 }
             }
             "path-for" => {

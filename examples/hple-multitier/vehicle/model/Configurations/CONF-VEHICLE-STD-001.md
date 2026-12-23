@@ -6,6 +6,7 @@ status: approved
 featureModel: Features
 features:
   Features: true
+  Features::Towing: true
 subConfigurations: CONF-PACK-STD-001
 parameterBindings:
   Features::Pack.packCapacityKwh: 75.0

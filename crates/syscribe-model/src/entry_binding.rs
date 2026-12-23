@@ -57,7 +57,7 @@ pub struct Dependency {
     pub kind: &'static str,
     pub window: Option<BindingWindow>,
     /// A feature's `selected`/`deselected`/`undecided`; a parameter's `bound` (a Configuration, fixed, derived or
-    /// `bindTo:` value), `default` (a default or fallback stands in) or `unbound`.
+    /// driven value), `default` (a default or fallback stands in) or `unbound`.
     pub state: String,
     pub open: bool,
 }

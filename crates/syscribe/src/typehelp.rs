@@ -221,7 +221,25 @@ fn type_notes(ty: &str) -> Option<&'static str> {
              Otherwise a child may override, i.e. give a key a different value than the nearest ancestor that\n\
              names it: list the key in `overrides:` (not inherited), else W234 (gate with --deny W234); W235 a\n\
              stale entry, E245 a malformed one. Restating a value is silent. `show`/`configure --json` mark an\n\
-             override with the ancestor and the value it replaced (source kind `override`).",
+             override with the ancestor and the value it replaced (source kind `override`).\n\
+             Levels of variability (ADR-SYS-HPLE-002): one Configuration selects the features of every level of\n\
+             its catalogue. To consolidate another product line, name its Configuration in `subConfigurations:`;\n\
+             an upper feature's requires:/excludes: may name a lower-tier FeatureDef and is judged against the\n\
+             consolidated selections (E219/E220). `featureModel:` stays required (E201) and names the catalogue\n\
+             root; it does not scope validity. `satisfies:` on a Configuration is retired (W047).",
+        ),
+        "FeatureDef" => Some(
+            "Every variability link points from the user to the used (ADR-SYS-HPLE-002): an upper feature names\n\
+             the lower feature it needs with `requires:`/`excludes:` (or a `crossTreeConstraints:` entry), and a\n\
+             driving parameter names the parameters that take its value with `drives: [<FeatureDef>.<param>]`.\n\
+             The driven parameter takes the driver's value after its own binding and fixed `value:`, before its\n\
+             `default:`; its `range:` narrows it (E202, feature-check) and E229 checks the windows. E256 a\n\
+             malformed or unresolved entry (drives: stays in one model; a lower tier's parameter is bound with\n\
+             parameterBindings:), E257 two drivers, a fixed/derived/self-driven parameter or a cycle. The\n\
+             upward `bindTo:` on the driven parameter still works and is W256, naming the drives: to write.\n\
+             A requires:/excludes: may name a FeatureDef of a lower tier consolidated through\n\
+             subConfigurations: (peer qname, FEAT- id or mount path), unless its package's `exports:` leaves\n\
+             it out (E524). `contributesTo:` is retired (W047).",
         ),
         "Glossary" => Some(
             "A Glossary sheet carries many Terms in one file: a flat `terms:` list of `{name, definition, id?,\n\

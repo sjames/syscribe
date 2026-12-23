@@ -8,11 +8,16 @@
 ## DESCRIPTION
 Validates the feature model as a whole (separate from `validate`): requires/
 excludes resolution, dead/always-on optional features, circular derivedFrom,
-bindTo ranges, parameterConstraints, binding-time ordering, and orphan features
-(W024). It also reports configuration validity as `validate` does (E216-E220,
-E244: mandatory, group cardinality, parent, requires/excludes per Configuration).
+driven-parameter ranges (drives:, or a deprecated bindTo:; E202), parameterConstraints,
+binding-time ordering, and orphan features (W024). It also reports configuration
+validity as `validate` does (E216-E220, E244: mandatory, group cardinality, parent,
+requires/excludes per Configuration). A requires:/excludes: target that is a FeatureDef
+of a lower tier consolidated through subConfigurations: is not E212 and is judged
+against the consolidated Configurations' selections (E219/E220, ADR-SYS-HPLE-002).
 With --deep, runs SAT-backed analysis over the whole configuration space; its
-E225 is raised only for what the direct checks do not already report.
+E225 is raised only for what the direct checks do not already report, and also
+covers a cross-tier constraint (the consolidated selections are fixed facts; the
+lower feature trees are not explored).
 
 ## OPTIONS
     --deny <CODES>         Treat the listed warning codes as gate failures (exit 2);

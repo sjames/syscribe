@@ -7,6 +7,7 @@ featureModel: Features
 features:
   Features: true
   Features::Pack: true
+  Features::ActiveCooling: true
 subConfigurations: CONF-CELL-STD-001
 parameterBindings:
   Features::Cell.cycleLifeRating: 1000

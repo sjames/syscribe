@@ -50,6 +50,14 @@ parse the response (`ADR-SYS-GEN-002`, GH #592), so they cannot drift from the c
 
 ## Additive changes within 1.0
 
+- GH #618 (`ADR-SYS-HPLE-002`, `REQ-TRS-HPLE-008`): a provenance `source` may have `kind: "drives"`, with `from` the
+  driving parameter (`<FeatureDef qname>.<param>`) — a value a parameter takes from the parameter whose `drives:` names
+  it. It appears wherever `bindTo` does: `configure --json` and `show --json` provenance, `timeline`, `diff`, `export`
+  parameter rows, `params export` comments (`source: drives <driver>`) and `generator-request`
+  (`variability.parameters[].source`, with `decidedBy`/`stage` of the driver's binding, as for `bindTo`). `bindTo`
+  stays for a value propagated by a deprecated `bindTo:`; a `bindTo:` and a `drives:` stating the same edge report
+  `drives`. A generator that matches `source` exhaustively must accept `drives`. The `parameters` row fields a View
+  table may name gained `drives`.
 - GH #626 (`REQ-TRS-CFGVAL-014`): the `bind` report gained `override` — `{from, was, declared, closed}` when the
   written value overrides an inherited one (`declared`: the key is in `overrides:` after the write; `closed`: the
   ancestor is staged, so the change is `E754` and refused), else `null`. `bind --override` adds the key to

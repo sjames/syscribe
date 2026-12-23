@@ -909,7 +909,7 @@ impl Built {
 fn row_fields(rows: &str) -> &'static [&'static str] {
     match rows {
         "questions" => &["ref", "id", "text", "status", "recommended", "answer", "answeredBy", "answeredAt", "answerBy"],
-        "parameters" => &["key", "name", "type", "unit", "default", "value", "range", "bindingTime", "latestBindingTime", "derivedFrom", "bindTo", "description", "buildVar", "effectiveValue", "quantity", "feature"],
+        "parameters" => &["key", "name", "type", "unit", "default", "value", "range", "bindingTime", "latestBindingTime", "derivedFrom", "drives", "bindTo", "description", "buildVar", "effectiveValue", "quantity", "feature"],
         _ => &["quantity", "value"],
     }
 }
