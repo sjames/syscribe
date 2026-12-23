@@ -110,6 +110,8 @@ pub struct ActRun<'p> {
     firings: usize,
     trace: Vec<ActStep>,
     sent: Vec<Sent>,
+    /// The qualified names of the actions performed, transitively, in the order they started (GH #635).
+    performed: Vec<String>,
     cov: RefCell<ActCoverage>,
 }
 
@@ -147,6 +149,7 @@ impl<'p> ActRun<'p> {
             firings: 0,
             trace: Vec::new(),
             sent: Vec::new(),
+            performed: Vec::new(),
             cov: RefCell::new(ActCoverage::default()),
         }
     }
@@ -166,6 +169,11 @@ impl<'p> ActRun<'p> {
     }
     pub fn sent(&self) -> &[Sent] {
         &self.sent
+    }
+    /// The qualified names of the actions this run performed (`PerformAction`), callees of callees included, in the
+    /// order they started.
+    pub fn performed(&self) -> &[String] {
+        &self.performed
     }
     pub fn time(&self) -> f64 {
         self.time
@@ -593,7 +601,9 @@ impl<'p> ActRun<'p> {
                         child.set_input(&slot.name, v).map_err(|e| format!("sub-action '{}': {e}", s.name))?;
                     }
                 }
+                self.performed.push(cd.qname.clone());
                 child.run();
+                self.performed.extend(child.performed.iter().cloned());
                 match child.status {
                     Status::Error => return Err(format!("sub-action '{}' ({}): {}", s.name, cd.qname, child.error.clone().unwrap_or_default())),
                     Status::Waiting => return Err(format!("sub-action '{}': the called action {} waits for an event; a called action must complete", s.name, cd.qname)),

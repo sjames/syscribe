@@ -77,6 +77,13 @@ a score whose machine changed since, or that cannot be checked because the machi
     syscribe -m model_gti mutate TC-GTI-PROT-US-001 --config CONF-GTI-US-M3-001 --record
     syscribe -m model_gti requirement-coverage --config CONF-GTI-US-M3-001 --min-score 80
 
+A `remove-action` mutant of an `effect:`, `entryAction:`, `exitAction:` or `doAction:` that names an `ActionDef`
+without an executable body changes no state and no variable, so it survives every scenario that checks only states and
+variables and pulls the score down. Kill it with an action step, `Then action <A> ran` (also `did not run`, `ran <n>
+times`, `the actions <A>, <B> ran in this order`; see
+[State machines](state-machines.md#asserting-that-an-action-ran), GH #635) rather than with a variable that counts the
+calls, which puts something for the test into the machine.
+
 ## exec-coverage
 
     syscribe -m model_gti exec-coverage --config CONF-GTI-US-M3-001

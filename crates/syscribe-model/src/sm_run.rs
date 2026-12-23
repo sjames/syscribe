@@ -123,6 +123,9 @@ pub struct Run<'m> {
     pins: Vec<(usize, String, Pin)>,
     /// Injected fail-silent fault: the run handles nothing, fires nothing and sends nothing.
     silent: bool,
+    /// Every action the run ran, oldest first (GH #635): a behaviour reference by the qualified name it resolves to
+    /// (as written when it resolves to nothing), then the actions it performed.
+    ran: Vec<String>,
 }
 
 /// A value fault on one variable of a machine.
@@ -186,6 +189,7 @@ impl<'m> Run<'m> {
             outbox: Vec::new(),
             pins: Vec::new(),
             silent: false,
+            ran: Vec::new(),
         };
         for (name, v) in initial {
             if let Some(i) = m.variables.iter().position(|x| &x.name == name) {
@@ -217,6 +221,11 @@ impl<'m> Run<'m> {
     }
     pub fn trace(&self) -> &[Step] {
         &self.trace
+    }
+    /// The actions run so far, oldest first: each behaviour reference a transition effect, entry, exit or do action or
+    /// the initial effect ran (by qualified name), followed by the actions it performed (GH #635).
+    pub fn ran(&self) -> &[String] {
+        &self.ran
     }
     /// Append a note to the trace step with index `idx` (a no-op when there is none).
     pub fn annotate_step(&mut self, idx: usize, note: &str) {
@@ -1157,7 +1166,7 @@ impl<'m> Run<'m> {
 
     /// Run an executable `ActionDef` to completion on the machine's variables of the same names: its `in` and
     /// `inout` parameters are read from them, its `out` and `inout` values written back.
-    fn run_behavior(&mut self, prog: &crate::act_ir::ActionProgram, target: &str) -> R<(String, Vec<crate::act_run::Sent>)> {
+    fn run_behavior(&mut self, prog: &crate::act_ir::ActionProgram, target: &str) -> R<(String, Vec<crate::act_run::Sent>, Vec<String>)> {
         use crate::act_run::{ActOptions, ActRun, Status as AS};
         let mut ar = ActRun::new(prog, ActOptions::default());
         for slot in prog.defs[0].slots.iter().filter(|s| s.kind == "in" || s.kind == "inout") {
@@ -1177,7 +1186,7 @@ impl<'m> Run<'m> {
                 self.vars[i] = self.pinned(i, v);
             }
         }
-        Ok((format!("action {target} executed in {} firing(s)", ar.trace().len()), ar.sent().to_vec()))
+        Ok((format!("action {target} executed in {} firing(s)", ar.trace().len()), ar.sent().to_vec(), ar.performed().to_vec()))
     }
 
     /// Record a message in the trace and queue it for whoever composes the machine.
@@ -1192,7 +1201,9 @@ impl<'m> Run<'m> {
             match a {
                 Action::Behavior { target, .. } => match self.m.behaviors.get(target) {
                     Some(prog) => {
-                        let (note, sent) = self.run_behavior(prog, target)?;
+                        self.ran.push(self.m.behavior_qnames.get(target).cloned().unwrap_or_else(|| target.clone()));
+                        let (note, sent, performed) = self.run_behavior(prog, target)?;
+                        self.ran.extend(performed);
                         step.actions.push(note);
                         // an activity's SendActions leave the machine like its own `send:` effects (REQ-TRS-ACTSEND-001);
                         // the activity's event is `<port>/<event>` when it names a port
@@ -1204,7 +1215,10 @@ impl<'m> Run<'m> {
                             self.emit(event, via, m.values, step);
                         }
                     }
-                    None => step.actions.push(format!("behavior {target}")),
+                    None => {
+                        self.ran.push(self.m.behavior_qnames.get(target).cloned().unwrap_or_else(|| target.clone()));
+                        step.actions.push(format!("behavior {target}"));
+                    }
                 },
                 Action::Send { event, via, payload } => {
                     let mut vals = Vec::new();

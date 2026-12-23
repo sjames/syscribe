@@ -37,6 +37,26 @@ TestCase whose subject it is. The step vocabulary is closed; a step outside it i
     When  <duration> elapse[s]
     Then  <machine> is in state <state>
     Then  <boolean expression over the variables>
+    Then  action <A> ran                         (at least once)
+    Then  action <A> did not run
+    Then  action <A> ran <n> time[s]             (also `ran once`, `ran twice`; exactly that many)
+    Then  the actions <A>, <B>[, ...] ran in this order
+                                                 (each ran, in that sequence; others may run between)
+
+An action step judges the actions run since the latest `When`: since the first of the latest
+group of consecutive `When` steps (`And`/`But` after a `When` belong to it), so `When Open is
+injected / And 2 s elapses / Then action RingBell ran` sees both. Before the first `When` it sees
+the whole run, including the initial entry. Add `since the start` to any action step to judge
+the whole run instead (`Then action Request ran 2 times since the start`). An action runs each
+time the machine runs a behaviour reference: a transition `effect:`, an `entryAction:`,
+`exitAction:`, `doAction:` or `initialEffect:`, at any depth of nested states, and every
+`ActionDef` an executable action performs (`PerformAction`, transitively). A `doAction:` counts
+when its state is entered: the interpreter runs a do activity to completion on entry.
+`Given ... is in state` runs no action. `<A>` is the reference as written, its qualified name or
+its basic name; a name the machine never runs is an `error` listing the ones it runs (so a typo
+never passes `did not run`), and a basic name two actions share is an `error` naming both. A
+failure lists what ran in the window with counts (GH #635). These steps kill `mutate`'s
+`remove-action` mutants of behaviour references.
 
 A design value `{{Elem.attr}}` in a step line or an `Examples:` row, and in the machine's guards,
 `after:` timers, effects and initial values, is replaced by the attribute's current value before

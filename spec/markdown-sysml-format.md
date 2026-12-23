@@ -3616,6 +3616,32 @@ Feature: protection chain
     When 10 s elapses
 ```
 
+#### 8.12.9 Action steps in state-machine scenarios
+
+A scenario of a `TestCase` whose subject is a state machine (REQ-TRS-SMSCEN-001) may state which actions the machine ran (GH #635, REQ-TRS-SMSCEN-002). These are `Then` steps; as a `Given` or `When` step, with a count that is not a non-negative integer, or with an order list of fewer than two names they are `E886`.
+
+* `Then action <A> ran` — `<A>` ran at least once in the window.
+* `Then action <A> did not run` — `<A>` did not run in the window.
+* `Then action <A> ran <n> time[s]` (also `ran once`, `ran twice`) — `<A>` ran exactly `n` times in the window.
+* `Then the actions <A>, <B>[, …] ran in this order` (the last two may be joined by `and`) — each listed action ran in the window and they ran in the listed sequence; other actions may run between them.
+
+**Window.** A step judges the actions run since the first `When` step of the latest group of consecutive `When` steps (`And`/`But` continue the keyword before them, so `When X is injected` / `And 2 s elapses` is one group). Before the first `When` of a scenario the window is the whole run, including the actions of the initial entry. The suffix `since the start`, allowed on every form, makes the window the whole run.
+
+**What runs.** One run of an action is recorded each time the machine runs a behaviour reference: a transition `effect:`, an `entryAction:`, an `exitAction:`, a `doAction:` or the `initialEffect:`, in nested states at any depth, as the reference resolves (or as written when it resolves to nothing); when the referenced `ActionDef` is executable, each `ActionDef` it performs through a `PerformAction`, transitively, follows it in the order they start. A `doAction:` is recorded when its state is entered: the interpreter runs a do activity to completion on entry, so *ran* means *started and completed*. `Given <machine> is in state <state>` runs no action and records none.
+
+**Names.** `<A>` matches a recorded action when it equals the reference as written, the qualified name it resolves to, or a trailing `::`-separated part of that qualified name (the basic name). A name that matches no action the machine or its performed actions can run ends the scenario in an **error** listing the actions the machine runs, so a misspelt name never makes `did not run` pass; a name matching two or more qualified names is an **error** naming them. A step that does not hold makes the scenario **fail**, with the window and the actions run in it with their counts.
+
+These steps are the model-format capability `actionRanSteps` (`syscribe capabilities`; `W329`, `[syscribe] requires`). `mutate` needs no change for them: a `remove-action` mutant of a behaviour reference changes the recorded actions, so a scenario with an action step on it kills the mutant.
+
+```gherkin
+Scenario: a timeout asks again
+  Given Client is in state Waiting
+  When 2 s elapses
+  Then Client is in state Waiting
+  And action SendRequest ran
+  And action SendRequest ran 2 times since the start
+```
+
 ### 8.13 Allocation Elements
 
 #### 8.13.1 `AllocationDef`
@@ -8314,7 +8340,7 @@ argue for a `SafetyGoal`/parent `Argument`, discharged by `evidence`; `Assumptio
 | `E883` | Error | a `variables:` entry of a `StateDef` is malformed: not a mapping, no `name`, an invalid or duplicate name, or an initial `value` that does not evaluate (GH #277) |
 | `E884` | Error | a transition's or `initialEffect`'s `assign:` has a statement that is not `name := expression`, or assigns a name that is not a declared variable (GH #277) |
 | `E885` | Error | `internal:` on a transition is not a boolean, or an internal transition has a `target:` (GH #277) |
-| `E886` | Error | a `TestCase` whose `subject:` is an executable state machine has a Gherkin step outside the executable vocabulary (GH #280); for a composite also a malformed `Where`/`Except under` line, an `Except under` with no `Where` before it, a step naming an undeclared property, or a property named twice in one scope; for a state machine or action also any `Where`/`Except under` line (GH #342, §8.12.8) |
+| `E886` | Error | a `TestCase` whose `subject:` is an executable state machine has a Gherkin step outside the executable vocabulary (GH #280); for a composite also a malformed `Where`/`Except under` line, an `Except under` with no `Where` before it, a step naming an undeclared property, or a property named twice in one scope; for a state machine or action also any `Where`/`Except under` line (GH #342, §8.12.8); for a state machine also a malformed action step (`action <A> ran` as a `Given`/`When`, a count that is not a non-negative integer, an order list of fewer than two actions; GH #635, §8.12.9) |
 | `E887` | Error | an executable `ActionDef` has a wiring error: more than one `else` succession of a decision, an `else` that is not last, a decision with no outgoing succession, a decision guard not in the expression language, a `while`/`until` loop without `condition:`, `loopKind: for`, `loopKind: loop` (it never ends, GH #580), or an `AcceptAction` whose `after:` is not a non-negative duration (GH #276); also, on any `ActionDef`, executable or not, an operation call (`SendAction`/`PerformAction` with `operation:`) whose `timeout:` is not a non-negative duration (PI-SEQ-365#Q2) |
 | `E888` | Error | a plant declaration or wiring is malformed (needs the `fmi` feature): an `fmu:` with an unknown key, no `file`, a `kind` other than `cosimulation` or unusable `parameters`; a TestCase `plantStep` that is not a positive duration, `plants` that do not resolve to a Part with `fmu:`, or plants without a state-machine `subject:` (GH #291) |
 | `E889` | Error | a `plantConnections` entry is wrong (needs the `fmi` feature): it names an unknown plant variable or machine variable, reads an input or writes an output or a parameter, names two plants alike, has a unit dimension different from the FMU variable's, or uses an unsupported type (GH #291) |

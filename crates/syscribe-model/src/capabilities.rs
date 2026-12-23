@@ -189,6 +189,15 @@ pub const REGISTRY: &[Capability] = &[
         uses_config: Some(|t| has_key(t, "variability", &["residual_constraints", "residualConstraints"])),
         ..cap("residualConstraints", "0.67.0", &["config:[variability] residual_constraints"], "GH #632")
     },
+    Capability {
+        uses_element: Some(|e| e.frontmatter.element_type == Some(ElementType::TestCase) && crate::sm_scen::uses_action_steps(&e.doc)),
+        ..cap(
+            "actionRanSteps",
+            "0.67.0",
+            &["step:Then action <A> ran|did not run|ran <n> times", "step:Then the actions <A>, <B> ran in this order"],
+            "GH #635",
+        )
+    },
     // A change of meaning, not a key: nothing in a model shows it, so it is only ever named in `requires`.
     cap("effectiveSelection", "0.67.0", &["value:Configuration.features implied ancestors and mandatory members"], "GH #623"),
 ];

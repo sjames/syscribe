@@ -569,6 +569,199 @@ pub enum Cmd {
     Inject(String, Vec<(String, String)>),
     Elapse(String),
     Expect(String),
+    /// `Then action <A> ran …` / `Then the actions <A>, <B> ran in this order` (GH #635).
+    Ran { names: Vec<String>, check: RanCheck, since_start: bool },
+}
+
+/// What an action step says about the actions run in its window (GH #635).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum RanCheck {
+    /// At least once.
+    Ran,
+    NotRun,
+    /// Exactly this many times.
+    Times(usize),
+    /// Each listed action ran, in the listed sequence (others may run between them).
+    InOrder,
+}
+
+/// An action step (GH #635): `None` when `t` is not one (it is then read as another step or an expression), `Err` when
+/// it is one but malformed.
+fn parse_ran(kw: Kw, t: &str) -> Option<Result<Cmd, String>> {
+    let lower = t.to_ascii_lowercase();
+    let list = lower.starts_with("the actions ");
+    if !(list || lower.starts_with("action ")) || !(lower.contains(" ran") || lower.contains(" did not run")) {
+        return None;
+    }
+    Some((|| {
+        if kw != Kw::Then {
+            return Err("`action <A> ran` / `did not run` / `the actions <A>, <B> ran in this order` are Then steps".to_string());
+        }
+        let (body, since_start) = match lower.strip_suffix(" since the start") {
+            Some(b) => (&t[..b.len()], true),
+            None => (t, false),
+        };
+        let bl = body.to_ascii_lowercase();
+        let name_ok = |n: &str| !n.is_empty() && !n.contains(char::is_whitespace);
+        if list {
+            let Some(rest) = bl.strip_suffix(" ran in this order").map(|r| &body["the actions ".len()..r.len()]) else {
+                return Err("`the actions <A>, <B>[, …] ran in this order [since the start]`".into());
+            };
+            let mut names = Vec::new();
+            for part in rest.split(',') {
+                let part = part.trim();
+                // `A, B and C` reads like `A, B, C`
+                let pieces: Vec<&str> = match part.split_once(" and ") {
+                    Some((a, b)) => vec![a.trim(), b.trim()],
+                    None => vec![part],
+                };
+                for n in pieces {
+                    if !name_ok(n) {
+                        return Err(format!("'{n}' is not an action name"));
+                    }
+                    names.push(n.to_string());
+                }
+            }
+            if names.len() < 2 {
+                return Err("`the actions … ran in this order` lists at least two actions; for one write `action <A> ran`".into());
+            }
+            return Ok(Cmd::Ran { names, check: RanCheck::InOrder, since_start });
+        }
+        let rest = &body["action ".len()..];
+        let rl = rest.to_ascii_lowercase();
+        if let Some(n) = rl.strip_suffix(" did not run").map(|x| rest[..x.len()].trim()) {
+            return if name_ok(n) { Ok(Cmd::Ran { names: vec![n.to_string()], check: RanCheck::NotRun, since_start }) } else { Err(format!("'{n}' is not an action name")) };
+        }
+        let (n, tail) = match find_unquoted(&rl, " ran") {
+            Some(i) if rl[i + 4..].is_empty() || rl[i + 4..].starts_with(' ') => (rest[..i].trim(), rest[i + 4..].trim()),
+            _ if rl == "ran" || rl.starts_with("ran ") => ("", ""),
+            _ => return Err("`action <A> ran [once | twice | <n> time[s]] [since the start]` or `action <A> did not run`".into()),
+        };
+        if !name_ok(n) {
+            return Err(if n.is_empty() { "`action … ran` needs an action name".into() } else { format!("'{n}' is not an action name") });
+        }
+        let tl = tail.to_ascii_lowercase();
+        let check = match tl.as_str() {
+            "" => RanCheck::Ran,
+            "once" => RanCheck::Times(1),
+            "twice" => RanCheck::Times(2),
+            _ => match tl.strip_suffix(" times").or_else(|| tl.strip_suffix(" time")).map(|k| k.trim().parse::<usize>()) {
+                Some(Ok(k)) => RanCheck::Times(k),
+                _ => return Err(format!("`{tail}` is not a count: write `once`, `twice` or `<n> time[s]` with a non-negative integer")),
+            },
+        };
+        Ok(Cmd::Ran { names: vec![n.to_string()], check, since_start })
+    })())
+}
+
+/// Whether a TestCase body has an action step (GH #635): the use the `actionRanSteps` capability detects.
+pub fn uses_action_steps(doc: &str) -> bool {
+    doc.contains(" ran") && extract_scenarios(doc).iter().flat_map(|sc| sc.steps.iter()).any(|st| matches!(parse_ran(st.kw, &st.text), Some(Ok(_))))
+}
+
+/// The actions a machine can run, for matching an action step's names (GH #635): each as the qualified name it is
+/// recorded under in [`crate::sm_run::Run::ran`], with the names it answers to (the reference as written, then the
+/// qualified name).
+fn action_catalog(m: &Machine) -> Vec<(String, Vec<String>)> {
+    let mut out: Vec<(String, Vec<String>)> = Vec::new();
+    let mut add = |id: String, alias: String| match out.iter_mut().find(|(x, _)| *x == id) {
+        Some((_, a)) => {
+            if !a.contains(&alias) {
+                a.push(alias)
+            }
+        }
+        None => out.push((id.clone(), if alias == id { vec![id] } else { vec![alias, id] })),
+    };
+    let mut acts: Vec<&crate::ir::Action> = m.initial_actions.iter().collect();
+    for s in &m.states {
+        acts.extend(s.entry.iter().chain(s.exit.iter()));
+    }
+    for t in &m.transitions {
+        acts.extend(t.actions.iter());
+    }
+    for a in acts {
+        if let crate::ir::Action::Behavior { target, .. } = a {
+            add(m.behavior_qnames.get(target).cloned().unwrap_or_else(|| target.clone()), target.clone());
+        }
+    }
+    for prog in m.behaviors.values() {
+        for d in &prog.defs {
+            add(d.qname.clone(), d.qname.clone());
+        }
+    }
+    out
+}
+
+/// The recorded action `name` means: one entry of the catalog, or why it cannot be judged.
+fn resolve_action<'c>(catalog: &'c [(String, Vec<String>)], name: &str) -> Result<&'c str, String> {
+    let suffix = format!("::{name}");
+    let hits: Vec<&str> = catalog.iter().filter(|(_, aliases)| aliases.iter().any(|a| a == name || a.ends_with(&suffix))).map(|(id, _)| id.as_str()).collect();
+    match hits.as_slice() {
+        [one] => Ok(one),
+        [] => Err(format!(
+            "the machine runs no action '{name}'; it runs {}",
+            if catalog.is_empty() { "no action at all".to_string() } else { catalog.iter().map(|(id, _)| short_name(catalog, id)).collect::<Vec<_>>().join(", ") }
+        )),
+        _ => Err(format!("'{name}' names {} actions: {}; write the qualified name", hits.len(), hits.join(", "))),
+    }
+}
+
+/// An action's name as a message shows it: its basic name, or its qualified name when another action shares it.
+fn short_name(catalog: &[(String, Vec<String>)], id: &str) -> String {
+    let base = id.rsplit("::").next().unwrap_or(id);
+    let shared = catalog.iter().filter(|(x, _)| x.rsplit("::").next().unwrap_or(x) == base).count() > 1;
+    if shared { id.to_string() } else { base.to_string() }
+}
+
+fn times(n: usize) -> String {
+    format!("{n} time{}", if n == 1 { "" } else { "s" })
+}
+
+/// Judge an action step over the actions run in its window: `Ok(None)` holds, `Ok(Some(why))` does not, `Err` cannot
+/// be judged (an unknown or ambiguous action).
+fn judge_ran(m: &Machine, log: &[String], window: &str, names: &[String], check: RanCheck) -> Result<Option<String>, String> {
+    let catalog = action_catalog(m);
+    let ids = names.iter().map(|n| resolve_action(&catalog, n)).collect::<Result<Vec<&str>, String>>()?;
+    let count = |id: &str| log.iter().filter(|x| x.as_str() == id).count();
+    let ran_list = || {
+        let mut seen: Vec<(&str, usize)> = Vec::new();
+        for x in log {
+            match seen.iter_mut().find(|(y, _)| y == x) {
+                Some((_, k)) => *k += 1,
+                None => seen.push((x.as_str(), 1)),
+            }
+        }
+        if seen.is_empty() {
+            "no action ran".to_string()
+        } else {
+            format!("ran: {}", seen.iter().map(|(x, k)| format!("{} ({})", short_name(&catalog, x), times(*k))).collect::<Vec<_>>().join(", "))
+        }
+    };
+    let shown = |i: usize| short_name(&catalog, ids[i]);
+    Ok(match check {
+        RanCheck::Ran if count(ids[0]) == 0 => Some(format!("action {} did not run {window}; {}", shown(0), ran_list())),
+        RanCheck::NotRun if count(ids[0]) > 0 => Some(format!("action {} ran {} {window}", shown(0), times(count(ids[0])))),
+        RanCheck::Times(k) if count(ids[0]) != k => Some(format!("expected action {} to run {} {window}, it ran {}; {}", shown(0), times(k), times(count(ids[0])), ran_list())),
+        RanCheck::InOrder => {
+            let mut next = 0;
+            for x in log {
+                if next < ids.len() && x == ids[next] {
+                    next += 1;
+                }
+            }
+            if next == ids.len() {
+                None
+            } else {
+                let seq: Vec<String> = log.iter().map(|x| short_name(&catalog, x)).collect();
+                Some(format!(
+                    "the actions {} did not run in this order {window}; the actions ran in the order: {}",
+                    (0..ids.len()).map(shown).collect::<Vec<_>>().join(", "),
+                    if seq.is_empty() { "(none)".to_string() } else { seq.join(", ") }
+                ))
+            }
+        }
+        _ => None,
+    })
 }
 
 pub(crate) fn split_top(s: &str) -> Vec<String> {
@@ -607,6 +800,9 @@ pub(crate) fn split_top(s: &str) -> Vec<String> {
 pub fn parse_step(kw: Kw, text: &str) -> Result<Cmd, String> {
     let t = text.trim();
     let lower = t.to_ascii_lowercase();
+    if let Some(r) = parse_ran(kw, t) {
+        return r;
+    }
     if let Some(i) = find_unquoted(&lower, " is in state ") {
         if kw == Kw::When {
             return Err("`is in state` is a Given or Then step".into());
@@ -810,13 +1006,32 @@ pub fn run_scenario_with(machine: &Machine, sc: &Scenario, opts: &Options, plant
         let why = if sc.title.ends_with("[no examples]") { "the Scenario Outline has no Examples rows" } else { "the scenario has no steps" };
         return done(&run, Status::Error, Some(why.to_string()));
     }
+    // the actions an action step judges (GH #635): those run since the first of the latest consecutive When steps
+    // (the whole run before the first When)
+    let (mut window, mut opened_by, mut prev_kw): (usize, Option<usize>, Option<Kw>) = (0, None, None);
     for (i, st) in sc.steps.iter().enumerate() {
         let label = format!("step {} (`{}`)", i + 1, steps[i]);
+        if st.kw == Kw::When && prev_kw != Some(Kw::When) {
+            window = run.ran().len();
+            opened_by = Some(i);
+        }
+        prev_kw = Some(st.kw);
         let cmd = match parse_step(st.kw, &st.text) {
             Ok(c) => c,
             Err(e) => return done(&run, Status::Error, Some(format!("{label}: {e}"))),
         };
         let applied: Result<(), String> = match &cmd {
+            Cmd::Ran { names, check, since_start } => {
+                let (log, what) = match (since_start, opened_by) {
+                    (false, Some(w)) => (&run.ran()[window..], format!("since `{}`", steps[w])),
+                    _ => (run.ran(), "since the start".to_string()),
+                };
+                match judge_ran(machine, log, &what, names, *check) {
+                    Ok(None) => Ok(()),
+                    Ok(Some(why)) => return done(&run, Status::Fail, Some(format!("{label}: {why}"))),
+                    Err(e) => Err(e),
+                }
+            }
             Cmd::InState(s) => run.force(s),
             Cmd::Set(var, e) => const_value(&run, e).and_then(|v| {
                 run.set(var, v);

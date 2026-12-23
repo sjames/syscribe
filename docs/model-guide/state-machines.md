@@ -214,6 +214,44 @@ A timer belongs to one activation of its state. Leaving the state cancels it, ev
 
 Virtual time is kept on a grid of one nanosecond, so a delay split into parts (`99 ms` then `1 ms`) reaches a timer exactly like the whole (`100 ms`) at any absolute time; durations finer than 1 ns are rounded.
 
+### Asserting that an action ran
+
+A scenario can say that the machine ran an action, which a state or a variable cannot show when the action has no
+executable body (GH #635, REQ-TRS-SMSCEN-002):
+
+```gherkin
+Scenario: a timeout asks again
+  Given Client is in state Waiting
+  When 2 s elapses
+  Then Client is in state Waiting
+  And action SendRequest ran
+  And action SendRequest ran 2 times since the start
+  And the actions CancelTimer, SendRequest ran in this order
+```
+
+| Step | Holds when |
+|---|---|
+| `Then action <A> ran` | `<A>` ran at least once in the window |
+| `Then action <A> did not run` | `<A>` did not run in the window |
+| `Then action <A> ran <n> time[s]` (`once`, `twice`) | `<A>` ran exactly `n` times in the window |
+| `Then the actions <A>, <B>[, …] ran in this order` | each ran in the window, in that sequence; other actions may run between them |
+
+**The window** is the actions run since the first of the latest group of consecutive `When` steps: `When Open is
+injected` followed by `And 2 s elapses` is one stimulus, and a `Then` after them sees what both ran. Before the first
+`When` the window is the whole run, including the initial state's entry actions. `since the start` after any action step
+widens it to the whole run, which is how a scenario counts calls across several stimuli.
+
+**What counts** is every behaviour reference the machine runs: a transition `effect:`, an `entryAction:`, an
+`exitAction:`, a `doAction:` and the `initialEffect:`, in nested states at any depth, and each `ActionDef` that an
+executable action performs (`PerformAction`), transitively, in the order they start. A `doAction:` counts when its
+state is entered, because the interpreter runs a do activity to completion on entry; an interrupted do activity is not
+modelled. `Given … is in state …` sets the state without running actions, so it records none.
+
+**Names.** `<A>` is the reference as written in the machine, the qualified name it resolves to, or its basic name. A name
+the machine never runs is an `error` that lists the actions it runs, so a misspelt name never passes `did not run`; a
+basic name two actions share is an `error` that names both qualified names. A failing step lists the actions run in the
+window with their counts. These steps are what kills a `remove-action` mutant of a behaviour reference in `mutate`.
+
 ### Strict mode
 
 `simulate --strict` turns silent tie-breaking into errors, so a run that depends on document order cannot pass unnoticed:

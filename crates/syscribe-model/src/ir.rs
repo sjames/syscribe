@@ -153,6 +153,10 @@ pub struct Machine {
     pub behaviors: std::collections::BTreeMap<String, crate::act_ir::ActionProgram>,
     pub states: Vec<State>,
     pub transitions: Vec<Transition>,
+    /// Every behaviour reference as written → the qualified name of the element it resolves to (GH #635): what a
+    /// scenario's `Then action <A> ran` matches. Not part of the IR's identity, so not serialised (or hashed).
+    #[serde(skip)]
+    pub behavior_qnames: std::collections::BTreeMap<String, String>,
 }
 
 impl Machine {
@@ -575,6 +579,7 @@ pub fn lower_with(elements: &[RawElement], resolver: &Resolver, target: &str) ->
 
     // Behaviour references that name an executable ActionDef are lowered; they run when reached.
     let mut behaviors = std::collections::BTreeMap::new();
+    let mut behavior_qnames = std::collections::BTreeMap::new();
     {
         let mut targets: Vec<String> = Vec::new();
         let mut collect = |acts: &[Action]| {
@@ -596,6 +601,7 @@ pub fn lower_with(elements: &[RawElement], resolver: &Resolver, target: &str) ->
         }
         for t in targets {
             let Some(el) = resolver.resolve_ref(elements, &t) else { continue };
+            behavior_qnames.insert(t.clone(), el.qualified_name.clone());
             if !matches!(el.frontmatter.element_type, Some(ElementType::ActionDef) | Some(ElementType::Action)) {
                 continue;
             }
@@ -622,6 +628,7 @@ pub fn lower_with(elements: &[RawElement], resolver: &Resolver, target: &str) ->
         behaviors,
         states: cx.states,
         transitions,
+        behavior_qnames,
     };
     // the types are checked even when other diagnostics exist, so one W933 does not hide an E935 elsewhere
     diags.extend(crate::typecheck::machine_diags(&m));

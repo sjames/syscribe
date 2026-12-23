@@ -50,3 +50,26 @@ fn empty_scenarios_and_outlines_without_rows_are_findings() {
     let f = vocabulary_findings(&fenced("  Scenario: empty\n\n  Scenario Outline: none\n    Then n == <v>\n"));
     assert_eq!(f.len(), 2, "{f:?}");
 }
+
+/// REQ-TRS-SMSCEN-002 (GH #635): the action step forms and what stays an expression.
+#[test]
+fn action_steps_parse_and_leave_expressions_alone() {
+    use syscribe_model::sm_scen::RanCheck;
+    let ran = |names: &[&str], check, since_start| Ok(Cmd::Ran { names: names.iter().map(|s| s.to_string()).collect(), check, since_start });
+    assert_eq!(parse_step(Kw::Then, "action RingBell ran"), ran(&["RingBell"], RanCheck::Ran, false));
+    assert_eq!(parse_step(Kw::Then, "action Pkg::RingBell did not run since the start"), ran(&["Pkg::RingBell"], RanCheck::NotRun, true));
+    assert_eq!(parse_step(Kw::Then, "action A ran 3 times"), ran(&["A"], RanCheck::Times(3), false));
+    assert_eq!(parse_step(Kw::Then, "action A ran 1 time since the start"), ran(&["A"], RanCheck::Times(1), true));
+    assert_eq!(parse_step(Kw::Then, "action A ran once"), ran(&["A"], RanCheck::Times(1), false));
+    assert_eq!(parse_step(Kw::Then, "action A ran twice"), ran(&["A"], RanCheck::Times(2), false));
+    assert_eq!(parse_step(Kw::Then, "the actions A, B and C ran in this order"), ran(&["A", "B", "C"], RanCheck::InOrder, false));
+    for bad in ["action A ran -1 times", "action A ran often", "the actions A ran in this order", "action ran", "action A B ran", "the actions A, B ran"] {
+        assert!(parse_step(Kw::Then, bad).is_err(), "{bad}");
+    }
+    assert!(parse_step(Kw::When, "action A ran").is_err());
+    assert!(parse_step(Kw::Given, "action A did not run").is_err());
+    // a variable that happens to be called `action`, or a name that starts with it, is still an expression
+    assert_eq!(parse_step(Kw::Then, "action == 2"), Ok(Cmd::Expect("action == 2".into())));
+    assert_eq!(parse_step(Kw::Then, "action_ran == 1"), Ok(Cmd::Expect("action_ran == 1".into())));
+    assert!(matches!(parse_step(Kw::Given, "action is 3"), Ok(Cmd::Set(..))));
+}

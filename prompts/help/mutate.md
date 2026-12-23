@@ -18,6 +18,12 @@ source with the same trigger; lose a `SendAction` inside an `ActionDef` that a t
 state runs (`remove-send`, attributed to whatever runs the activity: in a composite these sends
 are the messages between machines).
 
+A `remove-action` mutant of a behaviour reference (an `effect:`, `entryAction:`, `exitAction:`
+or `doAction:` naming an `ActionDef`) changes no state or variable when the `ActionDef` has no
+executable body, so only an action step can kill it: `Then action <A> ran` (see `syscribe help
+simulate`, GH #635). To catch an action that must run again after a timeout or a retry, count
+it: `Then action <A> ran 2 times since the start`.
+
 A mutant is **killed** when any scenario then fails or errors, **survived** when none does,
 and **not exercised** when its traces are identical to the original's and no scenario ever
 reaches the mutated element (reported separately and never counted: a property-style suite
