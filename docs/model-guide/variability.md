@@ -469,6 +469,25 @@ syscribe -m model/ feature-check --deep --prove <dir>   # DIMACS CNF of each UNS
 syscribe -m model/ configure <Configuration>    # partial selection → forced/free features
 ```
 
+### `sample` — which feature interactions no product contains
+
+Most defects in a product line come from a few features interacting, and the authored Configurations usually contain only some of the valid combinations. `sample` measures it and closes the gap (`ADR-SYS-SAMPLE-001`):
+
+```bash
+syscribe -m model/ sample                     # pairs (t = 2): covered by the authored Configurations, uncovered, and proposals
+syscribe -m model/ sample --t 3 --json        # triples, machine-readable
+syscribe -m model/ sample --write Configurations/Sampled   # write the proposals as draft CONF-SAMPLE-* Configurations
+syscribe -m model/ sample --base CONF-X       # decide only what CONF-X (staged or consolidating) leaves open
+```
+
+- **Universe** — the concrete features that are selected in some valid product and not in another; core, dead, abstract and `retired` features are left out. A tuple counts only when some valid product contains it.
+- **Authored coverage** — every complete, non-`retired` Configuration that is a valid product counts, drafts included; each one skipped is listed with the reason.
+- **Proposals** — valid products, generated one at a time, each covering tuples nothing else covers; together they complete the coverage. The same seed (`--seed`, default 0) gives the same output. A proposal binds a required parameter with no default to a bound of its range, or a value that satisfies `parameterConstraints:`; one that no value fixes is dropped and listed.
+- **`newSlices`** — per proposal, how many TestCases its product would actually verify differently from every authored one. `0` means the new interactions are observed by no test.
+- **Writing** — `--write` goes through the guarded write: draft files, tagged `sampled`, the command and seed in the body. Review them and approve the ones to keep. A second run proposes nothing.
+
+To make CI report the gap, set `interaction_coverage = 2` under `[variability]` in `.syscribe.toml`: `validate` then warns `W255` while the non-draft Configurations leave valid pairs uncovered (`--deny W255` to fail the build). Drafts written by `sample --write` do not satisfy it until they are approved.
+
 ### Discoverability
 
 Four read-only commands answer "what can vary, what does each feature gate, and why is this element in this product?"

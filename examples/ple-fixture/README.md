@@ -24,3 +24,27 @@ syscribe -m examples/ple-fixture/model validate
 syscribe -m examples/ple-fixture/model propagate --select Features::Camera=true
 syscribe capabilities --json     # gate on this first: version and features
 ```
+
+## Which feature pairs no product covers (`sample`)
+
+`sample` (`ADR-SYS-SAMPLE-001`) counts the valid pairs of feature decisions the Configurations contain and
+proposes valid Configurations for the rest. It is read-only unless `--write` is given, so the fixture's
+`validate` output and `EXPECTED.json` stay as they are.
+
+```bash
+syscribe -m examples/ple-fixture/model sample
+# Universe: 7 feature(s) ...
+# Valid 2-tuples: 79 of 84 candidate(s) (5 in no valid product)
+# Covered by the authored Configurations: 41 of 79 (51.9 %) by 3 Configuration(s): ...
+# Not counted: CONF-PLF-BUILD-001 (staged with open features)
+# ## Proposals (5) ...  each binds Propulsion.motorKV (required, no default) to its lower bound
+# Coverage with the proposals: 79 of 79 (100.0 %)
+
+syscribe -m examples/ple-fixture/model sample --base CONF-PLF-BUILD-001
+# only what the compile-stage Configuration leaves open (Camera, Cellular, Wifi, Logging): 23 valid pairs,
+# 4 proposals, each a child `derivedFrom: CONF-PLF-BUILD-001`
+```
+
+To try `--write`, copy the fixture first: the written draft Configurations would change the fixture's
+`EXPECTED.json` output. `[variability] interaction_coverage = 2` in a `.syscribe.toml` makes `validate` warn
+`W255` while the non-draft Configurations leave valid pairs uncovered.

@@ -1790,6 +1790,15 @@ $ syscribe -m model/ configure <Configuration> --stage <stage> [--json]
 
 `residual` lists every feature and parameter with a binding window that the Configuration's effective selection and bindings do not decide, grouped by the stage each can next be bound at and by that stage's `binder`; items no later stage can bind (a window that closed before or closes exactly at the Configuration's stage, or an item decided before `runtime`) are listed apart as closed, exactly the items the resolved variability contract calls closed, and each applicable `parameterConstraints:` entry is shown as `satisfied`, `violated` or `undetermined` on the partial binding (MCP equivalent: the read-only `residual` tool). For a staged Configuration it also lists the constraints the open choices can break — feature rules found by the SAT solver and `parameterConstraints:` entries by range reasoning, each with one example combination or as `unknown` — which the running system has to enforce (`REQ-TRS-BT-041`; `--json`: `breakable[]`). `[variability] residual_constraints = true` in `.syscribe.toml` makes `validate` warn `W756` for a staged, non-draft Configuration that has one. `configure --stage` restricts the forced/free report to features whose window contains the stage. See `ADR-SYS-BT-001` and spec §9.8.
 
+### Which feature interactions no product contains (`sample`)
+
+```
+$ syscribe -m model/ sample [--t 1|2|3] [--seed N] [--base <Configuration>] [--max-configs N]
+                            [--write <dir>] [--id-prefix CONF-<AREA>] [--no-slices] [--json]
+```
+
+`sample` reports how many valid t-tuples of feature decisions (default `t = 2`: every pair of features, each selected or not, that some valid product contains) the authored Configurations cover, lists the uncovered ones, and proposes valid Configurations that cover the rest, one product at a time (IncLing/YASA style, on the same SAT encoding as `feature-check --deep`). The universe is the concrete features that vary between valid products, without `retired` ones. Output is deterministic for a seed (default 0). Each proposal binds the required parameters that have no default, satisfying `parameterConstraints:`, and reports `newSlices`, the TestCases whose verification slice it changes (`--no-slices` skips it). `--base <CONF>` samples only what an approved staged or consolidating Configuration leaves open and proposes children `derivedFrom:` it; a model with cross-tier `requires:`/`excludes:` needs it. `--write <dir>` (inside the model) writes the proposals as draft `CONF-SAMPLE-*` Configurations tagged `sampled` through the guarded write, and writes nothing (exit 1) if any proposal was dropped or would add an error. `t` above 3 or more than 10 000 000 candidate tuples is refused. `[variability] interaction_coverage = <t>` in `.syscribe.toml` makes `validate` warn `W255` while the non-draft Configurations leave valid t-tuples uncovered. See `syscribe help sample`, spec §9.11.1 and `ADR-SYS-SAMPLE-001`.
+
 ### The coverage grid at a binding stage (`matrix --stage`)
 
 ```

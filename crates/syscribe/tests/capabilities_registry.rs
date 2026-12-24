@@ -56,6 +56,7 @@ const BACKFILL: &[(&str, &str)] = &[
     ("parameterDerivedFrom", "0.61.0"),
     ("calculationBuildVar", "0.61.0"),
     ("amendments", "0.59.0"),
+    ("interactionCoverage", "0.68.0"),
 ];
 
 #[test]

@@ -23,5 +23,6 @@ tags:
 
 **Acceptance criteria:**
 - On `model_gti/` with `--t 2`, every proposal validates with `validate --config` once written, and the union with the authored Configurations covers all 299 valid pairs.
-- Two runs with seed 0, one on Linux and one on another platform in CI, give byte-identical `--json` output.
+- Two runs with seed 0 on the same model give byte-identical `--json` output; the generator uses no hash-ordered collection, no clock and no platform-dependent random source.
+- On random feature models of 4 to 8 features with `t` from 1 to 3, the reported valid and covered counts equal a brute-force count over `feature-check --enumerate`, and every proposal is one of the enumerated products.
 - On `examples/ple-fixture` with `--t 2`, no more than 10 proposals are made.

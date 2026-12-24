@@ -532,6 +532,15 @@ impl Slicer {
     }
 }
 
+/// The verification slice (rule 1, without per-record members) of every TestCase in the projection of Configuration
+/// `cfg`, by canonical id: the hash [`slice_hash`] gives it. `cfg` must be an element of `full`. Used by `sample` to
+/// count the tests whose slice a proposed product changes (`ADR-SYS-SAMPLE-001` decision 9); nothing is stored.
+pub fn slice_hashes(full: &[RawElement], cfg: &RawElement) -> BTreeMap<String, String> {
+    let slicer = Slicer::new(full, cfg);
+    let tcs: Vec<String> = slicer.view.iter().filter(|e| e.frontmatter.element_type == Some(ElementType::TestCase)).map(canonical).collect();
+    tcs.into_iter().filter_map(|tc| slicer.slice(&tc, &[]).map(|s| (tc, slice_hash(&s.members)))).collect()
+}
+
 fn record_env(r: &ResultRecord) -> Option<String> {
     r.provenance.as_ref().and_then(|p| p.environment.clone())
 }

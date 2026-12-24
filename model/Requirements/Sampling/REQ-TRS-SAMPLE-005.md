@@ -22,5 +22,6 @@ With `--base <CONF>`, `syscribe sample` shall take as its universe the features 
 4. {#authored} **Authored children.** The complete Configurations derived from `<CONF>` count as covering.
 
 **Acceptance criteria:**
-- On `examples/staged-configuration` with `--base CONF-UAV-DEPLOY-001`, every proposal derives from the base, decides no feature the base decided, and validates once written.
+- On `examples/ple-fixture` with `--base CONF-PLF-BUILD-001`, every proposal derives from the base, decides no feature the base decided, raises no error once written, and a second run proposes nothing.
+- With a consolidating base on the vehicle tier, a vehicle feature that `excludes:` a feature the consolidated pack selects is deselected in every proposal.
 - On `examples/hple-multitier/vehicle/model` (where `Towing` requires the battery-pack tier's `FEAT-PACK-ACTIVE-COOLING`), `sample --t 2` without `--base` exits 1 naming that constraint, and with `--base CONF-VEHICLE-STD-001` it succeeds.

@@ -93,6 +93,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("link-types", include_str!("../../../prompts/help/link-types.md")),
             ("binding-times", include_str!("../../../prompts/help/binding-times.md")),
             ("residual", include_str!("../../../prompts/help/residual.md")),
+            ("sample", include_str!("../../../prompts/help/sample.md")),
             ("params", include_str!("../../../prompts/help/params.md")),
             ("meta", include_str!("../../../prompts/help/meta.md")),
             ("budgets", include_str!("../../../prompts/help/budgets.md")),

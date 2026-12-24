@@ -24,4 +24,4 @@ tags:
 - `--t 4` is a usage error with exit status 1.
 - A synthetic catalogue of 500 independent optional features with `--t 3` is refused, naming 500 and the candidate count.
 - With `--max-configs 1` on `model_gti/`, one proposal is made and the remaining uncovered pairs are listed.
-- On `examples/evidence-transfer`, a proposal whose products differ from an authored one only in features that gate no element has `newSlices` 0.
+- On a copy of `examples/evidence-transfer` with one added optional feature that gates no element, every proposal has `newSlices` 0.

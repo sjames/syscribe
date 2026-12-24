@@ -53,6 +53,7 @@ mod params;
 mod preview;
 mod propagate;
 mod residual;
+mod sample;
 mod linkreview;
 mod linktypes;
 mod usertypes;
@@ -1261,6 +1262,13 @@ fn main() {
                     std::process::exit(2);
                 };
                 let code = residual::cmd_residual(&elems, conf, json);
+                if code != 0 {
+                    std::process::exit(code);
+                }
+            }
+            "sample" => {
+                // GH #620, ADR-SYS-SAMPLE-001 — t-wise interaction coverage and proposals. Writes only with --write.
+                let code = sample::cmd_sample(model_root, &elems, &vcfg, subcommand_args.get(1..).unwrap_or(&[]));
                 if code != 0 {
                     std::process::exit(code);
                 }

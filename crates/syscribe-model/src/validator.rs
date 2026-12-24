@@ -7737,6 +7737,13 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
     if config.variability.residual_constraints && !config.projected {
         findings.extend(crate::late_bound::findings(elements));
     }
+    // W255 — opt-in (`[variability] interaction_coverage = <t>`): valid t-tuples of feature decisions that no
+    // non-draft complete Configuration covers (GH #620, ADR-SYS-SAMPLE-001 question 7, REQ-TRS-SAMPLE-007). Once per
+    // model; not in the `--config` lens, which sees one product.
+    if let (Some(t), false) = (config.variability.interaction_coverage, config.projected) {
+        let cfg_file = config.model_root.as_ref().map(|r| r.join(".syscribe.toml").display().to_string()).unwrap_or_else(|| ".syscribe.toml".to_string());
+        findings.extend(crate::sampling::gate_findings(elements, t, &cfg_file));
+    }
     // E751–E755 — staged Configurations (REQ-TRS-BT-011..014); E752/E756/E757 for parameters
     // are raised in `parameter_binding_findings` above.
     findings.extend(crate::staging::staged_configuration_findings(elements));

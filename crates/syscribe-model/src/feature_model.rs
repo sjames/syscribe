@@ -2061,6 +2061,47 @@ fn build_encoding(fdefs: &[&RawElement]) -> Encoding {
     Encoding { var_of, names, files, parent, optional, cons, is_abstract, retired }
 }
 
+/// The Boolean feature layer as the t-wise sampler reads it (`ADR-SYS-SAMPLE-001`): the clause encoding every
+/// solver-backed analysis uses ([`build_encoding`], retirements included), and the tree facts the sampler needs to
+/// write a `features:` map the effective selection closes.
+pub struct FeatureSpace {
+    /// Every `FeatureDef`, by qualified name, sorted; variable `i` is `names[i]`.
+    pub names: Vec<String>,
+    pub var_of: HashMap<String, usize>,
+    pub cnf: Cnf,
+    pub is_abstract: HashSet<String>,
+    pub retired: HashSet<String>,
+    pub parent: HashMap<String, Option<String>>,
+    pub children: HashMap<String, Vec<String>>,
+    /// Mandatory members (`mandatory: true`, or the legacy `groupKind: mandatory`).
+    pub mandatory: HashSet<String>,
+    /// The package the root features live in, for a new Configuration's `featureModel:`.
+    pub catalogue: String,
+}
+
+/// The [`FeatureSpace`] of `elements`; `None` when it declares no `FeatureDef`. The caller applies the size guard
+/// ([`MAX_DEEP_FEATURES`]) before asking.
+pub fn feature_space(elements: &[RawElement]) -> Option<FeatureSpace> {
+    let fdefs: Vec<&RawElement> = elements.iter().filter(|e| is(e, ElementType::FeatureDef)).collect();
+    if fdefs.is_empty() {
+        return None;
+    }
+    let enc = build_encoding(&fdefs);
+    let (_, children) = feature_parents(&fdefs);
+    let mandatory = fdefs.iter().filter(|e| is_mandatory_member(e)).map(|e| e.qualified_name.clone()).collect();
+    Some(FeatureSpace {
+        cnf: enc.cnf(),
+        catalogue: feature_model_package(&enc),
+        names: enc.names,
+        var_of: enc.var_of,
+        is_abstract: enc.is_abstract,
+        retired: enc.retired,
+        parent: enc.parent,
+        children,
+        mandatory,
+    })
+}
+
 /// A feature rule that the open choices of a staged Configuration can break (`REQ-TRS-BT-041`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct OpenRuleBreak {

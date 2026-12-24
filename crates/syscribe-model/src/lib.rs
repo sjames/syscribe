@@ -49,6 +49,7 @@ pub mod cross_tier;
 pub mod drives;
 pub mod exports;
 pub mod feature_model;
+pub mod sampling;
 pub mod feature_keys;
 pub mod feature_tree;
 pub mod frontmatter;

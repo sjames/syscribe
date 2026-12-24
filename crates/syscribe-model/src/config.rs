@@ -193,7 +193,8 @@ pub struct ValidateConfig {
 
     /// `[planning]` opt-in gates (GH #455/#456): `W319`, `W320`, `W321`; problems are `W322`.
     pub planning: PlanningPolicy,
-    /// GH #632 — the `[variability]` table: `residual_constraints` turns on `W756`; problems are `W757`.
+    /// GH #632 — the `[variability]` table: `residual_constraints` turns on `W756`, `interaction_coverage` `W255` (GH #620);
+    /// problems are `W757`.
     pub variability: VariabilityPolicy,
     /// GH #453 — the `[references]` table (`open_markers` for `W094`); malformed entries
     /// are reported as `W094` against `.syscribe.toml`.
@@ -1452,11 +1453,17 @@ fn load_traceability(model_root: &Path) -> Traceability {
 /// `build_stage` (GH #616, `ADR-SYS-BT-003` decision 4, `REQ-TRS-BT-046 #build`) names the stage at which the build
 /// consumes `buildExports:`/`buildVar:` — the derived mechanism stage of a build variable. A name the binding-time
 /// vocabulary lacks, or a value that is not a string, is `W757` and the default (`compile`) applies.
+///
+/// `interaction_coverage = <t>` (GH #620, `ADR-SYS-SAMPLE-001` question 7, `REQ-TRS-SAMPLE-007`), `t` from 1 to 3,
+/// makes `validate` warn `W255` once when the non-draft complete Configurations leave valid t-tuples of feature
+/// decisions uncovered. Another value is `W757` and the gate stays off.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct VariabilityPolicy {
     pub residual_constraints: bool,
     /// The declared `build_stage`, when it names a stage of the vocabulary; `None` means `compile`.
     pub build_stage: Option<String>,
+    /// The interaction strength `t` of the opt-in coverage gate (`W255`); `None` when off.
+    pub interaction_coverage: Option<usize>,
     pub problems: Vec<String>,
 }
 
@@ -1489,7 +1496,11 @@ impl VariabilityPolicy {
                         None => p.problems.push(format!("[variability] {k} must be a string naming a stage, got {v} — the build stage stays compile")),
                     }
                 }
-                other => p.problems.push(format!("[variability] unknown key '{other}' (known: residual_constraints, build_stage)")),
+                "interaction_coverage" | "interactionCoverage" => match v.as_integer() {
+                    Some(t @ 1..=3) => p.interaction_coverage = Some(t as usize),
+                    _ => p.problems.push(format!("[variability] {k} must be 1, 2 or 3 (the interaction strength t), got {v} — the gate stays off")),
+                },
+                other => p.problems.push(format!("[variability] unknown key '{other}' (known: residual_constraints, build_stage, interaction_coverage)")),
             }
         }
         p

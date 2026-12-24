@@ -239,6 +239,52 @@ impl CrossTier {
         self.targets.is_empty()
     }
 
+    /// Every local `requires:`/`excludes:` entry that names a lower-tier feature, as `'<feature>' requires
+    /// '<target>'`, sorted (`sample` needs `--base` for such a model, `ADR-SYS-SAMPLE-001` decision 6).
+    pub fn constraint_labels(&self, elements: &[RawElement]) -> Vec<String> {
+        if self.targets.is_empty() {
+            return Vec::new();
+        }
+        let alias = crate::variability::feature_id_to_qname(elements);
+        let canon = |r: &str| crate::variability::canon_feature_ref(r, &alias);
+        let mut out = BTreeSet::new();
+        for fd in elements.iter().filter(|e| e.frontmatter.element_type == Some(ElementType::FeatureDef)) {
+            for r in fd.frontmatter.requires.iter().flatten().filter_map(|v| v.as_str()) {
+                if self.targets.contains_key(&canon(r)) {
+                    out.insert(format!("'{}' requires '{r}'", fd.qualified_name));
+                }
+            }
+            for x in fd.frontmatter.excludes.iter().flatten() {
+                if self.targets.contains_key(&canon(x)) {
+                    out.insert(format!("'{}' excludes '{x}'", fd.qualified_name));
+                }
+            }
+        }
+        out.into_iter().collect()
+    }
+
+    /// The local features the consolidated subtree of Configuration `cfg_qname` rules out: selecting one would break
+    /// a cross-tier `requires:` (no lower-tier Configuration selects the target) or `excludes:` (one does). The
+    /// subtree's selections are fixed facts, as in `feature-check --deep`. Sorted.
+    pub fn forced_off(&self, elements: &[RawElement], cfg_qname: &str) -> Vec<String> {
+        if self.targets.is_empty() {
+            return Vec::new();
+        }
+        let subtree = self.subtrees.get(cfg_qname).map(Vec::as_slice).unwrap_or(&[]);
+        let selected = |t: &Target| subtree.iter().any(|c| c.tier == t.tier && c.selected.contains(&t.qname));
+        let alias = crate::variability::feature_id_to_qname(elements);
+        let canon = |r: &str| crate::variability::canon_feature_ref(r, &alias);
+        let mut out = BTreeSet::new();
+        for fd in elements.iter().filter(|e| e.frontmatter.element_type == Some(ElementType::FeatureDef)) {
+            let broken_requires = fd.frontmatter.requires.iter().flatten().filter_map(|v| v.as_str()).any(|r| self.targets.get(&canon(r)).is_some_and(|t| !selected(t)));
+            let broken_excludes = fd.frontmatter.excludes.iter().flatten().any(|x| self.targets.get(&canon(x)).is_some_and(selected));
+            if broken_requires || broken_excludes {
+                out.insert(fd.qualified_name.clone());
+            }
+        }
+        out.into_iter().collect()
+    }
+
     /// The cross-tier rules Configuration `elements[i]` breaks, judged on its closed effective
     /// selection (a feature it leaves open is not judged).
     pub fn violations(&self, elements: &[RawElement], i: usize) -> Vec<CrossViolation> {

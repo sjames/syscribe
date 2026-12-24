@@ -93,6 +93,7 @@ This prompt covers the core authoring workflow. Syscribe has more commands, elem
 | `syscribe -m model/ binding-times` |
 | What a (staged) Configuration still leaves to later stages | `syscribe -m model/ residual --config CONF-X` |
 | Which rules the running system must enforce (open choices can break them) | `syscribe -m model/ residual --config CONF-X` (section "Constraints the open choices can break"; `[variability] residual_constraints = true` makes `validate` warn `W756`) |
+| Which valid feature combinations no Configuration contains, and Configurations that would | `syscribe -m model/ sample --t 2` (read-only; `--write <dir>` writes them as draft Configurations; `[variability] interaction_coverage = 2` makes `validate` warn `W255`) |
 | The file a system reads its `load`/`runtime` parameters from | `syscribe -m model/ params export --config CONF-X` |
 | The coverage grid as known at a binding stage | `syscribe -m model/ matrix --stage load` |
 | Whether this syscribe reads a field, type, `.syscribe.toml` key or value form a release added | `syscribe capabilities --json` → `modelFormat.<name>` (with `since`, `covers`) |

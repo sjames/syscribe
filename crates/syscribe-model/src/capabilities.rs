@@ -190,6 +190,10 @@ pub const REGISTRY: &[Capability] = &[
         ..cap("residualConstraints", "0.67.0", &["config:[variability] residual_constraints"], "GH #632")
     },
     Capability {
+        uses_config: Some(|t| has_key(t, "variability", &["interaction_coverage", "interactionCoverage"])),
+        ..cap("interactionCoverage", "0.68.0", &["config:[variability] interaction_coverage"], "GH #620, ADR-SYS-SAMPLE-001")
+    },
+    Capability {
         uses_element: Some(|e| e.frontmatter.element_type == Some(ElementType::TestCase) && crate::sm_scen::uses_action_steps(&e.doc)),
         ..cap(
             "actionRanSteps",

@@ -58,6 +58,7 @@ table or key, `type:` an element type, `value:` a value form of an existing fiel
 | `featureExports` | 0.67.0 | `Package.exports`<br>`LibraryPackage.exports` | GH #618, ADR-SYS-HPLE-002 |
 | `featureLifecycle` | 0.67.0 | `FeatureDef.status`<br>`FeatureDef.replacedBy`<br>`FeatureModel.featureTree[].status`<br>`FeatureModel.featureTree[].replacedBy` | GH #620, ADR-SYS-FEATLIFE-001 |
 | `filelessBaselines` | 0.67.0 | `Package.elementBaselines` | GH #573 |
+| `interactionCoverage` | 0.68.0 | `config:[variability] interaction_coverage` | GH #620, ADR-SYS-SAMPLE-001 |
 | `linkProvenance` | 0.67.0 | `*.linkProvenance`<br>`*.elementLinkProvenance`<br>`config:[traceability] require_reviewed_links`<br>`config:[traceability] unattributed_links` | GH #552, #575 |
 | `oneSidedRange` | 0.67.0 | `value:AttributeDef.range=[lo, *)\|(*, hi]\|lo..*\|*..hi`<br>`value:features[].range=[lo, *)\|(*, hi]\|lo..*\|*..hi` | GH #628 |
 | `parameterDerivedFrom` | 0.61.0 | `FeatureDef.parameters[].derivedFrom` | GH #490 |
