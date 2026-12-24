@@ -7,6 +7,11 @@ tags:
   - variability
   - feature-model
   - verification
+amendments:
+  - date: 2026-12-24
+    by: sjames
+    reason: Parameter repair also tries the constraints' literals and authored Configuration values before dropping a proposal (addendum 2026-12-24)
+    kind: clarification
 ---
 
 ## Context
@@ -221,3 +226,7 @@ The owner chose the recommended option (marked in the list below) on every quest
    - (b) Also prefer, among equally covering candidates, the one with the fewest new slices
      (evidence-aware sampling).
    - (c) No evidence report.
+
+## Addendum (2026-12-24)
+
+Parameter repair (decision 5) is wider than written. When a proposal breaks a parameter constraint, the sampler tries the other bound of the parameter, then each number in the constraints that read the parameter, then the values authored Configurations bind it to: only values in the parameter's range, at most 8 rounds. Only then is the proposal dropped. Without it no product of `model_gti` could be proposed: its constraints `PC-GTI-NOMVOLT-US`/`-IN` require `nominalLineVoltageV` to be exactly 208 or 415. REQ-TRS-SAMPLE-004 states the order.
