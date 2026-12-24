@@ -35,6 +35,23 @@ on:
   workflow_dispatch:
 
 jobs:
+  # GH #640: the release builds static musl binaries, where libc deprecates items the gnu
+  # target does not (`libc::time_t`), and `#![deny(warnings)]` makes that an error. Check the
+  # musl target on every push so such a warning fails here, not on a release tag.
+  musl-check:
+    name: Check the musl target (release builds static binaries)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: musl
+      - name: cargo check --target x86_64-unknown-linux-musl
+        run: cargo check --locked --workspace --target x86_64-unknown-linux-musl
+
   qualify:
     name: Model validation + TCL2 qualification suite
     runs-on: ubuntu-latest
