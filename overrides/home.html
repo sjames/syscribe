@@ -42,6 +42,9 @@
   .md-typeset .sy dt { font-weight: 650; margin-top: 20px; }
   .md-typeset .sy dd { margin: 3px 0 0; }
 
+  .sy-video { position: relative; aspect-ratio: 16 / 9; max-width: 860px; margin: 22px 0 0; background: var(--sml-bg-1); }
+  .sy-video iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+
   @media (max-width: 860px) {
     .md-typeset .sy { padding-top: 30px; }
     .md-typeset .sy section { margin-top: 60px; }
@@ -67,7 +70,7 @@
         It works with Claude Code and anything else that speaks MCP or can run a command.
         Open source, one binary, no account.
       </p>
-      <p><a href="#start">Set it up</a> or <a href="{{ gh }}/tree/main/examples/chat-to-code">read a full example project</a>.</p>
+      <p><a href="#start">Set it up</a>, <a href="#video">watch the video</a>, or <a href="{{ gh }}/tree/main/examples/chat-to-code">read a full example project</a>.</p>
     </div>
 <pre><i>$</i> <b>syscribe -m model done PI-RL-006</b>
 # PI-RL-006 — not ready
@@ -87,6 +90,17 @@ ok   status      this invocation may set
 
 Not done: fix the MISS lines, then run this again.</pre>
   </div>
+
+  <section id="video">
+    <h2>Your AI agent says it’s done. How do you know?</h2>
+    <div class="sy-video">
+      <iframe src="https://www.youtube-nocookie.com/embed/AqA5SVdH-t4"
+        title="Your AI Agent Says It’s Done. How Do You Know?" loading="lazy"
+        allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+        referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+    </div>
+    <p style="margin-top: 14px"><a href="https://youtu.be/AqA5SVdH-t4">Watch on YouTube</a></p>
+  </section>
 
   <section>
     <h2>A rate limiter, from first message to passing tests</h2>
