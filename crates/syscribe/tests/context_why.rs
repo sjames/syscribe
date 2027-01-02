@@ -156,3 +156,21 @@ fn why_keeps_to_its_share_and_the_decision_goes_first() {
     assert!(small["truncated"]["omitted"]["why"].as_u64().unwrap_or(0) > 0, "{}", small["truncated"]);
     assert!(small["why"].as_array().unwrap().iter().all(|x| x["role"] != "decision"), "{}", small["why"]);
 }
+
+/// GH #648: `trace` leaves the integrity level out when the safety goal has none, and prints the one it has.
+#[test]
+fn trace_prints_no_empty_integrity_level() {
+    let trace = |m: &Model| {
+        let o = Command::new(env!("CARGO_BIN_EXE_syscribe")).arg("-m").arg(&m.root).args(["trace", "REQ-GD-000"]).output().unwrap();
+        String::from_utf8_lossy(&o.stdout).to_string()
+    };
+    let m = Model::new("Because.");
+    assert!(trace(&m).contains("- **SG-GD-001** — Nobody is trapped (`B`)"), "{}", trace(&m));
+    let goal = |level: &str| format!("---\ntype: SafetyGoal\nid: SG-GD-001\nname: Nobody is trapped\nstatus: draft\n{level}safeState: Door open\n---\n\nThe door shall not trap a person.\n");
+    m.w("SG-GD-001.md", &goal(""));
+    let t = trace(&m);
+    assert!(t.lines().any(|l| l == "- **SG-GD-001** — Nobody is trapped"), "{t}");
+    assert!(!t.contains("(``)"), "{t}");
+    m.w("SG-GD-001.md", &goal("silLevel: 2\n"));
+    assert!(trace(&m).contains("- **SG-GD-001** — Nobody is trapped (`SIL 2`)"), "{}", trace(&m));
+}

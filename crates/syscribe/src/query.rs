@@ -2495,12 +2495,19 @@ pub fn cmd_trace(
         if let Some(sg) = resolve(elements, resolver, sg_ref) {
             let sg_id = sg.frontmatter.id.as_deref().unwrap_or(&sg.qualified_name);
             let sg_title = sg.frontmatter.name.as_deref().unwrap_or("—");
-            let asil = sg.frontmatter.asil_level.as_deref()
-                .or_else(|| sg.frontmatter.sil_level.map(|_| "SIL").unwrap_or_default().into())
-                .unwrap_or("—");
-            let pl = sg.frontmatter.pl_level.as_deref().unwrap_or("");
-            let level = if !pl.is_empty() { format!("PL{}", pl) } else { asil.to_string() };
-            println!("- **{}** — {} (`{}`)", sg_id, sg_title, level);
+            // GH #648: a goal with no integrity level prints no empty field.
+            let sgf = &sg.frontmatter;
+            let level = sgf
+                .pl_level
+                .as_deref()
+                .filter(|p| !p.is_empty())
+                .map(|p| format!("PL{p}"))
+                .or_else(|| sgf.asil_level.clone().filter(|a| !a.is_empty()))
+                .or_else(|| sgf.sil_level.map(|n| format!("SIL {n}")));
+            match level {
+                Some(level) => println!("- **{}** — {} (`{}`)", sg_id, sg_title, level),
+                None => println!("- **{}** — {}", sg_id, sg_title),
+            }
         } else {
             println!("- {} (not found)", sg_ref);
         }

@@ -96,6 +96,21 @@ fn findings_on_the_element_and_its_neighbours_are_listed() {
     assert!(sev[first_warn..].iter().all(|s| *s == "warning"), "{sev:?}");
 }
 
+/// GH #648: a finding row leads with its code; no row starts with an empty bold field.
+#[test]
+fn no_row_starts_with_an_empty_bold_field() {
+    let m = Model::new();
+    let (o, _e, _c) = m.run(&["context", "REQ-CX-002"]);
+    assert!(!o.contains("****"), "{o}");
+    let findings: Vec<&str> = o.split("## Findings").nth(1).expect("a Findings section").lines().filter(|l| l.starts_with("- ")).collect();
+    assert!(!findings.is_empty(), "{o}");
+    for l in findings {
+        assert!(l.starts_with("- **W") || l.starts_with("- **E"), "{l}");
+        assert!(l.contains(" · warning") || l.contains(" · error"), "{l}");
+        assert_eq!(l.matches(&l[4..l.find("** ").unwrap()]).count(), 1, "the code once: {l}");
+    }
+}
+
 #[test]
 fn a_planning_item_shows_its_work_state() {
     let m = Model::new();

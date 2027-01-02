@@ -575,9 +575,15 @@ fn serde_yaml_to_json(v: &serde_yaml::Value) -> Value {
 
 fn line(v: &Value) -> String {
     let g = |k: &str| v[k].as_str().unwrap_or("");
-    let mut s = format!("- **{}**", if g("id").is_empty() { g("role") } else { g("id") });
+    // The bold lead is the first of these the row has (GH #648: a finding has a code, no id or role); a row with
+    // none of them starts with its first plain field.
+    let head = ["id", "role", "code"].into_iter().find(|k| !g(k).is_empty());
+    let mut s = match head {
+        Some(k) => format!("- **{}**", g(k)),
+        None => "-".to_string(),
+    };
     for k in ["role", "relationship", "type", "status", "verdict", "severity", "code"] {
-        if !g(k).is_empty() && !(k == "role" && g("id").is_empty()) {
+        if !g(k).is_empty() && Some(k) != head {
             s.push_str(&format!(" · {}", g(k)));
         }
     }
