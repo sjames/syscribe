@@ -8,7 +8,7 @@
 use std::path::{Path, PathBuf};
 use syscribe_model::fsio;
 
-const USAGE: &str = "Usage: syscribe init [<dir>] [--name <name>] [--agent-policy] [--agent-guide <file>] [--harness claude-code|agents-md|cursor]... [--dry-run]";
+const USAGE: &str = "Usage: syscribe init [<dir>] [--name <name>] [--agent-policy] [--sysml] [--sysml-package <Package>] [--agent-guide <file>] [--harness claude-code|agents-md|cursor]... [--dry-run]";
 
 /// The `.syscribe.toml` every new model gets: valid TOML with no tables, only pointers to the useful ones.
 const CONFIG: &str = "\
@@ -42,15 +42,27 @@ struct Opts {
     guide: Option<String>,
     /// `--harness` (repeatable, GH #485): the harness configuration `agent-guide --harness … --write` generates.
     harnesses: Vec<String>,
+    /// `--sysml` / `--sysml-package <Package>` (GH #646): a package whose design is SysML v2 text, `Design` unless named.
+    sysml: Option<String>,
 }
 
 fn parse(args: &[String]) -> Result<Opts, String> {
-    let mut o = Opts { dir: None, name: None, policy: false, guide: None, harnesses: Vec::new() };
+    let mut o = Opts { dir: None, name: None, policy: false, guide: None, harnesses: Vec::new(), sysml: None };
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--dry-run" => {}
             "--agent-policy" => o.policy = true,
+            "--sysml" => {
+                o.sysml.get_or_insert_with(|| "Design".to_string());
+            }
+            "--sysml-package" => {
+                let v = it.next().filter(|v| !v.starts_with("--")).ok_or_else(|| format!("init: option '{a}' expects a package name"))?;
+                if !is_basic_name(v) {
+                    return Err(format!("init: --sysml-package {v}: a package name is letters, digits and '_', not starting with a digit"));
+                }
+                o.sysml = Some(v.clone());
+            }
             "--harness" => {
                 let v = it.next().filter(|v| !v.starts_with("--")).ok_or_else(|| format!("init: option '{a}' expects one of {}", crate::harness::HARNESSES.join(", ")))?;
                 if !crate::harness::HARNESSES.contains(&v.as_str()) {
@@ -173,6 +185,13 @@ fn refusal(model_dir: &Path) -> Option<String> {
     enclosing_model(&parent).map(|m| format!("{} is already inside the model at {} (it holds a .syscribe.toml)", model_dir.display(), m.display()))
 }
 
+/// The first `.sysml` file of `init --sysml`: one documented part definition, so the package is not empty.
+fn sysml_starter(name: &str) -> String {
+    format!(
+        "// The design of {name} in SysML v2 text. Replace this part definition with your own.\n//\n//   satisfy 'REQ-X-001';                               links the element to a requirement\n//   @SyscribeFeature {{ featureId = 'Features::X'; }}    makes it part of the products with that feature\n//   @SyscribeDomain {{ value = 'software'; }}            system | hardware | software\n//\n// `syscribe help sysml` lists what is read and how it maps.\n\npart def System {{\n    doc /* The system as a whole: what it is and where its boundary lies. */\n}}\n"
+    )
+}
+
 /// `syscribe init [<dir>] [--name <name>] [--agent-policy] [--agent-guide <file>]`. `model_flag` is an explicit
 /// `-m`/`--model`, which names the model directory itself. Returns the exit code.
 pub fn cmd_init(args: &[String], model_flag: Option<&str>) -> i32 {
@@ -230,9 +249,21 @@ pub fn cmd_init(args: &[String], model_flag: Option<&str>) -> i32 {
     let index_path = model_dir.join("_index.md");
     let config_path = model_dir.join(".syscribe.toml");
 
+    // GH #646 (`REQ-TRS-SYSMLV2-119`): a package whose design is SysML v2 text, with one file that validates.
+    let sysml = opts.sysml.as_ref().map(|pkg| {
+        let dir = model_dir.join(pkg);
+        let index = format!(
+            "---\ntype: Package\nname: {pkg}\nsysmlSubmodel: true\n---\n\nThe design of {name}, written as SysML v2 text: every `.sysml` file of this directory is read as part of\nthis package. Edit the text; `syscribe validate` reads it again.\n"
+        );
+        (dir.join("_index.md"), index, dir.join(format!("{}.sysml", pkg.to_lowercase())), sysml_starter(&name), dir)
+    });
     let written = fsio::create_dir_all(&model_dir)
         .and_then(|_| fsio::write(&index_path, &index))
-        .and_then(|_| fsio::write(&config_path, &config));
+        .and_then(|_| fsio::write(&config_path, &config))
+        .and_then(|_| match &sysml {
+            Some((pi, pt, sf, st, dir)) => fsio::create_dir_all(dir).and_then(|_| fsio::write(pi, pt)).and_then(|_| fsio::write(sf, st)),
+            None => Ok(()),
+        });
     if let Err(e) = written {
         eprintln!("init: cannot write the model in {}: {e}", model_dir.display());
         return 1;
@@ -245,6 +276,11 @@ pub fn cmd_init(args: &[String], model_flag: Option<&str>) -> i32 {
         config_path.display().to_string(),
         if opts.policy { ", with an [agents] policy" } else { "" }
     );
+
+    if let Some((pi, _, sf, _, _)) = &sysml {
+        println!("  {:<28} the package {}, its design read from SysML v2 text", pi.display().to_string(), opts.sysml.as_deref().unwrap_or(""));
+        println!("  {:<28} a first part definition to replace", sf.display().to_string());
+    }
 
     if let Some(g) = &guide {
         let elems = if dry {
@@ -281,7 +317,10 @@ pub fn cmd_init(args: &[String], model_flag: Option<&str>) -> i32 {
     let m = sh(&model_dir);
     let exe = std::env::current_exe().and_then(|p| p.canonicalize()).unwrap_or_else(|_| PathBuf::from("syscribe"));
     let mut steps: Vec<String> = vec![
-        format!("Check the model (0 errors, 0 warnings); inside {m}/ plain `syscribe validate` finds it:\n       syscribe -m {m} validate"),
+        format!(
+            "Check the model ({}); inside {m}/ plain `syscribe validate` finds it:\n       syscribe -m {m} validate",
+            if sysml.is_some() { "0 errors; the starter part has two warnings, W104 and W007, until a test covers it and a part is typed by it" } else { "0 errors, 0 warnings" }
+        ),
         format!(
             "Connect Claude Code to it. Run this yourself; init does not change your client's configuration\n     (add --read-only after `mcp` for an agent that only reads; other clients: syscribe help mcp):\n       claude mcp add syscribe -- {} -m {} mcp",
             sh(&exe),
@@ -302,6 +341,13 @@ pub fn cmd_init(args: &[String], model_flag: Option<&str>) -> i32 {
             "Decide what an agent may do alone: add an [agents] table to {} (`init --agent-policy` writes\n     one with sensible defaults when it creates a model; syscribe help policy explains each rule).",
             config_path.display()
         ));
+    }
+    match &sysml {
+        Some((_, _, sf, _, _)) => steps.push(format!(
+            "Write the design as SysML v2 text in {} (more `.sysml` files beside it are read too); link it to requirements\n     with `satisfy 'REQ-…';` and see what maps to what:\n       syscribe help sysml",
+            sf.display()
+        )),
+        None => steps.push("Prefer the design as SysML v2 text? A package with `sysmlSubmodel: true` reads its `.sysml` files\n     (`init --sysml` creates one with a new model):\n       syscribe help sysml".to_string()),
     }
     steps.push(format!("In a git repository, check what each commit touches:\n       syscribe -m {m} check-staged --install-hook"));
     steps.push("Add packages and elements as you need them: syscribe help tasks, syscribe template <Type>".to_string());

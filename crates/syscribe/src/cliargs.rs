@@ -142,7 +142,7 @@ fn spec_for(cmd: &str) -> Option<Spec> {
         "next" => &[("--limit", Value), ("--json", Switch), ("--as-of", Value)],
         "done" => &[("--json", Switch)],
         "steps" => &[("--open", Switch), ("--depth", Value), ("--json", Switch)],
-        "init" => &[("--name", Value), ("--agent-policy", Switch), ("--agent-guide", Value), ("--harness", Value)],
+        "init" => &[("--name", Value), ("--agent-policy", Switch), ("--agent-guide", Value), ("--harness", Value), ("--sysml", Switch), ("--sysml-package", Value)],
         "agent-guide" => &[("--format", Value), ("--sections", Value), ("--write", OptValue), ("--check", OptValue), ("--harness", Value)],
         "generate" => &[("--config", Value), ("--stage", Value), ("--out", Value), ("--check", Switch), ("--dry-run", Switch), ("--print-request", Switch)],
         "trace-code" => &[("--root", Value), ("--json", Switch), ("--all", Switch), ("--write-baseline", Switch)],

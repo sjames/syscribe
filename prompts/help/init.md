@@ -1,8 +1,8 @@
 # init — start a new model in one command
 
 ## SYNOPSIS
-    syscribe init [<dir>] [--name <name>] [--agent-policy] [--agent-guide <file>]
-        [--harness claude-code|agents-md|cursor]... [--dry-run]
+    syscribe init [<dir>] [--name <name>] [--agent-policy] [--sysml] [--sysml-package <Package>]
+        [--agent-guide <file>] [--harness claude-code|agents-md|cursor]... [--dry-run]
 
 ## DESCRIPTION
 Starts a new model, the first thing to run in a project. Needs no existing model and no `-m`.
@@ -15,6 +15,14 @@ In `<dir>` (default: the current directory, created when absent) it writes two f
 That model validates with 0 errors and 0 warnings, and `syscribe -m model mcp` serves it. No
 other packages are created: add `Requirements/`, `Design/`, `Plan/` and so on when there is
 something to put in them.
+
+**A design in SysML v2 text.** `--sysml` also creates a package whose design is read from SysML v2
+text: `model/Design/_index.md` with `sysmlSubmodel: true` and `model/Design/design.sysml` with one
+documented part definition to replace (`--sysml-package <Package>` names the package; the file is the
+name in lower case). Every `.sysml` file of that directory is read as part of the package. That model
+validates with 0 errors and two warnings on the starter part, `W104` and `W007`, which go when a test
+covers it and a part is typed by it. With `--harness` or `--agent-guide` the generated instructions
+carry the rule for SysML text (`syscribe help agent-guide`). `syscribe help sysml` inspects a submodel.
 
 **The name.** `--name <name>` sets the root package's `name:`. Without it the name comes from the
 directory: a directory name that is already a basic name (`^[A-Za-z_][A-Za-z0-9_]*$`) is used as
@@ -43,6 +51,10 @@ are not used: `init` only creates.
                           require_before_done = ["evidence", "validate"], human_only_status for an
                           approved Requirement and an accepted ADR, and human_only_answers = true.
                           `syscribe policy` shows how it is read. Opt-in.
+    --sysml               Also create the package Design with sysmlSubmodel: true and a first
+                          .sysml file, for a design written as SysML v2 text. Opt-in.
+    --sysml-package <P>   As --sysml, with the package named <P> (a basic name: letters, digits
+                          and '_', not starting with a digit).
     --agent-guide <file>  Also write the agent-guide region of <file> (relative to <dir>), e.g.
                           AGENTS.md or CLAUDE.md, the same way `agent-guide` writes it: only the
                           marked region is written and the rest of an existing file is left alone.
@@ -61,6 +73,8 @@ are not used: `init` only creates.
     syscribe init --name RateLimiter --agent-policy --agent-guide AGENTS.md
     syscribe init my-project --dry-run
     syscribe init --agent-policy --harness claude-code --harness cursor
+    syscribe init door --sysml --harness claude-code       # the design as SysML v2 text
+    syscribe init door --sysml-package Architecture
 
 ## SEE ALSO
-    validate, mcp, policy, agent-guide, check-staged, template, next-id
+    validate, mcp, policy, agent-guide, check-staged, template, next-id, sysml

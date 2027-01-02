@@ -74,6 +74,9 @@ pub struct Guide {
     /// `[syscribe] requires` when the model declares it (GH #629); `None` without, and then the guide says nothing
     /// about model-format capabilities.
     pub requires: Option<Vec<String>>,
+    /// The packages whose design is SysML v2 text (`sysmlSubmodel: true`, GH #646), by qualified name, sorted;
+    /// empty when there are none, and then the guide says nothing about SysML text.
+    pub sysml: Vec<String>,
 }
 
 /// How a command line should name the model root: relative to the git root when the model is
@@ -256,7 +259,10 @@ pub fn build(model_root: &Path, elements: &[RawElement]) -> Guide {
     let rl = syscribe_model::req_lint::ReqLintConfig::load(model_root);
     let req_lint = rl.present.then_some(rl);
     let requires = syscribe_model::min_version::load_requires(model_root).ok().flatten();
-    Guide { root, ids, types, validate, gates, policy, imported, transfer, req_lint, requires }
+    let mut sysml: Vec<String> = elements.iter().filter(|e| e.frontmatter.sysml_submodel == Some(true)).map(|e| e.qualified_name.clone()).collect();
+    sysml.sort();
+    sysml.dedup();
+    Guide { root, ids, types, validate, gates, policy, imported, transfer, req_lint, requires, sysml }
 }
 
 /// The rule for a model with imported packages (ADR-SYS-OVERLAY-001); `None` without one.
@@ -303,6 +309,18 @@ fn requires_rule(g: &Guide) -> Option<String> {
     ))
 }
 
+/// The rule for a model with a SysML v2 submodel (GH #646, `REQ-TRS-SYSMLV2-119`); `None` without one.
+fn sysml_rule(g: &Guide) -> Option<String> {
+    if g.sysml.is_empty() {
+        return None;
+    }
+    let root = &g.root;
+    let pkgs = g.sysml.iter().map(|q| format!("`{q}`")).collect::<Vec<_>>().join(", ");
+    Some(format!(
+        "The design under {pkgs} is SysML v2 text (`sysmlSubmodel: true`): its elements are read from the `.sysml` files of that package, so change one by editing its declaration there and add one by writing SysML, never a `.md` file; `set`, `move` and the MCP write tools refuse an element that has no file of its own. Link it to the rest of the model in the text: `satisfy 'REQ-X';` or `verify 'REQ-X';` in a part's body (`satisfy 'REQ-X' by Elem;` at package level for any other element), and the annotations `@SyscribeFeature {{ featureId = '<feature>'; }}` (`appliesWhen:`), `@SyscribeDomain {{ value = 'software'; }}`, `@SyscribeIntegrity`, `@SyscribeImplementedBy` in the body of the element they describe. After each edit run `syscribe -m {root} validate`: `W541` is a parse error with its line, `W543` counts what was read and not kept. `syscribe help sysml` lists what maps to what."
+    ))
+}
+
 /// The evidence-transfer rule, only when `[results] transfer` is on (ADR-SYS-EVXFER-001).
 fn transfer_rule(g: &Guide) -> Option<String> {
     let mode = g.transfer.as_ref()?;
@@ -339,7 +357,7 @@ fn rules(g: &Guide) -> Vec<String> {
         "Check a reference with `check-ref <ref>`; an unfamiliar finding with `syscribe explain <code>`; a type with `syscribe help <Type>`.".to_string(),
         "A task is not finished until every command under \"Before declaring work done\" exits 0.".to_string(),
     ];
-    for r in [imported_rule(g), transfer_rule(g), req_lint_rule(g), requires_rule(g)].into_iter().flatten() {
+    for r in [imported_rule(g), sysml_rule(g), transfer_rule(g), req_lint_rule(g), requires_rule(g)].into_iter().flatten() {
         // Before the closing "a task is not finished" rule.
         out.insert(out.len() - 1, r);
     }
