@@ -20,7 +20,7 @@ use crate::resolver::Resolver;
 
 use super::super::ir::{derived_shape_id, DiagramGraph, Edge, EdgeKind, Node, NodeKind, NodeMark};
 use super::super::manifest::Issue;
-use super::{block_node, display_name, feature_line, features_of, map_str, short_name, w418, yaml_strings, Feature, FeatureRole, Filters};
+use super::{block_node, display_name, feature_line, features_of, map_str, ports_of, resolve_type, short_name, w418, yaml_strings, Feature, FeatureRole, Filters};
 
 /// The definition kinds a BDD shows.
 fn is_bdd_block(t: &ElementType) -> bool {
@@ -132,7 +132,7 @@ pub fn generate(
         for e in &frontier {
             for (_, typed_by, _) in parts_of(e, elements, resolver) {
                 let Some(tb) = typed_by else { continue };
-                let Some(t) = resolver.resolve_ref(elements, &tb) else { continue };
+                let Some(t) = resolve_type(resolver, elements, &e.qualified_name, &tb) else { continue };
                 let is_block = t.frontmatter.element_type.as_ref().map(is_bdd_block).unwrap_or(false);
                 // A member the `include:`/`exclude:` lists left out stays out; it is not "external".
                 if !is_block || cand_names.contains(&t.qualified_name) {
@@ -162,9 +162,9 @@ pub fn generate(
     // The definitions a diagram block uses as actors (`role: external`, GH #337): drawn «actor».
     let actors: Vec<String> = all_blocks
         .iter()
-        .flat_map(|b| features_of(b, elements, resolver))
-        .filter(|f| f.role == FeatureRole::Part && f.usage_role.as_deref() == Some("external"))
-        .filter_map(|f| f.typed_by.as_deref().and_then(|t| resolver.resolve_ref(elements, t)).map(|d| d.qualified_name.clone()))
+        .flat_map(|b| features_of(b, elements, resolver).into_iter().map(move |f| (*b, f)))
+        .filter(|(_, f)| f.role == FeatureRole::Part && f.usage_role.as_deref() == Some("external"))
+        .filter_map(|(b, f)| f.typed_by.as_deref().and_then(|t| resolve_type(resolver, elements, &b.qualified_name, t)).map(|d| d.qualified_name.clone()))
         .collect();
 
     // ── nodes ───────────────────────────────────────────────────────────
@@ -183,11 +183,10 @@ pub fn generate(
             node.mark = Some(NodeMark { status: Some("external".to_string()), ..Default::default() });
         }
         graph.nodes.push(node);
-        let mut lines: Vec<String> = features_of(e, elements, resolver)
-            .iter()
-            .filter(|f| matches!(f.role, FeatureRole::Attribute | FeatureRole::Port))
-            .map(feature_line)
-            .collect();
+        // Attributes and inline ports in the order written, then the ports that are child `Port` elements (GH #650).
+        let inline = features_of(e, elements, resolver);
+        let mut lines: Vec<String> = inline.iter().filter(|f| matches!(f.role, FeatureRole::Attribute | FeatureRole::Port)).map(feature_line).collect();
+        lines.extend(ports_of(e, elements, resolver).iter().filter(|p| !inline.iter().any(|f| f.role == FeatureRole::Port && f.name == p.name)).map(feature_line));
         // Ownership metadata (GH #244): shown only when authored.
         if let Some(d) = e.frontmatter.domain.as_deref().filter(|s| !s.trim().is_empty()) {
             lines.push(format!("domain: {d}"));
@@ -224,7 +223,7 @@ pub fn generate(
         let id = derived_shape_id(qname);
         graph.node(&id).map(|_| id)
     };
-    let resolve_block = |r: &str| -> Option<String> { resolver.resolve_ref(elements, r).and_then(|t| node_id_of(&t.qualified_name)) };
+    let resolve_block = |from: &str, r: &str| -> Option<String> { resolve_type(resolver, elements, from, r).and_then(|t| node_id_of(&t.qualified_name)) };
 
     // ── edges ───────────────────────────────────────────────────────────
     let mut edges: Vec<Edge> = Vec::new();
@@ -232,7 +231,7 @@ pub fn generate(
         let src = derived_shape_id(&e.qualified_name);
         // Inheritance: sub → super.
         for sup in yaml_strings(e.frontmatter.supertype.as_ref()) {
-            if let Some(tgt) = resolve_block(&sup) {
+            if let Some(tgt) = resolve_block(&e.qualified_name, &sup) {
                 edges.push(Edge {
                     id: format!("e-inheritance-{src}-{tgt}"),
                     element_ref: Some(e.qualified_name.clone()),
@@ -250,7 +249,7 @@ pub fn generate(
         // features, and child `Part` elements).
         for (name, typed_by, mult) in parts_of(e, elements, resolver) {
             let Some(tb) = typed_by else { continue };
-            if let Some(tgt) = resolve_block(&tb) {
+            if let Some(tgt) = resolve_block(&e.qualified_name, &tb) {
                 let label = match mult.as_deref() {
                     Some(m) if m != "1" => format!("{name} [{m}]"),
                     _ => name.clone(),
@@ -277,7 +276,7 @@ pub fn generate(
                 .map(|v| {
                     v.iter()
                         .filter_map(|x| x.as_mapping())
-                        .map(|m| map_str(m, "typedBy").and_then(resolve_block))
+                        .map(|m| map_str(m, "typedBy").and_then(|t| resolve_block(&e.qualified_name, t)))
                         .collect()
                 })
                 .unwrap_or_default();

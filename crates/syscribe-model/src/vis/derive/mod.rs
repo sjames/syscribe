@@ -311,7 +311,7 @@ pub(crate) fn features_of(e: &RawElement, elements: &[RawElement], resolver: &Re
         let Some(name) = map_str(m, "name") else { continue };
         let typed_by = yaml_strings(m.get(serde_yaml::Value::String("typedBy".into()))).into_iter().next();
         let declared = map_str(m, "type");
-        let target = typed_by.as_deref().and_then(|t| resolver.resolve_ref(elements, t));
+        let target = typed_by.as_deref().and_then(|t| resolve_type(resolver, elements, &e.qualified_name, t));
         let target_type = target.and_then(|t| t.frontmatter.element_type.clone());
         let flow = map_str(m, "flowKind").and_then(FlowKind::parse).or_else(|| target.and_then(|t| port_def_flow(t, elements, resolver)));
         let role = match declared {
@@ -344,6 +344,51 @@ pub(crate) fn features_of(e: &RawElement, elements: &[RawElement], resolver: &Re
         });
     }
     out
+}
+
+/// The element a `typedBy:`/`supertype:` written on or inside `from_qname` names (GH #651): looked up in the
+/// enclosing namespaces first, innermost first, as the validator resolves it (`Resolver::resolve_scoped_ref`), so
+/// a relative name from SysML v2 text (`part m : Motor;`) finds the definition beside it and not whatever else in
+/// the model carries that name. A full qualified name or a stable id resolves as before.
+pub(crate) fn resolve_type<'a>(resolver: &Resolver, elements: &'a [RawElement], from_qname: &str, r: &str) -> Option<&'a RawElement> {
+    resolver.resolve_scoped_ref(elements, from_qname, r.trim().trim_start_matches('~'))
+}
+
+/// The ports of `e` (GH #650): its inline port features, then its child `Port` elements — the form SysML v2
+/// ingestion produces (`part def S { out port p; }`) and a hand-written model may use (`type: Port` in its own
+/// file). An inline feature wins on a name clash.
+pub(crate) fn ports_of(e: &RawElement, elements: &[RawElement], resolver: &Resolver) -> Vec<Feature> {
+    let mut ports: Vec<Feature> = features_of(e, elements, resolver).into_iter().filter(|f| f.role == FeatureRole::Port).collect();
+    for child in crate::members::direct_members(elements, &e.qualified_name) {
+        if child.frontmatter.element_type != Some(ElementType::Port) {
+            continue;
+        }
+        let name = short_name(&child.qualified_name).to_string();
+        if ports.iter().any(|p| p.name == name) {
+            continue;
+        }
+        let typed_by = yaml_strings(child.frontmatter.typed_by.as_ref()).into_iter().next();
+        let flow = child.frontmatter.flow_kind.as_deref().and_then(FlowKind::parse).or_else(|| {
+            typed_by.as_deref().and_then(|t| resolve_type(resolver, elements, &child.qualified_name, t)).and_then(|d| port_def_flow(d, elements, resolver))
+        });
+        ports.push(Feature {
+            name,
+            role: FeatureRole::Port,
+            typed_by,
+            direction: child.frontmatter.direction.as_deref().and_then(PortDirection::parse),
+            multiplicity: child.frontmatter.multiplicity.clone(),
+            unit: None,
+            flow,
+            side: None,
+            applies_when: child.frontmatter.applies_when.as_ref().map(applies_when_text),
+            usage_role: None,
+            conjugated: child.frontmatter.is_conjugated == Some(true),
+            is_reference: false,
+            value: None,
+            declared: Some("Port".to_string()),
+        });
+    }
+    ports
 }
 
 /// A `Block`-kind node for a resolved definition/usage element, with its

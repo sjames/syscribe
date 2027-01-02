@@ -20,7 +20,7 @@ use crate::resolver::Resolver;
 
 use super::super::ir::{derived_shape_id, DiagramGraph, Edge, EdgeKind, FlowKind, Node, NodeKind, NodeMark, Tone};
 use super::super::manifest::Issue;
-use super::{applies_when_text, block_node, display_name, features_of, map_str, port_node, short_name, w418, w420, w421, yaml_strings, Feature, FeatureRole, Filters};
+use super::{applies_when_text, block_node, display_name, features_of, map_str, port_node, ports_of, resolve_type, short_name, w418, w420, w421, yaml_strings, Feature, FeatureRole, Filters};
 
 /// One owned part usage of the subject (or, nested, of a usage's definition).
 pub(crate) struct Usage<'a> {
@@ -46,7 +46,7 @@ pub(crate) fn usages_of<'a>(owner: &'a RawElement, with_children: bool, elements
         .into_iter()
         .filter(|f| f.role == FeatureRole::Part)
         .map(|f| Usage {
-            definition: f.typed_by.as_deref().and_then(|t| resolver.resolve_ref(elements, t)),
+            definition: f.typed_by.as_deref().and_then(|t| resolve_type(resolver, elements, &owner.qualified_name, t)),
             name: f.name,
             element: None,
             own_ports: Vec::new(),
@@ -69,8 +69,8 @@ pub(crate) fn usages_of<'a>(owner: &'a RawElement, with_children: bool, elements
         usages.push(Usage {
             name,
             element: Some(child),
-            definition: yaml_strings(child.frontmatter.typed_by.as_ref()).first().and_then(|t| resolver.resolve_ref(elements, t)),
-            own_ports: features_of(child, elements, resolver).into_iter().filter(|f| f.role == FeatureRole::Port).collect(),
+            definition: yaml_strings(child.frontmatter.typed_by.as_ref()).first().and_then(|t| resolve_type(resolver, elements, &child.qualified_name, t)),
+            own_ports: ports_of(child, elements, resolver),
             multiplicity: child.frontmatter.multiplicity.clone(),
             applies_when: None,
             role: None,
@@ -219,7 +219,7 @@ impl Ctx<'_, '_> {
         // Ports: the usage's own, then its definition's (own wins on a name clash).
         let def_ports: Vec<Feature> = u
             .definition
-            .map(|d| features_of(d, elements, resolver).into_iter().filter(|f| f.role == FeatureRole::Port).collect())
+            .map(|d| ports_of(d, elements, resolver))
             .unwrap_or_default();
         let mut port_names: Vec<&str> = Vec::new();
         for f in u.own_ports.iter().chain(def_ports.iter()) {
@@ -292,13 +292,13 @@ pub fn generate(
     // ── the boundary and its ports ──────────────────────────────────────
     let boundary_id = derived_shape_id(sq);
     graph.nodes.push(block_node(boundary_id.clone(), subject, NodeKind::Boundary, None, display_name(subject), elements, resolver));
-    let subject_features = features_of(subject, elements, resolver);
+    let subject_features = ports_of(subject, elements, resolver);
     // A `Part` subject also carries the ports of its definition.
     let subject_def_ports: Vec<Feature> = if matches!(st, ElementType::Part | ElementType::Item) {
         yaml_strings(subject.frontmatter.typed_by.as_ref())
             .first()
-            .and_then(|t| resolver.resolve_ref(elements, t))
-            .map(|d| features_of(d, elements, resolver).into_iter().filter(|f| f.role == FeatureRole::Port).collect())
+            .and_then(|t| resolve_type(resolver, elements, sq, t))
+            .map(|d| ports_of(d, elements, resolver))
             .unwrap_or_default()
     } else {
         Vec::new()
@@ -319,7 +319,7 @@ pub fn generate(
 
     // the subject (and a `Part` subject's definition) is open on every path
     let mut path = vec![sq.to_string()];
-    path.extend(yaml_strings(subject.frontmatter.typed_by.as_ref()).first().and_then(|t| resolver.resolve_ref(elements, t)).map(|d| d.qualified_name.clone()));
+    path.extend(yaml_strings(subject.frontmatter.typed_by.as_ref()).first().and_then(|t| resolve_type(resolver, elements, sq, t)).map(|d| d.qualified_name.clone()));
     let mut ctx = Ctx { elements, resolver, depth: filters.depth.unwrap_or(1).clamp(1, MAX_DEPTH), drawn: Vec::new(), path };
     for u in &usages {
         ctx.draw(graph, u, sq, subject, &boundary_id, 1);
@@ -342,10 +342,14 @@ pub fn generate(
 /// itself at the top). A chain `a.b` names port `b` of usage `a`; a single segment names a usage or a
 /// boundary port. Resolution is by the deterministic ids; a chain to a node not drawn makes no edge.
 pub(crate) fn connect(graph: &mut DiagramGraph, owner: &RawElement, prefix: &str, elements: &[RawElement], resolver: &Resolver) {
+    // An end is a chain relative to the owner (`s.out1`), or — as SysML v2 ingestion writes it (GH #650) — the
+    // full qualified name of the port under the owner (`S::Sys::s::out1`), which is read relative to it too.
+    let own = format!("{}::", owner.qualified_name);
     let chain_to_id = |graph: &DiagramGraph, chain: &str| -> Option<String> {
-        let qn = format!("{prefix}::{}", chain.trim().replace('.', "::"));
-        let id = derived_shape_id(&qn);
-        graph.node(&id).map(|_| id)
+        let chain = chain.trim().replace('.', "::");
+        let relative = chain.strip_prefix(&own).unwrap_or(&chain);
+        let found = [relative, chain.as_str()].into_iter().map(|c| derived_shape_id(&format!("{prefix}::{c}"))).find(|id| graph.node(id).is_some());
+        found
     };
     let mut taken: HashSet<String> = graph.edges.iter().map(|e| e.id.clone()).collect();
     let mut edges = Vec::new();
