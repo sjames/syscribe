@@ -1846,6 +1846,12 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
             findings.push(warning("W047", &file, &crate::feature_keys::message(&u)));
         }
 
+        // W047 (REQ-TRS-SCHEMA-004, GH #642): an unrecognised key inside a `subStates:` or `transitions:` entry —
+        // above all `appliesWhen:`, which is not read there, so the transition stays in every product.
+        for u in crate::state_keys::unknown(fm).into_iter().filter(|_| !user_typed) {
+            findings.push(warning("W047", &file, &crate::state_keys::message(&u)));
+        }
+
         // ADR-SYS-USERTYPE-001: an element of a declared project type — identity (E004/E006),
         // lifecycle (E007), typed fields (E004/E770/W771), admissible links (E771), former names (W772).
         if user_typed {

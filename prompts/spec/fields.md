@@ -138,8 +138,8 @@ Sub-action entry keys (spec §8.7.3) beyond `name`/`kind`: `payload`/`via`/`to`/
 | `isParallel` | StateDef/State | bool | Parallel (orthogonal) region container |
 | `variables` | StateDef/State | list | Executable machines: `{name, value, typedBy?, unit?}` data of the machine (`E883`) |
 | `initialEffect` | StateDef/State | map | Executable machines: `{assign}` run by the initial transition (`E884`) |
-| `subStates` | StateDef/State | list | Nested states; each may itself carry `transitions`/`subStates` |
-| `transitions` | StateDef/State | list | Each entry `{name?, source?, target, accept?, guard?, effect?}`: `accept` is the event/payload, `effect` the action run on the transition. The deprecated spellings `from`/`to`/`trigger` still parse but warn **W075** — prefer `source`/`target`/`accept`. |
+| `subStates` | StateDef/State | list | Nested states, each `{name, typedBy?, isInitial?, isFinal?, isParallel?, entryAction?, doAction?, exitAction?, subStates?, transitions?}`. Any other key is **W047**. |
+| `transitions` | StateDef/State | list | Each entry `{name?, source?, target, accept?, guard?, effect?, assign?, internal?}`: `accept` is the event/payload, `effect` the action run on the transition. The deprecated spellings `from`/`to`/`trigger` still parse but warn **W075** — prefer `source`/`target`/`accept`. Any other key is **W047**; `appliesWhen` is not supported on a transition or a sub-state (it stays in every product) — gate a `StateDef` of its own instead. |
 
 ## Executable behaviour, plants and architecture links
 

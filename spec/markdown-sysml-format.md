@@ -2639,10 +2639,15 @@ Each entry in `subStates:`:
 | `typedBy` | string | optional | Qualified name of a StateDef |
 | `isInitial` | bool | optional | `true` marks the initial state |
 | `isFinal` | bool | optional | `true` marks a final (terminal) state |
+| `isParallel` | bool | optional | `true` makes the substate's own `subStates:` concurrent regions (§22.1) |
 | `entryAction` | string or map | optional | Entry behavior |
 | `doAction` | string or map | optional | Do behavior |
 | `exitAction` | string or map | optional | Exit behavior |
+| `subStates` | list | optional | Nested substates (a composite state, §22.1), each with this schema |
 | `transitions` | list | optional | Transitions from this substate |
+
+These are the only keys of a `subStates:` entry. Any other key is warning **`W047`** (`REQ-TRS-SCHEMA-004`,
+GH #642), naming the key and the entry by its dotted path (`outer.inner`); the key is ignored.
 
 #### 8.8.3 Transition Schema
 
@@ -2656,6 +2661,20 @@ Each entry in `transitions:`:
 | `accept` | string or map | optional | absent | Accepter specification; string shorthand is equivalent to `{payload: <string>}`; see accept sub-schema below |
 | `guard` | string | optional | absent | Boolean guard expression evaluated during source state performance (opaque string) |
 | `effect` | string or map | optional | absent | Effect action executed during the transition; string is a qualified name shorthand; see effect sub-schema below |
+| `assign` | string | optional | absent | Executable machines: `name := expr; …` run on the transition (`E884`) |
+| `internal` | bool | optional | `false` | Executable machines: an internal transition, which has no `target:` and leaves the state active (`E885`) |
+
+These, with the deprecated aliases below, are the only keys of a `transitions:` entry. Any other key is warning
+**`W047`** (`REQ-TRS-SCHEMA-004`, GH #642), naming the key and the transition by its endpoints and position
+(`open → closed (transitions[1] of sub-state 'open')`); the key is ignored. A trigger key written beside `accept:`
+instead of inside it (`after`, `when`, `done`, `payload`, `via`, `as`), or `send` outside `effect:`, is told where
+it belongs.
+
+**No `appliesWhen:` on a transition or a sub-state.** Unlike a `features:` or `connections:` entry (§9.10), a
+`transitions:` or `subStates:` entry cannot be conditioned on a PLE feature: `appliesWhen:` there is `W047`, is not
+read, and the transition or sub-state stays in every product, under `--config` and in `simulate --config` too.
+Behaviour that only some products have goes into a `StateDef` of its own, exhibited by a part of its own, and those
+elements carry the `appliesWhen:`.
 
 **`accept:` sub-schema** (the transition's AcceptAction):
 
@@ -6842,7 +6861,7 @@ This drives two downstream capabilities (both dormant unless the variability dim
 
 A value that differs between products is written inside the one element that holds it, in one of two ways (`ADR-SYS-VARVAL-001`). Use **gated alternatives** when the value follows a feature *selection* (EU or US); use a **bound value** when it is a product *parameter* (bound per `Configuration`, ranged, possibly derived).
 
-**Gated entries.** An inline usage entry of `features:` (nested `features:` included), `connections:`, `flowConnections:`, `bindingConnections:` or `successionConnections:` may carry its own `appliesWhen:`, in the same language as an element's. The entry is in a projection only where its own condition, the condition of every entry it is nested in, and the owning element's effective condition all hold; a PLE feature a staged `Configuration` leaves open keeps the entry, as it keeps an element. An entry's condition is *conjoined* with the element's, not a second node on the root-to-leaf path, so `E228` does not apply to it. Its operands are checked as an element's are: a malformed expression or an operand that is not a `FeatureDef` is `E209`, the message naming the entry by its path (`outer.inner`, `connections[0]`). `feature <F>` lists such entries under *Gates* as `Elem.entry` (for `F` or a feature beneath it) and `list --feature <F>` lists their owners.
+**Gated entries.** An inline usage entry of `features:` (nested `features:` included), `connections:`, `flowConnections:`, `bindingConnections:` or `successionConnections:` may carry its own `appliesWhen:`, in the same language as an element's. No other kind of entry may: on a `subStates:` or `transitions:` entry of a state machine it is `W047` and is not read (§8.8.3). The entry is in a projection only where its own condition, the condition of every entry it is nested in, and the owning element's effective condition all hold; a PLE feature a staged `Configuration` leaves open keeps the entry, as it keeps an element. An entry's condition is *conjoined* with the element's, not a second node on the root-to-leaf path, so `E228` does not apply to it. Its operands are checked as an element's are: a malformed expression or an operand that is not a `FeatureDef` is `E209`, the message naming the entry by its path (`outer.inner`, `connections[0]`). `feature <F>` lists such entries under *Gates* as `Elem.entry` (for `F` or a feature beneath it) and `list --feature <F>` lists their owners.
 
 **Alternative groups.** Within one `features:` list (each nesting level on its own), entries with the same `name:` form an *alternative group*. A same-name feature inherited through `supertype:`/`typedBy:`/`subsets:` is a redefinition (§8), never part of a group.
 

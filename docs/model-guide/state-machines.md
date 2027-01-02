@@ -61,6 +61,18 @@ A transition is defined by one consistent vocabulary, taken from the SysMLv2 tex
 Transitions may be authored **either** nested under a substate (source implicit) **or** at
 the `StateDef` top level (with an explicit `source:`); both yield the same edge model.
 
+An executable machine adds `assign:` and `internal:` (see [Executing a machine](#executing-a-machine)).
+Any other key on a transition, and any key on a `subStates:` entry outside its schema (§8.8.2), is
+warning **`W047`**: it would otherwise be dropped without a finding. A trigger written beside
+`accept:` instead of inside it (`after: 5 min` on the transition) is told where it belongs.
+
+!!! warning "No `appliesWhen:` on a transition or a sub-state"
+    A `features:` or `connections:` entry may carry its own `appliesWhen:`; a transition or a
+    sub-state may not. The key is `W047` and is not read, so the transition stays in **every**
+    product — `validate --config` and `simulate --config` included. For behaviour that only some
+    products have, write it as a `StateDef` of its own, exhibited by a part of its own, and put
+    the `appliesWhen:` on those elements.
+
 `isInitial: true` and `isFinal: true` are the shorthands for the SysMLv2 `entry; then …`
 (initial) and `then done` (final) pseudostates.
 
