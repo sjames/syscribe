@@ -2,6 +2,20 @@
 
 `RELEASES`
 
+## 0.69.0 — 2027-01-02
+
+**A design in SysML v2 text is a first-class path**
+
+- **SysML submodel:** `@SyscribeFeature { featureId = '…'; }` now gates every kind of element a submodel declares, not only a `part def`, a `part` and a requirement: a state, action, port, item, attribute, interface, connection, constraint, calculation, case or view definition or usage, and a `package`. On a `state def` it was ignored with no finding, so the machine stayed active in a product without the feature. In the body of a `connect a to b { … }` or of a named `connection`, it gates that connection, so a connection to a gated part no longer leaves `E127` in the product without it. An annotation that gates nothing (in an `enum def`, or in a sub-state of a machine) is counted in `W543` as `@SyscribeFeature with no effect` (#644, REQ-TRS-SYSMLV2-118).
+- **`export-sysml`:** an element's `appliesWhen:` and a `connections:` entry's `appliesWhen:` are written back as that annotation. The entry's condition was reported as dropped, and the element's was lost without a word (#644).
+- **`init --sysml`:** creates, with the new model, a package `Design` with `sysmlSubmodel: true` and a first `.sysml` file (`--sysml-package <Package>` names it). The next steps name the file, and say the option exists when it was not used (#646, REQ-TRS-SYSMLV2-119).
+- **`agent-guide`:** a model with a SysML submodel gets one more rule, in every harness file: which packages are SysML text, that their elements are changed by editing that text and never through `set`, `move` or an MCP write tool, how `satisfy 'REQ-…';` and the `@Syscribe…` annotations are written, and to run `validate` after each edit (#646).
+- **Language server:** the `.sysml` and `.kerml` files of a submodel are served. Findings are placed on the name they report (an unresolved `satisfy 'REQ-…'` on that id, an element's finding on its declaration, a `W541` parse error on its line); go to definition leads from `satisfy`/`verify` to the requirement and from a name to its declaration in the text; find references on a requirement lists the SysML element that satisfies it; completion after `satisfy`/`verify` offers requirement ids in quotes. Diagnostics of such a file follow a save, and rename is refused there (#645, REQ-TRS-LSP-054).
+- **VS Code extension 0.3.0:** starts the language client for `.sysml` and `.kerml` files as well as Markdown, activates in a workspace that holds one, and reloads the model when one changes on disk (#645).
+- **Fix:** `trace <REQ>` printed empty backticks after a safety goal with no integrity level; it now prints the level when there is one (`B`, `PLd`, `SIL 2`) and nothing otherwise. A `silLevel` was shown as `SIL` without its number (#648).
+- **Fix:** `context <ref>` started each line of *Findings* with an empty bold field; a finding now leads with its code (`- **W005** · warning · element REQ-X — …`) (#648).
+- **Capabilities:** `sysmlFeatureConditions`.
+
 ## 0.68.1 — 2027-01-02
 
 **Diagrams of a SysML submodel are complete**
