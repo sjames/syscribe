@@ -222,6 +222,8 @@ local elements reference, judged by local test cases and derivations only). With
   tests with the latest verdict and the environment it ran on, and the validation findings on those
   elements. For a PlanningItem also its parent/children, `achieves`, evidence, claim and open questions,
   `requirements` (each achieved requirement's full text, `breakdownAdr` and `derivedFrom` ancestors),
+  `why` (the safety and cybersecurity goals behind them with `safeState`, the hazardous events and threats behind
+  those, and the Decision text of each `breakdownAdr`),
   `ancestors` (their text), `design` (the elements satisfying them, with their `implementedBy:` paths) and
   `hazards` (suspect links, protected paths among those files, the claim lease), each within its own share
   of `max_bytes`. The output never exceeds `max_bytes`; `truncated` says what was left out. Prefer it to
@@ -246,7 +248,9 @@ local elements reference, judged by local test cases and derivations only). With
   values with provenance (source and stage) and what is still open. Same data as `syscribe timeline --json`.
 - `bind {configuration, target, value, dry_run?}` — write one parameterBindings value or features selection into
   a Configuration, checked first (range, enumeration, unit, stage window, narrowing); previews unless `dry_run` is
-  false and refuses a change that adds an error. Returns the guarded-write result with `target`, `previous`, `stage`.
+  false and refuses a change that adds an error, except a configuration-validity error (`E216`–`E220`, `E244`): that
+  change is written and the error listed in `newErrors` (`gating: false`), so make the next selection and validate.
+  Returns the guarded-write result with `target`, `previous`, `stage`.
 - `change_impact {element, set?, parameter?}` — which Configurations change validity or projection if a feature,
   constraint or parameter range were edited as proposed; evaluated on a candidate copy, nothing written. Same data
   as `syscribe change-impact --json`.

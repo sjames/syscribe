@@ -40,7 +40,7 @@ or `syscribe help --search <keyword>` to find a command by what it does.
     Configure Cursor                 syscribe -m model/ agent-guide --harness cursor --write   (.cursor/rules/syscribe.mdc, alwaysApply)
     Gate generated config in CI      syscribe -m model/ agent-guide --check .claude/settings.json   (one line per file: CLAUDE.md, AGENTS.md, .cursor/rules/syscribe.mdc)
     Stop agent commits of protected  syscribe -m model/ check-staged --install-hook   (commit-msg hook: check-staged --commit-msg refuses an agent's commit of a protected path)
-    Brief a PlanningItem             syscribe -m model/ context <PI-id>      (requirement text + ancestors + breakdownAdr, design + implementedBy, hazards: suspect links, protected paths, claim lease)
+    Brief a PlanningItem             syscribe -m model/ context <PI-id>      (requirement text + ancestors + breakdownAdr, why: goals + hazards/threats + decision text, design + implementedBy, hazards: suspect links, protected paths, claim lease)
     Record a decision you need       syscribe -m model/ set <PI-id> question.add text="Which UART?" [recommended=UART2]
     Reserve a decision to a person   answerBy: human on the question (or [agents] human_only_answers = true); see `help policy`
     Protect results, let CI ingest   [agents] protected_paths = [".syscribe/**"] + sidecar_writers = ["ingest-results"]; see `help policy`

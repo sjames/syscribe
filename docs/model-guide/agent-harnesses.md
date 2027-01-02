@@ -243,6 +243,10 @@ For a PlanningItem, `context` gives one bounded briefing. On top of the item's o
   agent sees what the item must deliver at the start and after a context reset.
 - **Requirements**: each `achieves:` requirement's full text, its `breakdownAdr`, and its `derivedFrom` ancestors,
   nearest first.
+- **Why**: what those requirements protect and why they are shaped as they are. Each safety or cybersecurity
+  goal behind an achieved requirement (its own `derivedFromSafetyGoal`/`derivedFromCybersecurityGoal`, or that of
+  a `derivedFrom` ancestor) with its text, integrity level and `safeState:`; the hazardous events or threats
+  behind the goal, one line each; and the *Decision* section of each `breakdownAdr`, when it fits.
 - **Ancestors**: the ancestors' text, when it fits.
 - **Design**: the elements that satisfy those requirements, with their `implementedBy:` paths.
 - **Hazards**, most pressing first:

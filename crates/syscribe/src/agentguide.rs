@@ -335,7 +335,7 @@ fn rules(g: &Guide) -> Vec<String> {
         format!("Write a design value as a value reference, never a copied number: `{{{{Elem.attr}}}}` (an element id or qualified name, then an attribute such as a `features:` entry with a `value:`) in prose or a gherkin scenario renders the current value and unit; `syscribe -m {root} refs <Elem>.<attr>` lists every use and every copy. An unresolvable reference is `E331`; a literal equal to a previous value of a linked attribute is `W096` (a stale copy)."),
         format!("Design before code: before adding a crate, module, script or test file, add the design element whose `implementedBy:` names it or the TestCase whose `sourceFile:` names it; `syscribe -m {root} trace-code` lists the code nothing names (with a `[traceCode]` table in `.syscribe.toml`)."),
         format!("Before changing code, run `syscribe -m {root} owners <path>` (also a directory or `path#symbol`): it lists the design elements whose `implementedBy:` names the code, the requirements they satisfy and the tests to run afterwards. `syscribe -m {root} guard <path>` says whether `[agents] protected_paths` lets you write a file; an agent's commit of a protected path is refused by the commit-msg hook (`check-staged --install-hook`), so leave such a change for a person."),
-        format!("Start a PlanningItem with `syscribe -m {root} context <PI-id>`: it gives the full text of the requirements it achieves with their ancestors and `breakdownAdr`, the design elements that satisfy them with their `implementedBy:` paths, and the hazards (claim lease, protected paths, suspect links). After a context reset, re-read it."),
+        format!("Start a PlanningItem with `syscribe -m {root} context <PI-id>`: it gives the full text of the requirements it achieves with their ancestors and `breakdownAdr`, why they exist (the safety or cybersecurity goal with its safe state, the hazardous events or threats behind it, and the decision text of the `breakdownAdr`), the design elements that satisfy them with their `implementedBy:` paths, and the hazards (claim lease, protected paths, suspect links). After a context reset, re-read it."),
         "Check a reference with `check-ref <ref>`; an unfamiliar finding with `syscribe explain <code>`; a type with `syscribe help <Type>`.".to_string(),
         "A task is not finished until every command under \"Before declaring work done\" exits 0.".to_string(),
     ];
@@ -515,7 +515,7 @@ pub fn mcp_instructions(g: &Guide, read_only: bool, has: &dyn Fn(&str) -> bool, 
         o.push_str("Before changing code, `owners` lists the design elements, requirements and tests a source path serves.\n");
     }
     if has("context") {
-        o.push_str("Brief a PlanningItem with `context` (requirement text and ancestry, satisfying design and its code paths, hazards).");
+        o.push_str("Brief a PlanningItem with `context` (requirement text and ancestry, why: goals, hazards behind them and the decision, satisfying design and its code paths, hazards).");
     }
     if has("next_item") {
         o.push_str(" Pick work with `next_item`.");
