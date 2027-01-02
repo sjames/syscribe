@@ -48,6 +48,7 @@ mod rename;
 mod reqhover;
 mod reqlint;
 mod store;
+mod sysml;
 mod trace;
 mod variant;
 
@@ -243,6 +244,10 @@ fn frontmatter_range_in(text: &str) -> Range {
 /// block, the same "best effort, never a hard error" posture `frontmatter_range`
 /// already uses for diagnostics.
 fn definition_range(store: &LspStore, elem: &RawElement) -> Range {
+    // An element read from SysML v2 text (GH #645): its declaration in that file.
+    if sysml::is_sysml(&elem.file_path) {
+        return sysml::element_range(store, elem).unwrap_or_else(zero_range);
+    }
     (|| {
         if elem.frontmatter.element_type != Some(ElementType::FeatureDef) {
             return None;
@@ -302,6 +307,8 @@ fn finding_to_diagnostic(f: &Finding, text: Option<&str>, docs: Option<&str>, re
     let deprecated = explain::deprecated_keys(f.code);
     let key = if deprecated.is_empty() { None } else { text.and_then(|t| explain::key_range(t, deprecated)) };
     let range = key.unwrap_or_else(|| match text {
+        // A `.sysml` file has no frontmatter (GH #645): the finding sits on what its message names.
+        Some(t) if sysml::is_sysml(&f.file) => sysml::finding_range(t, &f.message),
         Some(t) => frontmatter_range_in(t),
         None => Range::new(Position::new(0, 0), Position::new(1, 0)),
     });
@@ -390,6 +397,9 @@ fn resolve_token_element<'a>(store: &'a LspStore, path: &Path, position: Positio
     let text = std::fs::read_to_string(path).ok()?;
     let line = text.lines().nth(position.line as usize)?;
     let token = token_at(line, position.character as usize)?;
+    if sysml::is_sysml(&path.to_string_lossy()) {
+        return sysml::resolve(store, path, &token);
+    }
     store.resolver.resolve_ref(&store.elements, &token)
 }
 
@@ -1402,11 +1412,17 @@ impl LanguageServer for Backend {
         let Ok(path) = uri.to_file_path() else { return Ok(None) };
         let Some(text) = self.document_text(&uri, &path).await else { return Ok(None) };
         let store = self.store.read().await;
+        if sysml::is_sysml(&path.to_string_lossy()) {
+            return Ok(sysml::completion(&store, &text, position));
+        }
         Ok(completion::candidates(&store, &path, &text, position))
     }
 
     async fn prepare_rename(&self, params: TextDocumentPositionParams) -> LspResult<Option<PrepareRenameResponse>> {
         let Ok(path) = params.text_document.uri.to_file_path() else { return Ok(None) };
+        if sysml::is_sysml(&path.to_string_lossy()) {
+            return Err(LspError::invalid_params(sysml::NO_RENAME));
+        }
         let store = self.store.read().await;
         rename::prepare(&store, &path, params.position).map(Some).map_err(LspError::invalid_params)
     }
@@ -1415,6 +1431,9 @@ impl LanguageServer for Backend {
         let uri = params.text_document_position.text_document.uri;
         let position = params.text_document_position.position;
         let Ok(path) = uri.to_file_path() else { return Ok(None) };
+        if sysml::is_sysml(&path.to_string_lossy()) {
+            return Err(LspError::invalid_params(sysml::NO_RENAME));
+        }
         let store = self.store.read().await;
         rename::compute(&store, &path, position, &params.new_name).map(Some).map_err(LspError::invalid_params)
     }

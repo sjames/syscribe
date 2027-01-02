@@ -2,7 +2,7 @@
   "name": "syscribe-lsp",
   "displayName": "Syscribe",
   "description": "LSP client for the Syscribe model format — diagnostics, navigation, completion, and rename over `syscribe lsp`.",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "publisher": "syscribe",
   "license": "Apache-2.0",
   "icon": "icon.png",
@@ -32,7 +32,9 @@
     "traceability"
   ],
   "activationEvents": [
-    "onLanguage:markdown"
+    "onLanguage:markdown",
+    "workspaceContains:**/*.sysml",
+    "workspaceContains:**/*.kerml"
   ],
   "main": "./dist/extension.js",
   "contributes": {

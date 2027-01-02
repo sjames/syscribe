@@ -7,6 +7,7 @@ import {
   TransportKind,
 } from "vscode-languageclient/node";
 import { resolveServerCommand } from "./serverBinary";
+import { DOCUMENT_SELECTOR, WATCHED_FILES } from "./documents";
 import { AllConfigurations, pickItems, statusBarText, statusBarTooltip, summaryLines } from "./configuration";
 
 let client: LanguageClient | undefined;
@@ -91,17 +92,17 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     options: { cwd: workspaceFolder?.uri.fsPath },
   };
 
-  // Broad markdown selector: `syscribe lsp` harmlessly returns empty
-  // results/diagnostics for markdown files outside the loaded model root
+  // Broad selector (Markdown, and the SysML v2 text of a submodel — GH #645): `syscribe lsp`
+  // harmlessly returns empty results/diagnostics for files outside the loaded model root
   // (no model root match, no crash), so this stays safe in a workspace that
   // mixes model files with ordinary docs (README.md, etc.). Scope this to a
   // narrower glob later if that proves noisy in practice.
   const clientOptions: LanguageClientOptions = {
-    documentSelector: [{ scheme: "file", language: "markdown" }],
+    documentSelector: DOCUMENT_SELECTOR,
     synchronize: {
       // Forwarded to the server as workspace/didChangeWatchedFiles — the
       // trigger for its full-model reload (REQ-TRS-LSP-007).
-      fileEvents: vscode.workspace.createFileSystemWatcher("**/*.md"),
+      fileEvents: vscode.workspace.createFileSystemWatcher(WATCHED_FILES),
     },
     outputChannel: log,
     // Validation of unsaved buffers (GH #382) and the documentation diagnostics link to (GH #386),

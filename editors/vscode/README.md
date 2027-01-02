@@ -6,7 +6,9 @@ standard LSP served by the `syscribe` binary itself, so this extension is intent
 small.
 
 Open any `.md` file in a workspace containing a [Syscribe] model
-(a `.syscribe.toml` and/or a `model/` directory) to get:
+(a `.syscribe.toml` and/or a `model/` directory) to get the list below. The SysML v2 text of a
+submodel (`.sysml`/`.kerml` files of a `sysmlSubmodel: true` package) is served as well; see
+[SysML v2 text](#sysml-v2-text) for what works there.
 
 - **Diagnostics** — validation findings (`E***`/`W***`) on open and save, and on unsaved edits after a
   short pause: first the findings the file decides alone, then the whole model's, including those an
@@ -54,6 +56,26 @@ Open any `.md` file in a workspace containing a [Syscribe] model
   Syscribe output. A switch shows progress while diagnostics are recomputed.
 
 [Syscribe]: https://github.com/sjames/syscribe
+
+## SysML v2 text
+
+In the `.sysml` and `.kerml` files of a package with `sysmlSubmodel: true` (needs `syscribe` 0.69.0 or
+later):
+
+- **Diagnostics**: every finding `validate` reports on the file, placed on the name it reports: an
+  unresolved `satisfy 'REQ-…'` on that id, a finding about an element on its declaration, a parse error
+  (`W541`) on its line and column. A finding that names nothing in the file sits on its first line.
+  They follow a save, not each keystroke: the text is read by the SysML v2 parser as a whole file.
+- **Go to definition**: from `satisfy 'REQ-…'` or `verify 'REQ-…'` to the requirement, and from a type
+  or element name to its declaration, in this file or another.
+- **Find references**: on a requirement's id, the SysML elements that satisfy or verify it are listed
+  with the Markdown ones, each at its declaration.
+- **Hover** on an id or a name, as in Markdown.
+- **Completion** of requirement ids after `satisfy` and `verify`, inserted in the quotes SysML needs.
+
+Not offered there: rename (syscribe never rewrites SysML text), quick fixes, the outline and the
+frontmatter completions, which belong to Markdown elements. VS Code has no SysML language of its own, so
+syntax colouring comes from a SysML extension if you install one; this extension works with or without it.
 
 ## The `syscribe` binary
 

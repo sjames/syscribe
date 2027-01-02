@@ -23,6 +23,20 @@ Advertised in `initialize`:
 - **Diagnostics** (`textDocument/publishDiagnostics`) — the model validator's
   findings (`E***`/`W***`), republished on `textDocument/didOpen` and after a
   full model reload, and validated on type, before the document is saved (below).
+- **SysML v2 text** (GH #645, `REQ-TRS-LSP-054`) — the `.sysml` and `.kerml` files of a `sysmlSubmodel: true`
+  package are served too. *Diagnostics*: every finding `validate` reports on the file, placed on the first
+  name its message quotes that the text holds (an unresolved `satisfy 'REQ-…'` on that id, a qualified
+  name on the declaration of that element), a `W541` parse error on its line and column, and a finding
+  that names nothing in the file on its first line. *Definition and references*: a requirement id in
+  `satisfy`/`verify` leads to the requirement; a name leads to the element it means, a relative name
+  looked up from the submodel package outward; an element read from SysML text is located at its
+  declaration in that text, so references on a requirement list the SysML element that satisfies it
+  there. *Completion*: after `satisfy` or `verify` (with or without `requirement` and an opening quote)
+  the requirements of the model by stable id, each inserted in single quotes; nothing elsewhere.
+  *Hover* answers as in Markdown. Rename is refused there (syscribe never rewrites SysML text), and the
+  frontmatter capabilities below (outline, key completion, quick fixes, validate on type) apply to
+  Markdown only: diagnostics of a `.sysml` file follow a save. Syscribe keeps no position for an element
+  read from SysML text, so a position is found by searching the text for the name.
 - **Validate on type** (GH #382) — unsaved buffers are validated. The open documents whose text
   differs from their file (or that have no file yet) are an overlay on the saved model. After an edit
   and a debounce (300 ms by default), the server reparses only the changed document and publishes in
