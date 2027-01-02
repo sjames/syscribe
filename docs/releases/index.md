@@ -2,6 +2,20 @@
 
 `RELEASES`
 
+## 0.68.0 — 2027-01-02
+
+**Interaction coverage for a product line, a briefing that says why, and two silent cases that now speak**
+
+`sample` says which combinations of feature decisions the stored Configurations cover and proposes valid products for the rest. `context <PI>` now tells an agent what the requirements it is about to implement protect. Two things that used to pass without a word are now reported: a selection that `bind` writes although it leaves the Configuration invalid, and a key on a state-machine transition that nothing reads.
+
+- **New:** `syscribe sample [--t 1..3] [--seed N] [--base CONF] [--max-configs N] [--write DIR]` reports how many valid t-tuples of feature decisions the authored Configurations cover, lists the uncovered ones and proposes valid Configurations for them, one product at a time, deterministic per seed. `--base` samples only what an approved staged or consolidating Configuration leaves open, and `--write` writes draft `CONF-SAMPLE-*` Configurations through the guarded write. `[variability] interaction_coverage = <t>` makes `validate` warn `W255` while non-draft Configurations leave valid t-tuples uncovered (#620, `ADR-SYS-SAMPLE-001`).
+- **New:** `context <PI>` says why the requirements of a PlanningItem exist. A *Why* section (`why` in JSON and in the MCP tool) gives each safety or cybersecurity goal behind an achieved requirement, its own or a `derivedFrom` ancestor's, with its text, integrity level and `safeState:`, then the hazardous events or threats behind the goal, one line each, and the *Decision* section of each `breakdownAdr`. It has a 15 % share of `--max-bytes`, and a decision's text gives way first (#643, REQ-TRS-HARNESS-008).
+- **Changed:** an unknown key inside a `subStates:` or `transitions:` entry of a `StateDef`/`State` is `W047` instead of being dropped, naming the sub-state by its path or the transition by its endpoints and position. `appliesWhen:` on a transition or sub-state was never read, so the transition stayed in every product with no finding; it now gets a message that says so and names the workaround, a `StateDef` of its own that carries the condition. A trigger key written beside `accept:` (`after`, `when`, …) is told to move inside it. A model that gates CI with `--deny W047` may fail until such keys are removed (#642, REQ-TRS-SCHEMA-004).
+- **Fix:** `bind` said that a change adding an error is never written, yet wrote a selection that added `E219` and exited 0. Writing is the decided behaviour for the configuration-validity errors (`E216`–`E220`, `E244`), because a selection is often changed in several steps (`ADR-SYS-CFGVAL-001`). The report now ends with a note that the write was not refused and the Configuration is invalid until the next change, `bind --json` lists the codes in `validityErrors` (schema `bind`, optional), and `help bind`, `help new`, the MCP `bind` description and the CLI reference name the codes that do not refuse a write. `new` prints the same note (#641, REQ-TRS-BIND-001).
+- **CI:** the musl target is checked on every push, so a musl-only build failure is found before a release (#640).
+- **New codes:** `W255`.
+- **Capabilities:** `interactionCoverage`.
+
 ## 0.67.1 — 2026-12-24
 
 **Every release binary builds again**
