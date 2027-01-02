@@ -18,9 +18,9 @@ tags:
    included) shall raise one `W047` on the element's file.
 2. {#naming} The message shall name the key and its entry: a sub-state by its dotted path
    (`outer.inner`), a transition by its source, its target and its position in its list.
-3. {#applieswhen} For the key `appliesWhen` the message shall state that a transition or
-   sub-state cannot be conditioned on a feature, that the entry stays in every product, and that
-   the optional behaviour belongs in a `StateDef` of its own that carries the condition.
+3. {#applieswhen} `appliesWhen` is a sub-state field and a transition field (REQ-TRS-SMVAR-001)
+   and shall raise no such finding. (Until 0.70.0 this item required a message saying that the key
+   is ignored; GH #649 made the key effective.)
 4. {#misplaced} For a trigger key written on the transition instead of inside `accept:` (`after`,
    `when`, `done`, `payload`, `via`, `as`), and for `send` written outside `effect:`, the message
    shall name the map the key belongs in.
@@ -34,6 +34,5 @@ GH #642. A `features:` or `connections:` entry may carry its own `appliesWhen:` 
 author or an agent writes it on a transition by analogy. Nothing read it and nothing reported it:
 `validate --config` was clean and `simulate --config` fired the transition in a product that does
 not select the feature, so the design of that product was wrong with no finding. REQ-TRS-SCHEMA-003
-closed the same gap for `features:` entries. Conditioning a transition in the projection is a
-separate decision (an ADR with the product-line standards comparison); until it is taken, the key
-is reported and the workaround named.
+closed the same gap for `features:` entries. Conditioning a transition in the projection was a
+separate decision, taken in `ADR-SYS-SMVAR-001` (GH #649).

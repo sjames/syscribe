@@ -33,6 +33,15 @@ non-zero, so a gate is never silently applied on top of an unsound feature model
 
 Only the `appliesWhen:` key is changed; every other byte of the file is preserved.
 
+**State machines (GH #649).** A `subStates:` or `transitions:` entry of a `StateDef`/`State`
+may carry its own `appliesWhen:` too (edit it in the file). A sub-state that a product
+leaves out takes its nested sub-states and its transitions with it; a transition is never
+removed on account of another entry, so one that still names a left-out sub-state is W076
+in that product: put the condition on the transition as well and gate with
+`validate --all-configs --deny W076`. E209 checks the condition; `feature <F>`,
+`list --feature <F>` and `diff --config A --config B` list the entries; run `simulate`
+with `--config`. Details: `syscribe help StateDef`, spec §8.8.3.
+
 **Inline entries (GH #601).** An entry of `features:` (nested ones included),
 `connections:`, `flowConnections:`, `bindingConnections:` or `successionConnections:` may
 carry its own `appliesWhen:` (edit it in the file; this command sets the element's). The

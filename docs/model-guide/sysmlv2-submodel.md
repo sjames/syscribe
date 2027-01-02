@@ -252,8 +252,11 @@ part def GarageDoor {
   nothing (`E127`).
 - **`featureId` is an expression.** `'Features::A and not Features::B'` is read like any `appliesWhen:`.
 - **Never silent.** An annotation that becomes no `appliesWhen:` is counted in `W543` as `@SyscribeFeature
-  with no effect`: in an `enum def`, or in a sub-state of a state machine, which is an entry of the machine
-  and not an element of its own (a condition on one transition or sub-state is GH #649).
+  with no effect`, for example in an `enum def`.
+- **Sub-states and transitions** (since 0.70.0). In the body of a `state` inside a state machine, or of a
+  transition (`accept Done then closed { @SyscribeFeature { … } }`), it becomes `appliesWhen:` on that
+  `subStates:` or `transitions:` entry. A transition to a gated sub-state needs the same condition, or the
+  product without the feature reports `W076` ([State machines](state-machines.md#behaviour-that-only-some-products-have)).
 - **Export.** `export-sysml` writes an element's and a connection's `appliesWhen:` back as this annotation,
   so the exported text read as a submodel carries the same conditions.
 

@@ -6,7 +6,7 @@ status: active
 testLevel: L2
 sourceFile: repo:crates/syscribe-model/src/state_keys.rs
 testFunctions:
-  - applies_when_on_a_transition_is_reported_with_the_workaround
+  - a_misspelled_key_on_a_transition_is_named_by_its_endpoints
   - recognised_keys_raise_nothing
   - unknown_keys_are_named_by_their_entry
   - other_element_types_are_not_checked
@@ -24,11 +24,11 @@ Run with `cargo test -p syscribe-model --lib state_keys`; the command-line behav
 ```gherkin
 Feature: Unrecognized keys inside subStates: and transitions: entries warn
 
-  Scenario: appliesWhen on a transition is reported with the workaround
-    Given a StateDef whose sub-state "open" has a second transition to "closed" that declares "appliesWhen: Features::AutoClose"
+  Scenario: A misspelled key on a transition is named by its endpoints
+    Given a StateDef whose sub-state "open" has a second transition to "closed" that declares "applieswhen: Features::AutoClose"
     When the model is validated
-    Then a W047 warning names the key "appliesWhen" and the transition "open → closed (transitions[1] of sub-state 'open')"
-    And the message says the transition stays in every product and names a StateDef of its own as the place for the condition
+    Then a W047 warning names the key "applieswhen" and the transition "open → closed (transitions[1] of sub-state 'open')"
+    And the same machine with the key spelled "appliesWhen", on the transition and on a sub-state, raises no W047
 
   Scenario: Recognized keys raise nothing
     Given sub-states and transitions that use every documented key, the executable keys assign and internal, and the deprecated aliases

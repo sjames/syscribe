@@ -66,12 +66,46 @@ Any other key on a transition, and any key on a `subStates:` entry outside its s
 warning **`W047`**: it would otherwise be dropped without a finding. A trigger written beside
 `accept:` instead of inside it (`after: 5 min` on the transition) is told where it belongs.
 
-!!! warning "No `appliesWhen:` on a transition or a sub-state"
-    A `features:` or `connections:` entry may carry its own `appliesWhen:`; a transition or a
-    sub-state may not. The key is `W047` and is not read, so the transition stays in **every**
-    product — `validate --config` and `simulate --config` included. For behaviour that only some
-    products have, write it as a `StateDef` of its own, exhibited by a part of its own, and put
-    the `appliesWhen:` on those elements.
+### Behaviour that only some products have
+
+A sub-state and a transition may carry their own `appliesWhen:`, as a `features:` or
+`connections:` entry may (since 0.70.0). The entry is part of the products in which its condition
+holds:
+
+```yaml
+subStates:
+  - name: open
+    isInitial: true
+    transitions:
+      - {target: closed, accept: Button}
+      - {target: closing, accept: {after: 5 min}, appliesWhen: Features::AutoClose}
+  - name: closing
+    appliesWhen: Features::AutoClose
+    transitions:
+      - {target: closed, accept: Done}
+  - name: closed
+    transitions:
+      - {target: open, accept: Button}
+```
+
+- A sub-state that is left out takes its nested sub-states and its own transitions with it.
+- A transition is **never** removed because its source or target is left out. Write the condition
+  on the transition too (as above); otherwise the product without the feature has a transition to
+  a state it does not have, which is `W076` there. Gate it in CI with
+  `syscribe validate --all-configs --deny W076`.
+- `validate --config`, `simulate --config`, `compile --config` and the state diagram read the
+  product's machine. Without `--config` the machine holds the entries of every product at once;
+  `simulate` says so on stderr.
+- In the model as written, initial sub-states that each carry a condition count as one (`W074`),
+  and a transition with a condition takes no part in `W072`. Whether the alternatives are
+  exclusive is checked where a product is validated: a product with two initial states is `W074`,
+  one with none is `W073`.
+- `feature <F>` lists the entries, and `diff --config A --config B` the ones that differ.
+- In SysML text the condition is `@SyscribeFeature { featureId = '…'; }` in the body of the state
+  or the transition.
+
+A tool older than 0.70.0 keeps such an entry in every product; the model declares the capability
+`stateEntryConditions`, so an older tool refuses it.
 
 `isInitial: true` and `isFinal: true` are the shorthands for the SysMLv2 `entry; then …`
 (initial) and `then done` (final) pseudostates.

@@ -170,6 +170,8 @@ struct StateEdge {
     has_guard: bool,
     /// True when authored with the deprecated `from`/`to`/`trigger` keys (W075).
     legacy: bool,
+    /// Carries its own `appliesWhen:` (GH #649): one of several alternatives, each in the products that select it.
+    gated: bool,
 }
 
 /// Whether an element carries an ASIL or SIL — a whole-value placeholder in `asilLevel` / `silLevel`
@@ -321,6 +323,7 @@ fn transitions_from(
             payload,
             has_guard,
             legacy,
+            gated: yaml_field(m, "appliesWhen").is_some_and(|a| !a.is_null()),
         })
     }
 
@@ -423,6 +426,8 @@ fn check_state_region(
         name: String,
         is_initial: bool,
         is_final: bool,
+        /// Carries its own `appliesWhen:` (GH #649).
+        gated: bool,
     }
     let roster: Vec<Sub> = sub_states
         .iter()
@@ -430,7 +435,7 @@ fn check_state_region(
         .filter_map(|m| {
             let name = yaml_field(m, "name")?.as_str()?.to_string();
             let flag = |k: &str| yaml_field(m, k) == Some(&serde_yaml::Value::Bool(true));
-            Some(Sub { name, is_initial: flag("isInitial"), is_final: flag("isFinal") })
+            Some(Sub { name, is_initial: flag("isInitial"), is_final: flag("isFinal"), gated: yaml_field(m, "appliesWhen").is_some_and(|a| !a.is_null()) })
         })
         .collect();
     if roster.is_empty() {
@@ -446,7 +451,10 @@ fn check_state_region(
             file,
             &format!("state machine has no `isInitial: true` substate{} — no defined starting point", suffix),
         ));
-    } else if initial_count > 1 {
+    } else if initial_count > 1 && roster.iter().filter(|s| s.is_initial && !s.gated).count() + usize::from(roster.iter().any(|s| s.is_initial && s.gated)) > 1 {
+        // Initial states that each carry a condition are alternatives (GH #649, ADR-SYS-SMVAR-001): one product
+        // has the ones its features select, and `validate --config` counts them there, where a condition that
+        // holds is no longer on the entry. Here they count as one.
         findings.push(warning(
             "W074",
             file,
@@ -478,7 +486,8 @@ fn check_state_region(
         std::collections::BTreeMap::new();
     for e in edges {
         if let (Some(src), Some(pl)) = (e.source.as_deref(), e.payload.as_deref()) {
-            if names.contains(src) {
+            // A transition with its own condition is judged in the products that have it (GH #649).
+            if names.contains(src) && !e.gated {
                 let g = groups.entry((src, pl)).or_insert((0, 0));
                 g.0 += 1;
                 if e.has_guard {
@@ -1846,8 +1855,7 @@ pub fn validate_with_config(elements: &[RawElement], config: &ValidateConfig) ->
             findings.push(warning("W047", &file, &crate::feature_keys::message(&u)));
         }
 
-        // W047 (REQ-TRS-SCHEMA-004, GH #642): an unrecognised key inside a `subStates:` or `transitions:` entry —
-        // above all `appliesWhen:`, which is not read there, so the transition stays in every product.
+        // W047 (REQ-TRS-SCHEMA-004, GH #642): an unrecognised key inside a `subStates:` or `transitions:` entry.
         for u in crate::state_keys::unknown(fm).into_iter().filter(|_| !user_typed) {
             findings.push(warning("W047", &file, &crate::state_keys::message(&u)));
         }

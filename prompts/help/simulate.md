@@ -58,6 +58,11 @@ never passes `did not run`), and a basic name two actions share is an `error` na
 failure lists what ran in the window with counts (GH #635). These steps kill `mutate`'s
 `remove-action` mutants of behaviour references.
 
+A sub-state or a transition with its own `appliesWhen:` (GH #649) is in the machine of the
+products in which the condition holds: run with `--config <CONF>` (also with `--do`) to get that
+product's machine. Without `--config` every such entry is in the machine, which is the behaviour of
+no single product; a note on stderr says so.
+
 A design value `{{Elem.attr}}` in a step line or an `Examples:` row, and in the machine's guards,
 `after:` timers, effects and initial values, is replaced by the attribute's current value before
 the step is parsed or the machine is lowered (under `--config`, the projected value): a number with

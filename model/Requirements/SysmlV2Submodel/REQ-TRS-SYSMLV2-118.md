@@ -29,7 +29,7 @@ effect `appliesWhen: <expr>` has in the native format, wherever the native forma
    so the exported text read as a submodel carries the same conditions. A value of another shape shall be
    reported as dropped.
 4. {#silent} A `@SyscribeFeature` annotation that becomes no `appliesWhen:` — in the body of an element kind
-   that holds none, such as an `enum def`, or of a sub-state that is an entry of its state machine — shall be
+   that holds none, such as an `enum def` — shall be
    counted in the file's `W543` as `@SyscribeFeature with no effect`. An annotation inside a comment is not
    counted.
 
@@ -38,5 +38,5 @@ effect `appliesWhen: <expr>` has in the native format, wherever the native forma
 GH #644. The annotation was read on `part def`, `part` and requirements only. On a `state def` it was ignored
 with no finding, so the machine stayed active in a product without the feature, and a `connect` to a gated part
 could not be gated, which left `E127` in that product. `export-sysml` dropped a connection's condition and lost
-an element's without saying so. Conditions on the transitions and sub-states of a state machine are a separate
-matter (GH #649).
+an element's without saying so. Conditions on the transitions and sub-states of a state machine are
+REQ-TRS-SMVAR-004 (GH #649).

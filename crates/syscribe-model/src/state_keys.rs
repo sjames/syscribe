@@ -2,20 +2,19 @@
 //!
 //! Like a `features:` entry (`feature_keys`), a sub-state and a transition stay untyped YAML maps that each
 //! consumer reads by key, so a misspelled or unsupported key inside one was dropped with no finding. The case
-//! that matters most is `appliesWhen:` on a transition, written by analogy with a `features:` or `connections:`
-//! entry: it is not read, so the transition stays in every product. This module names those keys; the validator
-//! reports them as `W047`.
+//! This module names those keys; the validator reports them as `W047`. `appliesWhen:` is a key of both kinds of
+//! entry since GH #649 (`ADR-SYS-SMVAR-001`): it was the case that mattered most while it was not read.
 
 use crate::element::{ElementType, RawFrontmatter};
 use serde_yaml::Value;
 
 /// The keys a `subStates:` entry may carry (§8.8.2).
 pub const SUBSTATE_KEYS: &[&str] =
-    &["name", "typedBy", "isInitial", "isFinal", "isParallel", "entryAction", "doAction", "exitAction", "subStates", "transitions"];
+    &["name", "typedBy", "isInitial", "isFinal", "isParallel", "entryAction", "doAction", "exitAction", "subStates", "transitions", "appliesWhen"];
 
 /// The keys a `transitions:` entry may carry (§8.8.3), with the deprecated aliases `from`/`to`/`trigger`
 /// (`W075` reports those).
-pub const TRANSITION_KEYS: &[&str] = &["name", "source", "target", "accept", "guard", "effect", "assign", "internal", "from", "to", "trigger"];
+pub const TRANSITION_KEYS: &[&str] = &["name", "source", "target", "accept", "guard", "effect", "assign", "internal", "appliesWhen", "from", "to", "trigger"];
 
 /// Which kind of entry holds the key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -104,14 +103,6 @@ pub fn message(u: &Unknown) -> String {
         Holder::Transition => (format!("transition {}", u.entry), "§8.8.3", "transition"),
     };
     let key = u.key.as_str();
-    if key == "appliesWhen" {
-        // GH #642: written by analogy with a `features:`/`connections:` entry, which may carry it (§9.10).
-        return format!(
-            "unrecognized key 'appliesWhen' in {what} — a {field} cannot be conditioned on a feature: the key is \
-             ignored and the {field} stays in every product, under `--config` too. Put the optional behaviour in a \
-             StateDef of its own, exhibited by a part of its own, and gate those elements with `appliesWhen:`"
-        );
-    }
     if u.holder == Holder::Transition {
         if matches!(key, "after" | "when" | "done" | "payload" | "via" | "as") {
             return format!(
@@ -148,21 +139,23 @@ subStates:
     isInitial: true
     transitions:
       - {target: closed, accept: Button}
-      - {target: closed, accept: {after: 5 min}, appliesWhen: Features::AutoClose}
+      - {target: closed, accept: {after: 5 min}, applieswhen: Features::AutoClose}
   - name: closed
     transitions:
       - {target: open, accept: Button}
 ";
 
-    /// TC-TRS-SCHEMA-004: `appliesWhen:` on a nested transition is named with its endpoints and position.
+    /// TC-TRS-SCHEMA-004: a misspelled key on a nested transition is named with its endpoints and position;
+    /// `appliesWhen` itself is a key of both kinds of entry (GH #649).
     #[test]
-    fn applies_when_on_a_transition_is_reported_with_the_workaround() {
+    fn a_misspelled_key_on_a_transition_is_named_by_its_endpoints() {
         let u = unknown(&fm(DOOR));
         assert_eq!(u.len(), 1, "{u:?}");
-        assert_eq!((u[0].holder, u[0].key.as_str()), (Holder::Transition, "appliesWhen"));
+        assert_eq!((u[0].holder, u[0].key.as_str()), (Holder::Transition, "applieswhen"));
         assert_eq!(u[0].entry, "open → closed (transitions[1] of sub-state 'open')");
         let m = message(&u[0]);
-        assert!(m.contains("cannot be conditioned on a feature") && m.contains("stays in every product") && m.contains("StateDef of its own"), "{m}");
+        assert!(m.contains("not a transition field") && m.contains("check the spelling"), "{m}");
+        assert_eq!(unknown(&fm(&DOOR.replace("applieswhen", "appliesWhen").replace("  - name: closed\n", "  - name: closed\n    appliesWhen: Features::AutoClose\n"))), Vec::new());
     }
 
     /// TC-TRS-SCHEMA-004: every documented key, the executable extensions and the deprecated aliases are accepted.
@@ -219,7 +212,6 @@ transitions:
             got,
             [
                 (Holder::SubState, "outer", "bogus"),
-                (Holder::SubState, "outer", "appliesWhen"),
                 (Holder::SubState, "outer.inner", "wibble"),
                 (Holder::Transition, "outer.inner → outer (transitions[0] of sub-state 'outer.inner')", "after"),
                 (Holder::Transition, "outer → outer (transitions[0])", "priority"),
@@ -227,10 +219,9 @@ transitions:
             ]
         );
         assert!(message(&u[0]).contains("not a sub-state field (§8.8.2)"), "{}", message(&u[0]));
-        assert!(message(&u[1]).contains("a sub-state cannot be conditioned on a feature"), "{}", message(&u[1]));
-        assert!(message(&u[3]).contains("belongs inside the transition's `accept:` map"), "{}", message(&u[3]));
-        assert!(message(&u[4]).contains("not a transition field (§8.8.3)"), "{}", message(&u[4]));
-        assert!(message(&u[5]).contains("belongs inside the transition's `effect:` map"), "{}", message(&u[5]));
+        assert!(message(&u[2]).contains("belongs inside the transition's `accept:` map"), "{}", message(&u[2]));
+        assert!(message(&u[3]).contains("not a transition field (§8.8.3)"), "{}", message(&u[3]));
+        assert!(message(&u[4]).contains("belongs inside the transition's `effect:` map"), "{}", message(&u[4]));
     }
 
     /// TC-TRS-SCHEMA-004: only a `StateDef`/`State` is checked.

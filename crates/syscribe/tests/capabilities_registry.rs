@@ -58,6 +58,7 @@ const BACKFILL: &[(&str, &str)] = &[
     ("amendments", "0.59.0"),
     ("interactionCoverage", "0.68.0"),
     ("sysmlFeatureConditions", "0.69.0"),
+    ("stateEntryConditions", "0.70.0"),
 ];
 
 #[test]

@@ -14,6 +14,11 @@
 //! - [`gated_entries`] are the entries whose gate names a feature (or one beneath it), for `feature <F>` and
 //!   `list --feature <F>`.
 //!
+//! A `subStates:` or `transitions:` entry of a state machine may carry `appliesWhen:` as well (GH #649,
+//! `ADR-SYS-SMVAR-001`): [`entries`] lists them (`subStates` by dotted path, `transitions` by position, a nested
+//! one after its sub-state), gated by their own condition and by that of every sub-state they are nested in.
+//! They take part in `E209` and in `feature <F>`/`list --feature <F>`; alternative groups are for `features:` only.
+//!
 //! `W253` (any valid product with two active entries of a group, or none) is the SAT engine's, in
 //! `feature_model::check_feature_model_deep`.
 
@@ -83,6 +88,41 @@ fn walk_features<'a>(list: &'a [Y], parent: &str, gates: &[&'a Y], out: &mut Vec
     }
 }
 
+/// The lists of a state machine whose entries may be gated (GH #649).
+pub const STATE_LISTS: &[&str] = &["subStates", "transitions"];
+
+/// The transitions of one list: `transitions[i]` at the top, `<sub-state path>.transitions[i]` inside a sub-state.
+fn walk_transitions<'a>(list: &'a [Y], owner: &str, gates: &[&'a Y], out: &mut Vec<Entry<'a>>) {
+    for (i, v) in list.iter().enumerate() {
+        let Some(m) = v.as_mapping() else { continue };
+        let own = m.get("appliesWhen").filter(|a| !a.is_null());
+        let mut g: Vec<&Y> = gates.to_vec();
+        g.extend(own);
+        let path = if owner.is_empty() { format!("transitions[{i}]") } else { format!("{owner}.transitions[{i}]") };
+        out.push(Entry { list: "transitions", path, parent: owner.to_string(), list_id: list.as_ptr() as usize, name: m.get("name").and_then(Y::as_str), map: m, own, gates: g });
+    }
+}
+
+/// The sub-states of one list by dotted path, each followed by its transitions and its nested sub-states.
+fn walk_states<'a>(list: &'a [Y], parent: &str, gates: &[&'a Y], out: &mut Vec<Entry<'a>>) {
+    for (i, v) in list.iter().enumerate() {
+        let Some(m) = v.as_mapping() else { continue };
+        let name = m.get("name").and_then(Y::as_str);
+        let seg = name.map(str::to_string).unwrap_or_else(|| format!("#{i}"));
+        let path = if parent.is_empty() { seg } else { format!("{parent}.{seg}") };
+        let own = m.get("appliesWhen").filter(|a| !a.is_null());
+        let mut g: Vec<&Y> = gates.to_vec();
+        g.extend(own);
+        out.push(Entry { list: "subStates", path: path.clone(), parent: parent.to_string(), list_id: list.as_ptr() as usize, name, map: m, own, gates: g.clone() });
+        if let Some(Y::Sequence(ts)) = m.get("transitions") {
+            walk_transitions(ts, &path, &g, out);
+        }
+        if let Some(Y::Sequence(sub)) = m.get("subStates") {
+            walk_states(sub, &path, &g, out);
+        }
+    }
+}
+
 /// Every inline entry of `fm` (see the module docs), in written order (a nested features entry after its holder).
 pub fn entries(fm: &RawFrontmatter) -> Vec<Entry<'_>> {
     let mut out = Vec::new();
@@ -96,6 +136,12 @@ pub fn entries(fm: &RawFrontmatter) -> Vec<Entry<'_>> {
             out.push(Entry { list, path: format!("{list}[{i}]"), parent: String::new(), list_id: 0, name: None, map: m, own, gates: own.into_iter().collect() });
         }
     }
+    if let Some(l) = fm.sub_states.as_ref() {
+        walk_states(l, "", &[], &mut out);
+    }
+    if let Some(l) = fm.transitions.as_ref() {
+        walk_transitions(l, "", &[], &mut out);
+    }
     out
 }
 
@@ -104,7 +150,20 @@ pub fn any_gated(fm: &RawFrontmatter) -> bool {
     fn nested(list: &[Y]) -> bool {
         list.iter().any(|v| v.get("appliesWhen").is_some_and(|a| !a.is_null()) || matches!(v.get("features"), Some(Y::Sequence(s)) if nested(s)))
     }
-    LISTS.iter().any(|l| list_of(fm, l).is_some_and(|v| nested(v)))
+    fn states(list: &[Y]) -> bool {
+        list.iter().any(|v| {
+            v.get("appliesWhen").is_some_and(|a| !a.is_null())
+                || matches!(v.get("transitions"), Some(Y::Sequence(s)) if states(s))
+                || matches!(v.get("subStates"), Some(Y::Sequence(s)) if states(s))
+        })
+    }
+    LISTS.iter().any(|l| list_of(fm, l).is_some_and(|v| nested(v))) || fm.sub_states.as_deref().is_some_and(states) || fm.transitions.as_deref().is_some_and(states)
+}
+
+/// Whether a sub-state or a transition of `fm` carries its own `appliesWhen:` (GH #649): the machine as written
+/// is then the machine of no single product.
+pub fn state_entries_gated(fm: &RawFrontmatter) -> bool {
+    (fm.sub_states.is_some() || fm.transitions.is_some()) && entries(fm).iter().any(|e| STATE_LISTS.contains(&e.list) && e.own.is_some())
 }
 
 fn one_condition(v: &Y) -> Option<String> {
@@ -159,10 +218,17 @@ fn warning(code: &'static str, file: &str, message: String) -> Finding {
 
 /// How an entry is named in a message: ``features entry `maxV` `` / ``connections[1]``.
 pub fn describe(e: &Entry) -> String {
-    if e.list == "features" {
-        format!("features entry `{}`", e.path)
-    } else {
-        format!("entry `{}`", e.path)
+    let text = |k: &str| e.map.get(k).and_then(Y::as_str);
+    match e.list {
+        "features" => format!("features entry `{}`", e.path),
+        "subStates" => format!("sub-state `{}`", e.path),
+        // A transition is found by its endpoints: the source is its own, or the sub-state that holds it.
+        "transitions" => {
+            let source = text("source").or_else(|| text("from")).unwrap_or(if e.parent.is_empty() { "?" } else { e.parent.as_str() });
+            let target = text("target").or_else(|| text("to")).unwrap_or(if e.map.get("internal").and_then(Y::as_bool) == Some(true) { "(internal)" } else { "?" });
+            format!("transition `{source} → {target}` ({})", e.path)
+        }
+        _ => format!("entry `{}`", e.path),
     }
 }
 

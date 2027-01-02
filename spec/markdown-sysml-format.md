@@ -2645,6 +2645,7 @@ Each entry in `subStates:`:
 | `exitAction` | string or map | optional | Exit behavior |
 | `subStates` | list | optional | Nested substates (a composite state, §22.1), each with this schema |
 | `transitions` | list | optional | Transitions from this substate |
+| `appliesWhen` | string or list of strings | optional | Feature condition: the sub-state, with its nested sub-states and its transitions, is part of the products in which it holds (§8.8.3) |
 
 These are the only keys of a `subStates:` entry. Any other key is warning **`W047`** (`REQ-TRS-SCHEMA-004`,
 GH #642), naming the key and the entry by its dotted path (`outer.inner`); the key is ignored.
@@ -2663,6 +2664,7 @@ Each entry in `transitions:`:
 | `effect` | string or map | optional | absent | Effect action executed during the transition; string is a qualified name shorthand; see effect sub-schema below |
 | `assign` | string | optional | absent | Executable machines: `name := expr; …` run on the transition (`E884`) |
 | `internal` | bool | optional | `false` | Executable machines: an internal transition, which has no `target:` and leaves the state active (`E885`) |
+| `appliesWhen` | string or list of strings | optional | absent | Feature condition: the transition is part of the products in which it holds (see below) |
 
 These, with the deprecated aliases below, are the only keys of a `transitions:` entry. Any other key is warning
 **`W047`** (`REQ-TRS-SCHEMA-004`, GH #642), naming the key and the transition by its endpoints and position
@@ -2670,11 +2672,30 @@ These, with the deprecated aliases below, are the only keys of a `transitions:` 
 instead of inside it (`after`, `when`, `done`, `payload`, `via`, `as`), or `send` outside `effect:`, is told where
 it belongs.
 
-**No `appliesWhen:` on a transition or a sub-state.** Unlike a `features:` or `connections:` entry (§9.10), a
-`transitions:` or `subStates:` entry cannot be conditioned on a PLE feature: `appliesWhen:` there is `W047`, is not
-read, and the transition or sub-state stays in every product, under `--config` and in `simulate --config` too.
-Behaviour that only some products have goes into a `StateDef` of its own, exhibited by a part of its own, and those
-elements carry the `appliesWhen:`.
+**`appliesWhen:` on a transition or a sub-state** (GH #649, `ADR-SYS-SMVAR-001`, `REQ-TRS-SMVAR-001`..`-004`).
+Like a `features:` or `connections:` entry (§9.10), a `transitions:` or `subStates:` entry may carry its own
+`appliesWhen:`, at any nesting depth. The entry is part of a product only where its own condition, the condition of
+every sub-state it is nested in and the owning element's effective condition hold:
+
+- **Projection.** Under `--config` an entry whose condition is false is left out; a sub-state that is left out takes
+  its nested `subStates:` and its own `transitions:` with it. A feature a staged Configuration leaves open keeps the
+  entry. `validate --config`/`--all-configs`, `simulate --config`, `compile --config`, scenario execution and the
+  derived state diagram read the projected machine.
+- **A transition is never removed on account of another entry.** A transition whose own condition does not fail and
+  whose source or target sub-state is left out stays in the product and is `W076` there: write the condition on the
+  transition as well (`validate --all-configs --deny W076` gates it). The same rule as a connection to a gated part
+  (`E127`).
+- **Checks.** A malformed condition, or an operand that is not a `FeatureDef`, is `E209`, naming the sub-state by its
+  dotted path or the transition by its endpoints and position. Without a Configuration the machine holds the entries
+  of every product: initial sub-states that each carry a condition count as one for `W074`, and a transition with a
+  condition takes no part in `W072`. Under a Configuration `W070`–`W078` read the projected machine with no
+  exemption, so a product with two initial states, or none, is found there.
+- **Listings.** `feature <F>` lists the entries under *Gates*, `list --feature <F>` their machine, and `diff --config
+  A --config B` the sub-states and transitions that are in one product only. `simulate` without `--config` runs the
+  machine as written and notes on stderr that it is the behaviour of no single product.
+- **SysML text.** In a `sysmlSubmodel:` package the condition is `@SyscribeFeature { featureId = '<expr>'; }` in
+  the body of the state or transition; `export-sysml` writes it back when the value is one expression.
+- A model that uses it declares the capability `stateEntryConditions` (0.70.0).
 
 **`accept:` sub-schema** (the transition's AcceptAction):
 

@@ -1087,13 +1087,24 @@ fn do_text(m: &Mapping, pad: &str, r: Refs, ann: &mut Vec<(&'static str, String)
     Ok(Some(s))
 }
 
+/// GH #649 (`REQ-TRS-SMVAR-004`): the `appliesWhen:` of a sub-state or a transition as the annotation
+/// its body carries. Only a condition written as one string has this form.
+fn feature_annotation(m: &Mapping) -> Result<Option<String>, String> {
+    match get(m, "appliesWhen") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(c)) => Ok(Some(format!("@SyscribeFeature {{ featureId = '{}'; }}", esc_single(c)))),
+        Some(_) => Err("`appliesWhen` is not a single condition".into()),
+    }
+}
+
 /// One `transitions:` entry as text. `own`: the substate a nested transition belongs to (its source
 /// is implicit and the shorthand form is used); a top-level transition must name its source.
 fn transition_text(v: &Value, own: Option<&str>, pad: &str, r: Refs) -> Result<String, String> {
     let m = v.as_mapping().ok_or("not a mapping")?;
-    if !only_keys(m, &["source", "target", "accept", "guard", "effect", "assign", "internal"]) {
+    if !only_keys(m, &["source", "target", "accept", "guard", "effect", "assign", "internal", "appliesWhen"]) {
         return Err("unsupported fields".into());
     }
+    let condition = feature_annotation(m)?;
     let mut ann: Vec<(&'static str, String)> = Vec::new();
     // GH #579: SysML v2 has no internal transition; it is written as a transition back to its own
     // source with `internal = 'true'` in the annotation, and read back with no `target:`.
@@ -1132,10 +1143,12 @@ fn transition_text(v: &Value, own: Option<&str>, pad: &str, r: Refs) -> Result<S
         s.push_str(&format!("do {d} "));
     }
     s.push_str(&format!("then {}", chain(target)));
-    if ann.is_empty() {
+    if ann.is_empty() && condition.is_none() {
         s.push(';');
     } else {
-        s.push_str(&format!(" {{\n{}{pad}}}", step_annotation(&ann, &format!("{pad}    "))));
+        let inner = format!("{pad}    ");
+        let gate = condition.map(|c| format!("{inner}{c}\n")).unwrap_or_default();
+        s.push_str(&format!(" {{\n{gate}{}{pad}}}", step_annotation(&ann, &inner)));
     }
     Ok(format!("{pad}{s}\n"))
 }
@@ -1145,10 +1158,11 @@ fn substate(v: &Value, pad: &str, r: Refs) -> Result<(String, String, Value), St
     let m = v.as_mapping().ok_or("not a mapping")?;
     if !only_keys(
         m,
-        &["name", "typedBy", "entryAction", "doAction", "exitAction", "subStates", "transitions", "isInitial", "isFinal"],
+        &["name", "typedBy", "entryAction", "doAction", "exitAction", "subStates", "transitions", "isInitial", "isFinal", "appliesWhen"],
     ) {
         return Err("unsupported fields".into());
     }
+    let condition = feature_annotation(m)?;
     let name = text(m, "name").filter(|n| !n.is_empty()).ok_or("no name")?;
     let inner = format!("{pad}    ");
     let mut head = format!("{pad}state {}", sysml_ident(name));
@@ -1158,7 +1172,12 @@ fn substate(v: &Value, pad: &str, r: Refs) -> Result<(String, String, Value), St
         head.push_str(&format!(" : {}", r(t)));
         kept.insert(key("typedBy"), key(t));
     }
-    let mut body = behaviour_lines(get(m, "entryAction"), get(m, "doAction"), get(m, "exitAction"), &inner)?;
+    let mut body = String::new();
+    if let Some(c) = condition {
+        body.push_str(&format!("{inner}{c}\n"));
+        kept.insert(key("appliesWhen"), get(m, "appliesWhen").cloned().unwrap_or(Value::Null));
+    }
+    body.push_str(&behaviour_lines(get(m, "entryAction"), get(m, "doAction"), get(m, "exitAction"), &inner)?);
     for (k, kk) in [("entryAction", "entryAction"), ("doAction", "doAction"), ("exitAction", "exitAction")] {
         if let Some(a) = get(m, k) {
             kept.insert(key(kk), a.clone());

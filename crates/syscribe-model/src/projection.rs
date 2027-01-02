@@ -292,14 +292,21 @@ fn open_features_for(elements: &[RawElement], sel: &Selection) -> HashSet<String
 
 /// Whether an inline entry is kept in the projection onto `sel`: its own `appliesWhen:` does not fail.
 fn entry_holds(entry: &serde_yaml::Value, sel: &Selection, alias: &std::collections::HashMap<String, String>, open: &HashSet<String>) -> bool {
-    let Some(aw) = entry.as_mapping().and_then(|m| m.get("appliesWhen")) else { return true };
+    entry_truth(entry, sel, alias, open) != Some(false)
+}
+
+/// The truth of an inline entry's own `appliesWhen:` under `sel`: `Some(true)` with no condition, `None` while a
+/// feature it names is still open at a staged Configuration or the condition is malformed (`E209` reports that).
+fn entry_truth(entry: &serde_yaml::Value, sel: &Selection, alias: &std::collections::HashMap<String, String>, open: &HashSet<String>) -> Option<bool> {
+    let Some(aw) = entry.as_mapping().and_then(|m| m.get("appliesWhen")).filter(|a| !a.is_null()) else { return Some(true) };
     match variability::applies_when_expr(aw) {
         Ok(Some(expr)) => {
             let expr = expr.canonicalize(&|q: &str| variability::canon_feature_ref(q, alias));
             // A feature a staged Configuration leaves open is undecided: keep the entry (as for elements).
-            expr.eval_tri(&|q: &str| if open.contains(q) { None } else { Some(sel.get(q).copied().unwrap_or(false)) }) != Some(false)
+            expr.eval_tri(&|q: &str| if open.contains(q) { None } else { Some(sel.get(q).copied().unwrap_or(false)) })
         }
-        _ => true,
+        Ok(None) => Some(true),
+        Err(_) => None,
     }
 }
 
@@ -373,6 +380,34 @@ fn drop_inactive_entries(e: &mut RawElement, sel: &Selection, alias: &std::colle
     retain(&mut e.frontmatter.flow_connections);
     retain(&mut e.frontmatter.binding_connections);
     retain(&mut e.frontmatter.succession_connections);
+    // A sub-state or a transition of a state machine with its own condition (GH #649, ADR-SYS-SMVAR-001): a
+    // sub-state that is left out takes its nested sub-states and transitions with it. A transition elsewhere that
+    // names it stays, and is `W076` in this product: nothing leaves a product without a condition written on it.
+    // An entry whose condition holds is a plain entry of this product, so the condition comes off it: the
+    // completeness rules (`W072`, `W074`) then count it like any other. One that is still undecided at a staged
+    // Configuration keeps it.
+    fn machine(list: &mut Vec<serde_yaml::Value>, truth: &dyn Fn(&serde_yaml::Value) -> Option<bool>) {
+        list.retain(|x| truth(x) != Some(false));
+        for x in list.iter_mut() {
+            let decided = truth(x) == Some(true);
+            let Some(m) = x.as_mapping_mut() else { continue };
+            if decided {
+                m.remove("appliesWhen");
+            }
+            for key in ["transitions", "subStates"] {
+                if let Some(serde_yaml::Value::Sequence(sub)) = m.get_mut(key) {
+                    machine(sub, truth);
+                }
+            }
+        }
+    }
+    let truth = |entry: &serde_yaml::Value| -> Option<bool> { entry_truth(entry, sel, alias, open) };
+    if let Some(list) = e.frontmatter.sub_states.as_mut() {
+        machine(list, &truth);
+    }
+    if let Some(list) = e.frontmatter.transitions.as_mut() {
+        machine(list, &truth);
+    }
 }
 
 /// Remove from `e.metadata` the map applications whose `appliesWhen:` is false under `sel`.

@@ -524,6 +524,20 @@ pub fn cmd_simulate(elems: &[RawElement], args: &[String], lens: &dyn Fn(Option<
         eprintln!("error: no element '{name}'");
         return 1;
     };
+    // GH #649 (REQ-TRS-SMVAR-003): without a Configuration the machine holds the sub-states and transitions of
+    // every product at once, which is the behaviour of none of them.
+    if config.is_none() {
+        let machine = match target.frontmatter.element_type {
+            Some(ElementType::TestCase) => subject_of(active, target).ok(),
+            _ => Some(target),
+        };
+        if let Some(m) = machine.filter(|m| syscribe_model::variant_values::state_entries_gated(&m.frontmatter)) {
+            eprintln!(
+                "note: '{}' has sub-states or transitions with `appliesWhen:`; without --config <Configuration> every one of them is in the machine, which is the behaviour of no single product",
+                m.qualified_name
+            );
+        }
+    }
     let is_action = |e: &RawElement| matches!(e.frontmatter.element_type, Some(ElementType::ActionDef) | Some(ElementType::Action));
     let is_composite = |e: &RawElement| matches!(e.frontmatter.element_type, Some(ElementType::Part) | Some(ElementType::PartDef));
     let is_machine = |e: &RawElement| matches!(e.frontmatter.element_type, Some(ElementType::StateDef) | Some(ElementType::State)) || is_action(e) || is_composite(e);

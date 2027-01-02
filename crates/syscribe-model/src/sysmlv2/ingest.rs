@@ -3039,6 +3039,10 @@ fn state_usage_yaml_entry(
     if !body.transitions.is_empty() {
         m.insert(ykey("transitions"), serde_yaml::Value::Sequence(body.transitions));
     }
+    // GH #649 (`REQ-TRS-SMVAR-004`): a sub-state is in the products its `@SyscribeFeature` names.
+    if let Some(f) = body_feature_id(elements) {
+        m.insert(ykey("appliesWhen"), ykey(&f));
+    }
     m
 }
 
@@ -3134,6 +3138,10 @@ fn render_transition(t: &sysml_v2_parser::ast::Transition, require_explicit_sour
     }
     if let Some(a) = assign {
         m.insert(ykey("assign"), serde_yaml::Value::String(a));
+    }
+    // GH #649 (`REQ-TRS-SMVAR-004`): so is a transition, by the annotation in its body.
+    if let Some(f) = body_feature_id(action_def_body_elements(&t.body)) {
+        m.insert(ykey("appliesWhen"), ykey(&f));
     }
     Some(m)
 }

@@ -190,6 +190,12 @@ pub const REGISTRY: &[Capability] = &[
         ..cap("residualConstraints", "0.67.0", &["config:[variability] residual_constraints"], "GH #632")
     },
     Capability {
+        // GH #649: an older syscribe keeps a gated sub-state or transition in every product (0.68.0 and 0.69.0
+        // say so with `W047`, earlier ones say nothing).
+        uses_element: Some(|e| crate::variant_values::state_entries_gated(&e.frontmatter)),
+        ..cap("stateEntryConditions", "0.70.0", &["value:subStates[].appliesWhen", "value:transitions[].appliesWhen"], "GH #649")
+    },
+    Capability {
         // GH #644: before 0.69.0 the annotation was read on a part and a requirement only, so an older
         // syscribe keeps these elements and connections in every product.
         uses_element: Some(|e| {

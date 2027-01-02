@@ -4588,6 +4588,14 @@ pub fn cmd_diff(elements: &[RawElement], a: &str, b: &str, json: bool, all: bool
         for (list, xs) in [("features", &fm.features), ("connections", &fm.connections), ("flowConnections", &fm.flow_connections)] {
             v.extend(xs.iter().flatten().filter_map(|x| key(x, list)));
         }
+        // A sub-state or a transition of a state machine (GH #649, REQ-TRS-SMVAR-003).
+        for en in syscribe_model::variant_values::entries(fm) {
+            match en.list {
+                "subStates" => v.push(format!("subStates:{}", en.path)),
+                "transitions" => v.push(syscribe_model::variant_values::describe(&en).replace('`', "")),
+                _ => {}
+            }
+        }
         v.sort();
         v
     };
@@ -5330,6 +5338,7 @@ subStates:
           payload: Signals::ErrorSignal
         guard: "errorCount > 0"
         # effect: Actions::RecordFault
+        # appliesWhen: Features::X     # on a transition or a sub-state: only in the products with X
   - name: Fault
 transitions:                 # top-level form: `source:` is required here
   - source: Fault
