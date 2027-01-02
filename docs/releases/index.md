@@ -2,6 +2,17 @@
 
 `RELEASES`
 
+## 0.70.0 — 2027-01-02
+
+**A state machine that differs between products stays one machine**
+
+- **State machines:** a `subStates:` entry and a `transitions:` entry may carry their own `appliesWhen:`, at any nesting depth, as a `features:` or `connections:` entry may. Under `--config` an entry whose condition is false is left out, and a sub-state takes its nested sub-states and its transitions with it. `validate --config`, `simulate --config`, `compile --config` and the state diagram read the product's machine. Until now the key was ignored there (reported as `W047` since 0.68.0) and a variant needed a state machine of its own (#649, ADR-SYS-SMVAR-001, REQ-TRS-SMVAR-001).
+- **A transition is never removed for you:** one that still names a sub-state the product leaves out stays and is `W076` in that product. Put the condition on the transition too; `validate --all-configs --deny W076` gates it.
+- **Checks:** `E209` covers the condition of a sub-state or transition and names the entry. In the model as written, initial sub-states that each carry a condition count as one for `W074`, and a conditioned transition takes no part in `W072`; each product is judged without that exemption, so two initial states, or none, are found by `validate --config` (REQ-TRS-SMVAR-002).
+- **Listings:** `feature <F>` and `list --feature <F>` include the gated sub-states and transitions, and `diff --config A --config B` lists the ones in one product only. `simulate` without `--config` runs the machine as written and notes on stderr that it is the behaviour of no single product (REQ-TRS-SMVAR-003).
+- **SysML submodel:** `@SyscribeFeature` in the body of a state inside a state machine, or of a transition, is that entry's condition (0.69.0 counted it in `W543` as having no effect), and `export-sysml` writes it back (REQ-TRS-SMVAR-004).
+- **Compatibility:** `W047` no longer reports `appliesWhen` on a sub-state or transition. A model that uses it declares the capability `stateEntryConditions`, so a syscribe older than 0.70.0, which would keep the entries in every product, refuses the model.
+
 ## 0.69.0 — 2027-01-02
 
 **A design in SysML v2 text is a first-class path**
