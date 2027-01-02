@@ -955,6 +955,12 @@ impl Writer {
             self.push_syscribe_meta(elem, &inner, &mut body);
             f.take("shortName");
         }
+        // GH #644 (`REQ-TRS-SYSMLV2-118`): the element's condition, as the annotation ingestion reads back.
+        match fm.applies_when.as_ref() {
+            Some(Y::String(c)) => body.push_str(&format!("{inner}@SyscribeFeature {{ featureId = '{}'; }}\n", esc_single(c))),
+            Some(_) => self.drop_field(qname, "appliesWhen (not a single expression)", &inner, &mut body),
+            None => {}
+        }
         self.push_metadata(elem, &inner, &mut body);
         f.take("metadata");
         self.push_imports_aliases(qname, fm, &mut f, &inner, &mut body);
@@ -1418,7 +1424,12 @@ impl Writer {
                     self.drop_field(qname, &format!("connections[{i}] (no from/to or bound ends)"), pad, body);
                     continue;
                 };
+                // GH #644 (`REQ-TRS-SYSMLV2-118`): the entry's own condition, written into the connection's body.
+                let condition = mstr(m, "appliesWhen").map(|c| format!("@SyscribeFeature {{ featureId = '{}'; }}", esc_single(c)));
                 for k in m.keys().filter_map(Y::as_str) {
+                    if k == "appliesWhen" && condition.is_some() {
+                        continue;
+                    }
                     if !["name", "typedBy", "from", "to", "ends", "multiplicity", "flowConnections"].contains(&k) {
                         self.drop_field(qname, &format!("connections[{i}].{k}"), pad, body);
                     }
@@ -1446,6 +1457,9 @@ impl Writer {
                     }
                     let inner = format!("{pad}    ");
                     let mut fbody = String::new();
+                    if let Some(c) = &condition {
+                        fbody.push_str(&format!("{inner}{c}\n"));
+                    }
                     self.push_flow_entries(qname, &format!("connections[{i}].flowConnections"), flows, &inner, &mut fbody);
                     body.push_str(&format!("{pad}{s} {clause} {{\n{fbody}{pad}}}\n"));
                     continue;
@@ -1463,7 +1477,11 @@ impl Writer {
                                 }
                         })
                 });
-                if let Some((cn, _)) = twin {
+                if let Some((cn, cnode)) = twin {
+                    // The child element writes the condition from its own `appliesWhen:`.
+                    if condition.is_some() && cnode.elem.is_some_and(|ce| ce.frontmatter.applies_when.is_none()) {
+                        self.drop_field(qname, &format!("connections[{i}].appliesWhen"), pad, body);
+                    }
                     claimed.insert(cn.clone());
                     self.connect_override.insert(format!("{qname}::{cn}"), clause);
                     continue;
@@ -1478,7 +1496,10 @@ impl Writer {
                 if let Some(mu) = mscalar(m, "multiplicity").filter(|x| x != "1") {
                     s.push_str(&format!(" [{mu}]"));
                 }
-                body.push_str(&format!("{pad}{s} {clause};\n"));
+                match &condition {
+                    Some(c) => body.push_str(&format!("{pad}{s} {clause} {{\n{pad}    {c}\n{pad}}}\n")),
+                    None => body.push_str(&format!("{pad}{s} {clause};\n")),
+                }
             }
             f.take("connections");
         }

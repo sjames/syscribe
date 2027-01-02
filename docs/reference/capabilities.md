@@ -70,6 +70,7 @@ table or key, `type:` an element type, `value:` a value form of an existing fiel
 | `requirementLint` | 0.67.0 | `Requirement.earsPattern`<br>`Requirement.lintWaivers`<br>`type:Term`<br>`type:Glossary`<br>`Term.synonyms`<br>`Term.acronym`<br>`Term.avoid`<br>`Term.replacedBy`<br>`Glossary.terms`<br>`config:[reqLint]` | GH #586 |
 | `residualConstraints` | 0.67.0 | `config:[variability] residual_constraints` | GH #632 |
 | `runtimeGuards` | 0.67.0 | `value:generator request variability.guards[]`<br>`value:params check --json findings[].guard` | GH #620, ADR-SYS-GEN-003 |
+| `sysmlFeatureConditions` | 0.69.0 | `value:@SyscribeFeature in any definition, usage or package of a SysML submodel`<br>`value:@SyscribeFeature in a connect statement` | GH #644 |
 | `unconditionalLoop` | 0.67.0 | `value:subActions[].loopKind=loop` | GH #580 |
 | `unitTable` | 0.67.0 | `config:[units]` | GH #559, #562 |
 | `usageCompleteness` | 0.67.0 | `*.isComplete` | GH #599, #614 |

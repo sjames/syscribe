@@ -40,6 +40,12 @@ native SysML v2/KerML textual notation instead of Markdown+YAML frontmatter. The
 subdirectories inside the marked subtree carry **no namespace meaning of their own** — a stray
 `_index.md` found anywhere inside is excluded and reported as `W540`, not processed as a package.
 
+`syscribe init --sysml` creates such a package (`Design`, with a first `.sysml` file) with a new model, and
+the agent instructions generated for a model that has one (`agent-guide`, `init --harness …`) say how to
+work in it. In an editor, the language server serves these files: findings on the name they report, go to
+definition, find references and completion of requirement ids after `satisfy`/`verify`
+(`syscribe help lsp`; the VS Code extension from 0.3.0).
+
 Hand-authored `.md` element files may coexist alongside `.sysml`/`.kerml` content in the same
 directory — both are parsed normally and contribute to the same package's namespace. This is not
 forbidden; it's the expected shape when a team is migrating content gradually, or keeping some
@@ -212,6 +218,45 @@ purely structural element; it simply doesn't participate in the feature-model gr
 unresolvable `featureId` is the same `E209` already raised for any other unresolved `appliesWhen:`
 reference.
 
+The annotation is not limited to variants (`REQ-TRS-SYSMLV2-118`). It gates whatever its body belongs to,
+wherever the native format accepts `appliesWhen:`:
+
+```sysml
+state def AutoCloseStates {
+    @SyscribeFeature { featureId = 'Features::AutoClose'; }   // the machine exists only with the feature
+    state idle;
+}
+
+package Extras {
+    @SyscribeFeature { featureId = 'Features::AutoClose'; }   // the package and everything in it
+    part def Lamp;
+}
+
+part def GarageDoor {
+    part motor : Motor;
+    part closer : Closer {
+        @SyscribeFeature { featureId = 'Features::AutoClose'; }
+    }
+    connect motor.status to closer.status {
+        @SyscribeFeature { featureId = 'Features::AutoClose'; }   // the connection goes with the part
+    }
+}
+```
+
+- **Elements.** A part, item, port, attribute, action, state, interface, connection, requirement,
+  constraint, calculation, case or view definition or usage, and a `package`, take the condition as their
+  `appliesWhen:`.
+- **Connections.** In the body of a `connect a to b { … }` statement or of a named `connection n connect a
+  to b { … }`, it becomes `appliesWhen:` on the `connections:` entry of the owning part. A connection to a
+  gated part needs the same condition: without it the product that lacks the part has a connection to
+  nothing (`E127`).
+- **`featureId` is an expression.** `'Features::A and not Features::B'` is read like any `appliesWhen:`.
+- **Never silent.** An annotation that becomes no `appliesWhen:` is counted in `W543` as `@SyscribeFeature
+  with no effect`: in an `enum def`, or in a sub-state of a state machine, which is an entry of the machine
+  and not an element of its own (a condition on one transition or sub-state is GH #649).
+- **Export.** `export-sysml` writes an element's and a connection's `appliesWhen:` back as this annotation,
+  so the exported text read as a submodel carries the same conditions.
+
 ### `@SyscribeDomain`/`@SyscribeIntegrity`/`@SyscribeShortName`/`@SyscribeImplementedBy` → fixed fields
 
 A fixed, named set of four `@Syscribe*` metadata annotations lift onto a `part def`/`part`
@@ -306,7 +351,7 @@ the parser to add real support was considered and rejected.
 | `W540` | A `_index.md` found anywhere inside a `sysmlSubmodel: true` package's subtree, other than that package's own anchor `_index.md` |
 | `W541` | Either a `.sysml`/`.kerml` file failed to read (e.g. invalid UTF-8), or `sysml-v2-parser` failed to parse its contents |
 | `W542` | Raised when an `allocation` usage's `allocate` endpoint chain is truncated (§20). `connect` endpoints no longer raise it: a dotted endpoint (`eng.pwr`) keeps its full `::` path (`Owner::eng::pwr`, GH #206), and an unresolvable tail is `W056`/`E127` |
-| `W543` | Advisory: a `.sysml`/`.kerml` file in a `sysmlSubmodel:` subtree contains parsed constructs with no Syscribe mapping (`actor`, package-level `filter`, a KerML declaration, a `metadata` application whose `about` target does not resolve, a package declared with a qualified name, an `other package member` such as a package-level `connect`/`ref`/`succession`, an unresolved package-level `satisfy`/`include`, …; the full list with reasons is §6); raised once per file with per-kind counts, and the constructs are not ingested (REQ-TRS-SYSMLV2-030/-097/-098/-100). Example: `actor x2, filter x1`. It does not cover members nested inside a mapped definition's body (e.g. a requirement's `frame`/constraint body); gate it with `--deny W543` |
+| `W543` | Advisory: a `.sysml`/`.kerml` file in a `sysmlSubmodel:` subtree contains parsed constructs with no Syscribe mapping (`actor`, package-level `filter`, a KerML declaration, a `metadata` application whose `about` target does not resolve, a package declared with a qualified name, a `@SyscribeFeature` annotation that becomes no `appliesWhen:` (`@SyscribeFeature with no effect`, REQ-TRS-SYSMLV2-118), an `other package member` such as a package-level `connect`/`ref`/`succession`, an unresolved package-level `satisfy`/`include`, …; the full list with reasons is §6); raised once per file with per-kind counts, and the constructs are not ingested (REQ-TRS-SYSMLV2-030/-097/-098/-100). Example: `actor x2, filter x1`. It does not cover members nested inside a mapped definition's body (e.g. a requirement's `frame`/constraint body); gate it with `--deny W543` |
 | `W544` | Advisory: an ingested usage's multiplicity has integer bounds with lower greater than upper, a negative bound, or a non-integer numeric literal bound (REQ-TRS-SYSMLV2-066); name or expression bounds are not evaluated |
 
 All of them share a **dedicated code range**, distinct from the [stdio-subprocess plugin

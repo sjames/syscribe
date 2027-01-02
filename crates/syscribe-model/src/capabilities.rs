@@ -190,6 +190,26 @@ pub const REGISTRY: &[Capability] = &[
         ..cap("residualConstraints", "0.67.0", &["config:[variability] residual_constraints"], "GH #632")
     },
     Capability {
+        // GH #644: before 0.69.0 the annotation was read on a part and a requirement only, so an older
+        // syscribe keeps these elements and connections in every product.
+        uses_element: Some(|e| {
+            let sysml = e.file_path.ends_with(".sysml") || e.file_path.ends_with(".kerml");
+            let read_before = matches!(
+                e.frontmatter.element_type,
+                Some(ElementType::PartDef | ElementType::Part | ElementType::RequirementDef | ElementType::Requirement)
+            );
+            sysml
+                && (e.frontmatter.applies_when.is_some() && !read_before
+                    || e.frontmatter.connections.iter().flatten().any(|c| c.as_mapping().is_some_and(|m| m.contains_key("appliesWhen"))))
+        }),
+        ..cap(
+            "sysmlFeatureConditions",
+            "0.69.0",
+            &["value:@SyscribeFeature in any definition, usage or package of a SysML submodel", "value:@SyscribeFeature in a connect statement"],
+            "GH #644",
+        )
+    },
+    Capability {
         uses_config: Some(|t| has_key(t, "variability", &["interaction_coverage", "interactionCoverage"])),
         ..cap("interactionCoverage", "0.68.0", &["config:[variability] interaction_coverage"], "GH #620, ADR-SYS-SAMPLE-001")
     },

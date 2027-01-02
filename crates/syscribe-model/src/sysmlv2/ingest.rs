@@ -213,6 +213,8 @@ pub(crate) fn ingest_subtree_detailed(owner: &mut RawElement, pkg_qname: &str, d
     // Per-file unmapped counts; W543 is emitted after conversion so unresolved
     // package-level `satisfy` statements (`REQ-TRS-SYSMLV2-046`) can be added.
     let mut file_counts: Vec<(String, BTreeMap<&'static str, usize>)> = Vec::new();
+    // GH #644: per parsed file, its document and the `@SyscribeFeature` annotations it writes.
+    let mut features_written: Vec<(usize, String, usize)> = Vec::new();
     for path in find_sysml_files(dir) {
         let file_path = path.display().to_string();
         let content = match std::fs::read_to_string(&path) {
@@ -281,6 +283,7 @@ pub(crate) fn ingest_subtree_detailed(owner: &mut RawElement, pkg_qname: &str, d
         };
         if let Some(parsed) = parsed {
             let (doc, root) = split_document(parsed);
+            features_written.push((std::rc::Rc::as_ptr(&doc) as usize, file_path.clone(), feature_annotations_written(&content)));
             // `REQ-TRS-SYSMLV2-030`: surface what map-narrow ingestion drops.
             let mut counts = BTreeMap::new();
             with_doc(&doc, || count_unmapped_root(&root, &mut counts));
@@ -293,6 +296,7 @@ pub(crate) fn ingest_subtree_detailed(owner: &mut RawElement, pkg_qname: &str, d
     let _ = take_body_unmapped();
     let _ = NESTED_PACKAGES.with(|v| std::mem::take(&mut *v.borrow_mut()));
     let _ = VARIANT_REFS.with(|v| std::mem::take(&mut *v.borrow_mut()));
+    FEATURES_READ.with(|s| s.borrow_mut().clear());
     convert_merged(&merged, pkg_qname, &mut out);
     resolve_variant_references(&mut out);
     // GH #203: members dropped inside definition/usage bodies, by file.
@@ -334,6 +338,14 @@ pub(crate) fn ingest_subtree_detailed(owner: &mut RawElement, pkg_qname: &str, d
     }
     for (file, n) in lift_root_metadata(&merged, pkg_qname, owner, &mut out) {
         *unresolved_about.entry(file).or_insert(0) += n;
+    }
+    // GH #644 (`REQ-TRS-SYSMLV2-118`): a `@SyscribeFeature` that gates nothing is never silent.
+    let read = FEATURES_READ.with(|s| std::mem::take(&mut *s.borrow_mut()));
+    for (doc, file, written) in &features_written {
+        let lifted = read.iter().filter(|(d, _)| d == doc).count();
+        if let (true, Some((_, counts))) = (*written > lifted, file_counts.iter_mut().find(|(f, _)| f == file)) {
+            *counts.entry("@SyscribeFeature with no effect").or_insert(0) += written - lifted;
+        }
     }
     let mut detailed = Vec::new();
     for (file_path, mut counts) in file_counts {
@@ -975,7 +987,12 @@ impl Spec {
     }
 
     /// Set `REQ-TRS-SYSMLV2-086`'s lifted `metadata:` applications.
-    fn with_metadata(mut self, metadata: Vec<serde_yaml::Value>) -> Self {
+    fn with_metadata(mut self, mut metadata: Vec<serde_yaml::Value>) -> Self {
+        // GH #644: the body's `@SyscribeFeature`, whatever kind of element this is.
+        let feature = take_feature_marker(&mut metadata);
+        if self.applies_when.is_none() {
+            self.applies_when = feature;
+        }
         self.metadata = nonempty_vec(metadata);
         self
     }
@@ -1356,7 +1373,37 @@ fn syscribe_feature_id(m: &sysml_v2_parser::ast::MetadataAnnotation) -> Option<S
     if qr(m.type_reference) != "SyscribeFeature" {
         return None;
     }
-    attribute_body_string(&m.body, "featureId")
+    let id = attribute_body_string(&m.body, "featureId")?;
+    // GH #644: this annotation has an effect; the ones never read are counted into `W543`.
+    let doc = CUR_DOC.with(|c| c.borrow().as_ref().map(|d| std::rc::Rc::as_ptr(d) as usize)).unwrap_or(0);
+    FEATURES_READ.with(|s| s.borrow_mut().insert((doc, m as *const _ as usize)));
+    Some(id)
+}
+
+thread_local! {
+    /// GH #644 (`REQ-TRS-SYSMLV2-118`): the `@SyscribeFeature` annotations a conversion read, as
+    /// (document, annotation) addresses, so one read twice counts once.
+    static FEATURES_READ: std::cell::RefCell<std::collections::HashSet<(usize, usize)>> = std::cell::RefCell::new(std::collections::HashSet::new());
+}
+
+/// How many `@SyscribeFeature` annotations `source` writes, comments left out.
+fn feature_annotations_written(source: &str) -> usize {
+    let mut text = String::with_capacity(source.len());
+    let mut rest = source;
+    while let Some(i) = rest.find('/') {
+        text.push_str(&rest[..i]);
+        let tail = &rest[i..];
+        if tail.starts_with("//") {
+            rest = tail.find('\n').map_or("", |n| &tail[n..]);
+        } else if tail.starts_with("/*") {
+            rest = tail[2..].find("*/").map_or("", |n| &tail[n + 4..]);
+        } else {
+            text.push('/');
+            rest = &tail[1..];
+        }
+    }
+    text.push_str(rest);
+    text.match_indices("@SyscribeFeature").filter(|(i, m)| !text[i + m.len()..].starts_with(|c: char| c.is_alphanumeric() || c == '_')).count()
 }
 
 /// Fields lifted from a fixed set of `@Syscribe*` metadata annotations on a
@@ -1831,8 +1878,38 @@ fn definition_body_metadata(body: &sysml_v2_parser::ast::DefinitionBody) -> Vec<
 }
 
 /// Lift every metadata application member of a body into `metadata:` entries, in source order.
+///
+/// GH #644 (`REQ-TRS-SYSMLV2-118`): a `@SyscribeFeature { featureId = '...'; }` of the body is carried as one
+/// marker entry ([`FEATURE_MARKER`]) that [`take_feature_marker`] turns into the holder's `appliesWhen:`, so every
+/// kind of body that lifts metadata lifts the condition too. The marker never reaches a model.
 fn body_metadata<T: MetaBody>(elements: &[sysml_v2_parser::Node<T>]) -> Vec<serde_yaml::Value> {
-    elements.iter().filter_map(|n| n.value.meta_member()).flat_map(meta_member_entries).collect()
+    let mut out: Vec<serde_yaml::Value> = elements.iter().filter_map(|n| n.value.meta_member()).flat_map(meta_member_entries).collect();
+    if let Some(f) = body_feature_id(elements) {
+        let mut m = serde_yaml::Mapping::new();
+        m.insert(ykey("type"), ykey(FEATURE_MARKER));
+        m.insert(ykey("featureId"), ykey(&f));
+        out.push(serde_yaml::Value::Mapping(m));
+    }
+    out
+}
+
+/// The `type:` of the entry [`body_metadata`] uses to hand a body's `@SyscribeFeature` to its holder.
+const FEATURE_MARKER: &str = "\u{0}SyscribeFeature";
+
+/// The `featureId` of the first `@SyscribeFeature` annotation in a body of any kind that can hold one.
+fn body_feature_id<T: MetaBody>(elements: &[sysml_v2_parser::Node<T>]) -> Option<String> {
+    elements.iter().find_map(|n| match n.value.meta_member() {
+        Some(MetaMember::Annotation(a)) => syscribe_feature_id(a),
+        _ => None,
+    })
+}
+
+/// Remove the [`FEATURE_MARKER`] entries from `metadata` and return the condition they carry.
+fn take_feature_marker(metadata: &mut Vec<serde_yaml::Value>) -> Option<String> {
+    let is_marker = |v: &serde_yaml::Value| v.as_mapping().and_then(|m| m.get("type")).and_then(|t| t.as_str()) == Some(FEATURE_MARKER);
+    let found = metadata.iter().find(|v| is_marker(v)).and_then(|v| v.as_mapping()?.get("featureId")?.as_str().map(str::to_string));
+    metadata.retain(|v| !is_marker(v));
+    found
 }
 
 /// `REQ-TRS-SYSMLV2-087`: a package-level `metadata m : T about Y { ... }` / `metadata T about Y;`
@@ -3338,7 +3415,19 @@ fn connection_usage_entry<'a>(
     if let (Some(n), serde_yaml::Value::Mapping(m)) = (odn(c.name).filter(|n| !n.is_empty()), &mut entry) {
         m.insert(serde_yaml::Value::from("name"), serde_yaml::Value::from(n));
     }
+    // GH #644: a condition on the connection itself.
+    if let sysml_v2_parser::ast::ConnectionDefBody::Brace { elements, .. } = &c.body {
+        set_entry_condition(&mut entry, body_feature_id(elements));
+    }
     Some(entry)
+}
+
+/// GH #644 (`REQ-TRS-SYSMLV2-118`): write `appliesWhen:` on a `connections:` entry from the `@SyscribeFeature`
+/// of the connection's own body.
+fn set_entry_condition(entry: &mut serde_yaml::Value, feature: Option<String>) {
+    if let (Some(f), serde_yaml::Value::Mapping(m)) = (feature, entry) {
+        m.insert(ykey("appliesWhen"), ykey(&f));
+    }
 }
 
 /// The ends of a connector part (0.62+): `a to b` is `Binary`; `(a, b, ...)` is `Nary`, its first
@@ -5740,6 +5829,11 @@ fn convert_merged(merged: &MergedPackage, qname: &str, out: &mut Vec<RawElement>
         let spec = Spec {
             aliases: nonempty_vec(package_aliases(child)),
             imports: nonempty_vec(package_imports(child)),
+            // GH #644: `package P { @SyscribeFeature { ... } }` gates the package, and so its members.
+            applies_when: child.body.iter().find_map(|(e, _, doc)| match e {
+                sysml_v2_parser::PackageBodyElement::Annotating(a) => with_doc(doc, || annotating_meta(a).and_then(syscribe_feature_id)),
+                _ => None,
+            }),
             ..Default::default()
         }
             .with_metadata(package_metadata(child));
@@ -6092,7 +6186,13 @@ fn collect_wiring<'a, 'b>(
                     continue;
                 };
                 match build_connection_value(owner, from, to, extras, None, find_sibling, &mut w.truncations) {
-                    Some(v) => w.connections.push(v),
+                    Some(mut v) => {
+                        // GH #644: `connect a to b { @SyscribeFeature { featureId = '...'; } }`.
+                        if let sysml_v2_parser::PartUsageBody::Brace { elements, .. } = &c.body {
+                            set_entry_condition(&mut v, body_feature_id(elements));
+                        }
+                        w.connections.push(v)
+                    }
                     None => note_unmapped(file, "connect"),
                 }
             }
@@ -7347,6 +7447,9 @@ fn enum_literal_entry(v: &sysml_v2_parser::ast::EnumeratedValue, file_path: &str
         .flat_map(|k| metadata_entries(qr(k.value.annotation), None, Vec::new(), Vec::new()))
         .collect();
     metadata.extend(body_metadata(elements));
+    if let Some(f) = take_feature_marker(&mut metadata) {
+        m.insert(ykey("appliesWhen"), ykey(&f));
+    }
     if !metadata.is_empty() {
         m.insert(ykey("metadata"), serde_yaml::Value::Sequence(metadata));
     }
