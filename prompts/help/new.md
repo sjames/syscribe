@@ -23,6 +23,8 @@ Creates the file (or extends the `FeatureDef`) so the usual author mistakes cann
 
 The change is previewed on a candidate copy by the guarded-write engine. The report lists the files, the diff and
 the findings the change would add or resolve; one that adds an error is refused and nothing is written (exit 1).
+A configuration-validity error (`E216`–`E220`, `E244`, for example a `--select` that omits a required feature) is
+the exception: it is listed, the write goes ahead and the report says the Configuration is invalid (see `help bind`).
 Warnings the new element legitimately raises are reported — a feature nobody selects yet is `W024`. `--dry-run`
 previews only. The JSON report has the published `scaffold` schema, and the MCP tool `scaffold` takes the same
 parameters.

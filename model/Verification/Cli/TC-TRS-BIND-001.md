@@ -22,4 +22,11 @@ Feature: staged binding action
 
   Scenario: spelling, unknown targets and the MCP tool
     Then an existing key spelling is kept, an unknown target is refused with a suggestion, and the MCP tool previews by default and refuses a bad value even when asked to write
+
+  Scenario: a selection that adds a configuration-validity error (GH #641)
+    Given a Configuration that selects neither AutoClose nor the SafetyEdge it requires
+    When AutoClose is bound to true
+    Then the file is written with exit 0, E219 is listed in newErrors and in validityErrors, and the text report says the write was not refused and the Configuration is invalid
+    And binding SafetyEdge to true resolves E219
+    And the help of bind names E216 to E220 and E244 as the errors that do not refuse a write
 ```

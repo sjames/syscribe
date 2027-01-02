@@ -2926,8 +2926,8 @@ impl SyscribeMcp {
 
     #[tool(
         description = "Write one parameter binding or feature selection into a Configuration, checked first (range, \
-        enumeration, unit, stage window, narrowing). A change that adds any error is refused. Returns the \
-        value replaced.",
+        unit, stage). A new error refuses it, except E216-E220/E244 (written and listed). Returns the value \
+        replaced.",
         annotations(read_only_hint = false, destructive_hint = false)
     )]
     async fn bind(&self, Parameters(args): Parameters<BindArgs>, peer: Peer<RoleServer>) -> Result<CallToolResult, ErrorData> {

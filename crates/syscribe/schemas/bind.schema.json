@@ -169,6 +169,13 @@
         }
       }
     },
+    "validityErrors": {
+      "type": "array",
+      "description": "The configuration-validity codes (E216-E220, E244) among newErrors. They are reported but never refuse the write (GH #641): when written is true and this is not empty, the Configuration is invalid until a further change.",
+      "items": {
+        "type": "string"
+      }
+    },
     "resolvedWarnings": {
       "type": "array",
       "items": {

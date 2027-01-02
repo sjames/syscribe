@@ -303,6 +303,7 @@ pub fn report(plan: &Plan, value: &Value, outcome: &syscribe_model::mutate::guar
         "override": plan.overrides.as_ref().map(|o| json!({ "from": o.from, "was": o.was, "declared": o.declared, "closed": o.closed })),
         "written": written,
         "refused": refused,
+        "validityErrors": crate::preview::validity_codes(outcome),
         "diff": outcome.diff,
         "newErrors": uniq(&outcome.new_errors).into_iter().map(entry).collect::<Vec<_>>(),
         "resolvedErrors": uniq(&outcome.resolved_errors).into_iter().map(entry).collect::<Vec<_>>(),
@@ -390,6 +391,9 @@ pub fn cmd_bind(model_root: &std::path::Path, elements: &[RawElement], config: &
             (None, true, _) => println!("\nWritten to {}.", plan.file),
             (None, false, true) => println!("\nDry run: nothing was written."),
             _ => {}
+        }
+        if let Some(note) = crate::preview::validity_note(&outcome, refused.is_some(), dry) {
+            println!("{note}");
         }
     }
     if refused.is_some() {

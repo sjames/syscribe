@@ -241,3 +241,62 @@ fn bind_refuses_a_violated_parameter_constraint() {
     assert!(out.contains("E221") && out.contains("PC-UAV-CURRENT"), "{out}");
     let _ = std::fs::remove_dir_all(&m);
 }
+
+/// The model of GH #641: `AutoClose` requires `SafetyEdge`, and the Configuration selects neither.
+fn requires_model(tag: &str) -> PathBuf {
+    let m = std::env::temp_dir().join(format!("syscribe-bind-{}-{tag}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&m);
+    std::fs::create_dir_all(m.join("Features")).unwrap();
+    std::fs::write(m.join("_index.md"), "---\ntype: Package\nname: Demo\n---\n").unwrap();
+    std::fs::write(m.join("Features/_index.md"), "---\ntype: FeatureModel\nname: Features\nfeatureTree:\n  - name: SafetyEdge\n  - name: AutoClose\n    requires: [SafetyEdge]\n---\n").unwrap();
+    std::fs::write(
+        m.join("CONF-BASIC-001.md"),
+        "---\ntype: Configuration\nid: CONF-BASIC-001\nname: Basic\nstatus: approved\nfeatureModel: Features\nfeatures:\n  Features::SafetyEdge: false\n  Features::AutoClose: false\n---\n",
+    )
+    .unwrap();
+    m
+}
+
+/// GH #641 (`REQ-TRS-BIND-001`, `REQ-TRS-CFGVAL-005` #guard): a selection that adds a configuration-validity error is
+/// written, as `ADR-SYS-CFGVAL-001` decides, and the report says that it was and that the Configuration is invalid.
+#[test]
+fn a_selection_that_adds_a_validity_error_is_written_and_the_report_says_so() {
+    let m = requires_model("validity");
+    assert_eq!(run(&m, &["validate"]).2, 0);
+    let before = common::dir_hash(&m);
+    // Preview: not refused, and the note is worded for a preview.
+    let (text, _e, c) = run(&m, &["bind", "CONF-BASIC-001", "Features::AutoClose", "true", "--dry-run"]);
+    assert_eq!(c, 0, "{text}");
+    assert!(text.contains("new error E219") && text.contains("does not refuse") && text.contains("would leave the Configuration invalid"), "{text}");
+    assert_eq!(common::dir_hash(&m), before, "a dry run writes nothing");
+    // Written: exit 0, with the code named apart from the errors that refuse.
+    let (v, c) = bind(&m, &["CONF-BASIC-001", "Features::AutoClose", "true"]);
+    assert_eq!((c, v["written"].clone(), v["refused"].clone()), (0, json!(true), json!(null)), "{v}");
+    assert_eq!(codes(&v, "newErrors"), ["E219"]);
+    assert_eq!(v["validityErrors"], json!(["E219"]));
+    assert_eq!(run(&m, &["validate"]).2, 1, "the Configuration is invalid until the next step");
+    // The second step resolves it, and its report carries no note.
+    let (text, _e, c) = run(&m, &["bind", "CONF-BASIC-001", "Features::SafetyEdge", "true"]);
+    assert_eq!(c, 0, "{text}");
+    assert!(text.contains("resolves E219") && !text.contains("Note:"), "{text}");
+    assert_eq!(run(&m, &["validate"]).2, 0);
+    // In text mode the written report says what happened.
+    let (text, _e, c) = run(&m, &["bind", "CONF-BASIC-001", "Features::SafetyEdge", "false"]);
+    assert_eq!(c, 0, "{text}");
+    assert!(text.contains("Written to") && text.contains("Note: E219 is a configuration-validity error") && text.contains("leaves the Configuration invalid"), "{text}");
+    // A clean binding has an empty list.
+    let (v, _) = bind(&m, &["CONF-BASIC-001", "Features::SafetyEdge", "true"]);
+    assert_eq!(v["validityErrors"], json!([]));
+    let _ = std::fs::remove_dir_all(&m);
+}
+
+/// GH #641: the help names the errors that do not refuse a write, as the tool behaves.
+#[test]
+fn the_help_of_bind_names_the_errors_that_do_not_refuse_a_write() {
+    let o = Command::new(env!("CARGO_BIN_EXE_syscribe")).args(["help", "bind"]).output().unwrap();
+    let help = String::from_utf8_lossy(&o.stdout).to_string();
+    for code in ["E216", "E220", "E244"] {
+        assert!(help.contains(code), "help bind does not name {code}: {help}");
+    }
+    assert!(!help.contains("If it would add an error nothing is written"), "the unqualified claim is gone: {help}");
+}

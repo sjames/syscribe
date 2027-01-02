@@ -460,6 +460,9 @@ pub fn cmd_new(model_root: &Path, elements: &[RawElement], config: &syscribe_mod
             (None, false, true) => println!("\nDry run: nothing was written."),
             _ => {}
         }
+        if let Some(note) = crate::preview::validity_note(&outcome, refused.is_some(), dry) {
+            println!("{note}");
+        }
     }
     if refused.is_some() {
         1

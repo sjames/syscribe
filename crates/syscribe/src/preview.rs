@@ -58,3 +58,34 @@ pub fn new_error_count(outcome: &GuardedWriteOutcome) -> usize {
         .collect::<std::collections::HashSet<_>>()
         .len()
 }
+
+/// The configuration-validity codes (`E216`–`E220`, `E244`) among the errors the preview added, each once, in the
+/// order found. They are listed in the delta but do not refuse the write ([`new_error_count`]).
+pub fn validity_codes(outcome: &GuardedWriteOutcome) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for e in &outcome.new_errors {
+        if syscribe_model::feature_model::CONFIG_VALIDITY_CODES.contains(&e.0.as_str()) && !out.contains(&e.0) {
+            out.push(e.0.clone());
+        }
+    }
+    out
+}
+
+/// What a report says when a write that is not refused adds configuration-validity errors (GH #641): the write goes
+/// ahead, the Configuration is invalid until a further change, and why. `None` when there is none or the write is
+/// refused for another error. `dry` words it for a preview.
+pub fn validity_note(outcome: &GuardedWriteOutcome, refused: bool, dry: bool) -> Option<String> {
+    let codes = validity_codes(outcome);
+    if codes.is_empty() || refused {
+        return None;
+    }
+    let list = codes.join(", ");
+    let (verb, state) = if dry { ("would not be refused", "would leave") } else { ("was not refused", "leaves") };
+    Some(format!(
+        "Note: {list} {} a configuration-validity error (E216–E220, E244). Such an error is reported but does not refuse \
+         a write, because a selection is often changed in several steps; this write {verb} and {state} the \
+         Configuration invalid. Make the next change (`bind`, or `configure <Configuration>` to see what is forced), \
+         then run `validate`.",
+        if codes.len() == 1 { "is" } else { "are" }
+    ))
+}
