@@ -2,6 +2,14 @@
 
 `RELEASES`
 
+## 0.68.1 — 2027-01-02
+
+**Diagrams of a SysML submodel are complete**
+
+- **Fix:** the derived `IBD` of a part def from a `sysmlSubmodel: true` package was drawn without ports and without connections, and its `BDD` without port lines, with no finding. A port is now drawn when it is a child `Port` element as well as when it is an inline `features:` entry, and a connection end may be the full qualified name of a port (`S::Sys::s::out1`) as well as a relative chain (`s.out1`). A native model that keeps its ports in `Port` files gains the same ports (#650, REQ-TRS-VIS-035).
+- **Fix:** a `BDD` left out a part whose type had the same basic name as a feature elsewhere in the model, and an `IBD` then took the feature for the part's definition. `typedBy:` and `supertype:` are resolved in the enclosing namespaces first, as `validate` resolves them (#651, REQ-TRS-VIS-035).
+- **Capabilities:** none.
+
 ## 0.68.0 — 2027-01-02
 
 **Interaction coverage for a product line, a briefing that says why, and two silent cases that now speak**
